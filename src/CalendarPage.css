@@ -510,7 +510,7 @@
 
 .calendar-export-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 320px));
+  grid-template-columns: repeat(3, minmax(0, 320px));
   gap: 24px;
   margin: 24px 0;
 }
@@ -557,10 +557,7 @@
 .calendar-export-list :is(td:first-child, td:nth-child(2)) { white-space: nowrap; }
 .calendar-export-list td { overflow-wrap: anywhere; }
 .calendar-export-paper footer { display: flex; justify-content: space-between; margin-top: 12px; }
-.calendar-export-settings dl { margin: 0 0 16px; }
-.calendar-export-settings dt { font-weight: 700; }
-.calendar-export-settings dd { margin: 4px 0 12px; }
-.calendar-export-actions { display: flex; gap: 8px; margin-top: 8px; }
+.calendar-export-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
 .calendar-export button {
   min-height: 36px;
   padding: 0 12px;
@@ -698,6 +695,7 @@ a:focus-visible {
 }
 
 @media (max-width: 640px) {
+  .calendar-export-fields { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .event-form-fields { grid-template-columns: 1fr; gap: 16px; }
   .calendar-detail { padding: 16px 8px; }
   .calendar-detail-card { padding: 12px; }

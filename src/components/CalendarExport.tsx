@@ -35,7 +35,6 @@ export function CalendarExport({ initialStart, initialEnd, events, scopeLabel, o
   const [start, setStart] = useState(initialStart)
   const [end, setEnd] = useState(initialEnd)
   const [preview, setPreview] = useState<DayEvents | null>(null)
-  const [mode, setMode] = useState<'pdf' | 'print'>('pdf')
   const [error, setError] = useState('')
   const [empty, setEmpty] = useState(false)
 
@@ -54,16 +53,15 @@ export function CalendarExport({ initialStart, initialEnd, events, scopeLabel, o
     setEmpty(Object.keys(grouped).length === 0)
     if (Object.keys(grouped).length) {
       setPreview(grouped)
-      setMode('pdf')
     }
   }
 
   return (
     <section className="calendar-detail calendar-export" aria-labelledby="calendar-export-title">
-      <h1 id="calendar-export-title">{preview ? (mode === 'pdf' ? 'PDF 預覽' : '列印預覽') : '匯出行事曆'}</h1>
+      <h1 id="calendar-export-title">{preview ? 'PDF 預覽' : '匯出行事曆'}</h1>
       {preview ? (
-        <ExportPreview grouped={preview} start={start} end={end} scopeLabel={scopeLabel} mode={mode}
-          onPrintPreview={() => setMode('print')} onBack={() => setPreview(null)} />
+        <ExportPreview grouped={preview} start={start} end={end} scopeLabel={scopeLabel}
+          onBack={() => setPreview(null)} />
       ) : (
         <form noValidate onSubmit={showPreview}>
           <div className="calendar-export-fields">
@@ -79,7 +77,6 @@ export function CalendarExport({ initialStart, initialEnd, events, scopeLabel, o
             </label>
             {error && <p id="calendar-export-error" className="calendar-export-error" role="alert">{error}</p>}
             <div><strong>匯出範圍</strong><p>{scopeLabel === '全部' ? '全部可見行程' : scopeLabel}</p></div>
-            <div><strong>紙張格式</strong><p>A4 直式 PDF</p></div>
           </div>
           {empty && <div className="calendar-export-empty" role="status">
             <strong>所選期間沒有行程</strong>
@@ -97,13 +94,11 @@ export function CalendarExport({ initialStart, initialEnd, events, scopeLabel, o
 }
 
 // 預覽和實際列印共用同一份文件內容。
-function ExportPreview({ grouped, start, end, scopeLabel, mode, onPrintPreview, onBack }: {
+function ExportPreview({ grouped, start, end, scopeLabel, onBack }: {
   grouped: DayEvents
   start: string
   end: string
   scopeLabel: string
-  mode: 'pdf' | 'print'
-  onPrintPreview: () => void
   onBack: () => void
 }) {
   const pages = makePages(grouped)
@@ -149,13 +144,12 @@ function ExportPreview({ grouped, start, end, scopeLabel, mode, onPrintPreview, 
         })}
       </div>
       <aside className="calendar-export-settings" aria-label="預覽設定">
-        <dl><dt>紙張</dt><dd>A4（210 × 297 mm）</dd><dt>方向</dt><dd>直式</dd><dt>頁數</dt><dd>{pages.length} 頁</dd></dl>
-        <button type="button" onClick={onBack}>返回日期範圍</button>
         <div className="calendar-export-actions">
           <button type="button" onClick={() => window.print()}>另存 PDF</button>
           <button type="button" className="event-form-primary"
-            onClick={mode === 'pdf' ? onPrintPreview : () => window.print()}>{mode === 'pdf' ? '列印' : '確認列印'}</button>
+            onClick={() => window.print()}>列印</button>
         </div>
+        <button type="button" onClick={onBack}>返回日期範圍</button>
         <p className="demo-note">另存時，請在瀏覽器的列印視窗選擇「另存為 PDF」。</p>
       </aside>
     </div>
