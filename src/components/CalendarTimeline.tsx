@@ -1,0 +1,120 @@
+/** 週／日檢視共用時間軸，將同日重疊行程分欄顯示。 */
+import { useEffect, useRef, type CSSProperties } from 'react'
+import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calendar'
+import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
+import { getEventDayTimes } from '../utils/calendarOccurrences'
+
+
+// 將本機示範資料的 HH:mm 轉為分鐘，供時間軸定位。
+function toMinutes(time: string) {
+  const [hour, minute] = time.split(':').map(Number)
+  return hour * 60 + minute
+}
+
+// 依畫面上的區間分欄，讓需要最小高度的短行程也不遮住下一筆。
+function layoutDay(events: CalendarEvent[], date: string, minimumMinutes: number) {
+  const sorted = events.map((event) => {
+    const times = getEventDayTimes(event, date)
+    const start = toMinutes(times.start)
+    const end = toMinutes(times.end)
+    const displayStart = Math.min(start, 1440 - minimumMinutes)
+    const displayEnd = Math.max(end, displayStart + minimumMinutes)
+    return { event, times, start, end, displayStart, displayEnd }
+  })
+    .sort((a, b) => a.start - b.start || b.end - a.end)
+  const groups: { items: (typeof sorted[number] & { lane: number })[]; ends: number[]; end: number }[] = []
+
+  for (const item of sorted) {
+    let group = groups.at(-1)
+    if (!group || item.displayStart >= group.end) {
+      group = { items: [], ends: [], end: item.displayEnd }
+      groups.push(group)
+    }
+    const freeLane = group.ends.findIndex((end) => end <= item.displayStart)
+    const lane = freeLane === -1 ? group.ends.length : freeLane
+    group.ends[lane] = item.displayEnd
+    group.end = Math.max(group.end, item.displayEnd)
+    group.items.push({ ...item, lane })
+  }
+
+  return groups.flatMap((group) => group.items.map((item) => ({ ...item, lanes: group.ends.length })))
+}
+
+// 顯示日期、時間刻度、行程的起訖時間和空狀態。
+export function CalendarTimeline({ dates, eventsByDate, todayKey, onOpenDay, onOpenEvent, returnFocusId }: {
+  dates: Date[]
+  eventsByDate: Record<string, CalendarEvent[]>
+  todayKey: string
+  onOpenDay: (date: Date) => void
+  onOpenEvent: (event: CalendarEvent) => void
+  returnFocusId: string | null
+}) {
+  const returnFocus = useRef<HTMLButtonElement>(null)
+  const dayHeading = useRef<HTMLHeadingElement>(null)
+  const isWeek = dates.length > 1
+  const columns = dates.map((date) => {
+    const key = getDateKey(date)
+    const daily = eventsByDate[key] ?? []
+    return { date, events: layoutDay(daily, key, isWeek ? 0 : 48) }
+  })
+  const events = columns.flatMap((column) => column.events)
+  const earliestHour = Math.min(9, ...events.map((event) => Math.floor(event.start / 60)))
+  const firstHour = isWeek ? earliestHour : 0
+  const lastHour = isWeek ? Math.min(23, Math.max(18, ...events.map((event) => Math.ceil(event.end / 60)))) : 23
+  const hourCount = lastHour - firstHour + 1
+  const hoursPerRow = isWeek ? 1 : 2
+  const hours = Array.from({ length: hourCount / hoursPerRow }, (_, index) => firstHour + index * hoursPerRow)
+  const day = dates[0]
+
+  // 進入日檢視時聚焦日期，從詳情返回時聚焦原行程小卡。
+  useEffect(() => {
+    if (isWeek) return
+    const target = returnFocus.current ?? dayHeading.current
+    target?.focus()
+  }, [isWeek, returnFocusId])
+
+  return (
+    <section className={`calendar-timeline${isWeek ? ' is-week' : ''}`} aria-label={isWeek ? '週行程時間軸' : '日行程時間軸'}>
+      {isWeek ? (
+        <div className="timeline-week-heading">
+          <span />
+          {dates.map((date) => (
+            <button type="button" key={getDateKey(date)} onClick={() => onOpenDay(date)} aria-current={getDateKey(date) === todayKey ? 'date' : undefined}>
+              星期{WEEKDAYS[date.getDay()]} {date.getMonth() + 1}/{date.getDate()}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <h2 className="timeline-day-heading" ref={dayHeading} tabIndex={-1}>
+          {day.getMonth() + 1} 月 {day.getDate()} 日 星期{WEEKDAYS[day.getDay()]}
+          {getDateKey(day) === todayKey && <span>今天</span>}
+        </h2>
+      )}
+      {!isWeek && events.length === 0 && <p className="timeline-empty">當天沒有行程</p>}
+      <div className="timeline-body" style={{ '--timeline-rows': hours.length } as CSSProperties}>
+          <div className="timeline-hours" aria-hidden="true">
+            {hours.map((hour) => <span key={hour}>{String(hour).padStart(2, '0')}:00</span>)}
+          </div>
+          {columns.map(({ date, events: dayEvents }) => (
+            <div className="timeline-column" key={getDateKey(date)} aria-label={getDateKey(date)}>
+              {dayEvents.map(({ event, times, start, end, displayStart, displayEnd, lane, lanes }) => (
+                <button type="button" className={`timeline-event ${event.scope}${!isWeek && end - start >= 120 ? ' timeline-event-stacked' : ''}`} key={`${event.id}-${event.date}`}
+                  title={`${event.title} · ${times.start}–${times.end}${event.allDay ? ` · ${WORKDAY_LABEL}` : ''}`}
+                  ref={!isWeek && event.id === returnFocusId ? returnFocus : undefined}
+                  onClick={() => isWeek ? onOpenDay(date) : onOpenEvent(event)} style={{
+                  top: `${(displayStart - firstHour * 60) / (hourCount * 60) * 100}%`,
+                  height: `${(displayEnd - displayStart) / (hourCount * 60) * 100}%`,
+                  insetInlineStart: `${lane / lanes * 100}%`,
+                  width: `${100 / lanes}%`,
+                }}>
+                  <strong>{event.title}</strong>
+                  <small><span className="timeline-event-time">{times.start}–{times.end}</span>
+                    {isWeek ? ' · ' : '　｜　'}{event.allDay && `${WORKDAY_LABEL} · `}{event.department ?? EVENT_SCOPE_LABELS[event.scope]}</small>
+                </button>
+              ))}
+            </div>
+          ))}
+      </div>
+    </section>
+  )
+}
