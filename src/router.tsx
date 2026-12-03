@@ -1,4 +1,5 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
+import { CalendarPage } from './CalendarPage'
 import { RequireRole } from './auth/RequireRole'
 import { navItems } from './config/navItems'
 import { AppLayout } from './layouts/AppLayout'
@@ -12,7 +13,7 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
 const featureRoutes: RouteObject[] = navItems.map((item) => {
   const element = (
     <RequireRole roles={item.roles}>
-      <PlaceholderPage title={item.label} />
+      {item.path === '/calendar' ? <CalendarPage /> : <PlaceholderPage title={item.label} />}
     </RequireRole>
   )
   return item.path === '/' ? { index: true, element } : { path: item.path.slice(1), element }
