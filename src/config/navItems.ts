@@ -13,7 +13,7 @@ export const navItems: NavItem[] = [
 
   { group: '公司共用', label: '公告區', path: '/announcements', roles: ALL, dot: 'teal-200' },
   { group: '公司共用', label: '公告管理', path: '/announcements/manage', roles: MANAGERS, dot: 'teal-300' },
-  { group: '公司共用', label: '廣播管理', path: '/broadcasts', roles: MANAGERS, dot: 'teal-300' },
+  { group: '公司共用', label: '廣播管理', path: '/broadcasts', roles: MANAGERS, dot: 'teal-300', matchNested: true },
   { group: '公司共用', label: '留言板', path: '/message-board', roles: ALL, dot: 'teal-200' },
   { group: '公司共用', label: '留言板管理', path: '/message-board/manage', roles: ADMIN, dot: 'teal-300' },
   { group: '公司共用', label: '行事曆', path: '/calendar', roles: ALL, dot: 'teal-200' },

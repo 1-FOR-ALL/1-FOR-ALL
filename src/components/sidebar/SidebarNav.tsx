@@ -20,7 +20,7 @@ export function SidebarNav() {
               <NavLink
                 key={item.path}
                 to={item.path}
-                end
+                end={!item.matchNested}
                 className={({ isActive }) =>
                   `flex h-9 items-center gap-2 rounded-lg px-3 text-[15px] text-ink ${
                     isActive ? 'bg-teal-200 font-bold' : 'hover:bg-black/5'

@@ -1,0 +1,157 @@
+import { Inbox } from 'lucide-react'
+import { useState } from 'react'
+import { Button } from '../../components/ui/Button'
+import { Dialog } from '../../components/ui/Dialog'
+import { StatusTag } from '../../components/ui/StatusTag'
+import { BroadcastRow } from './BroadcastBar'
+import { useBroadcastTabs } from './broadcastTabsContext'
+import { useBroadcasts } from './broadcastsContext'
+import { creatorName, formatDateTime } from './format'
+import { PageHeader, SectionTitle } from './PageHeader'
+import { getBroadcastStatus } from './status'
+import { MAX_ACTIVE_BROADCASTS, statusLabels, type Broadcast } from './types'
+
+const DESCRIPTION = '最多同時 3 則廣播；已滿 3 則時，發布新廣播需選一則取代。使用者端依開始時間排序，可收合／展開'
+
+function shorten(message: string, max = 12): string {
+  const chars = [...message]
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : message
+}
+
+function InfoItem({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex min-w-0 items-center gap-5">
+      <dt className="w-[52px] shrink-0 text-[13px] leading-5 whitespace-nowrap text-ink-2">{label}</dt>
+      <dd className={`truncate text-ink ${mono ? 'font-mono text-[13px] leading-5 font-medium' : 'text-[15px] leading-6'}`}>{value}</dd>
+    </div>
+  )
+}
+
+function BroadcastCard({ broadcast, order, now, onEdit, onEnd }: { broadcast: Broadcast; order: number; now: Date; onEdit: () => void; onEnd: () => void }) {
+  const status = getBroadcastStatus(broadcast, now)
+  return (
+    <article className="flex flex-col gap-4 rounded-lg border border-line bg-white p-6" aria-label={`廣播 #${order}`}>
+      <BroadcastRow broadcast={broadcast} previewClose />
+      <div className="flex items-center gap-2">
+        <span className="w-6 font-mono text-[13px] font-medium text-ink">#{order}</span>
+        <StatusTag type={status === 'live' ? '已完成' : '等待他人'}>{statusLabels[status]}</StatusTag>
+        <StatusTag type="範圍">全公司</StatusTag>
+        <div className="ml-auto flex gap-2">
+          <Button variant="secondary" onClick={onEdit}>
+            編輯
+          </Button>
+          <Button variant="danger" onClick={onEnd}>
+            結束廣播
+          </Button>
+        </div>
+      </div>
+      <dl className="grid grid-cols-3 gap-x-6 gap-y-2">
+        <InfoItem label="開始時間" value={formatDateTime(broadcast.start_at)} mono />
+        <InfoItem label="結束時間" value={formatDateTime(broadcast.end_at)} mono />
+        <InfoItem label="建立者" value={creatorName(broadcast.created_by)} />
+        <InfoItem label="按鈕文字" value={broadcast.button_text ?? '—'} />
+        <div className="col-span-2">
+          <InfoItem label="跳轉連結" value={broadcast.link_url ?? '—'} />
+        </div>
+      </dl>
+    </article>
+  )
+}
+
+/** 廣播管理頁（畫板 1、1a、4-1、4-1a） */
+export function BroadcastsManagePage() {
+  const { activeBroadcasts, now, endBroadcast } = useBroadcasts()
+  const { openTab } = useBroadcastTabs()
+  const [ending, setEnding] = useState<Broadcast | null>(null)
+  const [ended, setEnded] = useState(false)
+
+  const historyButton = (
+    <Button variant="secondary" onClick={() => openTab('history')}>
+      歷史廣播 →
+    </Button>
+  )
+
+  return (
+    <section className="flex flex-col gap-6 px-8 py-8">
+      {activeBroadcasts.length === 0 ? (
+        <>
+          <PageHeader title="廣播管理" description={DESCRIPTION} actions={historyButton} />
+          <div className="mx-auto mt-16 flex w-[560px] flex-col items-center gap-2 py-8 text-center">
+            <span className="mb-1 flex size-14 items-center justify-center rounded-full bg-paper-soft">
+              <Inbox className="size-6 text-ink-3" strokeWidth={1.5} aria-hidden="true" />
+            </span>
+            <p className="text-[16px] leading-6 font-bold text-ink">目前沒有廣播</p>
+            <p className="text-[13px] leading-5 text-ink-2">廣播會固定顯示在全站最上方，適合放有時效的連結，例如尾牙報名、員工旅遊登記</p>
+            <Button className="mt-1" onClick={() => openTab('new')}>
+              ＋ 建立廣播
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <PageHeader
+            title="廣播管理"
+            description={DESCRIPTION}
+            actions={
+              <>
+                {historyButton}
+                <Button onClick={() => openTab('new')}>＋ 建立廣播</Button>
+              </>
+            }
+          />
+          <div className="flex flex-col gap-4">
+            <SectionTitle>
+              目前廣播（{activeBroadcasts.length}/{MAX_ACTIVE_BROADCASTS}）
+            </SectionTitle>
+            <div className="flex flex-col gap-6">
+              {activeBroadcasts.map((broadcast, index) => (
+                <BroadcastCard
+                  key={broadcast.id}
+                  broadcast={broadcast}
+                  order={index + 1}
+                  now={now}
+                  onEdit={() => openTab(`edit:${broadcast.id}`)}
+                  onEnd={() => setEnding(broadcast)}
+                />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {ending && (
+        <Dialog
+          title="結束這則廣播？"
+          onClose={() => setEnding(null)}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setEnding(null)}>
+                取消
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  endBroadcast(ending.id)
+                  setEnding(null)
+                  setEnded(true)
+                }}
+              >
+                確認結束
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[15px] leading-6">
+            「{shorten(ending.message)}」會從全站廣播列移除，並移到歷史廣播，其餘廣播照順序遞補。
+          </p>
+        </Dialog>
+      )}
+
+      {ended && (
+        <Dialog title="✓ 廣播已結束" onClose={() => setEnded(false)} actions={<Button onClick={() => setEnded(false)}>確定</Button>}>
+          <p className="text-[15px] leading-6">已移到歷史廣播（下線原因：提前結束）</p>
+        </Dialog>
+      )}
+    </section>
+  )
+}

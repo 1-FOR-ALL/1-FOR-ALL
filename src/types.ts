@@ -22,6 +22,8 @@ export interface NavItem {
   /** 看得到這個選單項目、也能進入這個路由的角色 */
   roles: Role[]
   dot: NavDot
+  /** 為 true 時，路徑底下的子頁面（例如 /broadcasts/new）也標示這個項目為所在頁 */
+  matchNested?: boolean
 }
 
 export interface Notification {
