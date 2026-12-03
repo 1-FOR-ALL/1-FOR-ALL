@@ -1,111 +1,24 @@
-:root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+@import "tailwindcss";
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+/*
+ * 側欄用的設計 tokens，數值取自 Penpot「Design System」檔（2026-12-03 讀取）。
+ * 名稱與 Penpot token 名稱相同，Tailwind 會產生對應 class，例如 bg-paper-soft、text-ink-2。
+ * 注意：teal-* 與 yellow-* 會覆蓋 Tailwind 內建同名色階。
+ */
+@theme {
+  --font-sans: "Noto Sans TC", system-ui, sans-serif; /* font-sans */
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  --color-paper-soft: #F6F6F4; /* EIP/core paper-soft：側欄背景 */
+  --color-ink: #111111;        /* EIP/core ink：項目文字 */
+  --color-ink-2: #555555;      /* EIP/core ink-2：群組標題 */
+  --color-line: #E4E4E0;       /* EIP/core line：分隔線 */
+  --color-warning: #C23A28;    /* EIP/core warning：待處理紅點 */
 
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
-}
+  --color-teal-200: #B1D9DC;   /* EIP/palette 海鹽 teal-200：公司共用圓點、選中背景 */
+  --color-teal-300: #8FC2C5;   /* EIP/palette 海鹽 teal-300：公司共用管理類圓點 */
+  --color-teal-400: #6CA9AC;   /* EIP/palette 海鹽 teal-400：功能名稱頁籤頂端色條 */
+  --color-yellow-200: #F3E3A3; /* EIP/core yellow-200：個人作業圓點 */
+  --color-yellow-300: #EBD27A; /* EIP/core yellow-300：個人作業圓點（深） */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-}
-
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+  --spacing-sidebar: 232px;    /* sidebar-width */
 }
