@@ -494,19 +494,44 @@
 .calendar-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .calendar-detail-actions button:first-child { margin-inline-end: auto; }
 .calendar-delete-dialog {
-  width: min(440px, calc(100% - 32px));
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
   padding: 24px;
   border: 1px solid var(--calendar-line);
   border-radius: 8px;
   background: var(--calendar-surface);
   color: var(--calendar-ink);
 }
-.calendar-delete-dialog::backdrop { background: rgb(0 0 0 / 35%); }
-.calendar-delete-dialog h2 { margin: 0; font-size: 20px; }
+.calendar-delete-dialog::backdrop { background: rgb(17 17 17 / 40%); }
+.calendar-delete-dialog h2 {
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--calendar-ink);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.calendar-delete-dialog p { margin: 12px 0 16px; overflow-wrap: anywhere; font-size: 15px; }
 .calendar-delete-dialog .calendar-detail-actions { justify-content: flex-end; }
+.calendar-delete-dialog button {
+  min-height: 36px;
+  padding-inline: 12px;
+  border: 1px solid var(--calendar-ink);
+  border-radius: 4px;
+  font-weight: 700;
+  cursor: pointer;
+}
 .calendar-delete-dialog .calendar-detail-actions button:first-child { margin-inline-end: 0; }
 .calendar-page button.calendar-delete-button { border-color: #a82c24; color: #a82c24; }
-.calendar-page button.calendar-delete-button.is-confirm { background: #a82c24; color: #fff; }
+.calendar-page button.calendar-delete-button.is-confirm {
+  border-color: var(--color-warning);
+  background: var(--color-warning);
+  color: #fff;
+}
 
 .calendar-export-fields {
   display: grid;
