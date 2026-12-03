@@ -1,6 +1,6 @@
 /** 週／日檢視共用時間軸，將同日重疊行程分欄顯示。 */
 import { useEffect, useRef, type CSSProperties } from 'react'
-import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../data/mockEvents'
+import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calendar'
 import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { getEventDayTimes } from '../utils/calendarOccurrences'
 

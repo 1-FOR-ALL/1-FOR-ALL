@@ -1,34 +1,15 @@
-/** 假資料：僅供唯讀行事曆展示，尚未連接任何後端或真實行程來源。 */
-export type EventScope = 'personal' | 'department' | 'company'
-export const EVENT_SCOPE_LABELS = { personal: '個人', department: '部門', company: '全公司' }
-export const DEMO_DEPARTMENTS = ['設計部', '業務部', '研發部']
-export const WORKDAY_HOURS = { start: '09:00', end: '17:00' } as const
-export const WORKDAY_LABEL = '公司上班時間'
-export const DEMO_CALENDAR_USER = '王小明'
-export type CalendarRepeat = { frequency: 'daily' | 'weekly' | 'monthly'; interval: number }
+/** 行事曆展示用的假資料。 */
+import type { CalendarEvent } from '../calendar'
+import { departmentLabels } from '../types'
 
-export type CalendarEvent = {
-  id: string
-  date: string
-  time: string
-  endTime: string
-  endDate?: string
-  allDay?: boolean
-  repeat?: CalendarRepeat
-  title: string
-  scope: EventScope
-  department?: string
-  creator?: string
-  participants?: string[]
-  description?: string
-}
+export const DEMO_DEPARTMENTS = Object.values(departmentLabels)
 
 export const MOCK_CALENDAR_EVENTS: CalendarEvent[] = [
   // 2026 年 11 月 Penpot 範例畫面的假資料
-  { id: 'nov-23-planning', date: '2026-11-23', time: '09:30', endTime: '10:30', title: '專案晨會', scope: 'department', department: '設計部' },
+  { id: 'nov-23-planning', date: '2026-11-23', time: '09:30', endTime: '10:30', title: '專案晨會', scope: 'department', department: '業務部' },
   {
     id: 'nov-23-requirements', date: '2026-11-23', time: '11:00', endTime: '11:30', title: '需求討論', scope: 'department',
-    department: '設計部', creator: DEMO_CALENDAR_USER, participants: ['林小安', '陳怡君', '周子晴'],
+    department: '業務部', creatorId: 9, creator: '王小明', participants: ['陳志豪', '林冠宇', '黃怡君'],
     description: '同步本週進度、風險與待辦事項。',
   },
   { id: 'nov-23-handoff', date: '2026-11-23', time: '13:00', endTime: '13:30', title: '設計交接', scope: 'department' },

@@ -603,17 +603,41 @@
 .calendar-page button.event-form-primary, .event-form-scope button[aria-pressed='true'] { background: var(--calendar-ink); border-color: var(--calendar-ink); color: var(--calendar-surface); }
 .calendar-page button.event-form-primary:not(:disabled) { cursor: pointer; }
 .calendar-page button.event-form-primary:disabled { background: var(--calendar-soft-surface); border-color: var(--calendar-line); color: #555; }
-.event-form-extra button[aria-pressed='true'], .participant-results button[aria-pressed='true'] { background: var(--calendar-accent-soft); }
+.event-form-extra button[aria-pressed='true'] { background: var(--calendar-accent-soft); }
 
 
 .participant-picker { margin-top: 12px; padding: 12px; border: 1px solid var(--calendar-line); border-radius: 8px; }
-.participant-search { margin-bottom: 12px; }
+.participant-search { position: relative; margin-bottom: 12px; }
 .participant-results {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
   display: grid;
-  gap: 4px;
-  margin-top: 8px;
+  max-height: 248px;
+  overflow: auto;
+  margin-top: 4px;
+  border: 1px solid var(--calendar-line);
+  border-radius: 4px;
+  background: var(--calendar-surface);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
 }
-.participant-results button { text-align: start; }
+.participant-results button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  text-align: start;
+}
+.participant-results button:not(:disabled):is(:hover, :focus-visible) { background: var(--calendar-soft-surface); }
+.participant-results button:focus-visible { outline-offset: -2px; }
+.participant-results button:disabled { color: var(--color-ink-3, #8a8a8a); }
+.participant-result-details { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.participant-result-details code, .participant-result-details small { font-size: 12px; }
+.participant-results button:not(:disabled) small { color: var(--color-ink-2); }
+.participant-result-status { flex: none; }
 .participant-results p { margin: 8px; }
 .participant-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 12px; }
 .participant-filters label { flex: 1 1 100px; }
@@ -622,8 +646,20 @@
 .participant-columns table { width: 100%; border: 1px solid var(--calendar-line); border-collapse: collapse; }
 .participant-columns :is(td, th) { padding: 6px; text-align: start; border-bottom: 1px solid var(--calendar-line); overflow-wrap: anywhere; font-size: 13px; }
 .participant-columns th { background: var(--calendar-soft-surface); }
-.participant-columns .participant-check { display: flex; align-items: center; }
-.participant-check input { width: 16px; height: 16px; min-height: 0; accent-color: var(--calendar-ink); }
+.participant-columns .participant-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.participant-checkbox { position: relative; display: grid; flex: 0 0 16px; color: var(--color-ink-2); }
+.participant-checkbox input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.participant-checkbox:has(input:checked) { color: var(--calendar-ink); }
+.participant-checkbox:has(input:focus-visible) { outline: 2px solid var(--calendar-ink); outline-offset: 2px; }
 .participants-picked h2 { margin: 0; padding-bottom: 8px; border-bottom: 2px solid var(--calendar-ink); font-size: 16px; }
 .participants-picked ul { margin: 4px 0; padding: 0; list-style: none; }
 .participants-picked li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; }

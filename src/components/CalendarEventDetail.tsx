@@ -1,6 +1,6 @@
 /** 依 Penpot 顯示行程詳情，並提供建立者操作與刪除確認。 */
 import { useEffect, useRef } from 'react'
-import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../data/mockEvents'
+import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calendar'
 
 // 顯示日期、範圍及這筆示範行程已有的詳情。
 export function CalendarEventDetail({ event, onBack, onEdit, onDelete }: {

@@ -1,5 +1,5 @@
 /** 展開目前檢視範圍內的示範行程，保留每次行程的完整起訖資料。 */
-import type { CalendarEvent } from '../data/mockEvents'
+import type { CalendarEvent } from '../calendar'
 import { addDays, getDateKey } from './calendarDates'
 
 // 用 UTC 日期序號計算日數，避免本地時鐘調整影響週期。

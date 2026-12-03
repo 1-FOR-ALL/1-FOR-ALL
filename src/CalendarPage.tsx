@@ -6,7 +6,8 @@ import { CalendarEventDetail } from './components/CalendarEventDetail'
 import { CalendarEventForm } from './components/CalendarEventForm'
 import { CalendarExport } from './components/CalendarExport'
 import { CalendarTimeline } from './components/CalendarTimeline'
-import { MOCK_CALENDAR_EVENTS, WORKDAY_LABEL, type CalendarEvent, type EventScope } from './data/mockEvents'
+import { WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventScope } from './calendar'
+import { MOCK_CALENDAR_EVENTS } from './data/mockEvents'
 import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes } from './utils/calendarOccurrences'
 import './CalendarPage.css'
@@ -32,10 +33,10 @@ export function CalendarPage() {
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
-  const canEditDraft = editingEvent?.creator === currentUser.name
+  const canEditDraft = editingEvent?.creatorId === currentUser.id
   const activeTab = selectedTab === 'edit' && !canEditDraft ? 'calendar' : selectedTab
   const [openedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
-  const ownedEvent = events.find((event) => event.id === openedEvent?.id && event.creator === currentUser.name)
+  const ownedEvent = events.find((event) => event.id === openedEvent?.id && event.creatorId === currentUser.id)
   const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [filter, setFilter] = useState<CalendarFilter>('all')
@@ -90,8 +91,8 @@ export function CalendarPage() {
   }
 
   // 建立本次頁面使用的示範行程，並回到可看到它的日檢視。
-  function createEvent(draft: Omit<CalendarEvent, 'id'>) {
-    const event = { ...draft, id: crypto.randomUUID(), creator: currentUser.name }
+  function createEvent(draft: CalendarEventDraft) {
+    const event = { ...draft, id: crypto.randomUUID(), creatorId: currentUser.id, creator: currentUser.name }
     setEvents((current) => [...current, event])
     setOpenedEvent(null)
     openDay(new Date(`${event.date}T00:00`))
@@ -135,9 +136,9 @@ export function CalendarPage() {
   }
 
   // 覆寫同一筆本機行程，並移到修改後的開始日期。
-  function updateEvent(draft: Omit<CalendarEvent, 'id'>) {
-    if (!editingEvent || editingEvent.creator !== currentUser.name) return
-    const updated = { ...editingEvent, ...draft, creator: editingEvent.creator }
+  function updateEvent(draft: CalendarEventDraft) {
+    if (!editingEvent || editingEvent.creatorId !== currentUser.id) return
+    const updated = { ...editingEvent, ...draft }
     setEvents((current) => current.map((event) => event.id === updated.id ? updated : event))
     setOpenedEvent(updated)
     openDay(new Date(`${updated.date}T00:00`))

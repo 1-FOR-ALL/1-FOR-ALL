@@ -1,6 +1,7 @@
 /** Penpot 新增行程表單，含日期、全天、重複及部門參與者設定。 */
 import { useId, useRef, useState, type FormEvent } from 'react'
-import { DEMO_CALENDAR_USER, DEMO_DEPARTMENTS, EVENT_SCOPE_LABELS, WORKDAY_HOURS, WORKDAY_LABEL, type CalendarEvent, type CalendarRepeat, type EventScope } from '../data/mockEvents'
+import { EVENT_SCOPE_LABELS, WORKDAY_HOURS, WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type CalendarRepeat, type EventScope } from '../calendar'
+import { DEMO_DEPARTMENTS } from '../data/mockEvents'
 import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { CalendarParticipantPicker } from './CalendarParticipantPicker'
 
@@ -23,7 +24,7 @@ function getInitialTimes(initialDate: string) {
 export function CalendarEventForm({ initialDate, editingEvent, onSave, onCancel }: {
   initialDate: string
   editingEvent?: CalendarEvent
-  onSave: (event: Omit<CalendarEvent, 'id'>) => void
+  onSave: (event: CalendarEventDraft) => void
   onCancel: () => void
 }) {
   const fieldId = useId()
@@ -35,7 +36,7 @@ export function CalendarEventForm({ initialDate, editingEvent, onSave, onCancel 
   const [endDate, setEndDate] = useState(initial.endDate)
   const [allDay, setAllDay] = useState(editingEvent?.allDay ?? false)
   const repeat = editingEvent?.repeat
-  const [frequency, setFrequency] = useState(repeat ? (repeat.interval > 1 ? 'custom' : repeat.frequency) : 'none')
+  const [frequency, setFrequency] = useState(repeat ? (repeat.custom || repeat.interval > 1 ? 'custom' : repeat.frequency) : 'none')
   const [department, setDepartment] = useState(editingEvent?.department ?? DEMO_DEPARTMENTS[0])
   const [participants, setParticipants] = useState(editingEvent?.participants ?? [])
   const [pickingParticipants, setPickingParticipants] = useState(false)
@@ -100,8 +101,8 @@ export function CalendarEventForm({ initialDate, editingEvent, onSave, onCancel 
       repeat: frequency === 'none' ? undefined : {
         frequency: (frequency === 'custom' ? data.get('customFrequency') : frequency) as CalendarRepeat['frequency'],
         interval,
+        custom: frequency === 'custom',
       },
-      creator: editingEvent?.creator ?? DEMO_CALENDAR_USER,
       description: String(data.get('description') ?? '').trim(),
       department: scope === 'department' ? department : undefined,
       participants: scope === 'department' ? participants : undefined,

@@ -1,6 +1,6 @@
 /** 匯出目前可見範圍的行程，提供 A4 預覽並使用瀏覽器列印。 */
 import { useRef, useState, type FormEvent } from 'react'
-import { EVENT_SCOPE_LABELS, type CalendarEvent } from '../data/mockEvents'
+import { EVENT_SCOPE_LABELS, type CalendarEvent } from '../calendar'
 import { getCalendarCells, getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes } from '../utils/calendarOccurrences'
 
