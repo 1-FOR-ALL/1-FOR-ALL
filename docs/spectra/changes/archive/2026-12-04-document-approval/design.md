@@ -41,7 +41,7 @@
 | 主要按鈕 | 背景 `ink` #111111、白字、圓角 `radius-sm` 4px、高度 `control-height-lg` 44px |
 | 次要按鈕 | 白底、1px `ink` 框 |
 | 危險按鈕（駁回、撤銷） | 背景 `warning` #C23A28、白字 |
-| 輸入框 | 1px `line` #E4E4E0 框、圓角 4px、高度 44px |
+| 輸入框 | 1px `line` #E4E4E0 框、圓角 4px、單行輸入框與下拉選單高度 `control-height` 36px（多行文字框不受限） |
 | 表頭列 | 背景 `paper-soft` #F6F6F4、文字 `ink-2` label 字級 |
 | 表格列分隔 | 1px `line` |
 | 狀態標籤 待簽核／草稿 | 背景 `yellow-200` #F3E3A3、文字 `yellow-800` #5A4813 |
@@ -96,11 +96,34 @@
 
 ### 路由在 router.tsx 對 /approvals 特別處理
 
-保留 `navItems` 產生路由的做法，在產生 `featureRoutes` 時，把 `/approvals` 換成一個包 `RequireRole` 的巢狀路由物件，children 為各子頁面。替代方案是在 `NavItem` 加 `children` 欄位，但會改動 sidebar 的型別契約，目前只有一個模組需要。
+保留 `navItems` 產生路由的做法，在產生 `featureRoutes` 時，把 `/approvals` 換成一個包 `RequireRole` 的巢狀路由物件，children 為各子頁面（定義在 `src/features/approvals/approvalRoutes.tsx`）。實作時把全站路由表移到 `src/appRoutes.tsx` 匯出 `appRoutes`，`src/router.tsx` 只負責 `createBrowserRouter(appRoutes)`；因為 `createBrowserRouter` 在載入時就需要 `document`，分開後測試可以用 memory router 掛載整個 App。替代方案是在 `NavItem` 加 `children` 欄位，但會改動 sidebar 的型別契約，目前只有一個模組需要。
 
 ### 頂部列子頁籤由路由宣告標題
 
 子頁面標題改由 `src/lib/pageTitle.ts` 新增的 `getTabs(pathname)` 回傳 `{ parent?: NavItem, title: string, accent: 'yellow' | 'teal' }`。子頁面標題對照放在 `src/features/approvals/routes.ts` 匯出的 `approvalSubpageTitles`，由 `pageTitle.ts` 以「最長前綴」比對。`getPageTitle` 保留原有行為，`TopBar` 改用 `getTabs`。替代方案是用 react-router `handle` 搭配 `useMatches`，但這需要改成 data router 的 handle 慣例，對 sidebar 現有程式改動較大。
+
+### 頂部列改為每個模組各自保留已開頁籤
+
+**Supersedes**：「頂部列子頁籤由路由宣告標題」中「子頁面只顯示母頁籤＋一個子頁籤、× 回到功能首頁」的行為，改由規格 Open sub-page tabs per module 與 Open tabs survive reload 取代。路徑對應標題（`approvalSubpageTitles`、最長前綴比對）與頁籤色條的做法保留。已完成的任務 4.1 實作的是舊行為，由任務 6.2 補做。
+
+- 頁籤狀態的規則寫成純函式，放在 `src/lib/openTabs.ts`：`tabKeyOf(path)`（`/approvals/requests/:id/edit` 與 `/approvals/requests/:id` 同一個 key）、`visitTab(state, modulePath, path, { replace })`、`closeTab(state, modulePath, key, activeKey)`（回傳新狀態與關閉目前頁籤時要前往的路徑）、`parseOpenTabs(raw)`。
+- `src/lib/useOpenTabs.ts` 以 `useSyncExternalStore` 包一個 sessionStorage（key `eip.openTabs.v1`）支撐的 store；`TopBar` 在路徑改變時呼叫 `visitTab`，`useNavigationType() === 'REPLACE'` 時以 replace 方式取代目前頁籤。
+- 頁籤標題由 `getTabs` 的子頁面標題決定；申請詳情與簽核詳情的頁籤以 `useApprovals()` 查申請編號，查不到時顯示「找不到此申請」，草稿顯示「草稿」。
+- 替代方案是把頁籤存在 React state（重新整理就消失）或 localStorage（跨瀏覽器分頁共用，彼此干擾）；依使用者選擇用 sessionStorage。
+
+### 已開頁籤的頁面留在背景不卸載
+
+使用者要求切回頁籤時內容原樣保留（搜尋文字、篩選、頁碼、未存的表單輸入）。做法是「保持掛載」：`/approvals` 路由改為 `approvals/*`，元素為 `ApprovalTabsOutlet`，它對文件簽核模組的每個已開頁籤（含模組首頁）各渲染一份 `<Routes location={tab.path}>`（子路由沿用 `approvalChildRoutes`），非目前頁籤以 `hidden` 隱藏。頁面內的 `useParams`、`useLocation` 讀到的是該頁籤自己的路徑，`useNavigate` 仍作用在全站路由。
+
+- **Supersedes**：「路由在 router.tsx 對 /approvals 特別處理」中「children 為各子頁面」的巢狀路由寫法改為上述 splat 路由加子層 `Routes`；`RequireRole` 包裝與 `navItems` 產生路由的做法不變。
+- 列表一律用換頁鍵分頁、不靠捲動瀏覽，因此不記錄或還原捲動位置；頁碼是頁面狀態的一部分，隨頁面保留。
+- 背景頁籤不得自行導向：提供 `useIsActiveTab()`（context），`RequestFormPage` 的「不可編輯時導向申請詳情」只在目前頁籤才執行；背景頁籤的對話框 Esc 監聽只在目前頁籤啟用。
+- 關閉頁籤即卸載該頁面；重新整理只還原頁籤清單（sessionStorage），頁面內容從頭開始，不把未存的表單內容寫進儲存空間。
+- 替代方案是把篩選條件放進網址查詢參數：做得到搜尋、篩選、頁碼，但保留不了未存的表單輸入，因此不採用。
+
+**範圍內**：文件簽核模組的多頁籤、頁籤關閉與取代、依模組分開顯示、重新整理保留頁籤清單、切換頁籤時保留頁面內容。
+
+**範圍外**：重新整理後保留頁面內容（未存的表單、搜尋文字）、拖曳排序頁籤、頁籤數量上限、其他模組新增子頁面。
 
 ### 頁籤色條依 NavItem.group 決定
 
@@ -167,11 +190,34 @@ type WorkflowAction =
 
 **範圍外**：見 Non-Goals。
 
+**已開頁籤**（`src/lib/openTabs.ts`）：
+
+```ts
+interface OpenTab { key: string; path: string } // key 由 tabKeyOf(path) 產生，path 為該頁籤最後造訪的路徑
+type OpenTabsState = Record<string, OpenTab[]> // 以 NavItem.path 分模組；模組本身的頁籤不存入
+// sessionStorage key: 'eip.openTabs.v1'
+```
+
 ## Risks / Trade-offs
+
+- [背景頁籤仍保持掛載，開很多頁籤時記憶體與重新渲染成本增加] → 每個頁籤只是一般頁面，文件簽核頁籤數量由使用者手動開啟；若之後出現效能問題再加頁籤數量上限。
+- [背景頁籤看到的資料會隨其他頁籤的操作更新（例如在另一頁籤核准後，背景的簽核詳情變成已核准）] → 這是預期行為：所有頁籤讀同一份 store，切回時顯示最新狀態，但輸入中的文字保留。
 
 - [sidebar 分支仍在變動，共用檔案（TopBar、SidebarNav、dotClasses、router、index.css）可能衝突] → 共用檔案的修改集中在少數任務並保持小幅；開工前與每次合併 PR 前先 `git merge origin/feature/sidebar`。
 - [側欄選中底色改動會影響所有模組的外觀] → 規則直接取自設計系統元件庫，並在 4.2 手動檢查各分組項目。
-- [`useSyncExternalStore` 外部 store 為模組層級單例，測試間會互相影響] → store 提供 `resetForTests()`，規則測試只測純函式。
+- [`useSyncExternalStore` 外部 store 為模組層級單例，測試間會互相影響] → store 以 `createApprovalStore(storage, seed)` 工廠函式建立，測試各自建立獨立 store；頁面渲染測試用到全站單例時，於每個測試後刪除儲存鍵並呼叫 `reload()` 回到示範資料。規則測試只測純函式。
 - [示範資料的日期是固定的 2026/10～11，與實際日期無關] → 編號只依送出當天產生，不受示範資料日期影響。
 - [只存附件中繼資料，重新整理後無法下載] → 下載按鈕停用並顯示提示，避免誤以為檔案遺失。
 - [多個分頁同時開啟時 localStorage 不會即時同步] → 監聽 `storage` 事件重新載入；不處理同時編輯的衝突。
+
+## 實作補充
+
+- 開發模式的「開發用角色切換」固定在右下角，會蓋住頁面最下方的按鈕（例如「存草稿」「送出申請」）。`src/layouts/AppLayout.tsx` 在開發模式下讓 `main` 底部留白 `pb-20`，正式版不受影響。
+- 對話框文字與關卡插入邏輯抽成純函式以便測試：`domain/outcomes.ts`（核准、退回、駁回、送出後的對話框內容）、`domain/stageEditing.ts`（順延提示與插入）、`domain/selectors.ts` 的 `isEditableBy`。
+- 單行輸入框與下拉選單一律 36px（`h-9`，設計 token `control-height`，對照設計稿量測），按鈕維持 `control-height-lg` 44px。
+- 專案沒有 DOM 測試環境，頁面測試用 `renderToString` 渲染整個 App 檢查畫面狀態。以下只發生在點擊或輸入後的畫面狀態，由手動驗收確認：
+  - 搜尋或篩選後分頁回到第 1 頁、「已儲存草稿」提示訊息、切換身分後卡片數字不重新整理即更新（不同身分的數字由渲染測試確認）。
+  - 任務 6.2：新申請存草稿時「建立申請」頁籤原位換成「草稿」頁籤（`useOpenTabs` 把 REPLACE 導向接到上一個頁籤 `lastKey`；取代規則本身由 `openTabs.test.ts` 測試）；按 × 關閉目前頁籤後不會再出現。
+  - 任務 6.3：切換頁籤後「待簽核」搜尋文字（例如「筆記型電腦」）、未存的「建立申請」輸入、「我的申請」第 2 頁原樣保留；背景頁籤的對話框不回應 Esc（頁面仍掛載與只顯示目前頁籤由渲染測試確認）。
+  - 日後加入 jsdom 與 Testing Library 後，可把以上項目改為自動測試。
+

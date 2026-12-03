@@ -26,7 +26,8 @@ export function AppLayout() {
             <TopBar />
           </div>
         </div>
-        <main className="min-w-0 flex-1">
+        {/* 開發模式下右下角有角色切換器：底部留白，讓頁面最下方的按鈕能捲到它上方 */}
+        <main className={`min-w-0 flex-1 ${import.meta.env.DEV ? 'pb-20' : ''}`}>
           <Outlet />
         </main>
       </div>

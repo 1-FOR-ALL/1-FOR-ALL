@@ -6,7 +6,7 @@ Defines the data model and rules of the document approval workflow: request stat
 
 ### Requirement: Request status model
 
-Every approval request SHALL have exactly one status from: `draft`, `in_review`, `returned`, `approved`, `rejected`, `withdrawn`. A request in `in_review` SHALL also carry the index of its current stage. The UI labels SHALL be: draft 草稿, in_review 簽核中・第 N 關 (or 待簽核 when shown to the current stage's approver), returned 已退回, approved 已核准, rejected 已駁回, withdrawn 已撤銷.
+Every approval request SHALL have exactly one status from: `draft`, `in_review`, `returned`, `approved`, `rejected`, `withdrawn`. A request in `in_review` SHALL also carry the index of its current stage. The UI labels SHALL be: draft 草稿, in_review 簽核中 (lists that show progress — 我的申請 and the 已簽核 tab — append ・第 N 關, giving 簽核中・第 N 關; 待簽核 when shown to the current stage's approver), returned 已退回, approved 已核准, rejected 已駁回, withdrawn 已撤銷.
 
 #### Scenario: Status transitions are limited to the allowed table
 

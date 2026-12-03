@@ -32,7 +32,7 @@ An unknown request id SHALL show the message 找不到此申請 with a link back
 
 ### Requirement: Approval home page
 
-The home page SHALL show a 待簽核 card with the number of requests whose current stage approver is the current user, a 我的申請 card with the number of the current user's requests in in_review, a 建立申請 button, and a 最近動態 table. The 最近動態 table SHALL list, newest first by last activity, up to 10 requests that are either awaiting the current user or owned by the current user, with columns 狀態, 主旨, 申請人／進度, 申請編號, 送出日期. Clicking a card SHALL open the matching list; clicking a row SHALL open 簽核詳情 for rows awaiting the user and 申請詳情 otherwise.
+The home page SHALL show a 待簽核 card with the number of requests whose current stage approver is the current user, a 我的申請 card with the number of the current user's requests in in_review, a 建立申請 button, and a 最近動態 table. The 最近動態 table SHALL list, newest first by last activity, up to 10 requests that are either awaiting the current user or owned by the current user, with columns 狀態, 主旨, 申請人／進度, 申請編號, 送出日期. Clicking a card SHALL open the matching list; clicking a row SHALL open 簽核詳情 for rows awaiting the user, the edit page for the user's own drafts, and 申請詳情 otherwise.
 
 #### Scenario: Counts follow the current user
 
@@ -65,7 +65,7 @@ The form SHALL contain 表單類型 (dropdown), 主旨, 內容說明, 附件上�
 
 ### Requirement: Add stage dialog
 
-新增關卡 SHALL open a dialog with 關卡名稱 (required), 簽核人 (required, dropdown of all mock users except the applicant, shown as 姓名（部門）), and 加入位置 radio options: 第 1 關之前（最先簽核） and one 第 N 關「名稱」之後 option per existing stage, the last marked （最後一關）. The default position SHALL be after the last stage. Below the selected option the dialog SHALL describe the renumbering, and it SHALL show the note 依序通知：前一關核准後，此關簽核人才會收到通知。 Each stage in the list SHALL also offer a remove control.
+新增關卡 SHALL open a dialog with 關卡名稱 (required), 簽核人帳號 (required, dropdown of all mock users except the applicant, shown as 姓名（部門）), and 加入位置 radio options: 第 1 關之前（最先簽核） and one 第 N 關「名稱」之後 option per existing stage, the last marked （最後一關）. The default position SHALL be after the last stage. Below the selected option the dialog SHALL describe the renumbering, and it SHALL show the note 依序通知：前一關核准後，此關簽核人才會收到通知。 Each stage in the list SHALL also offer a remove control.
 
 #### Scenario: Insert in the middle
 
@@ -74,12 +74,12 @@ The form SHALL contain 表單類型 (dropdown), 主旨, 內容說明, 附件上�
 
 ### Requirement: Pending list page
 
-The pending list SHALL have tabs 待簽核 <count> and 已簽核. 待簽核 SHALL list requests whose current stage approver is the current user; 已簽核 SHALL list requests in which the current user has an approve, return or reject history entry. Both tabs SHALL support a text search over request number, subject and applicant name, a form type dropdown (全部表單類型 plus the five types), and pagination of 10 rows per page with a 共 N 筆 total. Columns SHALL be 目前關卡 (第 N 關), 主旨 (表單類型｜主旨), 申請人, 申請編號, 送出日期.
+The pending list SHALL have tabs 待簽核 <count> and 已簽核. 待簽核 SHALL list requests whose current stage approver is the current user; 已簽核 SHALL list requests in which the current user has an approve, return or reject history entry. Both tabs SHALL support a text search over request number, subject and applicant name, a form type dropdown (全部表單類型 plus the five types), and pagination of 10 rows per page with a 共 N 筆 total. Columns SHALL be a first column, 主旨 (表單類型｜主旨), 申請人, 申請編號, 送出日期. The first column SHALL be 目前關卡 (第 N 關) on the 待簽核 tab and 狀態 (the shared status tag with 第 N 關 while in review) on the 已簽核 tab, because reviewed requests may already be closed and have no current stage.
 
 #### Scenario: Search and type filter combine
 
-- **WHEN** the user types 筆電 and selects 採購申請
-- **THEN** only rows whose number, subject or applicant contains 筆電 and whose type is 採購申請 are listed, and pagination resets to page 1
+- **WHEN** the user types 筆記型電腦 and selects 採購申請
+- **THEN** only rows whose number, subject or applicant contains 筆記型電腦 and whose type is 採購申請 are listed, and pagination resets to page 1
 
 ### Requirement: My requests page
 
