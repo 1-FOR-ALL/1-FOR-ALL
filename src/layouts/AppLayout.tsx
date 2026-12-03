@@ -1,15 +1,19 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Outlet } from 'react-router'
 import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
 import { TopBar } from '../components/TopBar'
+import { TopBarTabsContext, type TopBarTab } from '../components/topBar/topBarTabsContext'
 import { ExpandSidebarButton } from '../components/sidebar/ExpandSidebarButton'
 import { Sidebar } from '../components/sidebar/Sidebar'
+import { BroadcastBar } from '../features/broadcasts/BroadcastBar'
 
 const STORAGE_KEY = 'eip.sidebarCollapsed'
 
 /** 全站共用版面：左側導覽列（可收合），右側為頂部列與目前路由的頁面 */
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(STORAGE_KEY) === 'true')
+  const [tabs, setTabs] = useState<TopBarTab[] | null>(null)
+  const topBarTabs = useMemo(() => ({ tabs, setTabs }), [tabs])
 
   const setAndStore = (next: boolean) => {
     localStorage.setItem(STORAGE_KEY, String(next))
@@ -17,20 +21,27 @@ export function AppLayout() {
   }
 
   return (
-    <div className="flex min-h-screen bg-white">
-      {!collapsed && <Sidebar onCollapse={() => setAndStore(true)} />}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex">
-          {collapsed && <ExpandSidebarButton onExpand={() => setAndStore(false)} />}
-          <div className="min-w-0 flex-1">
-            <TopBar />
+    <TopBarTabsContext.Provider value={topBarTabs}>
+      {/* --bar-h：有廣播列時為 36px，側欄的黏貼位置與高度依此調整 */}
+      <div className="[--bar-h:0px] has-[[data-broadcast-bar]]:[--bar-h:36px]">
+        <BroadcastBar />
+        <div className="flex min-h-[calc(100vh-var(--bar-h))] bg-white">
+          {!collapsed && <Sidebar onCollapse={() => setAndStore(true)} />}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex">
+              {collapsed && <ExpandSidebarButton onExpand={() => setAndStore(false)} />}
+              <div className="min-w-0 flex-1">
+                <TopBar />
+              </div>
+            </div>
+            {/* 開發環境右下角有角色切換器，底部多留空間避免擋住頁面最下方的內容 */}
+            <main className={`min-w-0 flex-1 ${import.meta.env.DEV ? 'pb-16' : ''}`}>
+              <Outlet />
+            </main>
           </div>
+          {import.meta.env.DEV && <DevRoleSwitcher />}
         </div>
-        <main className="min-w-0 flex-1">
-          <Outlet />
-        </main>
       </div>
-      {import.meta.env.DEV && <DevRoleSwitcher />}
-    </div>
+    </TopBarTabsContext.Provider>
   )
 }

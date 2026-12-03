@@ -1,6 +1,11 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
 import { RequireRole } from './auth/RequireRole'
 import { navItems } from './config/navItems'
+import { BroadcastHistoryPage } from './features/broadcasts/BroadcastHistoryPage'
+import { BroadcastsLayout } from './features/broadcasts/BroadcastsLayout'
+import { BroadcastsManagePage } from './features/broadcasts/BroadcastsManagePage'
+import { CreateBroadcastPage } from './features/broadcasts/CreateBroadcastPage'
+import { EditBroadcastPage } from './features/broadcasts/EditBroadcastPage'
 import { AppLayout } from './layouts/AppLayout'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
@@ -9,7 +14,28 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
  * 路由由 navItems 產生，每個功能路由都包上 RequireRole。
  * 各功能完成後，把對應的 PlaceholderPage 換成自己的頁面元件。
  */
+/** 已完成的功能：路徑 → 子路由（父路由由 RequireRole 保護，子路由沿用同一組角色） */
+const builtFeatures: Record<string, Omit<RouteObject, 'path' | 'index'>> = {
+  '/broadcasts': {
+    element: <BroadcastsLayout />,
+    children: [
+      { index: true, element: <BroadcastsManagePage /> },
+      { path: 'new', element: <CreateBroadcastPage /> },
+      { path: ':id/edit', element: <EditBroadcastPage /> },
+      { path: 'history', element: <BroadcastHistoryPage /> },
+    ],
+  },
+}
+
 const featureRoutes: RouteObject[] = navItems.map((item) => {
+  const built = builtFeatures[item.path]
+  if (built) {
+    return {
+      path: item.path.slice(1),
+      element: <RequireRole roles={item.roles}>{built.element}</RequireRole>,
+      children: built.children,
+    } as RouteObject
+  }
   const element = (
     <RequireRole roles={item.roles}>
       <PlaceholderPage title={item.label} />

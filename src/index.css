@@ -21,4 +21,19 @@
   --color-yellow-300: #EBD27A; /* EIP/core yellow-300：個人作業圓點（深） */
 
   --spacing-sidebar: 232px;    /* sidebar-width */
+
+  /* 以下為廣播管理新增（2026-12-03 讀取 Penpot Design System 庫與「廣播管理wireframe」元件實例） */
+  --font-mono: "JetBrains Mono", ui-monospace, monospace; /* font-mono：日期、計數、分頁數字 */
+
+  --color-paper: #FFFFFF;          /* EIP/core paper：卡片、輸入框、對話框底 */
+  --color-ink-3: #8A8A8A;          /* EIP/core ink-3：placeholder、停用文字、已填寫輸入框框線 */
+  --color-warning-soft: #F8E1DD;   /* EIP/core warning-soft */
+  --color-warning-strong: #9A2C1E; /* EIP/core warning-strong：danger 按鈕 hover */
+  --color-yellow-100: #FAF2D3;     /* EIP/core yellow-100：廣播列漸層起點 */
+  --color-teal-50: #EFF6F6;        /* EIP/palette 海鹽 teal-50：text 按鈕 hover */
+  --color-teal-100: #E2EEEF;       /* EIP/palette 海鹽 teal-100：廣播列漸層終點 */
+  --color-teal-600: #397F83;       /* EIP/palette 海鹽 teal-600：區塊標題連結 */
+
+  --spacing-broadcast: 36px;       /* broadcast-height：廣播列每列高度 */
+  --spacing-topbar: 64px;          /* topbar-height */
 }

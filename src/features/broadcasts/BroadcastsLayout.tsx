@@ -1,0 +1,117 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
+import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
+import { Button } from '../../components/ui/Button'
+import { Dialog } from '../../components/ui/Dialog'
+import { BroadcastTabsContext, type BroadcastTabsContextValue } from './broadcastTabsContext'
+import { useBroadcasts } from './broadcastsContext'
+import * as tabsLib from './tabs'
+
+const STORAGE_KEY = 'eip.broadcastTabs'
+
+const fixedLabels = { main: '廣播管理', new: '建立廣播', history: '歷史廣播' } as const
+
+/**
+ * 廣播模組版面：管理模組頁籤（存在 sessionStorage，離開模組或重新整理都保留），
+ * 並把頁籤提供給頂部列顯示。
+ */
+export function BroadcastsLayout() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const { getBroadcast, now } = useBroadcasts()
+  const [state, setState] = useState(() => tabsLib.parseTabsState(sessionStorage.getItem(STORAGE_KEY)))
+  const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
+  const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
+
+  // 網址改變時（含直接開啟網址）補上對應頁籤；只在網址改變時做，避免關閉目前頁籤後、
+  // 網址切回 /broadcasts 之前又被加回來
+  const [seenPath, setSeenPath] = useState<string | null>(null)
+  if (pathname !== seenPath) {
+    setSeenPath(pathname)
+    if (current !== 'main') setState(tabsLib.ensureTab(state, current))
+  }
+
+  useEffect(() => {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+  }, [state])
+
+  const closeTab = useCallback(
+    (id: tabsLib.TabId) => {
+      setState((prev) => tabsLib.closeTab(prev, id))
+      setConfirmClose(null)
+      navigate('/broadcasts')
+    },
+    [navigate],
+  )
+
+  const requestClose = useCallback(
+    (id: tabsLib.TabId) => {
+      const tab = state.tabs.find((entry) => entry.id === id)
+      if (tab?.dirty) setConfirmClose(id)
+      else closeTab(id)
+    },
+    [state.tabs, closeTab],
+  )
+
+  const value = useMemo<BroadcastTabsContextValue>(
+    () => ({
+      getDraft: (id) => state.tabs.find((tab) => tab.id === id)?.draft,
+      saveDraft: (id, draft, dirty) => setState((prev) => tabsLib.setTabDraft(prev, id, draft, dirty)),
+      openTab: (id) => {
+        setState((prev) => tabsLib.ensureTab(prev, id))
+        navigate(tabsLib.tabPath(id))
+      },
+      requestClose,
+      closeTab,
+    }),
+    [state.tabs, navigate, requestClose, closeTab],
+  )
+
+  const topBarTabs = useMemo<TopBarTab[]>(() => {
+    const labelOf = (id: tabsLib.TabId) => {
+      if (id === 'main' || id === 'new' || id === 'history') return fixedLabels[id]
+      const broadcast = getBroadcast(id.slice('edit:'.length))
+      return broadcast ? tabsLib.editTabLabel(broadcast.message) : '編輯廣播'
+    }
+    // 已下線或不存在的廣播不再顯示編輯頁籤（例如在管理頁結束了正在編輯的廣播）
+    const stillEditable = (id: tabsLib.TabId) => {
+      if (!id.startsWith('edit:') || id === current) return true
+      const broadcast = getBroadcast(id.slice('edit:'.length))
+      return !!broadcast && !broadcast.ended_at && Date.parse(broadcast.end_at) > now.getTime()
+    }
+    const ids: tabsLib.TabId[] = ['main', ...state.tabs.map((tab) => tab.id).filter(stillEditable)]
+    return ids.map((id) => ({
+      id,
+      label: labelOf(id),
+      selected: id === current,
+      onSelect: () => navigate(tabsLib.tabPath(id)),
+      onClose: id === 'main' ? undefined : () => requestClose(id),
+    }))
+  }, [state.tabs, current, getBroadcast, now, navigate, requestClose])
+
+  useTopBarTabs(topBarTabs)
+
+  return (
+    <BroadcastTabsContext.Provider value={value}>
+      <Outlet />
+      {confirmClose && (
+        <Dialog
+          title="放棄變更？"
+          onClose={() => setConfirmClose(null)}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setConfirmClose(null)}>
+                繼續編輯
+              </Button>
+              <Button variant="danger" onClick={() => closeTab(confirmClose)}>
+                放棄變更
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[15px] leading-6">你修改的內容尚未儲存，離開後將不會保留。</p>
+        </Dialog>
+      )}
+    </BroadcastTabsContext.Provider>
+  )
+}
