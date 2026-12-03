@@ -10,9 +10,17 @@ import { WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventS
 import { MOCK_CALENDAR_EVENTS } from './data/mockEvents'
 import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes } from './utils/calendarOccurrences'
+import type { User } from './types'
 import './CalendarPage.css'
 
 type CalendarFilter = 'all' | EventScope
+
+// 全公司行程公開；個人行程限建立者，部門行程另開放給受邀者及管理員。
+function canViewEvent(event: CalendarEvent, user: User) {
+  if (event.scope === 'company' || event.creatorId === user.id) return true
+  if (event.scope !== 'department') return false
+  return user.role === 'admin' || (event.participants?.includes(user.name) ?? false)
+}
 const VIEW_LABELS = { month: '月', week: '週', day: '日' } as const
 type CalendarView = keyof typeof VIEW_LABELS
 
@@ -35,8 +43,10 @@ export function CalendarPage() {
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
   const canEditDraft = Boolean(editingEvent && (currentUser.role === 'admin' || editingEvent.creatorId === currentUser.id))
   const activeTab = selectedTab === 'edit' && !canEditDraft ? 'calendar' : selectedTab
-  const [openedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
-  const originalEvent = events.find((event) => event.id === openedEvent?.id)
+  const [selectedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
+  const visibleEvents = events.filter((event) => canViewEvent(event, currentUser))
+  const originalEvent = visibleEvents.find((event) => event.id === selectedEvent?.id)
+  const openedEvent = originalEvent ? selectedEvent : null
   const ownedEvent = originalEvent?.creatorId === currentUser.id ? originalEvent : undefined
   const editableEvent = currentUser.role === 'admin' ? originalEvent : ownedEvent
   const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
@@ -56,7 +66,7 @@ export function CalendarPage() {
   const to = getDateKey(shownDates[shownDates.length - 1])
 
   // 月／週套用範圍篩選，日檢視顯示當天各範圍的行程。
-  const eventsByDate = getCalendarOccurrences(events.filter(
+  const eventsByDate = getCalendarOccurrences(visibleEvents.filter(
     (event) => view === 'day' || filter === 'all' || event.scope === filter,
   ), from, to)
 
@@ -149,9 +159,9 @@ export function CalendarPage() {
 
   // 移除原始行程後，從同一天的時間軸繼續瀏覽。
   function deleteEvent() {
-    if (!ownedEvent) return
-    setEvents((current) => current.filter((event) => event.id !== ownedEvent.id))
-    if (editingEvent?.id === ownedEvent.id) setEditingEvent(null)
+    if (!editableEvent) return
+    setEvents((current) => current.filter((event) => event.id !== editableEvent.id))
+    if (editingEvent?.id === editableEvent.id) setEditingEvent(null)
     setOpenedEvent(null)
     setReturnFocusId(null)
   }
@@ -190,13 +200,13 @@ export function CalendarPage() {
             onSave={updateEvent} onCancel={closeEditTab} />
         </div>}
         {exportRange && <div className="calendar-export-panel" hidden={activeTab !== 'export'}>
-          <CalendarExport initialStart={exportRange.start} initialEnd={exportRange.end}
-            events={events.filter(({ scope }) => exportRange.scope === 'all' || scope === exportRange.scope)}
+          <CalendarExport key={currentUser.id} initialStart={exportRange.start} initialEnd={exportRange.end}
+            events={visibleEvents.filter(({ scope }) => exportRange.scope === 'all' || scope === exportRange.scope)}
             scopeLabel={FILTERS.find(({ id }) => id === exportRange.scope)?.label ?? '全部'} onCancel={closeExportTab} />
         </div>}
         <div hidden={activeTab !== 'calendar'}>
         {openedEvent ? <CalendarEventDetail event={openedEvent} onBack={returnToDay}
-          onEdit={editableEvent ? openEditTab : undefined} onDelete={ownedEvent ? deleteEvent : undefined} /> : <>
+          onEdit={editableEvent ? openEditTab : undefined} onDelete={editableEvent ? deleteEvent : undefined} /> : <>
         <section className="month-toolbar" aria-label="日期導覽">
           <button className="icon-button month-arrow" type="button" onClick={() => movePeriod(-1)} aria-label={`上一個${label}`}>‹</button>
           <CalendarDatePicker value={visibleDate} label={dateLabel} onSelect={selectDate} />

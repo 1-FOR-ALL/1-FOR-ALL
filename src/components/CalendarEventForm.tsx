@@ -2,6 +2,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { EVENT_SCOPE_LABELS, WORKDAY_HOURS, WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type CalendarRepeat, type EventScope } from '../calendar'
 import { DEMO_DEPARTMENTS } from '../data/mockEvents'
+import { getCalendarDepartments } from '../utils/calendarDepartments'
 import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { CalendarParticipantPicker } from './CalendarParticipantPicker'
 
@@ -39,6 +40,7 @@ export function CalendarEventForm({ initialDate, editingEvent, onSave, onCancel 
   const [frequency, setFrequency] = useState(repeat ? (repeat.custom || repeat.interval > 1 ? 'custom' : repeat.frequency) : 'none')
   const [department, setDepartment] = useState(editingEvent?.department ?? DEMO_DEPARTMENTS[0])
   const [participants, setParticipants] = useState(editingEvent?.participants ?? [])
+  const selectedDepartments = getCalendarDepartments(participants)
   const [pickingParticipants, setPickingParticipants] = useState(false)
   const participantButton = useRef<HTMLButtonElement>(null)
   const [scope, setScope] = useState<EventScope>(editingEvent?.scope ?? 'personal')
@@ -104,7 +106,7 @@ export function CalendarEventForm({ initialDate, editingEvent, onSave, onCancel 
         custom: frequency === 'custom',
       },
       description: String(data.get('description') ?? '').trim(),
-      department: scope === 'department' ? department : undefined,
+      department: scope === 'department' ? selectedDepartments[0] ?? department : undefined,
       participants: scope === 'department' ? participants : undefined,
     })
   }
@@ -182,6 +184,9 @@ export function CalendarEventForm({ initialDate, editingEvent, onSave, onCancel 
             ) : (
               <>
                 <p>參與者</p>
+                {selectedDepartments.length > 0 && <p className="demo-note">
+                  {selectedDepartments.length > 1 ? '跨部門' : '部門'}｜{selectedDepartments.join('、')}
+                </p>}
                 <p className="demo-note">{participants.join('、') || '尚未選擇參與者'}</p>
                 <button ref={participantButton} type="button" aria-expanded={false}
                   onClick={() => setPickingParticipants(true)}>選擇參與者</button>

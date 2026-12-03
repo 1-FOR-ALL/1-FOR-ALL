@@ -1,6 +1,7 @@
 /** 依 Penpot 顯示行程詳情，並提供建立者操作與刪除確認。 */
 import { useEffect, useRef } from 'react'
 import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calendar'
+import { getCalendarDepartments } from '../utils/calendarDepartments'
 
 // 顯示日期、範圍及這筆示範行程已有的詳情。
 export function CalendarEventDetail({ event, onBack, onEdit, onDelete }: {
@@ -12,6 +13,10 @@ export function CalendarEventDetail({ event, onBack, onEdit, onDelete }: {
   const heading = useRef<HTMLHeadingElement>(null)
   const deleteDialog = useRef<HTMLDialogElement>(null)
   const scope = EVENT_SCOPE_LABELS[event.scope]
+  const departments = event.scope === 'department'
+    ? getCalendarDepartments(event.participants, event.department)
+    : []
+  const scopeLabel = departments.length > 1 ? '跨部門' : scope
   const endDate = event.endDate ?? event.date
   const startLabel = event.date.replaceAll('-', '/')
   const endLabel = endDate === event.date ? '' : `${endDate.replaceAll('-', '/')} `
@@ -28,7 +33,7 @@ export function CalendarEventDetail({ event, onBack, onEdit, onDelete }: {
           ? `${startLabel}${endLabel ? `–${endLabel.trim()}` : ''} ${WORKDAY_LABEL}（每日 ${event.time}–${event.endTime}）`
           : `${startLabel} ${event.time}–${endLabel}${event.endTime}`}</p>
         <dl>
-          <dt>範圍</dt><dd>{event.department ? `${scope}｜${event.department}` : scope}</dd>
+          <dt>範圍</dt><dd>{departments.length ? `${scopeLabel}｜${departments.join('、')}` : scopeLabel}</dd>
           <dt>建立者</dt><dd>{event.creator ?? '未提供'}</dd>
           <dt>參與者</dt><dd>{event.participants?.join('、') || '未提供'}</dd>
           <dt>行程說明</dt><dd>{event.description || '無行程說明'}</dd>
