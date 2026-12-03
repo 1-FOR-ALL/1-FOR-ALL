@@ -33,10 +33,12 @@ export function CalendarPage() {
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
-  const canEditDraft = editingEvent?.creatorId === currentUser.id
+  const canEditDraft = Boolean(editingEvent && (currentUser.role === 'admin' || editingEvent.creatorId === currentUser.id))
   const activeTab = selectedTab === 'edit' && !canEditDraft ? 'calendar' : selectedTab
   const [openedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
-  const ownedEvent = events.find((event) => event.id === openedEvent?.id && event.creatorId === currentUser.id)
+  const originalEvent = events.find((event) => event.id === openedEvent?.id)
+  const ownedEvent = originalEvent?.creatorId === currentUser.id ? originalEvent : undefined
+  const editableEvent = currentUser.role === 'admin' ? originalEvent : ownedEvent
   const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [filter, setFilter] = useState<CalendarFilter>('all')
@@ -108,8 +110,8 @@ export function CalendarPage() {
 
   // 從原始行程編輯，讓重複或跨日的小卡共用同一筆資料。
   function openEditTab() {
-    if (!ownedEvent) return
-    if (editingEvent?.id !== ownedEvent.id) setEditingEvent(ownedEvent)
+    if (!editableEvent) return
+    if (editingEvent?.id !== editableEvent.id) setEditingEvent(editableEvent)
     setActiveTab('edit')
   }
 
@@ -137,7 +139,7 @@ export function CalendarPage() {
 
   // 覆寫同一筆本機行程，並移到修改後的開始日期。
   function updateEvent(draft: CalendarEventDraft) {
-    if (!editingEvent || editingEvent.creatorId !== currentUser.id) return
+    if (!editingEvent || !canEditDraft) return
     const updated = { ...editingEvent, ...draft }
     setEvents((current) => current.map((event) => event.id === updated.id ? updated : event))
     setOpenedEvent(updated)
@@ -194,7 +196,7 @@ export function CalendarPage() {
         </div>}
         <div hidden={activeTab !== 'calendar'}>
         {openedEvent ? <CalendarEventDetail event={openedEvent} onBack={returnToDay}
-          onEdit={ownedEvent ? openEditTab : undefined} onDelete={ownedEvent ? deleteEvent : undefined} /> : <>
+          onEdit={editableEvent ? openEditTab : undefined} onDelete={ownedEvent ? deleteEvent : undefined} /> : <>
         <section className="month-toolbar" aria-label="日期導覽">
           <button className="icon-button month-arrow" type="button" onClick={() => movePeriod(-1)} aria-label={`上一個${label}`}>‹</button>
           <CalendarDatePicker value={visibleDate} label={dateLabel} onSelect={selectDate} />
