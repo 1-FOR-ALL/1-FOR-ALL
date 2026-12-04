@@ -2,7 +2,7 @@
 
 ## 共用版面
 
-- 側邊欄、收合狀態、角色切換與路由守衛由團隊的 `AppLayout`、`Sidebar`、`navItems` 和 `RequireRole` 管理。行事曆由 `/calendar` 開啟，自己的工作分頁由 `CalendarPage` 管理。
+- 側邊欄、收合狀態、角色切換與路由守衛由團隊的 `AppLayout`、`Sidebar`、`navItems` 和 `RequireRole` 管理。行事曆模組位於 `src/features/calendar/`，透過 `module.tsx` 註冊 `/calendar`，並以 `useTopBarTabs()` 提供工作分頁。
 - 行事曆以 Penpot「03 | 出現畫面整理」的畫板為依據。共用色票從 `src/index.css` 的 Tailwind tokens 取用。例：側邊欄寬 232 px、頂部列高 64 px、作用中頁籤高 42 px 並使用 `teal-400` 上緣色線。
 - 角色與使用者取自團隊的前端假資料。測試既有「需求討論」的編輯和刪除時，在開發模式切換為王小明。其他使用者可查看，但只能管理自己建立的行程。
 

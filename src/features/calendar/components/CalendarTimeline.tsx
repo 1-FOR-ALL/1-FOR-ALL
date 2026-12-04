@@ -4,7 +4,6 @@ import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calend
 import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { getEventDayTimes } from '../utils/calendarOccurrences'
 
-
 // 將本機示範資料的 HH:mm 轉為分鐘，供時間軸定位。
 function toMinutes(time: string) {
   const [hour, minute] = time.split(':').map(Number)
@@ -13,16 +12,17 @@ function toMinutes(time: string) {
 
 // 依畫面上的區間分欄，讓需要最小高度的短行程也不遮住下一筆。
 function layoutDay(events: CalendarEvent[], date: string, minimumMinutes: number) {
-  const sorted = events.map((event) => {
-    const times = getEventDayTimes(event, date)
-    const start = toMinutes(times.start)
-    const end = toMinutes(times.end)
-    const displayStart = Math.min(start, 1440 - minimumMinutes)
-    const displayEnd = Math.max(end, displayStart + minimumMinutes)
-    return { event, times, start, end, displayStart, displayEnd }
-  })
+  const sorted = events
+    .map((event) => {
+      const times = getEventDayTimes(event, date)
+      const start = toMinutes(times.start)
+      const end = toMinutes(times.end)
+      const displayStart = Math.min(start, 1440 - minimumMinutes)
+      const displayEnd = Math.max(end, displayStart + minimumMinutes)
+      return { event, times, start, end, displayStart, displayEnd }
+    })
     .sort((a, b) => a.start - b.start || b.end - a.end)
-  const groups: { items: (typeof sorted[number] & { lane: number })[]; ends: number[]; end: number }[] = []
+  const groups: { items: ((typeof sorted)[number] & { lane: number })[]; ends: number[]; end: number }[] = []
 
   for (const item of sorted) {
     let group = groups.at(-1)
@@ -41,7 +41,14 @@ function layoutDay(events: CalendarEvent[], date: string, minimumMinutes: number
 }
 
 // 顯示日期、時間刻度、行程的起訖時間和空狀態。
-export function CalendarTimeline({ dates, eventsByDate, todayKey, onOpenDay, onOpenEvent, returnFocusId }: {
+export function CalendarTimeline({
+  dates,
+  eventsByDate,
+  todayKey,
+  onOpenDay,
+  onOpenEvent,
+  returnFocusId,
+}: {
   dates: Date[]
   eventsByDate: Record<string, CalendarEvent[]>
   todayKey: string
@@ -79,7 +86,12 @@ export function CalendarTimeline({ dates, eventsByDate, todayKey, onOpenDay, onO
         <div className="timeline-week-heading">
           <span />
           {dates.map((date) => (
-            <button type="button" key={getDateKey(date)} onClick={() => onOpenDay(date)} aria-current={getDateKey(date) === todayKey ? 'date' : undefined}>
+            <button
+              type="button"
+              key={getDateKey(date)}
+              onClick={() => onOpenDay(date)}
+              aria-current={getDateKey(date) === todayKey ? 'date' : undefined}
+            >
               星期{WEEKDAYS[date.getDay()]} {date.getMonth() + 1}/{date.getDate()}
             </button>
           ))}
@@ -92,28 +104,41 @@ export function CalendarTimeline({ dates, eventsByDate, todayKey, onOpenDay, onO
       )}
       {!isWeek && events.length === 0 && <p className="timeline-empty">當天沒有行程</p>}
       <div className="timeline-body" style={{ '--timeline-rows': hours.length } as CSSProperties}>
-          <div className="timeline-hours" aria-hidden="true">
-            {hours.map((hour) => <span key={hour}>{String(hour).padStart(2, '0')}:00</span>)}
-          </div>
-          {columns.map(({ date, events: dayEvents }) => (
-            <div className="timeline-column" key={getDateKey(date)} aria-label={getDateKey(date)}>
-              {dayEvents.map(({ event, times, start, end, displayStart, displayEnd, lane, lanes }) => (
-                <button type="button" className={`timeline-event ${event.scope}${!isWeek && end - start >= 120 ? ' timeline-event-stacked' : ''}`} key={`${event.id}-${event.date}`}
-                  title={`${event.title} · ${times.start}–${times.end}${event.allDay ? ` · ${WORKDAY_LABEL}` : ''}`}
-                  ref={!isWeek && event.id === returnFocusId ? returnFocus : undefined}
-                  onClick={() => isWeek ? onOpenDay(date) : onOpenEvent(event)} style={{
-                  top: `${(displayStart - firstHour * 60) / (hourCount * 60) * 100}%`,
-                  height: `${(displayEnd - displayStart) / (hourCount * 60) * 100}%`,
-                  insetInlineStart: `${lane / lanes * 100}%`,
-                  width: `${100 / lanes}%`,
-                }}>
-                  <strong>{event.title}</strong>
-                  <small><span className="timeline-event-time">{times.start}–{times.end}</span>
-                    {isWeek ? ' · ' : '　｜　'}{event.allDay && `${WORKDAY_LABEL} · `}{event.department ?? EVENT_SCOPE_LABELS[event.scope]}</small>
-                </button>
-              ))}
-            </div>
+        <div className="timeline-hours" aria-hidden="true">
+          {hours.map((hour) => (
+            <span key={hour}>{String(hour).padStart(2, '0')}:00</span>
           ))}
+        </div>
+        {columns.map(({ date, events: dayEvents }) => (
+          <div className="timeline-column" key={getDateKey(date)} aria-label={getDateKey(date)}>
+            {dayEvents.map(({ event, times, start, end, displayStart, displayEnd, lane, lanes }) => (
+              <button
+                type="button"
+                className={`timeline-event ${event.scope}${!isWeek && end - start >= 120 ? ' timeline-event-stacked' : ''}`}
+                key={`${event.id}-${event.date}`}
+                title={`${event.title} · ${times.start}–${times.end}${event.allDay ? ` · ${WORKDAY_LABEL}` : ''}`}
+                ref={!isWeek && event.id === returnFocusId ? returnFocus : undefined}
+                onClick={() => (isWeek ? onOpenDay(date) : onOpenEvent(event))}
+                style={{
+                  top: `${((displayStart - firstHour * 60) / (hourCount * 60)) * 100}%`,
+                  height: `${((displayEnd - displayStart) / (hourCount * 60)) * 100}%`,
+                  insetInlineStart: `${(lane / lanes) * 100}%`,
+                  width: `${100 / lanes}%`,
+                }}
+              >
+                <strong>{event.title}</strong>
+                <small>
+                  <span className="timeline-event-time">
+                    {times.start}–{times.end}
+                  </span>
+                  {isWeek ? ' · ' : '　｜　'}
+                  {event.allDay && `${WORKDAY_LABEL} · `}
+                  {event.department ?? EVENT_SCOPE_LABELS[event.scope]}
+                </small>
+              </button>
+            ))}
+          </div>
+        ))}
       </div>
     </section>
   )

@@ -1,15 +1,31 @@
 /** 行事曆展示用的假資料。 */
 import type { CalendarEvent } from '../calendar'
-import { departmentLabels } from '../types'
+import { departmentLabels } from '../../../types'
 
 export const DEMO_DEPARTMENTS = Object.values(departmentLabels)
 
 export const MOCK_CALENDAR_EVENTS: CalendarEvent[] = [
   // 2026 年 11 月 Penpot 範例畫面的假資料
-  { id: 'nov-23-planning', date: '2026-11-23', time: '09:30', endTime: '10:30', title: '專案晨會', scope: 'department', department: '業務部' },
   {
-    id: 'nov-23-requirements', date: '2026-11-23', time: '11:00', endTime: '11:30', title: '需求討論', scope: 'department',
-    department: '業務部', creatorId: 9, creator: '王小明', participants: ['陳志豪', '林冠宇', '黃怡君'],
+    id: 'nov-23-planning',
+    date: '2026-11-23',
+    time: '09:30',
+    endTime: '10:30',
+    title: '專案晨會',
+    scope: 'department',
+    department: '業務部',
+  },
+  {
+    id: 'nov-23-requirements',
+    date: '2026-11-23',
+    time: '11:00',
+    endTime: '11:30',
+    title: '需求討論',
+    scope: 'department',
+    department: '業務部',
+    creatorId: 9,
+    creator: '王小明',
+    participants: ['陳志豪', '林冠宇', '黃怡君'],
     description: '同步本週進度、風險與待辦事項。',
   },
   { id: 'nov-23-handoff', date: '2026-11-23', time: '13:00', endTime: '13:30', title: '設計交接', scope: 'department' },

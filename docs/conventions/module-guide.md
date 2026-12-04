@@ -1,0 +1,120 @@
+# 新增功能模組：完整範例
+
+規則摘要見根目錄的 `AGENTS.md`。這份文件示範一個最小但完整的模組：在「檔案管理」（`/files`）放一個列表頁與「上傳檔案」子頁，並在頂部列顯示頁籤。
+
+把下面四個檔案原樣建立在 `src/features/files/`，不需要修改任何共用檔案，打開 `/files` 就會看到它取代「建置中」。
+
+## 運作方式
+
+```
+src/features/files/module.tsx   ← 匯出 featureModule，宣告 '/files' 的路由
+        │  （src/app/featureModules.ts 自動載入）
+        ▼
+router.tsx 把 '/files' 換成 FilesLayout，並沿用 navItems 裡「檔案管理」的角色權限
+        ▼
+FilesLayout 呼叫 useTopBarTabs() → 頂部列顯示「檔案管理｜上傳檔案」頁籤
+        ▼
+<Outlet /> 顯示子路由：index → FileListPage、new → UploadFilePage
+```
+
+## 1. `src/features/files/module.tsx`
+
+只放註冊資料，元件寫在其他檔案（讓 React 的熱更新正常運作）。
+
+```tsx
+import type { FeatureModule } from '../../app/featureModules'
+import { FileListPage } from './FileListPage'
+import { FilesLayout } from './FilesLayout'
+import { UploadFilePage } from './UploadFilePage'
+
+export const featureModule: FeatureModule = {
+  routes: {
+    // key 必須是 src/config/navItems.ts 已有的 path
+    '/files': {
+      element: <FilesLayout />,
+      children: [
+        { index: true, element: <FileListPage /> },
+        { path: 'new', element: <UploadFilePage /> },
+      ],
+    },
+  },
+}
+```
+
+## 2. `src/features/files/FilesLayout.tsx`
+
+模組版面：決定頂部列有哪些頁籤，並用 `<Outlet />` 顯示目前的子頁面。
+
+```tsx
+import { useMemo } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
+import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
+
+export function FilesLayout() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const onNew = pathname === '/files/new'
+
+  // tabs 要用 useMemo 包起來，避免每次渲染都重設頂部列
+  const tabs = useMemo<TopBarTab[]>(() => {
+    const list: TopBarTab[] = [{ id: 'list', label: '檔案管理', selected: !onNew, onSelect: () => navigate('/files') }]
+    if (onNew) {
+      list.push({ id: 'new', label: '上傳檔案', selected: true, onSelect: () => navigate('/files/new'), onClose: () => navigate('/files') })
+    }
+    return list
+  }, [onNew, navigate])
+
+  useTopBarTabs(tabs)
+
+  return <Outlet />
+}
+```
+
+想讓頁籤在切換、重新整理後保留（例如同時開多個編輯頁），請參考 `src/features/broadcasts/` 的做法：模組自己把開啟中的頁籤存在 sessionStorage，再交給 `useTopBarTabs`。
+
+## 3. `src/features/files/FileListPage.tsx`
+
+```tsx
+import { useNavigate } from 'react-router'
+import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/EmptyState'
+
+export function FileListPage() {
+  const navigate = useNavigate()
+  return (
+    <section className="flex flex-col gap-4 p-8">
+      <div>
+        <Button onClick={() => navigate('/files/new')}>上傳檔案</Button>
+      </div>
+      <EmptyState title="目前沒有檔案" />
+    </section>
+  )
+}
+```
+
+## 4. `src/features/files/UploadFilePage.tsx`
+
+```tsx
+import { TextField } from '../../components/ui/TextField'
+
+export function UploadFilePage() {
+  return (
+    <section className="p-8">
+      <TextField label="檔案名稱" className="w-80" />
+    </section>
+  )
+}
+```
+
+## 需要全站狀態或橫幅時
+
+- **Provider**：在 `featureModule` 加 `Provider: FilesProvider`，它會包在整個路由外層，任何頁面都讀得到。不要依賴其他模組的 Provider。
+- **Banner**：加 `Banner: FilesBanner`，會顯示在整個版面最上方。根元素加 `data-app-banner`、高度用 `h-(--spacing-banner)`，不顯示時回傳 `null`，側欄會自動排在它下方。
+
+## 檢查清單
+
+- [ ] 所有檔案都在 `src/features/<模組>/` 底下
+- [ ] `git diff --stat` 沒有出現 `AGENTS.md` 列出的共用檔案
+- [ ] 頁籤只透過 `useTopBarTabs()` 提供
+- [ ] 顏色、間距用 tokens，沒有寫死色碼
+- [ ] `npm run build`、`npm run lint` 通過

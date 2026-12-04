@@ -14,7 +14,7 @@ export function CalendarDatePicker({ value, label, onSelect }: { value: Date; la
   const [draft, setDraft] = useState(value)
   const year = draft.getFullYear()
   const month = draft.getMonth()
-  const firstYear = year - ((year - 2024) % 6 + 6) % 6
+  const firstYear = year - ((((year - 2024) % 6) + 6) % 6)
 
   // 點到浮層外即關閉，Escape 則將鍵盤焦點還給開啟按鈕。
   useEffect(() => {
@@ -71,51 +71,95 @@ export function CalendarDatePicker({ value, label, onSelect }: { value: Date; la
   return (
     <div className="calendar-date-picker" ref={root}>
       <h1>
-        <button ref={trigger} className="date-picker-trigger" type="button" aria-expanded={view !== null} aria-controls={view ? panelId : undefined} onClick={togglePicker}>
+        <button
+          ref={trigger}
+          className="date-picker-trigger"
+          type="button"
+          aria-expanded={view !== null}
+          aria-controls={view ? panelId : undefined}
+          onClick={togglePicker}
+        >
           {label} <span aria-hidden="true">▾</span>
         </button>
       </h1>
       {view && (
         <div ref={panel} id={panelId} className="date-picker-panel" role="group" aria-label="選擇日期" tabIndex={-1}>
           <div className="date-picker-header">
-            <button type="button" aria-label={`選擇器上個${periodLabel}`} onClick={() => movePeriod(-1)}>‹</button>
+            <button type="button" aria-label={`選擇器上個${periodLabel}`} onClick={() => movePeriod(-1)}>
+              ‹
+            </button>
             <div className="date-picker-period">
-              {view === 'year' ? <span>{firstYear}–{firstYear + 5}</span> : (
-                <button type="button" onClick={() => setView('year')}>{year} 年 ▾</button>
+              {view === 'year' ? (
+                <span>
+                  {firstYear}–{firstYear + 5}
+                </span>
+              ) : (
+                <button type="button" onClick={() => setView('year')}>
+                  {year} 年 ▾
+                </button>
               )}
-              {view === 'day' && <button type="button" onClick={() => setView('month')}>{month + 1} 月 ▾</button>}
+              {view === 'day' && (
+                <button type="button" onClick={() => setView('month')}>
+                  {month + 1} 月 ▾
+                </button>
+              )}
             </div>
-            <button type="button" aria-label={`選擇器下個${periodLabel}`} onClick={() => movePeriod(1)}>›</button>
+            <button type="button" aria-label={`選擇器下個${periodLabel}`} onClick={() => movePeriod(1)}>
+              ›
+            </button>
           </div>
           {view === 'year' && (
             <div className="date-picker-options">
               {Array.from({ length: 6 }, (_, index) => firstYear + index).map((option) => (
-                <button type="button" key={option} aria-pressed={option === year} onClick={() => {
-                  setDraft(new Date(option, month, 1))
-                  setView('month')
-                }}>{option}</button>
+                <button
+                  type="button"
+                  key={option}
+                  aria-pressed={option === year}
+                  onClick={() => {
+                    setDraft(new Date(option, month, 1))
+                    setView('month')
+                  }}
+                >
+                  {option}
+                </button>
               ))}
             </div>
           )}
           {view === 'month' && (
             <div className="date-picker-options">
               {Array.from({ length: 12 }, (_, option) => (
-                <button type="button" key={option} aria-pressed={option === month} onClick={() => {
-                  setDraft(new Date(year, option, 1))
-                  setView('day')
-                }}>{option + 1} 月</button>
+                <button
+                  type="button"
+                  key={option}
+                  aria-pressed={option === month}
+                  onClick={() => {
+                    setDraft(new Date(year, option, 1))
+                    setView('day')
+                  }}
+                >
+                  {option + 1} 月
+                </button>
               ))}
             </div>
           )}
           {view === 'day' && (
             <div className="date-picker-days">
-              {WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
+              {WEEKDAYS.map((day) => (
+                <span key={day}>{day}</span>
+              ))}
               {getCalendarCells(year, month, 6).map(({ date, inMonth }) => {
                 const key = getDateKey(date)
                 return (
-                  <button type="button" key={key} className={inMonth ? undefined : 'outside-month'}
+                  <button
+                    type="button"
+                    key={key}
+                    className={inMonth ? undefined : 'outside-month'}
                     aria-label={`${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日`}
-                    aria-pressed={key === getDateKey(value)} onClick={() => selectDay(date)}>{date.getDate()}</button>
+                    aria-pressed={key === getDateKey(value)}
+                    onClick={() => selectDay(date)}
+                  >
+                    {date.getDate()}
+                  </button>
                 )
               })}
             </div>

@@ -1,16 +1,22 @@
-import { useState } from 'react'
-import { Outlet, useMatch } from 'react-router'
+import { useMemo, useState } from 'react'
+import { Outlet } from 'react-router'
+import { featureModules } from '../app/featureModules'
 import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
 import { TopBar } from '../components/TopBar'
+import { TopBarTabsContext, type TopBarTab } from '../components/topBar/topBarTabsContext'
 import { ExpandSidebarButton } from '../components/sidebar/ExpandSidebarButton'
 import { Sidebar } from '../components/sidebar/Sidebar'
 
 const STORAGE_KEY = 'eip.sidebarCollapsed'
 
-/** 全站共用版面：左側導覽列（可收合），右側為頂部列與目前路由的頁面 */
+/**
+ * 全站共用版面：最上方為各模組的橫幅（Banner），下方左側為導覽列（可收合），右側為頂部列與目前路由的頁面。
+ * 模組透過 useTopBarTabs 提供頂部列頁籤、透過 module.tsx 提供 Banner，不需要修改這個檔案。
+ */
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(STORAGE_KEY) === 'true')
-  const calendarRoute = useMatch('/calendar')
+  const [tabs, setTabs] = useState<TopBarTab[] | null>(null)
+  const topBarTabs = useMemo(() => ({ tabs, setTabs }), [tabs])
 
   const setAndStore = (next: boolean) => {
     localStorage.setItem(STORAGE_KEY, String(next))
@@ -18,22 +24,27 @@ export function AppLayout() {
   }
 
   return (
-    <div className="eip-layout flex min-h-screen bg-white">
-      {!collapsed && <Sidebar onCollapse={() => setAndStore(true)} />}
-      <div className="eip-content relative flex min-w-0 flex-1 flex-col">
-        {calendarRoute ? (collapsed && <div className="absolute start-0 top-0 z-10">
-          <ExpandSidebarButton onExpand={() => setAndStore(false)} />
-        </div>) : <div className="flex">
-          {collapsed && <ExpandSidebarButton onExpand={() => setAndStore(false)} />}
-          <div className="min-w-0 flex-1">
-            <TopBar />
+    <TopBarTabsContext.Provider value={topBarTabs}>
+      {/* --bar-h：有橫幅（data-app-banner）時為 banner 高度，側欄的黏貼位置與高度依此調整 */}
+      <div className="[--bar-h:0px] has-[[data-app-banner]]:[--bar-h:var(--spacing-banner)]">
+        {featureModules.map(({ name, Banner }) => Banner && <Banner key={name} />)}
+        <div className="flex min-h-[calc(100vh-var(--bar-h))] bg-white">
+          {!collapsed && <Sidebar onCollapse={() => setAndStore(true)} />}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex">
+              {collapsed && <ExpandSidebarButton onExpand={() => setAndStore(false)} />}
+              <div className="min-w-0 flex-1">
+                <TopBar />
+              </div>
+            </div>
+            {/* 開發環境右下角有角色切換器，底部多留空間避免擋住頁面最下方的內容 */}
+            <main className={`min-w-0 flex-1 ${import.meta.env.DEV ? 'pb-16' : ''}`}>
+              <Outlet />
+            </main>
           </div>
-        </div>}
-        <main className={calendarRoute && collapsed ? 'calendar-sidebar-collapsed min-w-0 flex-1' : 'min-w-0 flex-1'}>
-          <Outlet />
-        </main>
+          {import.meta.env.DEV && <DevRoleSwitcher />}
+        </div>
       </div>
-      {import.meta.env.DEV && <DevRoleSwitcher />}
-    </div>
+    </TopBarTabsContext.Provider>
   )
 }

@@ -38,7 +38,7 @@ export function getCalendarOccurrences(events: CalendarEvent[], from: string, to
       for (let index = Math.max(0, Math.floor(offset / rule.interval)); ; index++) {
         const first = new Date(start.getFullYear(), start.getMonth() + index * rule.interval, 1)
         if (getDateKey(first) > to) break
-        const candidate = addDays(first, (start.getDay() - first.getDay() + 7) % 7 + ordinal * 7)
+        const candidate = addDays(first, ((start.getDay() - first.getDay() + 7) % 7) + ordinal * 7)
         if (candidate.getMonth() === first.getMonth()) addOccurrence(getDateKey(candidate))
       }
     } else {
