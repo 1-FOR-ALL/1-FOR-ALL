@@ -3,6 +3,8 @@ import type { NavItem, Role } from '../types'
 const ALL: Role[] = ['admin', 'manager', 'employee']
 const MANAGERS: Role[] = ['admin', 'manager']
 const ADMIN: Role[] = ['admin']
+/** 公告區：主管改從公告管理看公告，所以沒有公告區 */
+const BOARD_READERS: Role[] = ['admin', 'employee']
 
 /**
  * 左側導覽列的唯一設定來源：側欄與路由守衛都讀這份資料。
@@ -11,8 +13,8 @@ const ADMIN: Role[] = ['admin']
 export const navItems: NavItem[] = [
   { group: '工作台', label: '首頁', path: '/', roles: ALL, dot: 'teal-200' },
 
-  { group: '公司共用', label: '公告區', path: '/announcements', roles: ALL, dot: 'teal-200' },
-  { group: '公司共用', label: '公告管理', path: '/announcements/manage', roles: MANAGERS, dot: 'teal-300' },
+  { group: '公司共用', label: '公告區', path: '/announcements', roles: BOARD_READERS, dot: 'teal-200' },
+  { group: '公司共用', label: '公告管理', path: '/announcements/manage', roles: MANAGERS, dot: 'teal-300', matchNested: true },
   { group: '公司共用', label: '廣播管理', path: '/broadcasts', roles: MANAGERS, dot: 'teal-300', matchNested: true },
   { group: '公司共用', label: '留言板', path: '/message-board', roles: ALL, dot: 'teal-200' },
   { group: '公司共用', label: '留言板管理', path: '/message-board/manage', roles: ADMIN, dot: 'teal-300' },

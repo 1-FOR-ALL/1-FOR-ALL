@@ -1,6 +1,12 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
 import { RequireRole } from './auth/RequireRole'
 import { navItems } from './config/navItems'
+import { AnnouncementBoardPage } from './features/announcements/AnnouncementBoardPage'
+import { AnnouncementDetailPage } from './features/announcements/AnnouncementDetailPage'
+import { AnnouncementHistoryPage } from './features/announcements/AnnouncementHistoryPage'
+import { AnnouncementListPage } from './features/announcements/AnnouncementListPage'
+import { AnnouncementsLayout } from './features/announcements/AnnouncementsLayout'
+import { CreateAnnouncementPage } from './features/announcements/CreateAnnouncementPage'
 import { BroadcastHistoryPage } from './features/broadcasts/BroadcastHistoryPage'
 import { BroadcastsLayout } from './features/broadcasts/BroadcastsLayout'
 import { BroadcastsManagePage } from './features/broadcasts/BroadcastsManagePage'
@@ -16,6 +22,17 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
  */
 /** 已完成的功能：路徑 → 子路由（父路由由 RequireRole 保護，子路由沿用同一組角色） */
 const builtFeatures: Record<string, Omit<RouteObject, 'path' | 'index'>> = {
+  '/announcements': { element: <AnnouncementBoardPage /> },
+  '/announcements/manage': {
+    element: <AnnouncementsLayout />,
+    // new、history 寫在 :id 前面，避免被當成公告 id
+    children: [
+      { index: true, element: <AnnouncementListPage /> },
+      { path: 'new', element: <CreateAnnouncementPage /> },
+      { path: 'history', element: <AnnouncementHistoryPage /> },
+      { path: ':id', element: <AnnouncementDetailPage /> },
+    ],
+  },
   '/broadcasts': {
     element: <BroadcastsLayout />,
     children: [
