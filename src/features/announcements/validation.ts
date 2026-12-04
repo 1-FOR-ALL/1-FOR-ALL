@@ -1,0 +1,71 @@
+import type { Department } from '../../types'
+import { countChars, parseLocalDateTime } from '../broadcasts/validation'
+import type { Announcement, AnnouncementScope } from './types'
+
+export { countChars, parseLocalDateTime }
+
+/** 表單的值；publish_at、expire_at 為 <input type="datetime-local"> 的 YYYY-MM-DDTHH:mm 字串 */
+export interface AnnouncementFormValues {
+  title: string
+  scope: AnnouncementScope
+  department_id: Department | ''
+  publish_mode: 'now' | 'scheduled'
+  publish_at: string
+  expire_at: string
+  is_pinned: boolean
+  content: string
+}
+
+export type AnnouncementFormField = 'title' | 'department_id' | 'publish_at' | 'expire_at' | 'content'
+export type AnnouncementFormErrors = Partial<Record<AnnouncementFormField, string>>
+
+export interface ValidateOptions {
+  now: Date
+  mode: 'create' | 'edit' | 'republish'
+  /** 編輯時的原始公告 */
+  original?: Announcement
+  /** 編輯時原始公告是否為已發布：發布時間鎖定、下架時間需晚於現在 */
+  originalIsPublished?: boolean
+}
+
+export const TITLE_MAX = 50
+export const CONTENT_MAX = 2000
+
+/**
+ * 送出時的欄位檢查，回傳各欄位的錯誤訊息；沒有錯誤時回傳空物件。
+ * 規則見 design「欄位檢查集中在一個純函式」。
+ */
+export function validateAnnouncementForm(form: AnnouncementFormValues, options: ValidateOptions): AnnouncementFormErrors {
+  const { now, original, originalIsPublished } = options
+  const errors: AnnouncementFormErrors = {}
+
+  const title = form.title.trim()
+  if (!title) errors.title = '請輸入標題'
+  else if (countChars(title) > TITLE_MAX) errors.title = `標題最多 ${TITLE_MAX} 字`
+
+  if (form.scope === 'department' && !form.department_id) errors.department_id = '請選擇部門'
+
+  // 實際發布時間：已發布的公告鎖定原發布時間；立即發布為現在；排程為欄位值
+  const publishLocked = options.mode === 'edit' && originalIsPublished && original
+  let publish: Date | null
+  if (publishLocked) {
+    publish = new Date(original.publish_at)
+  } else if (form.publish_mode === 'now') {
+    publish = now
+  } else {
+    publish = parseLocalDateTime(form.publish_at)
+    if (!publish) errors.publish_at = '請選擇發布時間'
+    else if (publish.getTime() < now.getTime()) errors.publish_at = '發布時間不可早於現在'
+  }
+
+  const expire = parseLocalDateTime(form.expire_at)
+  if (!expire) errors.expire_at = '請選擇下架時間'
+  else if (publishLocked && expire.getTime() <= now.getTime()) errors.expire_at = '下架時間不能早於現在'
+  else if (publish && !errors.publish_at && expire.getTime() <= publish.getTime()) errors.expire_at = '下架時間不能早於發布時間'
+
+  const content = form.content.trim()
+  if (!content) errors.content = '請輸入內文'
+  else if (countChars(content) > CONTENT_MAX) errors.content = `內文最多 ${CONTENT_MAX} 字`
+
+  return errors
+}

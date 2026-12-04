@@ -1,0 +1,81 @@
+import { useState } from 'react'
+import { useCurrentUser } from '../../auth/currentUserContext'
+import { Button } from '../../components/ui/Button'
+import { PageHeader } from '../broadcasts/PageHeader'
+import { useAnnouncementTabs } from './announcementTabsContext'
+import { useAnnouncements } from './announcementsContext'
+import { AnnouncementFormFields } from './AnnouncementFormFields'
+import { formatDateTime } from './format'
+import { departmentOptions, getAnnouncementStatus } from './logic'
+import { ConfirmPublishDialog, SuccessDialog } from './PublishDialogs'
+import type { Announcement } from './types'
+import { emptyForm, useAnnouncementForm } from './useAnnouncementForm'
+
+/** 新增公告（畫板 3、3-1、3-1a、3-2） */
+export function CreateAnnouncementPage() {
+  const { currentUser } = useCurrentUser()
+  const { now, createAnnouncement } = useAnnouncements()
+  const { getDraft, saveDraft, requestClose, closeTab } = useAnnouncementTabs()
+  const form = useAnnouncementForm({
+    initial: emptyForm(currentUser),
+    draft: getDraft('new')?.values,
+    onChange: (values, dirty) => saveDraft('new', { values }, dirty),
+  })
+  const [previewing, setPreviewing] = useState(false)
+  const [created, setCreated] = useState<Announcement | null>(null)
+
+  const preview = () => {
+    if (form.validate({ now: new Date(), mode: 'create' })) setPreviewing(true)
+  }
+
+  const confirm = () => {
+    // 預覽期間時間可能已過：再檢查一次，有錯就回到表單顯示
+    setPreviewing(false)
+    if (!form.validate({ now: new Date(), mode: 'create' })) return
+    setCreated(createAnnouncement(form.values))
+  }
+
+  const scheduled = created && getAnnouncementStatus(created, new Date()) === 'scheduled'
+
+  return (
+    <section className="flex flex-col gap-6 px-8 py-8">
+      <PageHeader title="新增公告" />
+      <AnnouncementFormFields
+        values={form.values}
+        errors={form.errors}
+        setField={form.setField}
+        now={now}
+        departments={departmentOptions(currentUser)}
+      />
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={() => requestClose('new')}>
+          取消
+        </Button>
+        <Button onClick={preview}>預覽並發布</Button>
+      </div>
+
+      {previewing && (
+        <ConfirmPublishDialog
+          values={form.values}
+          now={new Date()}
+          creatorId={currentUser.id}
+          onBack={() => setPreviewing(false)}
+          onConfirm={confirm}
+        />
+      )}
+      {created && (
+        <SuccessDialog title={scheduled ? '✓ 公告已排程' : '✓ 公告已發布'} onConfirm={() => closeTab('new')}>
+          {scheduled ? (
+            <>
+              將於 <span className="font-mono">{formatDateTime(created.publish_at)}</span> 自動發布
+            </>
+          ) : (
+            <>
+              將於 <span className="font-mono">{formatDateTime(created.expire_at)}</span> 自動下架
+            </>
+          )}
+        </SuccessDialog>
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,92 @@
+import { useState } from 'react'
+import { useCurrentUser } from '../../auth/currentUserContext'
+import { Button } from '../../components/ui/Button'
+import { Dialog } from '../../components/ui/Dialog'
+import { useAnnouncements } from './announcementsContext'
+import { AnnouncementFormFields } from './AnnouncementFormFields'
+import { DiscardDialog } from './DiscardDialog'
+import { creatorName, formatDateTime } from './format'
+import { departmentOptions, getAnnouncementStatus } from './logic'
+import { SuccessDialog } from './PublishDialogs'
+import type { Announcement } from './types'
+import { emptyForm, useAnnouncementForm } from './useAnnouncementForm'
+
+/**
+ * 重新發布公告（畫板 5-1、5-1a）：帶入原標題、範圍、部門、內文（皆可改），新的發布／下架時間清空；
+ * 檢查與新增相同，通過後直接建立新公告（不預覽），原公告留在歷史。有變更時取消或 ✕ 先問「放棄變更？」。
+ */
+export function RepublishDialog({ original, onClose }: { original: Announcement; onClose: () => void }) {
+  const { currentUser } = useCurrentUser()
+  const { now, createAnnouncement } = useAnnouncements()
+  const form = useAnnouncementForm({
+    initial: {
+      title: original.title,
+      scope: original.scope,
+      // 原公告為全公司時沿用新增的預設（主管預選自己的部門）
+      department_id: original.department_id ?? emptyForm(currentUser).department_id,
+      publish_mode: 'now',
+      publish_at: '',
+      expire_at: '',
+      is_pinned: false,
+      content: original.content,
+    },
+  })
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [created, setCreated] = useState<Announcement | null>(null)
+
+  const cancel = () => (form.dirty ? setConfirmDiscard(true) : onClose())
+  const submit = () => {
+    if (!form.validate({ now: new Date(), mode: 'republish' })) return
+    setCreated(createAnnouncement(form.values))
+  }
+
+  if (created) {
+    const scheduled = getAnnouncementStatus(created, new Date()) === 'scheduled'
+    return (
+      <SuccessDialog title="✓ 公告已重新發布" onConfirm={onClose}>
+        {scheduled ? (
+          <>
+            已建立新公告，將於 <span className="font-mono">{formatDateTime(created.publish_at)}</span> 自動發布
+          </>
+        ) : (
+          '已建立新公告並立即發布'
+        )}
+      </SuccessDialog>
+    )
+  }
+
+  return (
+    <>
+      <Dialog
+        title="重新發布公告"
+        width={800}
+        showClose
+        onClose={confirmDiscard ? undefined : cancel}
+        actions={
+          <>
+            <Button variant="secondary" onClick={cancel}>
+              取消
+            </Button>
+            <Button onClick={submit}>重新發布</Button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-5 text-ink-2">
+          原公告：原發布 <span className="font-mono">{formatDateTime(original.publish_at)}</span> – 下架{' '}
+          <span className="font-mono">{formatDateTime(original.expire_at)}</span>
+          {'\u3000｜\u3000'}建立者：{creatorName(original.created_by)}
+          {'\u3000｜\u3000'}最後更新 <span className="font-mono">{formatDateTime(original.updated_at)}</span>
+        </p>
+        <AnnouncementFormFields
+          values={form.values}
+          errors={form.errors}
+          setField={form.setField}
+          now={now}
+          departments={departmentOptions(currentUser)}
+          variant="dialog"
+        />
+      </Dialog>
+      {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={onClose} />}
+    </>
+  )
+}

@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
+import { useCurrentUser } from '../../auth/currentUserContext'
+import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
+import { AnnouncementTabsContext, type AnnouncementTabsContextValue } from './announcementTabsContext'
+import { useAnnouncements } from './announcementsContext'
+import { DiscardDialog } from './DiscardDialog'
+import { canSee } from './logic'
+import * as tabsLib from './tabs'
+
+const STORAGE_KEY = 'eip.announcementTabs'
+
+const fixedLabels = {
+  main: '公告管理',
+  new: '新增公告',
+  history: '歷史公告',
+} as const
+
+/**
+ * 公告管理模組版面：管理模組頁籤（存在 sessionStorage，離開模組或重新整理都保留），
+ * 並把頁籤提供給頂部列顯示。
+ */
+export function AnnouncementsLayout() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const { currentUser } = useCurrentUser()
+  const { getAnnouncement, now } = useAnnouncements()
+  const [state, setState] = useState(() => tabsLib.parseTabsState(sessionStorage.getItem(STORAGE_KEY)))
+  const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
+  const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
+
+  // 網址改變時（含直接開啟網址）補上對應頁籤；只在網址改變時做，避免關閉目前頁籤後、
+  // 網址切回公告管理之前又被加回來
+  const [seenPath, setSeenPath] = useState<string | null>(null)
+  if (pathname !== seenPath) {
+    setSeenPath(pathname)
+    if (current !== 'main') setState(tabsLib.ensureTab(state, current))
+  }
+
+  useEffect(() => {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+  }, [state])
+
+  const closeTab = useCallback(
+    (id: tabsLib.TabId) => {
+      setState((prev) => tabsLib.closeTab(prev, id))
+      setConfirmClose(null)
+      navigate(tabsLib.BASE_PATH)
+    },
+    [navigate],
+  )
+
+  const requestClose = useCallback(
+    (id: tabsLib.TabId) => {
+      const tab = state.tabs.find((entry) => entry.id === id)
+      if (tab?.dirty) setConfirmClose(id)
+      else closeTab(id)
+    },
+    [state.tabs, closeTab],
+  )
+
+  const value = useMemo<AnnouncementTabsContextValue>(
+    () => ({
+      getDraft: (id) => state.tabs.find((tab) => tab.id === id)?.draft,
+      saveDraft: (id, draft, dirty) => setState((prev) => tabsLib.setTabDraft(prev, id, draft, dirty)),
+      openTab: (id) => {
+        setState((prev) => tabsLib.ensureTab(prev, id))
+        navigate(tabsLib.tabPath(id))
+      },
+      requestClose,
+      closeTab,
+    }),
+    [state.tabs, navigate, requestClose, closeTab],
+  )
+
+  const topBarTabs = useMemo<TopBarTab[]>(() => {
+    const labelOf = (id: tabsLib.TabId) => {
+      if (id === 'main' || id === 'new' || id === 'history') return fixedLabels[id]
+      const announcement = getAnnouncement(tabsLib.detailId(id) ?? '')
+      return announcement ? tabsLib.detailTabLabel(announcement.title) : '公告詳情'
+    }
+    // 已下架、刪除或目前使用者看不到的公告不再顯示詳情頁籤
+    const stillVisible = (id: tabsLib.TabId) => {
+      const announcementId = tabsLib.detailId(id)
+      if (!announcementId || id === current) return true
+      const announcement = getAnnouncement(announcementId)
+      return !!announcement && canSee(currentUser, announcement, now)
+    }
+    const ids: tabsLib.TabId[] = ['main', ...state.tabs.map((tab) => tab.id).filter(stillVisible)]
+    return ids.map((id) => ({
+      id,
+      label: labelOf(id),
+      selected: id === current,
+      onSelect: () => navigate(tabsLib.tabPath(id)),
+      onClose: id === 'main' ? undefined : () => requestClose(id),
+    }))
+  }, [state.tabs, current, getAnnouncement, currentUser, now, navigate, requestClose])
+
+  useTopBarTabs(topBarTabs)
+
+  return (
+    <AnnouncementTabsContext.Provider value={value}>
+      <Outlet />
+      {confirmClose && <DiscardDialog onKeep={() => setConfirmClose(null)} onDiscard={() => closeTab(confirmClose)} />}
+    </AnnouncementTabsContext.Provider>
+  )
+}
