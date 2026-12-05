@@ -1,5 +1,5 @@
 /** Penpot 新增行程表單，含日期、全天、重複及部門參與者設定。 */
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import {
   EVENT_SCOPE_LABELS,
   WORKDAY_HOURS,
@@ -15,6 +15,16 @@ import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { CalendarParticipantPicker } from './CalendarParticipantPicker'
 
 const SCOPES = Object.keys(EVENT_SCOPE_LABELS) as EventScope[]
+
+// 讓整個欄位開啟原生選擇器，並保留瀏覽器原本的鍵盤輸入。
+function openDateTimePicker({ currentTarget }: MouseEvent<HTMLInputElement>) {
+  try {
+    currentTarget.showPicker?.()
+  } catch (error) {
+    // 瀏覽器拒絕開啟時，保留原生欄位的操作方式。
+    if (!(error instanceof DOMException)) throw error
+  }
+}
 type FieldErrors = Partial<Record<'title' | 'date' | 'endDate' | 'time' | 'endTime' | 'repeatInterval', string>>
 const ORDINALS = ['一', '二', '三', '四', '五']
 
@@ -170,6 +180,7 @@ export function CalendarEventForm({
               <input
                 name="date"
                 type="date"
+                onClick={openDateTimePicker}
                 required
                 min={editingEvent && editingEvent.date < today ? editingEvent.date : today}
                 value={date}
@@ -188,6 +199,7 @@ export function CalendarEventForm({
               <input
                 name="endDate"
                 type="date"
+                onClick={openDateTimePicker}
                 required
                 min={date || today}
                 value={endDate}
@@ -207,6 +219,7 @@ export function CalendarEventForm({
               <input
                 name="time"
                 type="time"
+                onClick={openDateTimePicker}
                 defaultValue={initial.time}
                 required={!allDay}
                 disabled={allDay}
@@ -226,6 +239,7 @@ export function CalendarEventForm({
               <input
                 name="endTime"
                 type="time"
+                onClick={openDateTimePicker}
                 defaultValue={initial.endTime}
                 required={!allDay}
                 disabled={allDay}
