@@ -34,6 +34,14 @@
   --color-teal-100: #E2EEEF;       /* EIP/palette 海鹽 teal-100：廣播列漸層終點 */
   --color-teal-600: #397F83;       /* EIP/palette 海鹽 teal-600：區塊標題連結 */
 
+  /* 文件簽核模組用到的 tokens（2026-12-05 新增，數值沿用文件簽核 PR #7） */
+  --color-line-strong: #111111;    /* EIP/core line-strong：區塊標題下方實線 */
+  --color-yellow-50: #FDF9EC;      /* EIP/core yellow-50：列表列 hover、上傳區拖曳中底色 */
+  --color-yellow-400: #DDBE52;     /* EIP/core yellow-400：個人作業頁籤色條、內容頁籤底線 */
+  --color-yellow-600: #8A6F1C;     /* EIP/core yellow-600 */
+  --color-yellow-800: #5A4813;     /* EIP/core yellow-800：待簽核／草稿標籤文字 */
+  --color-teal-800: #1D4345;       /* EIP/palette 海鹽 teal-800：簽核中標籤文字 */
+
   --spacing-banner: 36px;          /* 模組橫幅（Banner）高度，例如廣播列；原 broadcast-height */
   --spacing-topbar: 64px;          /* topbar-height */
 }

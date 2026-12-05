@@ -1,13 +1,15 @@
 import { Link, useLocation } from 'react-router'
+import { usePendingCounts } from '../../app/featureModules'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { navItems } from '../../config/navItems'
 import { getActiveNavPath, getVisibleNavGroups } from '../../lib/navigation'
-import { mockPendingCounts } from '../../mocks/pendingCounts'
 import { dotClasses } from './dotClasses'
 
 export function SidebarNav() {
   const { currentUser } = useCurrentUser()
   const { pathname } = useLocation()
+  // 待處理數量：mock 與各模組 usePendingCount 合併，模組回報優先
+  const pendingCounts = usePendingCounts()
   const groups = getVisibleNavGroups(navItems, currentUser.role)
   // 所在頁：最長路徑相符，子頁面（例如 /broadcasts/history）也標示所屬項目
   const activePath = getActiveNavPath(navItems, pathname)
@@ -18,7 +20,7 @@ export function SidebarNav() {
         <div key={group} className="flex flex-col gap-1">
           <h2 className="flex h-6 items-center px-3 text-[12px] font-bold text-ink-2">{group}</h2>
           {items.map((item) => {
-            const hasPending = (mockPendingCounts[item.path] ?? 0) > 0
+            const hasPending = (pendingCounts[item.path] ?? 0) > 0
             const isActive = item.path === activePath
             return (
               <Link

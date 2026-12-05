@@ -111,10 +111,38 @@ export function UploadFilePage() {
 - **Provider**：在 `featureModule` 加 `Provider: FilesProvider`，它會包在整個路由外層，任何頁面都讀得到。不要依賴其他模組的 Provider。
 - **Banner**：加 `Banner: FilesBanner`，會顯示在整個版面最上方。根元素加 `data-app-banner`、高度用 `h-(--spacing-banner)`，不顯示時回傳 `null`，側欄會自動排在它下方。
 
+## 回報側欄紅點
+
+側欄項目的紅點（有待處理事項）可以由模組依即時狀態決定，不必改 `src/mocks/pendingCounts.ts` 或側欄程式碼。在 `featureModule` 加上 `usePendingCount`：
+
+```tsx
+// src/features/files/module.tsx
+import { useCurrentUser } from '../../auth/currentUserContext'
+import type { FeatureModule } from '../../app/featureModules'
+
+function usePendingCount() {
+  const { currentUser } = useCurrentUser()
+  // 例：計算等待目前使用者處理的筆數（實際資料可來自本模組的 context）
+  const waiting = currentUser.role === 'admin' ? 3 : 0
+  return { '/files': waiting }
+}
+
+export const featureModule: FeatureModule = {
+  routes: { '/files': { element: <FilesLayout />, children: [/* … */] } },
+  usePendingCount,
+}
+```
+
+- 它是 React hook，側欄每次渲染都會呼叫，可以使用 `useCurrentUser()` 和本模組 Provider 的 context；狀態一變，紅點就跟著更新。
+- 回傳「路徑 → 數量」，key 只能是本模組 `routes` 裡的路徑；其他路徑會被略過，開發模式下 console 會警告一次。
+- 數量大於 0 顯示紅點，0 或沒回報則不顯示。同一路徑若 `mockPendingCounts` 也有值，以模組回報的為準。
+- hook 必須純讀取、不可拋錯，也不要在裡面發 API 請求或改狀態，否則整個側欄都會受影響。
+
 ## 檢查清單
 
 - [ ] 所有檔案都在 `src/features/<模組>/` 底下
 - [ ] `git diff --stat` 沒有出現 `AGENTS.md` 列出的共用檔案
 - [ ] 頁籤只透過 `useTopBarTabs()` 提供
+- [ ] 需要側欄紅點時用 `usePendingCount` 回報，沒有改 `src/mocks/pendingCounts.ts`
 - [ ] 顏色、間距用 tokens，沒有寫死色碼
 - [ ] `npm run build`、`npm run lint` 通過

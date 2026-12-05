@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
 import { navItems } from '../config/navItems'
+import { mockPendingCounts } from '../mocks/pendingCounts'
 
 /**
  * 功能模組在 src/features/<模組>/module.tsx 以具名匯出 `featureModule` 註冊自己，
@@ -13,6 +14,13 @@ export interface FeatureModule {
   Provider?: ComponentType<{ children: ReactNode }>
   /** 選用：顯示在整個版面最上方的橫幅（例如廣播列）；根元素需加 data-app-banner，不顯示時回傳 null */
   Banner?: ComponentType
+  /**
+   * 選用：回報側欄紅點的待處理數量，是一個 React hook，側欄每次渲染都會呼叫。
+   * 回傳「路徑 → 數量」，key 只能是本模組 routes 的 key（例如 { '/approvals': 3 }），其他路徑會被略過。
+   * 在所有模組 Provider 內執行，可讀 useCurrentUser() 與本模組的 context；必須純讀取、不可拋錯。
+   * 同一路徑若 mockPendingCounts 也有值，以這裡回報的為準。
+   */
+  usePendingCount?: () => Record<string, number>
 }
 
 export interface LoadedFeatureModule extends FeatureModule {
@@ -48,3 +56,28 @@ export const moduleRoutes: Record<string, Pick<RouteObject, 'element' | 'childre
   {},
   ...featureModules.map((mod) => mod.routes),
 )
+
+const pendingCountModules = featureModules.filter(
+  (mod): mod is LoadedFeatureModule & Required<Pick<FeatureModule, 'usePendingCount'>> => mod.usePendingCount !== undefined,
+)
+const warnedForeignPaths = new Set<string>()
+
+/**
+ * 側欄紅點用的待處理數量：以 mockPendingCounts 為底，再以各模組 usePendingCount 回報的本模組路徑覆蓋。
+ * pendingCountModules 在建置時就固定，每次渲染呼叫的 hook 數量與順序都相同，符合 hooks 規則。
+ */
+export function usePendingCounts(): Record<string, number> {
+  const counts: Record<string, number> = { ...mockPendingCounts }
+  for (const mod of pendingCountModules) {
+    const reported = mod.usePendingCount()
+    for (const [path, count] of Object.entries(reported)) {
+      if (Object.hasOwn(mod.routes, path)) {
+        counts[path] = count
+      } else if (import.meta.env.DEV && !warnedForeignPaths.has(`${mod.name} ${path}`)) {
+        warnedForeignPaths.add(`${mod.name} ${path}`)
+        console.warn(`[featureModules] ${mod.name} 回報了不屬於自己的路徑 ${path}，已略過`)
+      }
+    }
+  }
+  return counts
+}
