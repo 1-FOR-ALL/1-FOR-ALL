@@ -5,7 +5,8 @@ import { Dialog } from '../components/Dialog'
 import { DecisionBanner, RequestHeading, RequestSummary } from '../components/RequestSummary'
 import { Timeline } from '../components/Timeline'
 import { Button } from '../../../components/ui/Button'
-import { ContentTabs, PageHeader } from '../components/ui'
+import { ContentTabs } from '../../../components/ui/ContentTabs'
+import { PageHeader } from '../components/ui'
 import { approvalPaths } from '../routes'
 import { SAVE_FAILED_MESSAGE } from '../store/approvalStore'
 import { useApprovalActions, useApprovalRequest } from '../store/hooks'
@@ -43,6 +44,7 @@ export function RequestDetailPage() {
     <section className="flex flex-col gap-8 p-8">
       <PageHeader title="申請詳情" />
       <ContentTabs
+        label="申請詳情"
         tabs={[
           { value: 'content', label: '申請內容' },
           { value: 'history', label: '簽核歷程' },

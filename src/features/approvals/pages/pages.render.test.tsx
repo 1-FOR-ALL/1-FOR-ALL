@@ -188,6 +188,17 @@ describe('Status tag rendering: same tag on every page', () => {
   })
 })
 
+describe('Content tabs use the shared ContentTabs in the personal-work (yellow) accent', () => {
+  it.each(['/approvals/pending', '/approvals/requests/demo-03', '/approvals/review/demo-10'])(
+    '%s underlines the selected tab in yellow',
+    (path) => {
+      const html = render(path, 8)
+      expect(html).toMatch(/<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*class="[^"]*border-yellow-400/)
+      expect(html).not.toContain('border-teal-400')
+    },
+  )
+})
+
 describe('Live pending dot for approvals: count clears after last approval', () => {
   /** 以指定身分執行 featureModule.usePendingCount，回傳它回報的數量 */
   function reportedCounts(userId: number): Record<string, number> {

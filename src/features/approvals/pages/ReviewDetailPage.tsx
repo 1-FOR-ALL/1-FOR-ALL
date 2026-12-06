@@ -5,7 +5,8 @@ import { Dialog } from '../components/Dialog'
 import { RequestHeading, RequestSummary } from '../components/RequestSummary'
 import { Timeline } from '../components/Timeline'
 import { Button } from '../../../components/ui/Button'
-import { ContentTabs, Field, PageHeader, inputClass } from '../components/ui'
+import { ContentTabs } from '../../../components/ui/ContentTabs'
+import { Field, PageHeader, inputClass } from '../components/ui'
 import { approveOutcome, decisionDialog, decisionOutcome, type Decision, type Outcome } from '../domain/outcomes'
 import { isAwaiting } from '../domain/selectors'
 import { userName } from '../format'
@@ -75,6 +76,7 @@ export function ReviewDetailPage() {
     <section className="flex flex-col gap-8 p-8">
       <PageHeader title="簽核詳情" />
       <ContentTabs
+        label="簽核詳情"
         tabs={[
           { value: 'content', label: '申請內容' },
           { value: 'history', label: '簽核歷程' },

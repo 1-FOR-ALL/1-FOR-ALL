@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useCurrentUser } from '../../../auth/currentUserContext'
+import { ContentTabs } from '../../../components/ui/ContentTabs'
 import { Pagination } from '../components/Pagination'
 import { clampPage, pageSlice } from '../components/paging'
 import { MonoCell, RequestTable, SubjectCell, type Column } from '../components/RequestTable'
 import { StatusTag, Tag } from '../components/StatusTag'
-import { ContentTabs, PageHeader, inputBaseClass } from '../components/ui'
+import { PageHeader, inputBaseClass } from '../components/ui'
 import { filterRequests } from '../domain/listFilters'
 import { pendingFor, reviewedBy } from '../domain/selectors'
 import { formTypeLabels, formTypes, type FormType } from '../domain/types'
@@ -59,6 +60,7 @@ export function PendingListPage() {
     <section className="flex flex-col gap-8 p-8">
       <PageHeader title="待簽核" />
       <ContentTabs
+        label="簽核狀態"
         tabs={[
           { value: 'pending', label: `待簽核 ${pending.length}` },
           { value: 'reviewed', label: '已簽核' },
