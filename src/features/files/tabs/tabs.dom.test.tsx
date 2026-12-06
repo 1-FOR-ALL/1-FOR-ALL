@@ -56,8 +56,6 @@ describe('Module registration and top-bar tabs', () => {
     app.store.commit([...app.store.getSnapshot(), { ...original, id: 'doc-copy', name: '副本' }])
     await go('/files/documents/doc-copy/edit')
     expect(tabLabels()).toEqual(['檔案管理', '編輯文件', '編輯文件'])
-    await go('/files/preview/demo-u9-2')
-    expect(tabLabels().at(-1)).toBe('11/18 產品週會會議記錄.docx')
   })
 
   it('a background tab does not show its dialog', async () => {

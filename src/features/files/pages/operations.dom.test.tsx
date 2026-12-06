@@ -114,11 +114,21 @@ describe('Delete', () => {
 })
 
 describe('Permission rules: opening', () => {
-  it('王小明 opening the confidential file sees who to contact', async () => {
+  it('A confidential file without permission', async () => {
     app = await mountFiles('/files?area=department', 9)
-    await click(byText('2027_人事預算.xlsx'))
-    expect(dialog()?.getAttribute('aria-label')).toBe('權限不足')
-    expect(pageText()).toContain('您沒有開啟「2027_人事預算.xlsx」的權限。')
-    expect(pageText()).toContain('如需存取，請聯絡檔案擁有者（業務部 陳志豪）。')
+    await click(byLabel('2027_人事預算.xlsx 的操作'))
+    for (const label of ['預覽', '下載', '列印']) {
+      const entry = byText(label) as HTMLButtonElement
+      expect(entry.disabled).toBe(true)
+      expect(entry.title).toBe('部門機密檔案僅限上傳者與部門主管開啟')
+    }
+  })
+
+  it('File names are not clickable', async () => {
+    app = await mountFiles('/files', 9)
+    expect(() => byText('11/18 產品週會會議記錄.docx')).toThrow()
+    expect(pageText()).toContain('11/18 產品週會會議記錄.docx')
+    await click(byText('會議資料'))
+    expect(new URLSearchParams(app.router.state.location.search).get('folder')).not.toBeNull()
   })
 })

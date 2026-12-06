@@ -129,7 +129,7 @@ export function DispatchPage() {
           selected={selectedSet}
           onToggle={toggle}
           onToggleAll={toggleAll}
-          onOpen={(item) => (item.kind === 'folder' ? navigate(here({ ...location, folderId: item.id })) : toggle(item))}
+          onOpenFolder={(folder) => navigate(here({ ...location, folderId: folder.id }))}
         />
         <div className="grid grid-cols-[1fr_auto_1fr] items-center">
           <p className="text-[13px] leading-5 text-ink-2">共 {rows.length} 筆</p>

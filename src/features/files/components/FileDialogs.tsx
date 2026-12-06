@@ -2,7 +2,6 @@ import { Button } from '../../../components/ui/Button'
 import { formatSize, fullName } from '../domain/format'
 import { descendantsOf } from '../domain/listing'
 import type { FileArea, FileItem } from '../domain/types'
-import { openDeniedLines } from '../domain/messages'
 import { deleteItem } from '../store/actions'
 import type { DownloadFormat } from '../store/download'
 import { getFileStore } from '../store/fileStore'
@@ -16,7 +15,6 @@ export type FileDialogState =
   | { type: 'newFolder' }
   | { type: 'rename'; item: FileItem }
   | { type: 'delete'; item: FileItem }
-  | { type: 'openDenied'; item: FileItem }
   | { type: 'message'; title: string; lines: string[] }
   | { type: 'preview'; item: FileItem }
   | { type: 'downloadDone'; name: string; size: number }
@@ -93,14 +91,6 @@ export function FileDialogs({
         />
       )
     }
-    case 'openDenied':
-      return (
-        <MessageDialog title="權限不足" onClose={close}>
-          {openDeniedLines(dialog.item).map((line) => (
-            <p key={line}>{line}</p>
-          ))}
-        </MessageDialog>
-      )
     case 'preview': {
       const item = dialog.item
       return (

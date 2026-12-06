@@ -36,12 +36,6 @@ The 「編輯」 menu item SHALL exist only for `doc` items and open `/files/doc
 
 「預覽」 in the row menu SHALL open a 960px dialog titled with the full file name, showing 版本, 上傳日期, 上傳者, 大小, a preview area with 「第 i / n 頁」 paging, and 「列印」 and 「下載」 buttons. DOCS SHALL be split into pages of 20 lines with the title and date on page 1. Uploaded images and PDFs SHALL render from their stored content. Other uploaded formats SHALL show 「此格式無法預覽，請下載後開啟」. Demo items without content SHALL show a placeholder page and disable 下載 with the title 「示範資料，無實際檔案」.
 
-Clicking a file name the user may open SHALL open `/files/preview/<id>` in a new browser tab, showing the same file information, preview area with paging, 「列印」 and 「下載」 as a full page; when the user may not open it, the 「權限不足」 dialog SHALL show in the current tab and no browser tab SHALL open. The preview page SHALL show 「找不到此檔案」 for a missing item or one the user may not open.
-
-#### Scenario: File name opens a browser tab
-
-- **WHEN** 王小明 clicks 「11/18 產品週會會議記錄.docx」
-- **THEN** `window.open` is called once with `/files/preview/demo-u9-2` and a new browser tab target, and no dialog opens
 
 #### Scenario: DOCS paging
 

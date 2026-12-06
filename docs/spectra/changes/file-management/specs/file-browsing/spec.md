@@ -32,7 +32,6 @@ The files module SHALL register `/files` through `featureModule` in `src/feature
 | `/files/new-document` | 檔案管理, 新增文件 (closable) |
 | `/files/documents/doc-1/edit` | 檔案管理, 編輯文件 (closable) |
 | `/files/dispatch` | 檔案管理, 派發檔案 (closable) |
-| `/files/preview/demo-u9-2` | 檔案管理, 11/18 產品週會會議記錄.docx (closable) |
 | `/files/projects/q4-campaign` | 檔案管理, Q4 行銷活動 (closable) |
 
 ### Requirement: Three file areas as content tabs
@@ -135,7 +134,7 @@ The search box (placeholder 「搜尋檔名或關鍵字」) and the category sel
 
 ### Requirement: Permission rules
 
-Every action SHALL be allowed or denied by one permission function of (user, item, area). Personal area: only the owner. Project area: everyone may open, upload, create folders and dispatch; only the uploader may rename, delete or edit. The admin SHALL be treated as the department manager of every department area. Department area: members may open and dispatch non-confidential items; confidential items may be opened only by the uploader and the department manager and dispatched only by the department manager; rename and delete only by the department manager or the uploader; creating folders only by the department manager. Denied menu items SHALL render disabled (ink-3, not clickable). Opening a denied item SHALL show the 「權限不足」 dialog 「您沒有開啟「<file>」的權限。」 and 「如需存取，請聯絡檔案擁有者（<department> <uploader>）。」. A non-manager in the department area SHALL see 「新增資料夾」 disabled with the hint 「僅負責人／主管可新增」.
+Every action SHALL be allowed or denied by one permission function of (user, item, area). Personal area: only the owner. Project area: everyone may open, upload, create folders and dispatch; only the uploader may rename, delete or edit. The admin SHALL be treated as the department manager of every department area. Department area: members may open and dispatch non-confidential items; confidential items may be opened only by the uploader and the department manager and dispatched only by the department manager; rename and delete only by the department manager or the uploader; creating folders only by the department manager. Denied menu items SHALL render disabled (ink-3, not clickable) with the denial reason as their hint. File names (files and DOCS) SHALL be plain text that cannot be clicked; every file action SHALL go through the 「⋯」 row menu. Folder names SHALL stay clickable to enter the folder. A non-manager in the department area SHALL see 「新增資料夾」 disabled with the hint 「僅負責人／主管可新增」.
 
 #### Scenario: Permission matrix
 
@@ -152,10 +151,15 @@ Every action SHALL be allowed or denied by one permission function of (user, ite
 | 王小明 | confidential, uploaded by 林冠宇 | no | no | no |
 | 林冠宇 | confidential, uploaded by 林冠宇 | yes | yes | no |
 
-#### Scenario: Opening a confidential file without permission
+#### Scenario: A confidential file without permission
 
-- **WHEN** 王小明 clicks the confidential 「2027_人事預算.xlsx」 uploaded by 陳志豪
-- **THEN** the 「權限不足」 dialog names 「業務部 陳志豪」 and no preview opens
+- **WHEN** 王小明 opens the 「⋯」 menu of the confidential 「2027_人事預算.xlsx」 uploaded by 陳志豪
+- **THEN** 預覽, 下載 and 列印 are disabled with the reason 「部門機密檔案僅限上傳者與部門主管開啟」
+
+#### Scenario: File names are not clickable
+
+- **WHEN** the personal area lists 「11/18 產品週會會議記錄.docx」 and a folder 「會議資料」
+- **THEN** the file name is not a button or link, and clicking the folder name enters the folder
 
 ### Requirement: Data persistence in the browser
 

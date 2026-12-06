@@ -57,9 +57,10 @@
 - [x] 8.6 依「點檔名另開瀏覽器分頁預覽」實作 `/files/preview/:id` 整頁預覽與點檔名另開分頁：與預覽對話框共用預覽區元件，含列印與下載；無權限仍在原分頁顯示權限不足；預覽頁找不到或無權限顯示「找不到此檔案」。驗證：DOM 測試「File name opens a browser tab」以假的 `window.open` 確認參數；DOM 測試直接開 `/files/preview/demo-u9-2` 顯示「第 1 / 3 頁」。[after: 7.1]
 - [x] 8.7 依「子頁頁籤沿用簽核的保留機制」改寫「Module registration and top-bar tabs」（補償已完成的 2.1）：`FilesTabsOutlet`、sessionStorage `eip.files.openTabs.v1`、多個子頁頁籤、切換保留輸入、關閉才卸載並回左邊頁籤、背景頁籤不顯示對話框；頁籤標題含預覽檔名與專案名稱。驗證：純函式測試開啟／關閉頁籤與 spec 的路由對照表；DOM 測試「Unsaved input survives switching tabs」與「Closing the selected tab」；全部既有 DOM 測試仍通過。[after: 8.4, 8.5, 8.6]
 - [x] 8.8 重跑全面檢查：`npm test`、`npm run lint`、`npm run build`、prettier（`--end-of-line auto`）皆通過，`git diff --stat origin/dev` 只含允許的路徑。驗證：上述指令輸出。[after: 8.1, 8.3, 8.7]
+- [x] 8.9 依「檔名不可點，檔案操作都在「⋯」選單」取消點檔名預覽（補償已完成的 8.6）：檔案與 DOCS 的檔名改為一般文字、資料夾名稱仍可點進入；移除 `/files/preview/:id` 路由、整頁預覽頁、預覽頁籤標題與開啟檔案的「權限不足」對話框；派發頁改用勾選框勾選。選單的預覽對話框、下載、列印不變。驗證：DOM 測試「File names are not clickable」與「A confidential file without permission」；`npm test`、`npm run lint`、`npm run build`、prettier 通過。[after: 8.8]
 
 ## 9. 使用者確認
 
-- [ ] 9.1 以 `npm run dev` 在瀏覽器對照 `.spectra/design-cache/file-management/` 的設計稿逐一檢查各流程（含切換角色檢查權限），記錄差異並修正。驗證：使用者確認畫面。[after: 8.8]
+- [ ] 9.1 以 `npm run dev` 在瀏覽器對照 `.spectra/design-cache/file-management/` 的設計稿逐一檢查各流程（含切換角色檢查權限），記錄差異並修正。驗證：使用者確認畫面。[after: 8.9]
 
 變更說明：原 7.2（使用者在瀏覽器確認畫面）尚未完成；因 2026-12-06 的回饋新增第 8 組調整，改列為 9.1、排在 8.8 之後，內容不變。

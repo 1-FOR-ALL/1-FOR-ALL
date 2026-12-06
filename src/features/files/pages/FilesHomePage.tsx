@@ -86,13 +86,6 @@ function FilesHome({ search }: { search: string }) {
     for (const folder of path) crumbs.push({ label: folder.name, href: homeHref({ ...location, folderId: folder.id }) })
   }
 
-  /** 點檔名：資料夾進入；檔案沒有開啟權限時顯示「權限不足」，否則另開瀏覽器分頁預覽 */
-  function open(item: FileItem) {
-    if (item.kind === 'folder') return navigate(homeHref({ ...location, folderId: item.id }))
-    if (!can(currentUser, 'open', item.area, item).allowed) return setDialog({ type: 'openDenied', item })
-    window.open(filePaths.preview(item.id), '_blank', 'noopener')
-  }
-
   function runAction(item: FileItem, action: MenuAction) {
     switch (action) {
       case 'preview':
@@ -203,7 +196,7 @@ function FilesHome({ search }: { search: string }) {
             <FileTable
               rows={pageSlice(rows, currentPage)}
               showUploader={area.type === 'department'}
-              onOpen={open}
+              onOpenFolder={(folder) => navigate(homeHref({ ...location, folderId: folder.id }))}
               menu={(item) => (
                 <RowMenu
                   label={`${fullName(item)} 的操作`}

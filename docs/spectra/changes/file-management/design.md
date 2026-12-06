@@ -65,9 +65,9 @@
 
 Supersedes：原決策「頂部列頁籤依路由產生」（每次只有一個子頁頁籤、切回時不保留輸入，背景頁籤保留記為 Non-Goal）。使用者在畫面檢查後要求改成與文件簽核相同。
 
-做法比照 `src/features/approvals/` 的 `ApprovalTabsOutlet` 與 `useOpenTabs`（只參考寫法，程式放在 `src/features/files/tabs/`，不引用簽核的檔案）：`module.tsx` 的 `/files` 子路由改為 index 與 `*` 都掛 `FilesTabsOutlet`；已開頁籤存 sessionStorage `eip.files.openTabs.v1`（每個瀏覽器分頁各自一份），每個頁籤記錄 key（路徑，不含查詢參數）與最後造訪的路徑（含查詢參數）。首頁與每個已開子頁各自保持掛載、只顯示目前頁籤（`hidden`），切換頁籤時搜尋、頁碼、勾選與未存的表單輸入都保留；可同時開多個子頁頁籤（例如上傳檔案與兩份編輯文件）；關閉頁籤才卸載，關閉目前頁籤時回到左邊的頁籤。背景頁籤以 `ActiveTabContext` 標示，不顯示對話框、不回應 Esc 等全域按鍵。頁籤標題：上傳檔案、新增文件、編輯文件、派發檔案、「完整檔名」（預覽）、「專案名稱」（專案管理等待頁）。
+做法比照 `src/features/approvals/` 的 `ApprovalTabsOutlet` 與 `useOpenTabs`（只參考寫法，程式放在 `src/features/files/tabs/`，不引用簽核的檔案）：`module.tsx` 的 `/files` 子路由改為 index 與 `*` 都掛 `FilesTabsOutlet`；已開頁籤存 sessionStorage `eip.files.openTabs.v1`（每個瀏覽器分頁各自一份），每個頁籤記錄 key（路徑，不含查詢參數）與最後造訪的路徑（含查詢參數）。首頁與每個已開子頁各自保持掛載、只顯示目前頁籤（`hidden`），切換頁籤時搜尋、頁碼、勾選與未存的表單輸入都保留；可同時開多個子頁頁籤（例如上傳檔案與兩份編輯文件）；關閉頁籤才卸載，關閉目前頁籤時回到左邊的頁籤。背景頁籤以 `ActiveTabContext` 標示，不顯示對話框、不回應 Esc 等全域按鍵。頁籤標題：上傳檔案、新增文件、編輯文件、派發檔案、「專案名稱」（專案管理等待頁）。
 
-子頁路由：`/files/upload`、`/files/new-document`、`/files/documents/:id/edit`、`/files/dispatch`、`/files/preview/:id`、`/files/projects/:projectId`。首頁位置仍以查詢參數表示（`?area=project&project=p1&folder=<id>`），返回與重新整理都能回到同一位置。
+子頁路由：`/files/upload`、`/files/new-document`、`/files/documents/:id/edit`、`/files/dispatch`、`/files/projects/:projectId`。首頁位置仍以查詢參數表示（`?area=project&project=p1&folder=<id>`），返回與重新整理都能回到同一位置。
 
 ### 關鍵字按搜尋套用、分類選定即套用
 
@@ -85,15 +85,16 @@ Supersedes：原決策「搜尋與分類篩選在按下搜尋時套用」中「�
 | 派發 | 本人 | 所有人 | 部門成員；機密檔僅該部門主管 |
 | 編輯文件 | 本人 | 上傳者本人 | 上傳者本人、該部門主管 |
 
-選單內不可用的項目灰色停用；直接開啟（點檔名）沒有權限時顯示「權限不足」對話框，說明可聯絡的人（上傳者姓名與部門）。
+選單內不可用的項目灰色停用，滑過顯示原因（例如「部門機密檔案僅限上傳者與部門主管開啟」）。檔名不可點（見決策「檔名不可點，檔案操作都在「⋯」選單」），所以開啟檔案沒有「權限不足」對話框；派發時的「權限不足」對話框保留。
 
 ### 管理員在每個部門區視同部門主管
 
 管理員（role `admin`）在任何部門檔案區的權限與該部門主管相同：可開啟與派發機密檔、重新命名、刪除、編輯、新增資料夾、上傳。規則仍集中在 `domain/permissions.ts` 的 `can()`。上傳與新增文件的存放位置選項，管理員會列出 5 個部門檔案區。
 
-### 點檔名另開瀏覽器分頁預覽
+### 檔名不可點，檔案操作都在「⋯」選單
 
-點檔名（有開啟權限時）以 `window.open('/files/preview/<id>', '_blank', 'noopener')` 另開瀏覽器分頁；該分頁是完整的 App 版面，內容為整頁預覽：檔案資訊、與預覽對話框相同的預覽區與分頁、「列印」「下載」按鈕。沒有開啟權限時仍在原分頁顯示「權限不足」對話框、不開新分頁。選單的「預覽」維持預覽對話框。預覽頁找不到項目或沒有開啟權限時顯示「找不到此檔案」。兩個分頁共用同一份 localStorage／IndexedDB。
+Supersedes：原決策「點檔名另開瀏覽器分頁預覽」（點檔名以 `window.open` 開 `/files/preview/<id>` 整頁預覽，無權限時顯示「權限不足」）。使用者 2026-12-06 檢查畫面後要求取消：檔案（含 DOCS）的檔名改為一般文字、不可點，預覽、下載、列印等全部從「⋯」選單操作；整頁預覽路由 `/files/preview/:id` 與開啟檔案的「權限不足」對話框一併移除。資料夾名稱仍可點，用來進入資料夾（沒有其他進入方式）。派發頁點檔名切換勾選的行為也取消，改用勾選框。
+
 
 ### 專案卡片前往專案管理等待頁
 

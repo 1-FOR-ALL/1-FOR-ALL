@@ -23,7 +23,7 @@ export function FileTable({
   selected,
   onToggle,
   onToggleAll,
-  onOpen,
+  onOpenFolder,
   menu,
 }: {
   rows: readonly FileItem[]
@@ -34,8 +34,8 @@ export function FileTable({
   selected?: ReadonlySet<string>
   onToggle?: (item: FileItem) => void
   onToggleAll?: () => void
-  /** 點檔名或資料夾名稱 */
-  onOpen: (item: FileItem) => void
+  /** 點資料夾名稱（進入資料夾）；檔名是一般文字，檔案操作都在「⋯」選單 */
+  onOpenFolder: (folder: FileItem) => void
   /** 操作欄（⋯ 選單） */
   menu?: (item: FileItem) => ReactNode
 }) {
@@ -44,14 +44,21 @@ export function FileTable({
       header: '檔名',
       width: 'minmax(0,1fr)',
       render: (item) => {
-        const Icon = item.kind === 'folder' ? Folder : FileText
+        if (item.kind !== 'folder') {
+          return (
+            <span className="flex min-w-0 items-center gap-2 text-[15px] leading-6 font-bold text-ink">
+              <FileText className="size-4 shrink-0 text-ink-2" strokeWidth={1.5} aria-hidden="true" />
+              <span className="truncate">{fullName(item)}</span>
+            </span>
+          )
+        }
         return (
           <button
             type="button"
-            onClick={() => onOpen(item)}
+            onClick={() => onOpenFolder(item)}
             className="flex min-w-0 items-center gap-2 text-left text-[15px] leading-6 font-bold text-ink hover:underline"
           >
-            <Icon className="size-4 shrink-0 text-ink-2" strokeWidth={1.5} aria-hidden="true" />
+            <Folder className="size-4 shrink-0 text-ink-2" strokeWidth={1.5} aria-hidden="true" />
             <span className="truncate">{fullName(item)}</span>
           </button>
         )

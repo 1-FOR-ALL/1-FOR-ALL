@@ -3,7 +3,6 @@ import { DispatchPage } from './pages/DispatchPage'
 import { EditDocumentPage } from './pages/EditDocumentPage'
 import { FilesHomePage } from './pages/FilesHomePage'
 import { NewDocumentPage } from './pages/NewDocumentPage'
-import { PreviewPage } from './pages/PreviewPage'
 import { ProjectLinkPage } from './pages/ProjectLinkPage'
 import { UploadPage } from './pages/UploadPage'
 
@@ -14,6 +13,5 @@ export const filesChildRoutes: RouteObject[] = [
   { path: 'new-document', element: <NewDocumentPage /> },
   { path: 'documents/:id/edit', element: <EditDocumentPage /> },
   { path: 'dispatch', element: <DispatchPage /> },
-  { path: 'preview/:id', element: <PreviewPage /> },
   { path: 'projects/:projectId', element: <ProjectLinkPage /> },
 ]

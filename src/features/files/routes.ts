@@ -11,8 +11,6 @@ export const filePaths = {
   newDocument: `${FILES_PATH}/new-document`,
   editDocument: (id: string) => `${FILES_PATH}/documents/${encodeURIComponent(id)}/edit`,
   dispatch: `${FILES_PATH}/dispatch`,
-  /** 整頁預覽（點檔名另開瀏覽器分頁） */
-  preview: (id: string) => `${FILES_PATH}/preview/${encodeURIComponent(id)}`,
   /** 專案管理等待頁（專案管理完成後改連過去） */
   project: (id: string) => `${FILES_PATH}/projects/${encodeURIComponent(id)}`,
 }
