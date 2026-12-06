@@ -72,4 +72,16 @@ describe('Dispatch files to colleagues: people and result', () => {
     expect(pageText()).toContain('Q4_行銷企劃_v2 (副本).pptx')
     expect(pageText()).toContain('客戶拜訪報告_A公司 (副本).pdf')
   })
+
+  it('keeping 同時發送通知 checked says the recipient is notified', async () => {
+    app = await mountFiles('/files/dispatch', 9)
+    await click(byLabel('選取 Q4_行銷企劃_v2.pptx'))
+    await click(dispatchButton())
+    await type(dialog()!.querySelector<HTMLInputElement>('input[placeholder="搜尋姓名"]')!, '林')
+    await click(dialog()!.querySelector('[aria-label="人員"] input[type="checkbox"]')!)
+    await click(byText('確認派發'))
+    expect(dialog()?.getAttribute('aria-label')).toBe('派發成功')
+    expect(pageText()).toContain('已將 1 個檔案派發給林冠宇（業務部）。')
+    expect(pageText()).toContain('對方會收到通知，檔案會出現在對方的個人檔案區。')
+  })
 })

@@ -3,14 +3,19 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_MEETING_DOC } from '../domain/demoData'
 import { PRINT_ROOT_ID } from '../store/print'
-import { byLabel, byText, click, dialog, mountFiles, pageText, settle, type Mounted } from '../test/mountApp'
+import { byLabel, byText, click, dialog, mountFiles, pageText, settle, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
 let savedNames: string[]
+let savedBlobs: Blob[]
 
 beforeEach(() => {
   savedNames = []
-  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test')
+  savedBlobs = []
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+    savedBlobs.push(blob as Blob)
+    return 'blob:test'
+  })
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
     savedNames.push(this.download)
@@ -81,6 +86,30 @@ describe('Download', () => {
     await settle()
     expect(savedNames).toEqual(['上傳的表.xlsx'])
     expect(dialog()?.getAttribute('aria-label')).toBe('下載完成')
+  })
+})
+
+describe('Upload result', () => {
+  it('Downloaded content equals the original', async () => {
+    const original = new Uint8Array([0, 1, 2, 250, 251, 252, ...new TextEncoder().encode('內容 hello')])
+    app = await mountFiles('/files/upload', 9)
+    const input = byLabel<HTMLInputElement>('選擇檔案')
+    Object.defineProperty(input, 'files', { value: [new File([original], '原檔.bin')], configurable: true })
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await click(byText('下一步'))
+    await click(byText('請選擇'))
+    await click(visible('[role="option"]').find((option) => option.textContent?.trim() === '報告')!)
+    await click(byText('上傳'))
+    await settle()
+    await click(byText('返回檔案列表'))
+
+    await menuOf('原檔.bin')
+    await click(menuItem('下載'))
+    await settle()
+    expect(savedNames).toEqual(['原檔.bin'])
+    expect(new Uint8Array(await savedBlobs.at(-1)!.arrayBuffer())).toEqual(original)
   })
 })
 

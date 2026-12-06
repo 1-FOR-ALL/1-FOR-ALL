@@ -126,6 +126,27 @@ describe('Upload result', () => {
     expect(named('乙')).toHaveLength(1)
   })
 
+  it('All succeed', async () => {
+    app = await mountFiles('/files/upload?area=project&project=q4-campaign', 9)
+    await choose(Array.from({ length: 10 }, (_, index) => fakeFile(`新檔${index + 1}.pdf`, 12)))
+    await click(next())
+    for (let page = 1; page <= 4; page++) {
+      if (page > 1) await click(byText(String(page)))
+      const cards = page === 4 ? 1 : 3
+      for (let card = 0; card < cards; card++) {
+        await click(byText('請選擇'))
+        await click(visible('[role="option"]').find((option) => option.textContent?.trim() === '企劃')!)
+      }
+    }
+    await click(byText('上傳'))
+    await settle(10)
+    expect(dialog()?.getAttribute('aria-label')).toBe('上傳完成')
+    expect(pageText()).toContain('10 個檔案已上傳至專案檔案區／Q4 行銷活動。')
+    const added = app.store.getSnapshot().filter((item) => item.name.startsWith('新檔'))
+    expect(added).toHaveLength(10)
+    expect(added.every((item) => item.area.type === 'project' && item.area.projectId === 'q4-campaign')).toBe(true)
+  })
+
   it('uploads into the project the user came from and returns there', async () => {
     app = await mountFiles('/files/upload?area=project&project=q4-campaign', 9)
     await choose([fakeFile('新企劃.pdf', 12, 'hello upload')])

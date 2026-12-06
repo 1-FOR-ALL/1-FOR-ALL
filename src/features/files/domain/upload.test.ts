@@ -54,6 +54,23 @@ describe('Choose files with size and count limits', () => {
 })
 
 describe('Fill in information per file', () => {
+  const items = createDemoItems()
+  const locations = storageLocations(user(9), items, demoProjects, null)
+  const personal = locations[0].key
+
+  // 規格「version values」範例表：留白可上傳，有填才檢查 v主.次
+  it.each([
+    ['', true],
+    ['v1.0', true],
+    ['v12.3', true],
+    ['1.0', false],
+    ['v1', false],
+    ['v1.0.2', false],
+  ])('version %j accepted: %s', (version, accepted) => {
+    const form = { ...initialForm('a.pdf', personal, '2026-12-06'), category: '報告', version }
+    expect(validateForms([form], ['a.pdf'], items, locations)[0].version === undefined).toBe(accepted)
+  })
+
   it.each([
     ['v1.0', true],
     ['v12.3', true],
@@ -63,10 +80,6 @@ describe('Fill in information per file', () => {
   ])('version %s valid: %s', (input, valid) => {
     expect(validVersion(input)).toBe(valid)
   })
-
-  const items = createDemoItems()
-  const locations = storageLocations(user(9), items, demoProjects, null)
-  const personal = locations[0].key
 
   it('card 5 of 10 with an empty category jumps to page 2', () => {
     const names = files(10).map((file) => file.name)
