@@ -1,4 +1,7 @@
 import { useId, useState } from 'react'
+import { Button } from '../../components/ui/Button'
+import { FieldError } from '../../components/ui/FieldError'
+import { TextField } from '../../components/ui/TextField'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { AttendanceDialog } from './AttendanceDialog'
 import { AttendanceTag } from './AttendanceTag'
@@ -17,35 +20,65 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
   const label = PUNCH_LABELS[punch]
 
   if (submitted) {
-    return <AttendanceDialog title="補登申請已送出" onClose={onClose}
-      footer={<button className="attendance-action attendance-action--primary" type="button" onClick={onClose}>完成</button>}>
-      <p className="attendance-number mb-3">{formatFullDate(date)} {label}時間 {time}</p>
-      <div className="flex items-center gap-3 text-sm">審核狀態 <AttendanceTag tone="pending">待審核</AttendanceTag></div>
-    </AttendanceDialog>
+    return (
+      <AttendanceDialog
+        title="補登申請已送出"
+        onClose={onClose}
+        footer={
+          <Button className="attendance-emphasis" type="button" onClick={onClose}>
+            完成
+          </Button>
+        }
+      >
+        <p className="attendance-number mb-3">
+          {formatFullDate(date)} {label}時間 {time}
+        </p>
+        <div className="flex items-center gap-3 text-sm">
+          審核狀態 <AttendanceTag tone="pending">待審核</AttendanceTag>
+        </div>
+      </AttendanceDialog>
+    )
   }
 
   return (
-    <AttendanceDialog title="申請補登" onClose={onClose}
-      footer={<>
-        <button className="attendance-action" type="button" onClick={onClose}>取消</button>
-        <button className="attendance-action attendance-action--primary" type="submit" form={formId}>送出申請</button>
-      </>}>
-      <form className="grid gap-4" id={formId} noValidate onSubmit={(event) => {
-        event.preventDefault()
-        const failure = submitCorrection(store, currentUser, { type: 'correction', date, punch, time })
-        setError(failure)
-        if (!failure) setSubmitted(true)
-      }}>
-        <div><AttendanceTag tone="pending">缺{label}打卡</AttendanceTag></div>
-        <label className="attendance-field">
-          補登日期
-          <input className="attendance-number read-only:bg-paper-soft!" value={formatFullDate(date)} readOnly />
-        </label>
-        <label className="attendance-field">
-          補登{label}時間 *
-          <input className="attendance-number" type="time" required value={time} onChange={(event) => setTime(event.target.value)} />
-        </label>
-        {error && <p role="alert" className="text-sm text-warning">{error}</p>}
+    <AttendanceDialog
+      title="申請補登"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" type="button" onClick={onClose}>
+            取消
+          </Button>
+          <Button className="attendance-emphasis" type="submit" form={formId}>
+            送出申請
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="grid gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault()
+          const failure = submitCorrection(store, currentUser, { type: 'correction', date, punch, time })
+          setError(failure)
+          if (!failure) setSubmitted(true)
+        }}
+      >
+        <div>
+          <AttendanceTag tone="pending">缺{label}打卡</AttendanceTag>
+        </div>
+        <TextField label="補登日期" inputClassName="attendance-number" value={formatFullDate(date)} readOnly />
+        <TextField
+          label={`補登${label}時間 *`}
+          inputClassName="attendance-number"
+          type="time"
+          required
+          value={time}
+          onChange={(event) => setTime(event.target.value)}
+        />
+        {error && <FieldError>{error}</FieldError>}
       </form>
     </AttendanceDialog>
   )

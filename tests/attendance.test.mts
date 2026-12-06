@@ -3,6 +3,7 @@ import test from 'node:test'
 import { mockUsers } from '../src/mocks/users.ts'
 import { reviewRequest, submitCorrection } from '../src/features/attendance/actions.ts'
 import { PROOF_LIMIT, STORAGE_KEY } from '../src/features/attendance/model.ts'
+import { attendanceNotificationsForUser } from '../src/features/attendance/notifications.ts'
 import { readProof } from '../src/features/attendance/proof.ts'
 import { attendanceForEmployee } from '../src/features/attendance/queries.ts'
 import { createAttendanceStore } from '../src/features/attendance/storage.ts'
@@ -11,13 +12,15 @@ function memoryStorage(initial: string | null = null) {
   let saved = initial
   let failWrites = false
   return {
-    getItem: (key: string) => key === STORAGE_KEY ? saved : null,
+    getItem: (key: string) => (key === STORAGE_KEY ? saved : null),
     setItem(key: string, value: string) {
       assert.equal(key, STORAGE_KEY)
       if (failWrites) throw new Error('quota')
       saved = value
     },
-    rejectWrites() { failWrites = true },
+    rejectWrites() {
+      failWrites = true
+    },
   }
 }
 
@@ -62,7 +65,11 @@ test('unreadable and unsupported snapshots fall back to fixtures with an error',
     assert.equal(snapshot.records.length, 8)
     assert.ok(error)
   }
-  assert.ok(createAttendanceStore(() => { throw new Error('storage unavailable') }).getState().error)
+  assert.ok(
+    createAttendanceStore(() => {
+      throw new Error('storage unavailable')
+    }).getState().error,
+  )
 })
 
 // spectra-scenario: attendance-management / Repeat the same review confirmation
@@ -95,7 +102,12 @@ test('approved leave displays each covered day, preserves punches, and excludes 
     ...initial,
     requests: [
       { ...seed, decision: approved, application: { ...seed.application, start: '2026-11-19T13:00', end: '2026-11-22T00:00' } },
-      { ...seed, id: 'overlap', decision: approved, application: { ...seed.application, start: '2026-11-20T14:00', end: '2026-11-20T16:00' } },
+      {
+        ...seed,
+        id: 'overlap',
+        decision: approved,
+        application: { ...seed.application, start: '2026-11-20T14:00', end: '2026-11-20T16:00' },
+      },
     ],
   }
   const { records, completedDays, anomalies } = attendanceForEmployee(sample, 9)
@@ -135,4 +147,22 @@ test('local proofs accept exactly the size limit and reject an oversized or mism
   assert.equal(atob(proof.data).length, PROOF_LIMIT)
   await assert.rejects(readProof(new File([bytes, 'x'], '證明.png', { type: 'image/png' })), /1 MiB/)
   await assert.rejects(readProof(new File([bytes], '證明.pdf', { type: 'application/pdf' })), /PDF、PNG 或 JPEG/)
+})
+
+// spectra-scenario: attendance-management / Reject without changing attendance
+test('only the applicant receives the persisted decision and its rejection reason', () => {
+  const storage = memoryStorage()
+  const store = createAttendanceStore(() => storage)
+  const request = store.getState().snapshot.requests[0]
+  const salesManager = mockUsers.find((user) => user.id === 8)!
+  assert.deepEqual(attendanceNotificationsForUser(store.getState().snapshot, 9), [])
+  assert.equal(reviewRequest(store, salesManager, request.id, { status: 'rejected', reason: '請補充證明。' }), '')
+
+  const snapshot = createAttendanceStore(() => storage).getState().snapshot
+  const notices = attendanceNotificationsForUser(snapshot, 9)
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].id, request.id)
+  assert.equal(notices[0].title, '請假｜事假已駁回')
+  assert.equal(notices[0].message, '駁回原因：請補充證明。')
+  assert.deepEqual(attendanceNotificationsForUser(snapshot, 10), [])
 })

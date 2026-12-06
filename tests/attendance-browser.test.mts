@@ -53,7 +53,9 @@ async function send(method: string, params: DevToolsResult = {}): Promise<DevToo
 
 async function evaluate<T>(callback: () => T): Promise<Awaited<T>> {
   const response = await send('Runtime.evaluate', {
-    expression: `(${callback.toString()})()`, returnByValue: true, awaitPromise: true,
+    expression: `(${callback.toString()})()`,
+    returnByValue: true,
+    awaitPromise: true,
   })
   if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
   return (response.result as { value: Awaited<T> }).value
@@ -85,23 +87,35 @@ async function capture(name: string) {
 before(async () => {
   if (!browserExecutable) return
   profile = await mkdtemp(join(tmpdir(), 'eip-attendance-browser-'))
-  browser = spawn(browserExecutable, [
-    '--headless=new', '--remote-debugging-port=0', '--disable-gpu', '--no-first-run',
-    '--no-default-browser-check', `--user-data-dir=${profile}`, appUrl,
-  ], { stdio: 'ignore', windowsHide: true })
+  browser = spawn(
+    browserExecutable,
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      `--user-data-dir=${profile}`,
+      appUrl,
+    ],
+    { stdio: 'ignore', windowsHide: true },
+  )
   const port = await waitFor(async () => {
     if (browser.exitCode !== null) throw new Error(`Browser exited with ${browser.exitCode}`)
     return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0]
   }, 'Browser did not publish its debugging port')
   const target = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${port}/json/list`)
-    const tabs = await response.json() as { type: string; url: string; webSocketDebuggerUrl: string }[]
+    const tabs = (await response.json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
     return tabs.find((tab) => tab.type === 'page' && tab.url === appUrl)
   }, 'Browser did not start a page')
   socket = new WebSocket(target.webSocketDebuggerUrl)
   await once(socket, 'open')
   await send('Emulation.setDeviceMetricsOverride', {
-    width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false,
+    width: 1440,
+    height: 1024,
+    deviceScaleFactor: 1,
+    mobile: false,
   })
   await waitFor(async () => evaluate(() => Boolean(document.querySelector('label:has(select) select'))), 'App did not load')
 })
@@ -118,6 +132,10 @@ after(async () => {
 })
 
 const skip = browserExecutable ? false : 'Set ATTENDANCE_BROWSER to a Chromium browser and run the Vite dev server'
+const skipSharedNotifications =
+  skip ||
+  (process.env.ATTENDANCE_SHARED_NOTIFICATIONS !== '1' &&
+    'Set ATTENDANCE_SHARED_NOTIFICATIONS=1 with the shared notification branch applied')
 const proofName = '事假證明.png'
 const pngContent = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLk0AAAAASUVORK5CYII='
 
@@ -128,17 +146,27 @@ function pendingRequest(id: string, application: Application): AttendanceRequest
 const missingClockIn = pendingRequest('test-clock-in', { type: 'correction', date: '2026-11-19', punch: 'clockIn', time: '09:00' })
 const missingClockOut = pendingRequest('test-clock-out', { type: 'correction', date: '2026-11-18', punch: 'clockOut', time: '18:05' })
 const leaveWithProof = pendingRequest('test-leave-with-proof', {
-  type: 'leave', leaveType: '事假', start: '2026-11-27T13:00', end: '2026-11-27T18:00', reason: '',
+  type: 'leave',
+  leaveType: '事假',
+  start: '2026-11-27T13:00',
+  end: '2026-11-27T18:00',
+  reason: '',
   proof: { name: proofName, type: 'image/png', data: pngContent },
 })
 const leaveWithoutProof = pendingRequest('test-leave-without-proof', {
-  type: 'leave', leaveType: '事假', start: '2026-11-26T13:00', end: '2026-11-26T18:00', reason: '', proof: null,
+  type: 'leave',
+  leaveType: '事假',
+  start: '2026-11-26T13:00',
+  end: '2026-11-26T18:00',
+  reason: '',
+  proof: null,
 })
 const pendingReviews = [missingClockIn, missingClockOut, leaveWithProof, leaveWithoutProof]
 const decision = { reviewerId: 8, decidedAt: '2026-11-30T10:00:00.000Z' }
 const approvedClockIn: AttendanceRequest = { ...missingClockIn, decision: { ...decision, status: 'approved' } }
 const rejectedClockOut: AttendanceRequest = {
-  ...missingClockOut, decision: { ...decision, status: 'rejected', reason: '請核對實際時間。' },
+  ...missingClockOut,
+  decision: { ...decision, status: 'rejected', reason: '請核對實際時間。' },
 }
 
 async function reloadAttendance() {
@@ -146,9 +174,10 @@ async function reloadAttendance() {
     Object.assign(window, { attendanceReloadMarker: true })
     location.reload()
   })
-  await waitFor(async () => evaluate(() =>
-    !('attendanceReloadMarker' in window) && Boolean(document.querySelector('main h1')),
-  ), 'Attendance did not reload')
+  await waitFor(
+    async () => evaluate(() => !('attendanceReloadMarker' in window) && Boolean(document.querySelector('main h1'))),
+    'Attendance did not reload',
+  )
 }
 
 async function seedAttendance(...requests: AttendanceRequest[]) {
@@ -251,10 +280,13 @@ test('employee submits each missing punch without changing attendance before app
   await clickMainButton('送出申請')
   assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /補登申請已送出/)
   await clickMainButton('完成')
-  assert.equal(await evaluate(() => {
-    const row = [...document.querySelectorAll('main tbody tr')].find((item) => item.textContent.includes('11/19'))
-    return row?.children[1]?.textContent
-  }), '—')
+  assert.equal(
+    await evaluate(() => {
+      const row = [...document.querySelectorAll('main tbody tr')].find((item) => item.textContent.includes('11/19'))
+      return row?.children[1]?.textContent
+    }),
+    '—',
+  )
   assert.equal(await evaluate(() => Boolean(document.querySelector('main button[aria-label="申請補登 11/19（四） 上班"]'))), false)
   await clickMainButton('申請補登 11/18（三） 下班')
   assert.match(await evaluate(() => document.querySelector('main input[readonly]')?.getAttribute('value') ?? ''), /2026\/11\/18/)
@@ -279,14 +311,22 @@ test('leave validates its draft, supports optional proof and confirms before it 
   await setField('main input[name="end"]', '2026-11-27T13:00')
   await clickMainButton('送出申請')
   assert.ok(await evaluate(() => Boolean(document.querySelector('main form [role="alert"]'))))
-  assert.deepEqual(await evaluate(() => [...document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')].map((input) => input.value)),
-    ['2026-11-27T13:00', '2026-11-27T13:00'])
+  assert.deepEqual(
+    await evaluate(() => [...document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')].map((input) => input.value)),
+    ['2026-11-27T13:00', '2026-11-27T13:00'],
+  )
   await setField('main input[name="end"]', '2026-11-27T18:00')
   await capture('leave-form')
   await selectProof('unsafe.txt', 'text/plain', 'dGVzdA==')
-  await waitFor(async () => evaluate(() => Boolean(document.querySelector('main form [role="alert"]'))), 'Invalid proof did not show an error')
+  await waitFor(
+    async () => evaluate(() => Boolean(document.querySelector('main form [role="alert"]'))),
+    'Invalid proof did not show an error',
+  )
   await selectProof(proofName, 'image/png', pngContent)
-  await waitFor(async () => evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))), 'Proof was not selected')
+  await waitFor(
+    async () => evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))),
+    'Proof was not selected',
+  )
   await evaluate(() => {
     const observed = { url: '' }
     Object.assign(window, { attendancePreview: observed })
@@ -296,14 +336,20 @@ test('leave validates its draft, supports optional proof and confirms before it 
     }
   })
   await clickMainButton('預覽附件 事假證明.png')
-  assert.equal(await evaluate(async () => {
-    const state = (window as unknown as { attendancePreview: { url: string } }).attendancePreview
-    return (await fetch(state.url)).headers.get('content-type')
-  }), 'image/png')
+  assert.equal(
+    await evaluate(async () => {
+      const state = (window as unknown as { attendancePreview: { url: string } }).attendancePreview
+      return (await fetch(state.url)).headers.get('content-type')
+    }),
+    'image/png',
+  )
   await clickMainButton('移除附件')
   assert.equal(await evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))), false)
   await selectProof(proofName, 'image/png', pngContent)
-  await waitFor(async () => evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))), 'Proof was not reselected')
+  await waitFor(
+    async () => evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))),
+    'Proof was not reselected',
+  )
   await clickMainButton('送出申請')
   assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /確定送出/)
   await capture('leave-confirmation')
@@ -392,11 +438,17 @@ test('approved review updates employee attendance and managers can only preview 
   await clickRequestAction('11/19', '查看員工出勤')
   assert.match(await mainHeading(), /王小明/)
   assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('body label.fixed select')?.value), '8')
-  assert.equal(await evaluate(() => document.querySelectorAll('main button[aria-label^="申請補登"], main button[aria-label="請假申請"]').length), 0)
-  assert.deepEqual(await evaluate(() => {
-    const row = [...document.querySelectorAll('main tbody tr')].find((item) => item.textContent.includes('11/19'))
-    return row ? [...row.children].map((cell) => cell.textContent?.trim()) : []
-  }), ['11/19（四）', '09:00', '18:10', '正常補登已核准'])
+  assert.equal(
+    await evaluate(() => document.querySelectorAll('main button[aria-label^="申請補登"], main button[aria-label="請假申請"]').length),
+    0,
+  )
+  assert.deepEqual(
+    await evaluate(() => {
+      const row = [...document.querySelectorAll('main tbody tr')].find((item) => item.textContent.includes('11/19'))
+      return row ? [...row.children].map((cell) => cell.textContent?.trim()) : []
+    }),
+    ['11/19（四）', '09:00', '18:10', '正常補登已核准'],
+  )
   await clickMainButton('返回審核清單')
   await clickRequestAction('11/25', '查看詳情')
   await clickMainButton('核准')
@@ -412,7 +464,7 @@ test('approved review updates employee attendance and managers can only preview 
 
 // spectra-scenario: attendance-management / Reject without changing attendance
 // spectra-scenario: attendance-management / Reload an approved request
-test('reloaded attendance and applicant-only notices preserve the review results', { skip }, async () => {
+test('reloaded attendance preserves the review results and pending proof', { skip }, async () => {
   await seedAttendance(approvedClockIn, rejectedClockOut, leaveWithProof)
   await chooseUser(9)
   await reloadAttendance()
@@ -422,6 +474,14 @@ test('reloaded attendance and applicant-only notices preserve the review results
   assert.doesNotMatch(await evaluate(() => document.querySelector('main [role="dialog"]')?.textContent ?? ''), /11\/19|11\/18/)
   assert.ok(await evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))))
   await clickMainButton('關閉')
+})
+
+// spectra-scenario: attendance-management / Reject without changing attendance
+// spectra-scenario: attendance-management / Reload an approved request
+test('shared bell shows persisted review notices only to the applicant', { skip: skipSharedNotifications }, async () => {
+  await seedAttendance(approvedClockIn, rejectedClockOut)
+  await chooseUser(9)
+  await reloadAttendance()
   await evaluate(() => document.querySelector<HTMLButtonElement>('aside button[aria-label^="通知"]')?.click())
   const notices = await evaluate(() => document.querySelector('[aria-label="通知清單"]')?.textContent ?? '')
   assert.match(notices, /補登｜缺上班打卡已核准/)
@@ -447,7 +507,11 @@ test('the leave confirmation reports a failed save and can retry the same draft 
   await clickMainButton('送出申請')
   await evaluate(() => {
     const original = Storage.prototype.setItem
-    Object.assign(window, { restoreAttendanceStorage: () => { Storage.prototype.setItem = original } })
+    Object.assign(window, {
+      restoreAttendanceStorage: () => {
+        Storage.prototype.setItem = original
+      },
+    })
     Storage.prototype.setItem = function (key, value) {
       if (key === 'eip.attendance.v1') throw new DOMException('Storage quota exceeded', 'QuotaExceededError')
       original.call(this, key, value)

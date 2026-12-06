@@ -1,16 +1,13 @@
 import type { ReactNode } from 'react'
+import { StatusTag, type StatusTagType } from '../../components/ui/StatusTag'
 
 const tones = {
-  normal: 'bg-paper-soft text-ink',
-  missing: 'bg-[#F8E1DD] text-[#81271D]',
-  pending: 'bg-[#F8EEC8] text-[#684E12]',
-  approved: 'bg-[#DFEEEA] text-[#285750]',
-}
+  normal: '已完成',
+  missing: '退回錯誤',
+  pending: '等待他人',
+  approved: '已完成',
+} satisfies Record<string, StatusTagType>
 
 export function AttendanceTag({ tone = 'normal', children }: { tone?: keyof typeof tones; children: ReactNode }) {
-  return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${tones[tone]}`}>
-      {children}
-    </span>
-  )
+  return <StatusTag type={tones[tone]}>{children}</StatusTag>
 }
