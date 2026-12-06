@@ -2,6 +2,7 @@ import { ArrowLeft, BellOff, MessageSquare, Paperclip } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { StatusTag } from '../../components/ui/StatusTag'
 import { TextArea } from '../../components/ui/TextArea'
 import { AttachmentDialog, AttachmentPreview, ImagePreview } from './AttachmentDialog'
 import { PersonAvatar } from './PersonAvatar'
@@ -94,7 +95,7 @@ export function ConversationPanel({
       <div ref={timeline} role="log" aria-label="聊天訊息" className="flex-1 overflow-y-auto px-4 py-6 @3xl:px-6">
         {room.messages.length ? (
           <ul className="flex flex-col gap-4">
-            {room.messages.map(({ id, authorId, text, sentAt, attachment }, index) => {
+            {room.messages.map(({ id, authorId, text, sentAt, attachment, automated }, index) => {
               const isMine = authorId === userId
               const author = contactName(authorId)
               const date = messageDate.format(new Date(sentAt))
@@ -106,11 +107,12 @@ export function ConversationPanel({
                   {startsDay && <p className="self-center font-mono text-xs text-ink-2">{date}</p>}
                   <div className={`relative flex min-w-0 flex-col gap-1 ${isMine ? 'items-end' : 'items-start ps-12'}`}>
                     {showAvatar && <PersonAvatar name={author} className="absolute start-0 top-0" />}
-                    <div className="flex items-baseline gap-2 text-xs text-ink-2">
+                    <div className="flex flex-wrap items-baseline gap-2 text-xs text-ink-2">
                       <span className={!isMine && !showAvatar ? 'sr-only' : undefined}>{author}</span>
                       <time dateTime={sentAt} className="font-mono">
                         {messageTime.format(new Date(sentAt))}
                       </time>
+                      {automated && <StatusTag type="範圍">自動問候</StatusTag>}
                     </div>
                     <div
                       className={`max-w-3/4 rounded-lg px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap ${isMine ? 'bg-teal-100' : 'bg-paper-soft'} ${messageTarget?.id === id ? 'outline-2 outline-offset-2 outline-teal-600' : ''}`}

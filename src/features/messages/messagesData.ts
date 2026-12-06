@@ -15,6 +15,7 @@ export interface Message {
   text: string
   sentAt: string
   attachment?: File
+  automated?: boolean
 }
 
 export interface RoomSettings {
@@ -76,7 +77,25 @@ export function initialRooms() {
 
 export function directRoom(user: User, contactId: number) {
   const memberIds = [user.id, contactId].sort((a, b) => a - b)
-  return newRoom({ id: `friend-${memberIds.join('-')}`, title: '', kind: 'direct', memberIds })
+  const room = newRoom({ id: `friend-${memberIds.join('-')}`, title: '', kind: 'direct', memberIds })
+  const sentAt = new Date().toISOString()
+  room.messages = [
+    {
+      id: `${room.id}-welcome-${user.id}`,
+      authorId: user.id,
+      text: `嗨，${contactName(contactId)}！很高興和你成為好友。`,
+      sentAt,
+      automated: true,
+    },
+    {
+      id: `${room.id}-welcome-${contactId}`,
+      authorId: contactId,
+      text: `你好，${user.name}！有事可以在這裡聯絡。`,
+      sentAt,
+      automated: true,
+    },
+  ]
+  return room
 }
 
 export function contactName(id: number) {
