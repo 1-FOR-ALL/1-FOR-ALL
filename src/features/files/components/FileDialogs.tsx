@@ -1,11 +1,14 @@
-import { fullName } from '../domain/format'
+import { Button } from '../../../components/ui/Button'
+import { formatSize, fullName } from '../domain/format'
 import { descendantsOf } from '../domain/listing'
 import type { FileArea, FileItem } from '../domain/types'
 import { openDeniedLines } from '../domain/messages'
 import { deleteItem } from '../store/actions'
+import type { DownloadFormat } from '../store/download'
 import { getFileStore } from '../store/fileStore'
 import { DeleteDialog, MessageDialog } from './MessageDialogs'
 import { NewFolderDialog } from './NewFolderDialog'
+import { PreviewDialog } from './PreviewDialog'
 import { RenameDialog } from './RenameDialog'
 
 /** 首頁目前開著的對話框 */
@@ -15,6 +18,9 @@ export type FileDialogState =
   | { type: 'delete'; item: FileItem }
   | { type: 'openDenied'; item: FileItem }
   | { type: 'message'; title: string; lines: string[] }
+  | { type: 'preview'; item: FileItem }
+  | { type: 'downloadDone'; name: string; size: number }
+  | { type: 'downloadFailed'; item: FileItem; format: DownloadFormat; error: string }
 
 /**
  * 依狀態顯示對話框；動作成功時呼叫 onDone（完成提示列文字），
@@ -28,6 +34,8 @@ export function FileDialogs({
   parentId,
   locationLabel,
   userId,
+  onDownload,
+  onPrint,
 }: {
   dialog: FileDialogState | null
   setDialog: (dialog: FileDialogState | null) => void
@@ -36,6 +44,8 @@ export function FileDialogs({
   parentId: string | null
   locationLabel: string
   userId: number
+  onDownload: (item: FileItem, format: DownloadFormat) => void
+  onPrint: (item: FileItem) => void
 }) {
   if (!dialog) return null
   const close = () => setDialog(null)
@@ -91,6 +101,46 @@ export function FileDialogs({
           ))}
         </MessageDialog>
       )
+    case 'preview': {
+      const item = dialog.item
+      return (
+        <PreviewDialog
+          item={item}
+          onClose={close}
+          onPrint={() => onPrint(item)}
+          onDownload={() => onDownload(item, item.kind === 'doc' ? 'word' : 'original')}
+        />
+      )
+    }
+    case 'downloadDone':
+      return (
+        <MessageDialog title="下載完成" onClose={close}>
+          <p>
+            已將「{dialog.name}」（{formatSize(dialog.size)}）儲存至「下載」資料夾。
+          </p>
+        </MessageDialog>
+      )
+    case 'downloadFailed': {
+      const { item, format } = dialog
+      return (
+        <MessageDialog
+          title="下載失敗"
+          onClose={close}
+          actions={
+            <>
+              <Button variant="secondary" onClick={close}>
+                取消
+              </Button>
+              <Button onClick={() => onDownload(item, format)}>重新下載</Button>
+            </>
+          }
+        >
+          <p>
+            「{fullName(item)}」下載失敗：{dialog.error}
+          </p>
+        </MessageDialog>
+      )
+    }
     case 'message':
       return (
         <MessageDialog title={dialog.title} onClose={close}>

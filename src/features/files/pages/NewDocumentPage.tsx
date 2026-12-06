@@ -1,0 +1,122 @@
+import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { useCurrentUser } from '../../../auth/currentUserContext'
+import { Button } from '../../../components/ui/Button'
+import { Select } from '../../../components/ui/Select'
+import { DocumentForm, TemplateCards } from '../components/DocumentForm'
+import { MessageDialog } from '../components/MessageDialogs'
+import { FooterActions, PageHeader } from '../components/ui'
+import { demoProjects } from '../domain/demoData'
+import { templateInfo } from '../domain/docs'
+import { today } from '../domain/format'
+import { defaultLocationKey, storageLocations, type StorageLocation } from '../domain/locations'
+import type { DocTemplate } from '../domain/types'
+import { createDocument, validateDocument, type DocumentInput } from '../store/actions'
+import { useFileItems } from '../store/hooks'
+import { homeHref, locationHref, parseLocation, resolveArea } from '../routes'
+
+type Result = { type: 'saved'; title: string; location: StorageLocation } | { type: 'failed'; message: string }
+
+/** 新增文件（設計稿 2、2-1、2-2、2-3）：步驟 1 選模板與存放位置、步驟 2 填寫文件 */
+export function NewDocumentPage() {
+  const { currentUser } = useCurrentUser()
+  const navigate = useNavigate()
+  const { search } = useLocation()
+  const items = useFileItems()
+
+  const fromLocation = parseLocation(search)
+  const originArea = resolveArea(fromLocation, currentUser.id, currentUser.department)
+  const origin = originArea ? { area: originArea, parentId: fromLocation.folderId } : null
+  const backHref = homeHref(fromLocation)
+
+  const [locations] = useState(() => storageLocations(currentUser, items, demoProjects, origin))
+  const [locationKey, setLocationKey] = useState(() => defaultLocationKey(locations, origin))
+  const [step, setStep] = useState<1 | 2>(1)
+  const [template, setTemplate] = useState<DocTemplate>('blank')
+  const [form, setForm] = useState<DocumentInput>({ template: 'blank', title: '', date: today(), body: '' })
+  const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
+  const [result, setResult] = useState<Result | null>(null)
+
+  const location = locations.find((option) => option.key === locationKey)!
+
+  function goNext() {
+    // 換了模板才重填大綱；回上一步再進來時保留已填的內容
+    if (form.template !== template) setForm({ ...form, template, body: templateInfo(template).outline })
+    setStep(2)
+  }
+
+  function save() {
+    const validation = validateDocument(form)
+    setErrors(validation)
+    if (validation.title || validation.date) return
+    const saved = createDocument(location.area, location.parentId, form, currentUser.id)
+    if (saved.ok) return setResult({ type: 'saved', title: saved.value.name, location })
+    if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
+    setErrors({ title: saved.error })
+  }
+
+  return (
+    <section className="flex min-h-full flex-col gap-6 p-8">
+      {step === 1 ? (
+        <>
+          <PageHeader title="新增文件" />
+          <h2 className="flex gap-4 text-[15px] leading-6 font-bold text-ink">
+            <span>步驟 1／2</span>
+            <span>選擇文件模板</span>
+          </h2>
+          <TemplateCards value={template} onChange={setTemplate} />
+          <Select
+            label="存放位置"
+            className="w-108"
+            value={locationKey}
+            onChange={setLocationKey}
+            options={locations.map((option) => ({ value: option.key, label: option.label }))}
+          />
+          <FooterActions>
+            <Button variant="secondary" onClick={() => navigate(backHref)}>
+              取消
+            </Button>
+            <Button onClick={goNext}>下一步</Button>
+          </FooterActions>
+        </>
+      ) : (
+        <DocumentForm
+          title={`填寫文件｜${templateInfo(form.template).label}`}
+          step="步驟 2／2"
+          value={form}
+          errors={errors}
+          locationText={location.label}
+          backLabel="上一步"
+          onBack={() => setStep(1)}
+          onChange={(value) => {
+            setForm(value)
+            setErrors({})
+          }}
+          onSave={save}
+        />
+      )}
+
+      {result?.type === 'saved' && (
+        <MessageDialog
+          title="文件已儲存"
+          onClose={() => navigate(locationHref(result.location))}
+          actions={<Button onClick={() => navigate(locationHref(result.location))}>返回檔案管理頁</Button>}
+        >
+          <p>
+            「{result.title}」已存至{result.location.label}。
+          </p>
+        </MessageDialog>
+      )}
+      {result?.type === 'failed' && (
+        <MessageDialog
+          title="儲存失敗"
+          onClose={() => setResult(null)}
+          actions={<Button onClick={() => setResult(null)}>重回填寫文件</Button>}
+        >
+          <p>{result.message}</p>
+          <p className="text-ink-2">您填寫的內容已保留，可以重回填寫文件後再試一次。</p>
+        </MessageDialog>
+      )}
+    </section>
+  )
+}

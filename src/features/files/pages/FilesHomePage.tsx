@@ -29,7 +29,10 @@ import {
 import { fullName } from '../domain/format'
 import { menuEntries, type MenuAction } from '../domain/menu'
 import { can } from '../domain/permissions'
+import { availability } from '../domain/availability'
 import { copyItem } from '../store/actions'
+import { downloadItem, type DownloadFormat } from '../store/download'
+import { printItem } from '../store/print'
 import type { AreaType, FileItem } from '../domain/types'
 import { useFileItems } from '../store/hooks'
 import { filePaths, homeHref, locationSearch, parseLocation, parseSearch, resolveArea, searchHref, type FilesLocation } from '../routes'
@@ -90,6 +93,17 @@ function FilesHome({ search }: { search: string }) {
 
   function runAction(item: FileItem, action: MenuAction) {
     switch (action) {
+      case 'preview':
+        return setDialog({ type: 'preview', item })
+      case 'download':
+        return void runDownload(item, 'original')
+      case 'downloadWord':
+        return void runDownload(item, 'word')
+      case 'downloadPdf':
+      case 'print':
+        return void runPrint(item)
+      case 'edit':
+        return navigate(filePaths.editDocument(item.id))
       case 'rename':
         return setDialog({ type: 'rename', item })
       case 'delete':
@@ -112,6 +126,18 @@ function FilesHome({ search }: { search: string }) {
     setCategory(ALL_CATEGORIES)
     setPage(1)
     navigate(homeHref({ ...location, folderId: parentId }))
+  }
+
+  async function runDownload(item: FileItem, format: DownloadFormat) {
+    const result = await downloadItem(item, format)
+    if (result.ok) setDialog({ type: 'downloadDone', name: result.name, size: result.size })
+    else setDialog({ type: 'downloadFailed', item, format, error: result.error })
+  }
+
+  /** 列印與 DOCS 的 PDF 下載：瀏覽器內建列印，不顯示模組自己的列印對話框 */
+  async function runPrint(item: FileItem) {
+    const result = await printItem(item)
+    if (!result.ok) setDialog({ type: 'message', title: '列印失敗', lines: [result.error] })
   }
 
   let content: ReactNode
@@ -186,7 +212,7 @@ function FilesHome({ search }: { search: string }) {
               menu={(item) => (
                 <RowMenu
                   label={`${fullName(item)} 的操作`}
-                  entries={menuEntries(currentUser, item.area, item)}
+                  entries={menuEntries(currentUser, item.area, item, (action) => availability(item, action))}
                   onSelect={(action) => runAction(item, action)}
                 />
               )}
@@ -236,6 +262,8 @@ function FilesHome({ search }: { search: string }) {
         parentId={parentId}
         locationLabel={locationText}
         userId={currentUser.id}
+        onDownload={(item, format) => void runDownload(item, format)}
+        onPrint={(item) => void runPrint(item)}
       />
     </section>
   )

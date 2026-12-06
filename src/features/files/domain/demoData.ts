@@ -1,6 +1,29 @@
 import { mockUsers } from '../../../mocks/users'
 import type { Department } from '../../../types'
-import type { FileItem, Project } from './types'
+import { utf8Size } from './docs'
+import type { DocContent, FileItem, Project } from './types'
+
+/** 示範 DOCS（設計稿 5、5-2 的「11/18 產品週會會議記錄.docx」）：會議記錄模板，內文 45 行、預覽共 3 頁 */
+export const DEMO_MEETING_DOC: DocContent = {
+  template: 'meeting',
+  title: '11/18 產品週會會議記錄',
+  date: '2026-11-18',
+  body: [
+    '會議時間：2026/11/18（二）14:00–15:30',
+    '會議地點：3F 第一會議室',
+    '出席人員：陳志豪、王小明、林冠宇、郭俊傑、洪詩涵',
+    '記錄人員：王小明',
+    '',
+    '一、討論事項',
+    ...Array.from({ length: 16 }, (_, index) => `${index + 1}. 第 ${index + 1} 項議題：進度說明與後續分工。`),
+    '',
+    '二、決議事項',
+    ...Array.from({ length: 10 }, (_, index) => `${index + 1}. 決議 ${index + 1}：依討論結果執行，下次週會回報。`),
+    '',
+    '三、待辦事項',
+    ...Array.from({ length: 9 }, (_, index) => `${index + 1}. 待辦 ${index + 1}：負責人於 11/25 前完成。`),
+  ].join('\n'),
+}
 
 /**
  * 示範資料：檔案名稱、分類、版本、大小取自設計稿「檔案管理Wireframe_V2」；
@@ -106,6 +129,9 @@ export function createDemoItems(): FileItem[] {
     personalSeeds.forEach((seed, index) =>
       items.push(fileFrom(`demo-u${user.id}-${index + 1}`, seed, { area, parentId: null, uploaderId: user.id })),
     )
+    // 個人區第 2 筆是新增文件建立的 DOCS，可編輯、預覽與列印
+    const meeting = items[items.length - personalSeeds.length + 1]
+    Object.assign(meeting, { kind: 'doc', size: utf8Size(DEMO_MEETING_DOC.body), doc: { ...DEMO_MEETING_DOC } })
     const folderId = `demo-u${user.id}-meetings`
     items.push({
       id: folderId,

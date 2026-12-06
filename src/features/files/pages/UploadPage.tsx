@@ -29,7 +29,7 @@ import {
 } from '../domain/upload'
 import { useFileItems } from '../store/hooks'
 import { uploadEntries, type UploadEntry } from '../store/upload'
-import { homeHref, parseLocation, resolveArea } from '../routes'
+import { homeHref, locationHref, parseLocation, resolveArea } from '../routes'
 
 interface Selected {
   id: string
@@ -102,7 +102,7 @@ export function UploadPage() {
         type: 'done',
         count: entries.length,
         label: single ? single.label : '各存放位置',
-        href: single ? homeHref(locationToSearch(single)) : backHref,
+        href: single ? locationHref(single) : backHref,
       })
     } else {
       setResult({ type: 'partial', failed: outcome.failed, succeeded: outcome.succeeded.length, saveError: outcome.saveError })
@@ -272,14 +272,4 @@ export function UploadPage() {
       )}
     </section>
   )
-}
-
-/** 存放位置 → 首頁查詢參數 */
-function locationToSearch(location: UploadEntry['location']) {
-  const area = location.area
-  return {
-    area: area.type,
-    projectId: area.type === 'project' ? area.projectId : null,
-    folderId: location.parentId,
-  }
 }

@@ -1,0 +1,171 @@
+import { ChevronLeft, ChevronRight, FileQuestion } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Button } from '../../../components/ui/Button'
+import { Dialog } from '../../../components/ui/Dialog'
+import { availability, contentKind } from '../domain/availability'
+import { docPages } from '../domain/docs'
+import { formatDate, formatSize, fullName } from '../domain/format'
+import type { FileItem } from '../domain/types'
+import { userName } from '../domain/users'
+import { loadBlob } from '../store/blobStore'
+
+/** 讀取上傳的圖片或 PDF，回傳物件網址；關閉時釋放 */
+function useObjectUrl(item: FileItem, enabled: boolean): { url: string | null; failed: boolean } {
+  const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: null, failed: false })
+  useEffect(() => {
+    if (!enabled || !item.blobKey) return
+    let url: string | null = null
+    let cancelled = false
+    void loadBlob(item.blobKey).then((loaded) => {
+      if (cancelled) return
+      if (!loaded.ok) return setState({ url: null, failed: true })
+      url = URL.createObjectURL(loaded.value)
+      setState({ url, failed: false })
+    })
+    return () => {
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [enabled, item.blobKey])
+  return state
+}
+
+function Info({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="flex items-baseline gap-1.5">
+      <span className="text-[13px] text-ink-2">{label}</span>
+      <span className="font-mono text-[13px] font-medium text-ink">{children}</span>
+    </span>
+  )
+}
+
+/** 示意頁的灰色文字線（示範資料、無內容時） */
+function PlaceholderLines() {
+  return (
+    <div className="mt-6 flex flex-col gap-2" aria-hidden="true">
+      {['w-full', 'w-full', 'w-3/4', '', 'w-full', 'w-full', 'w-full', 'w-1/2', '', 'w-full', 'w-full', 'w-5/6'].map((width, index) =>
+        width ? <span key={index} className={`h-1.5 rounded bg-line ${width}`} /> : <span key={index} className="h-3" />,
+      )}
+    </div>
+  )
+}
+
+/**
+ * 預覽（設計稿 5-2）：寬 960；檔案資訊、預覽區（DOCS 每頁 20 行）、列印與下載。
+ * 圖片與 PDF 顯示儲存的內容；其他格式提示下載；示範資料顯示示意頁並停用下載。
+ */
+export function PreviewDialog({
+  item,
+  onClose,
+  onPrint,
+  onDownload,
+}: {
+  item: FileItem
+  onClose: () => void
+  onPrint: () => void
+  onDownload: () => void
+}) {
+  const kind = contentKind(item)
+  const { url, failed } = useObjectUrl(item, kind === 'image' || kind === 'pdf')
+  const pages = kind === 'doc' ? docPages(item.doc!) : [[]]
+  const [page, setPage] = useState(1)
+  const printBlocked = availability(item, 'print')
+  const downloadBlocked = kind === 'doc' ? null : availability(item, 'download')
+
+  let sheet: ReactNode
+  if (kind === 'doc') {
+    sheet = (
+      <article className="flex h-100 w-75 flex-col overflow-hidden border border-line bg-white px-8 py-7 text-ink">
+        {page === 1 && (
+          <>
+            <h3 className="text-[20px] leading-7 font-black">{item.doc!.title}</h3>
+            <p className="mb-4 text-[13px] leading-5 text-ink-2">{formatDate(item.doc!.date)}</p>
+          </>
+        )}
+        <div className="text-[11px] leading-[17px] whitespace-pre-wrap">{pages[page - 1].join('\n')}</div>
+      </article>
+    )
+  } else if (kind === 'image' || kind === 'pdf') {
+    sheet = failed ? (
+      <p className="text-[15px] text-ink-2">無法讀取檔案內容，請稍後再試。</p>
+    ) : !url ? (
+      <p className="text-[15px] text-ink-2">載入中…</p>
+    ) : kind === 'image' ? (
+      <img src={url} alt={fullName(item)} className="max-h-100 max-w-full border border-line bg-white object-contain" />
+    ) : (
+      <iframe src={url} title={fullName(item)} className="h-100 w-full border border-line bg-white" />
+    )
+  } else if (kind === 'other') {
+    sheet = (
+      <div className="flex flex-col items-center gap-2 text-ink-2">
+        <FileQuestion className="size-8" strokeWidth={1.5} aria-hidden="true" />
+        <p className="text-[15px]">此格式無法預覽，請下載後開啟</p>
+      </div>
+    )
+  } else {
+    sheet = (
+      <article className="flex h-100 w-75 flex-col border border-line bg-white px-8 py-7 text-ink">
+        <h3 className="text-[18px] leading-7 font-black break-all">{item.name}</h3>
+        <p className="text-[13px] leading-5 text-ink-2">{formatDate(item.date)}</p>
+        <PlaceholderLines />
+        <p className="mt-auto text-[12px] text-ink-3">示範資料，無實際檔案</p>
+      </article>
+    )
+  }
+
+  return (
+    <Dialog
+      title={fullName(item)}
+      width={960}
+      onClose={onClose}
+      showClose
+      actions={
+        <>
+          <span title={printBlocked ?? undefined}>
+            <Button variant="secondary" disabled={printBlocked !== null} onClick={onPrint}>
+              列印
+            </Button>
+          </span>
+          <span title={downloadBlocked ?? undefined}>
+            <Button disabled={downloadBlocked !== null} onClick={onDownload}>
+              下載
+            </Button>
+          </span>
+        </>
+      }
+    >
+      <div className="flex flex-wrap gap-6">
+        <Info label="版本">{item.version}</Info>
+        <Info label="上傳日期">{formatDate(item.date)}</Info>
+        <Info label="上傳者">{userName(item.uploaderId)}</Info>
+        <Info label="大小">{formatSize(item.size)}</Info>
+      </div>
+      <div className="flex min-h-130 flex-col items-center justify-center gap-6 rounded-lg bg-paper-soft p-8">
+        {sheet}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            aria-label="上一頁"
+            disabled={page <= 1}
+            onClick={() => setPage(page - 1)}
+            className="flex size-8 items-center justify-center rounded border border-line bg-white disabled:text-ink-3"
+          >
+            <ChevronLeft className="size-4" strokeWidth={1.5} aria-hidden="true" />
+          </button>
+          <span className="text-[13px] text-ink">
+            第 <span className="font-mono font-medium">{page}</span> / <span className="font-mono font-medium">{pages.length}</span> 頁
+          </span>
+          <button
+            type="button"
+            aria-label="下一頁"
+            disabled={page >= pages.length}
+            onClick={() => setPage(page + 1)}
+            className="flex size-8 items-center justify-center rounded border border-line bg-white disabled:text-ink-3"
+          >
+            <ChevronRight className="size-4" strokeWidth={1.5} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}

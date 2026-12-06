@@ -1,6 +1,7 @@
 import { today } from '../domain/format'
 import { copyName, descendantsOf, fileNameTaken, folderNameTaken, freeName } from '../domain/listing'
-import type { FileArea, FileItem } from '../domain/types'
+import { bumpVersion, templateInfo, utf8Size } from '../domain/docs'
+import type { DocTemplate, FileArea, FileItem } from '../domain/types'
 import { releaseBlob } from './blobStore'
 import { getFileStore } from './fileStore'
 
@@ -127,4 +128,58 @@ export function dispatchFiles(fileIds: readonly string[], recipientIds: readonly
     }
   }
   return commit(next, created)
+}
+
+export interface DocumentInput {
+  template: DocTemplate
+  title: string
+  date: string
+  body: string
+}
+
+/** 文件表單驗證：主題名稱、日期必填 */
+export function validateDocument(input: DocumentInput): { title?: string; date?: string } {
+  const errors: { title?: string; date?: string } = {}
+  if (!input.title.trim()) errors.title = '請輸入主題名稱'
+  if (!input.date) errors.date = '請選擇日期'
+  return errors
+}
+
+/** 新增文件：建立 .docx 的 DOCS 項目，分類為模板名稱、版本 v1.0、大小為內文 UTF-8 位元組數 */
+export function createDocument(area: FileArea, parentId: string | null, input: DocumentInput, userId: number): ActionResult<FileItem> {
+  const title = input.title.trim()
+  if (fileNameTaken(items(), area, parentId, title, '.docx')) return { ok: false, error: '檔名已存在，請改用其他名稱' }
+  const doc: FileItem = {
+    id: newId('doc'),
+    kind: 'doc',
+    area,
+    parentId,
+    name: title,
+    ext: '.docx',
+    category: templateInfo(input.template).category,
+    version: 'v1.0',
+    date: input.date,
+    size: utf8Size(input.body),
+    uploaderId: userId,
+    confidential: false,
+    doc: { template: input.template, title, date: input.date, body: input.body },
+  }
+  return commit([...items(), doc], doc)
+}
+
+/** 編輯文件：同一項目、版本次號 +1、日期改為今天 */
+export function saveDocumentEdit(id: string, input: DocumentInput): ActionResult<FileItem> {
+  const target = items().find((item) => item.id === id)
+  if (!target || target.kind !== 'doc') return { ok: false, error: '找不到此文件' }
+  const title = input.title.trim()
+  if (fileNameTaken(items(), target.area, target.parentId, title, '.docx', id)) return { ok: false, error: '檔名已存在，請改用其他名稱' }
+  const updated: FileItem = {
+    ...target,
+    name: title,
+    version: bumpVersion(target.version),
+    date: today(),
+    size: utf8Size(input.body),
+    doc: { template: input.template, title, date: input.date, body: input.body },
+  }
+  return updateItem(updated)
 }

@@ -73,3 +73,9 @@ export function searchHref(location: Partial<FilesLocation>, applied: AppliedSea
   if (applied.category !== ALL_CATEGORIES) params.set('category', applied.category)
   return `${FILES_PATH}?${params.toString()}`
 }
+
+/** 存放位置（檔案區＋資料夾）→ 首頁該位置的路徑 */
+export function locationHref(location: { area: FileArea; parentId: string | null }): string {
+  const area = location.area
+  return homeHref({ area: area.type, projectId: area.type === 'project' ? area.projectId : null, folderId: location.parentId })
+}
