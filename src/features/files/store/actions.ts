@@ -1,0 +1,130 @@
+import { today } from '../domain/format'
+import { copyName, descendantsOf, fileNameTaken, folderNameTaken, freeName } from '../domain/listing'
+import type { FileArea, FileItem } from '../domain/types'
+import { releaseBlob } from './blobStore'
+import { getFileStore } from './fileStore'
+
+/** 動作結果：驗證錯誤顯示在欄位下；saveFailed 表示 localStorage 寫入失敗 */
+export type ActionResult<T = void> = { ok: true; value: T } | { ok: false; error: string; saveFailed?: boolean }
+
+export const SAVE_FAILED = '儲存失敗：瀏覽器儲存空間不足或已停用，變更未儲存。'
+
+let counter = 0
+export function newId(prefix: string): string {
+  counter += 1
+  return `${prefix}-${Date.now().toString(36)}-${counter}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+function commit<T>(next: FileItem[], value: T): ActionResult<T> {
+  return getFileStore().commit(next) ? { ok: true, value } : { ok: false, error: SAVE_FAILED, saveFailed: true }
+}
+
+const items = () => getFileStore().getSnapshot()
+
+export function createFolder(area: FileArea, parentId: string | null, rawName: string, userId: number): ActionResult<FileItem> {
+  const name = rawName.trim()
+  if (!name) return { ok: false, error: '請輸入資料夾名稱' }
+  if (folderNameTaken(items(), area, parentId, name)) return { ok: false, error: '此位置已有同名資料夾，請改用其他名稱' }
+  const folder: FileItem = {
+    id: newId('folder'),
+    kind: 'folder',
+    area,
+    parentId,
+    name,
+    ext: '',
+    category: '資料夾',
+    version: '',
+    date: today(),
+    size: 0,
+    uploaderId: userId,
+    confidential: false,
+  }
+  return commit([...items(), folder], folder)
+}
+
+export function renameItem(id: string, rawName: string): ActionResult<FileItem> {
+  const target = items().find((item) => item.id === id)
+  if (!target) return { ok: false, error: '找不到此項目' }
+  const name = rawName.trim()
+  if (!name) return { ok: false, error: target.kind === 'folder' ? '請輸入資料夾名稱' : '請輸入檔案名稱' }
+  const taken =
+    target.kind === 'folder'
+      ? folderNameTaken(items(), target.area, target.parentId, name, id)
+      : fileNameTaken(items(), target.area, target.parentId, name, target.ext, id)
+  if (taken) return { ok: false, error: target.kind === 'folder' ? '此位置已有同名資料夾，請改用其他名稱' : '檔名已存在，請改用其他名稱' }
+  const renamed = { ...target, name }
+  return commit(
+    items().map((item) => (item.id === id ? renamed : item)),
+    renamed,
+  )
+}
+
+export function copyItem(id: string, userId: number): ActionResult<FileItem> {
+  const target = items().find((item) => item.id === id)
+  if (!target || target.kind === 'folder') return { ok: false, error: '找不到此檔案' }
+  const copy: FileItem = {
+    ...target,
+    id: newId('file'),
+    name: copyName(items(), target.area, target.parentId, target.name, target.ext),
+    date: today(),
+    uploaderId: userId,
+    doc: target.doc ? { ...target.doc } : undefined,
+  }
+  return commit([...items(), copy], copy)
+}
+
+/** 刪除項目（資料夾連同所有內容）；回傳刪除的項目數（含本身） */
+export function deleteItem(id: string): ActionResult<number> {
+  const target = items().find((item) => item.id === id)
+  if (!target) return { ok: false, error: '找不到此項目' }
+  const removed = new Set([id, ...(target.kind === 'folder' ? descendantsOf(items(), id).map((item) => item.id) : [])])
+  const removedItems = items().filter((item) => removed.has(item.id))
+  const remaining = items().filter((item) => !removed.has(item.id))
+  const result = commit(remaining, removed.size)
+  if (result.ok) {
+    for (const key of new Set(removedItems.map((item) => item.blobKey).filter((key): key is string => !!key))) {
+      void releaseBlob(key, remaining)
+    }
+  }
+  return result
+}
+
+export function addItems(newItems: FileItem[]): ActionResult<FileItem[]> {
+  return commit([...items(), ...newItems], newItems)
+}
+
+export function updateItem(updated: FileItem): ActionResult<FileItem> {
+  if (!items().some((item) => item.id === updated.id)) return { ok: false, error: '找不到此項目' }
+  return commit(
+    items().map((item) => (item.id === updated.id ? updated : item)),
+    updated,
+  )
+}
+
+/** 派發：把檔案複製到每位對象的個人檔案區根目錄，同名時套用副本規則；上傳者維持派發者 */
+export function dispatchFiles(fileIds: readonly string[], recipientIds: readonly number[], senderId: number): ActionResult<FileItem[]> {
+  const sources = fileIds
+    .map((id) => items().find((item) => item.id === id))
+    .filter((item): item is FileItem => !!item && item.kind !== 'folder')
+  const next = [...items()]
+  const created: FileItem[] = []
+  for (const recipientId of recipientIds) {
+    const area: FileArea = { type: 'personal', ownerId: recipientId }
+    for (const source of sources) {
+      const copy: FileItem = {
+        ...source,
+        id: newId('file'),
+        area,
+        parentId: null,
+        name: freeName(next, area, null, source.name, source.ext),
+        date: today(),
+        uploaderId: senderId,
+        confidential: false,
+        doc: source.doc ? { ...source.doc } : undefined,
+      }
+      next.push(copy)
+      created.push(copy)
+    }
+  }
+  return commit(next, created)
+}
