@@ -72,6 +72,8 @@ export function FilesLayout() {
 
 想讓頁籤在切換、重新整理後保留（例如同時開多個編輯頁），請參考 `src/features/broadcasts/` 的做法：模組自己把開啟中的頁籤存在 sessionStorage，再交給 `useTopBarTabs`。
 
+選中頁籤的頂端色條由頂部列依網址所屬的側欄群組自動決定（個人作業：`yellow-400`；工作台、公司共用及其他：`teal-400`），模組不必、也不能在 `useTopBarTabs` 自己設定顏色。
+
 ## 3. `src/features/files/FileListPage.tsx`
 
 ```tsx
