@@ -1,0 +1,269 @@
+import { Plus } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
+import { useCurrentUser } from '../../../auth/currentUserContext'
+import { useIsActiveTab } from '../tabs/activeTab'
+import { mockUsers } from '../../../mocks/users'
+import { AddStageDialog } from '../components/AddStageDialog'
+import { Dialog } from '../components/Dialog'
+import { DecisionBanner } from '../components/RequestSummary'
+import { StageList } from '../components/StageList'
+import { UploadArea } from '../components/UploadArea'
+import { Button } from '../../../components/ui/Button'
+import { Field, PageHeader, SectionTitle, inputClass } from '../components/ui'
+import { buildDefaultStages } from '../domain/defaultChain'
+import { submitConfirmation } from '../domain/outcomes'
+import { isEditableBy } from '../domain/selectors'
+import { insertStage } from '../domain/stageEditing'
+import {
+  formTypeLabels,
+  formTypes,
+  type ApprovalRequest,
+  type Attachment,
+  type DraftFields,
+  type FormType,
+  type Stage,
+  type WorkflowErrorField,
+} from '../domain/types'
+import { userName } from '../format'
+import { approvalPaths } from '../routes'
+import { useApprovalActions, useApprovalRequest } from '../store/hooks'
+import { draftSaveFeedback, withSaveWarning } from '../store/saveFeedback'
+import { ApprovalNotFound } from './ApprovalNotFound'
+
+type FieldErrors = Partial<Record<WorkflowErrorField, string>>
+
+function initialFields(request: ApprovalRequest | undefined): DraftFields {
+  if (!request) return { formType: null, subject: '', description: '', attachments: [], stages: [] }
+  return {
+    formType: request.formType,
+    subject: request.subject,
+    description: request.description,
+    attachments: request.attachments,
+    stages: request.stages,
+  }
+}
+
+/** 建立申請（/approvals/new）與修改草稿、退回件（/approvals/requests/:id/edit） */
+export function RequestFormPage() {
+  const { id } = useParams()
+  const request = useApprovalRequest(id)
+
+  if (id && !request) return <ApprovalNotFound />
+  // key：切換到另一筆申請時重設表單狀態
+  return <RequestForm key={request?.id ?? 'new'} request={request} />
+}
+
+
+function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { currentUser } = useCurrentUser()
+  const { dispatch } = useApprovalActions()
+  const isActiveTab = useIsActiveTab()
+  const ids = { formType: useId(), subject: useId(), description: useId() }
+
+  const [fields, setFields] = useState<DraftFields>(() => initialFields(request))
+  const [errors, setErrors] = useState<FieldErrors>({})
+  // 新申請存草稿後會換到修改網址、表單重新建立，提示透過 location.state 帶過來
+  const carried = location.state as { notice?: string | null; error?: string | null } | null
+  const [formError, setFormError] = useState<string | null>(carried?.error ?? null)
+  const [notice, setNotice] = useState<string | null>(carried?.notice ?? null)
+  const [addingStage, setAddingStage] = useState(false)
+  const [submitted, setSubmitted] = useState<ApprovalRequest | null>(null)
+  const [submitPersisted, setSubmitPersisted] = useState(true)
+  // 已送出或已建立草稿後不再 dispatch，避免連點或鍵盤重複觸發建立第二筆
+  const locked = useRef(false)
+
+  // 進入頁面時的狀態；送出後申請會變成簽核中，畫面仍維持原本的按鈕與確認對話框
+  const [isReturned] = useState(request?.status === 'returned')
+  const applicantId = request?.applicantId ?? currentUser.id
+
+  function update(patch: Partial<DraftFields>) {
+    setFields((current) => ({ ...current, ...patch }))
+  }
+
+  function changeFormType(formType: FormType | null) {
+    // 選擇表單類型時，關卡換成該類型的預設關卡
+    update({ formType, stages: formType ? buildDefaultStages(currentUser, formType, mockUsers) : [] })
+    setErrors((current) => ({ ...current, formType: undefined, stages: undefined }))
+  }
+
+  function addStage(stage: Stage, insertAt: number) {
+    update({ stages: insertStage(fields.stages, stage, insertAt) })
+    setErrors((current) => ({ ...current, stages: undefined }))
+    setAddingStage(false)
+  }
+
+  function run(type: 'saveDraft' | 'submit' | 'resubmit') {
+    if (locked.current) return
+    setFormError(null)
+    setNotice(null)
+    const result = dispatch(request?.id ?? null, { type, fields })
+    if (!result.ok) {
+      if (result.error.field) setErrors({ [result.error.field]: result.error.message })
+      else setFormError(result.error.message)
+      return
+    }
+    setErrors({})
+    if (type === 'saveDraft') {
+      const feedback = draftSaveFeedback(result.persisted)
+      setNotice(feedback.notice)
+      setFormError(feedback.error)
+      if (!request) {
+        locked.current = true
+        navigate(approvalPaths.edit(result.request.id), { replace: true, state: feedback })
+      }
+      return
+    }
+    locked.current = true
+    setSubmitPersisted(result.persisted)
+    setSubmitted(result.request)
+  }
+
+  const confirmation = submitted
+    ? withSaveWarning(submitConfirmation(submitted, isReturned, userName), submitPersisted)
+    : null
+
+  // 不可編輯（已送出、非本人）時導向申請詳情；剛送出、正在顯示確認對話框時不導向。
+  // 背景頁籤不自行導向，切回這個頁籤時才導向
+  if (request && !submitted && !isEditableBy(request, currentUser.id)) {
+    return isActiveTab ? <Navigate to={approvalPaths.request(request.id)} replace /> : null
+  }
+
+  return (
+    <section className="flex flex-col gap-8 p-8">
+      <PageHeader title={request ? '修改申請' : '建立申請'} />
+      {request && <DecisionBanner request={request} />}
+
+      <div className="grid grid-cols-[minmax(0,1fr)_368px] gap-6">
+        <div className="flex flex-col gap-6">
+          <SectionTitle>申請內容</SectionTitle>
+
+          <Field label="表單類型" htmlFor={ids.formType} required error={errors.formType}>
+            <select
+              id={ids.formType}
+              className={`${inputClass} h-9`}
+              value={fields.formType ?? ''}
+              onChange={(event) => changeFormType((event.target.value || null) as FormType | null)}
+            >
+              <option value="">請選擇表單類型</option>
+              {formTypes.map((type) => (
+                <option key={type} value={type}>
+                  {formTypeLabels[type]}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="主旨" htmlFor={ids.subject} required error={errors.subject}>
+            <input
+              id={ids.subject}
+              className={`${inputClass} h-9`}
+              value={fields.subject}
+              placeholder="請輸入主旨"
+              onChange={(event) => update({ subject: event.target.value })}
+            />
+          </Field>
+
+          <Field label="內容說明" htmlFor={ids.description} required error={errors.description}>
+            <textarea
+              id={ids.description}
+              className={`${inputClass} min-h-[150px] py-3`}
+              value={fields.description}
+              placeholder="請說明申請內容"
+              onChange={(event) => update({ description: event.target.value })}
+            />
+          </Field>
+
+          <Field label="附件上傳">
+            <UploadArea
+              attachments={fields.attachments}
+              onChange={(attachments: Attachment[]) => update({ attachments })}
+            />
+          </Field>
+        </div>
+
+        <div className="flex flex-col gap-6">
+          <SectionTitle>簽核關卡設定</SectionTitle>
+          <StageList
+            stages={fields.stages}
+            onRemove={(stageId) => update({ stages: fields.stages.filter((stage) => stage.id !== stageId) })}
+          />
+          {errors.stages && (
+            <p role="alert" className="text-[13px] text-warning">
+              {errors.stages}
+            </p>
+          )}
+          <Button variant="secondary" className="w-full" onClick={() => setAddingStage(true)}>
+            <Plus size={18} aria-hidden="true" />
+            新增關卡
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-end gap-3">
+        {formError && (
+          <p role="alert" className="mr-auto text-[15px] text-warning">
+            {formError}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="mr-auto text-[15px] text-teal-600">
+            {notice}
+          </p>
+        )}
+        {isReturned ? (
+          <>
+            <Button variant="secondary" onClick={() => navigate(approvalPaths.request(request!.id))}>
+              取消
+            </Button>
+            <Button onClick={() => run('resubmit')}>重新送出</Button>
+          </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={() => run('saveDraft')}>
+              存草稿
+            </Button>
+            <Button onClick={() => run('submit')}>送出申請</Button>
+          </>
+        )}
+      </div>
+
+      {addingStage && (
+        <AddStageDialog
+          stages={fields.stages}
+          applicantId={applicantId}
+          onAdd={addStage}
+          onClose={() => setAddingStage(false)}
+        />
+      )}
+
+      {submitted && confirmation && (
+        <Dialog
+          title={confirmation.title}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => navigate(approvalPaths.request(submitted.id))}>
+                查看申請
+              </Button>
+              <Button onClick={() => navigate(approvalPaths.home)}>返回首頁</Button>
+            </>
+          }
+        >
+          <div>
+            {confirmation.lines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+            <p className="text-ink-2">{confirmation.note}</p>
+            {confirmation.warning && (
+              <p role="alert" className="mt-2 font-bold text-warning">
+                {confirmation.warning}
+              </p>
+            )}
+          </div>
+        </Dialog>
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useLocation, useNavigate, useNavigationType } from 'react-router'
+import { navItems } from '../../../config/navItems'
+import { getActiveNavPath } from '../../../lib/navigation'
+import {
+  OPEN_TABS_STORAGE_KEY,
+  closeTab,
+  normalizePath,
+  parseOpenTabs,
+  tabKeyOf,
+  visitTab,
+  type OpenTab,
+  type OpenTabsState,
+} from './openTabs'
+
+/** sessionStorage 的最小介面，方便測試替換 */
+export interface SessionStorageLike {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+export interface OpenTabsSnapshot {
+  tabs: OpenTabsState
+  /** 上一次造訪的頁籤 key（只存在記憶體），瀏覽紀錄被取代時用來決定要被取代的頁籤 */
+  lastKey: string | null
+  /** 正在關閉、還沒換頁完成的頁籤 key（只存在記憶體） */
+  closingKey: string | null
+}
+
+export interface OpenTabsStore {
+  getSnapshot(): OpenTabsSnapshot
+  subscribe(listener: () => void): () => void
+  set(tabs: OpenTabsState, lastKey?: string | null, closingKey?: string | null): void
+}
+
+/** 已開頁籤 store：讀不到或格式不對時以空狀態覆寫儲存值；寫入失敗時只留在記憶體 */
+export function createOpenTabsStore(storage: SessionStorageLike | null): OpenTabsStore {
+  const listeners = new Set<() => void>()
+  const raw = storage?.getItem(OPEN_TABS_STORAGE_KEY) ?? null
+  let snapshot: OpenTabsSnapshot = { tabs: parseOpenTabs(raw) ?? {}, lastKey: null, closingKey: null }
+
+  function write() {
+    try {
+      storage?.setItem(OPEN_TABS_STORAGE_KEY, JSON.stringify(snapshot.tabs))
+    } catch {
+      // sessionStorage 已滿或停用：頁籤仍可在本次瀏覽中使用
+    }
+  }
+
+  if (raw !== null && parseOpenTabs(raw) === null) write()
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    set(tabs, lastKey = snapshot.lastKey, closingKey = snapshot.closingKey) {
+      if (tabs === snapshot.tabs && lastKey === snapshot.lastKey && closingKey === snapshot.closingKey) return
+      const tabsChanged = tabs !== snapshot.tabs
+      snapshot = { tabs, lastKey, closingKey }
+      if (tabsChanged) write()
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+let singleton: OpenTabsStore | null = null
+
+export function getOpenTabsStore(): OpenTabsStore {
+  if (!singleton) {
+    singleton = createOpenTabsStore(typeof sessionStorage === 'undefined' ? null : sessionStorage)
+  }
+  return singleton
+}
+
+export interface ModuleTabs {
+  /** 目前路徑所屬的模組路徑（NavItem.path）；不屬於任何模組時為 null */
+  modulePath: string | null
+  /** 目前模組已開的子頁面頁籤（含目前路徑），依開啟順序 */
+  tabs: OpenTab[]
+  /** 目前頁籤的 key；在模組首頁時為 null */
+  activeKey: string | null
+  close(key: string): void
+}
+
+/**
+ * 頂部列的已開頁籤：路徑改變時記錄造訪；瀏覽紀錄被取代（REPLACE）時，新頁籤取代上一個頁籤的位置。
+ * 畫面上的頁籤在 render 時就包含目前路徑，不必等 effect 寫回。
+ * 只有 ApprovalsLayout 記錄造訪（track）；頁面容器 ApprovalTabsOutlet 以 track: false 讀取同一份頁籤。
+ */
+export function useOpenTabs({ track = true }: { track?: boolean } = {}): ModuleTabs {
+  const store = getOpenTabsStore()
+  const { tabs: state, lastKey, closingKey } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const { pathname } = useLocation()
+  const navigationType = useNavigationType()
+  const navigate = useNavigate()
+
+  const path = normalizePath(pathname)
+  const modulePath = getActiveNavPath(navItems, path)
+  const activeKey = modulePath === null || path === modulePath ? null : tabKeyOf(path)
+
+  const visited =
+    modulePath === null
+      ? state
+      : visitTab(state, modulePath, path, {
+          replace: navigationType === 'REPLACE',
+          replacedKey: lastKey,
+          closingKey,
+        })
+
+  // 換頁完成（已離開正在關閉的頁籤）後清掉 closingKey
+  const stillClosing = closingKey !== null && closingKey === activeKey ? closingKey : null
+  useEffect(() => {
+    if (track) store.set(visited, activeKey, stillClosing)
+  }, [track, store, visited, activeKey, stillClosing])
+
+  const close = useCallback(
+    (key: string) => {
+      if (modulePath === null) return
+      const result = closeTab(store.getSnapshot().tabs, modulePath, key, activeKey)
+      // 關閉目前頁籤時，換頁是較低優先的更新，會晚於這次 set 才生效；
+      // 記下 closingKey，避免換頁前的重新渲染把這個頁籤加回來
+      store.set(result.state, undefined, result.navigateTo ? key : null)
+      if (result.navigateTo) navigate(result.navigateTo)
+    },
+    [store, modulePath, activeKey, navigate],
+  )
+
+  return { modulePath, tabs: modulePath === null ? [] : (visited[modulePath] ?? []), activeKey, close }
+}
