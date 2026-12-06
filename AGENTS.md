@@ -33,8 +33,11 @@
      },
      Provider: CalendarProvider, // 選用：全站都要讀得到的狀態
      Banner: undefined, // 選用：顯示在整個版面最上方的橫幅
+     usePendingCount: useCalendarPendingCount, // 選用：回報側欄紅點，回傳 { '/calendar': 數量 }
    }
    ```
+
+   需要側欄紅點時用 `usePendingCount` 回報，**不要改 `src/mocks/pendingCounts.ts`**；沒回報的路徑沿用 mock 值，要隱藏紅點請回報 0。詳見 `docs/conventions/module-guide.md`「回報側欄紅點」。
 
 3. **頂部列的頁籤只能用 `useTopBarTabs()` 提供**（`src/components/topBar/topBarTabsContext.ts`）。模組自己決定有哪些頁籤、標題、按下去去哪裡；頂部列只負責顯示。離開模組時頁籤會自動清除。參考實作：`features/broadcasts/BroadcastsLayout.tsx`。
 4. **側欄所在頁會自動判斷**（最長路徑相符），子頁面例如 `/calendar/new` 會自動標示「行事曆」，不需要任何設定。

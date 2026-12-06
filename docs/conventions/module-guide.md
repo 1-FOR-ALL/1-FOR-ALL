@@ -133,9 +133,17 @@ export const featureModule: FeatureModule = {
 }
 ```
 
-- 它是 React hook，側欄每次渲染都會呼叫，可以使用 `useCurrentUser()` 和本模組 Provider 的 context；狀態一變，紅點就跟著更新。
+- 它是 React hook，由系統為你的模組建立的回報元件在元件頂層呼叫（不會在迴圈或條件裡呼叫）。這個元件在所有模組 Provider 之內，可以使用 `useCurrentUser()` 和本模組 Provider 的 context；狀態一變，紅點就跟著更新。
 - 回傳「路徑 → 數量」，key 只能是本模組 `routes` 裡的路徑；其他路徑會被略過，開發模式下 console 會警告一次。
-- 數量大於 0 顯示紅點，0 或沒回報則不顯示。同一路徑若 `mockPendingCounts` 也有值，以模組回報的為準。
+- 數量大於 0 顯示紅點，0 不顯示。
+- **沒回報的路徑沿用 `mockPendingCounts` 的值**；同一路徑兩邊都有值時以模組回報的為準。所以要讓 mock 的紅點消失，必須回報 0，不能只是不回報：
+
+  | 路徑       | mock 值 | 模組回報 | 紅點              |
+  | ---------- | ------- | -------- | ----------------- |
+  | /messages  | 3       | 沒回報   | 顯示（沿用 mock） |
+  | /approvals | 5       | 0        | 不顯示            |
+  | /tasks     | 沒有    | 2        | 顯示              |
+
 - hook 必須純讀取、不可拋錯，也不要在裡面發 API 請求或改狀態，否則整個側欄都會受影響。
 
 ## 檢查清單
