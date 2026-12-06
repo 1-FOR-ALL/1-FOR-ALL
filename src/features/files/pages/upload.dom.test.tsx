@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { byLabel, byText, click, dialog, mountFiles, pageText, settle, type, type Mounted } from '../test/mountApp'
+import { setBlobBackend } from '../store/blobStore'
+import { byLabel, byText, click, dialog, mountFiles, pageText, settle, type, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
 afterEach(() => app?.unmount())
@@ -87,6 +88,42 @@ describe('Upload result', () => {
     await settle()
     expect(dialog()?.getAttribute('aria-label')).toBe('上傳完成')
     expect(app.store.getSnapshot().find((item) => item.name === '無版本')?.version).toBe('')
+  })
+
+  it('Partial failure retries only the failed file', async () => {
+    app = await mountFiles('/files/upload', 9)
+    // 檔案儲存在「預算表.xlsx」寫入時失敗，直到 failing 關掉
+    let failing = true
+    setBlobBackend({
+      ...app.blobs,
+      put: (key, blob) =>
+        failing && blob instanceof File && blob.name === '預算表.xlsx'
+          ? Promise.reject(new Error('儲存空間不足'))
+          : app.blobs.put(key, blob),
+    })
+    await choose([fakeFile('甲.pdf', 12), fakeFile('預算表.xlsx', 12), fakeFile('乙.pdf', 12)])
+    await click(next())
+    for (let index = 0; index < 3; index++) {
+      await click(byText('請選擇'))
+      await click(visible('[role="option"]').find((option) => option.textContent?.trim() === '報告')!)
+    }
+    await click(byText('上傳'))
+    await settle()
+
+    expect(dialog()?.getAttribute('aria-label')).toBe('上傳失敗')
+    expect(dialog()!.textContent).toContain('預算表.xlsx')
+    expect(dialog()!.textContent).toContain('其他 2 個檔案已上傳成功。')
+    const named = (name: string) => app.store.getSnapshot().filter((item) => item.name === name)
+    expect(named('甲')).toHaveLength(1)
+    expect(named('預算表')).toHaveLength(0)
+
+    failing = false
+    await click(byText('重新上傳', dialog()!))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('上傳完成')
+    expect(named('預算表')).toHaveLength(1)
+    expect(named('甲')).toHaveLength(1)
+    expect(named('乙')).toHaveLength(1)
   })
 
   it('uploads into the project the user came from and returns there', async () => {

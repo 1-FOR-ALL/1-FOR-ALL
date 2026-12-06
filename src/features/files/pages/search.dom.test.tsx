@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { byLabel, byText, click, mountFiles, pageText, visible, type Mounted } from '../test/mountApp'
+import { byLabel, byText, click, mountFiles, pageText, type, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
 afterEach(() => app?.unmount())
@@ -31,5 +32,27 @@ describe('Keyword search and category filter', () => {
     await click(byText('企劃'))
     expect(pageText()).toContain('筆符合「企劃」的檔案')
     expect(new URLSearchParams(app.router.state.location.search).get('q')).toBe('企劃')
+  })
+
+  it('Clear search', async () => {
+    app = await mountFiles('/files?folder=&q=企劃&category=企劃', 9)
+    expect(pageText()).toContain('筆符合「企劃」的檔案')
+    await click(byText('清除搜尋'))
+    expect(app.router.state.location.search).toBe('')
+    expect(pageText()).not.toContain('筆符合')
+    expect(byLabel<HTMLInputElement>('搜尋檔名或關鍵字').value).toBe('')
+    expect(byLabel('分類').textContent).toContain('全部分類')
+    expect(rowNames()).toContain('會議資料')
+  })
+
+  it('Enter applies the keyword', async () => {
+    app = await mountFiles('/files', 9)
+    await type(byLabel<HTMLInputElement>('搜尋檔名或關鍵字'), '企劃')
+    const form = byLabel('搜尋檔名或關鍵字').closest('form')!
+    await act(async () => {
+      form.requestSubmit()
+    })
+    expect(new URLSearchParams(app.router.state.location.search).get('q')).toBe('企劃')
+    expect(pageText()).toContain('筆符合「企劃」的檔案（個人檔案區）')
   })
 })

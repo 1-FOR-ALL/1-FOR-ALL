@@ -91,3 +91,12 @@ describe('Dispatch files to colleagues', () => {
     expect(result.value[0].name).toBe(`${source.name} (副本)`)
   })
 })
+
+describe('Folders', () => {
+  it('Duplicate folder name', () => {
+    expect(createFolder(area, null, '季報', 9).ok).toBe(true)
+    const count = store.getSnapshot().length
+    expect(createFolder(area, null, ' 季報 ', 9)).toEqual({ ok: false, error: '此位置已有同名資料夾，請改用其他名稱' })
+    expect(store.getSnapshot()).toHaveLength(count)
+  })
+})
