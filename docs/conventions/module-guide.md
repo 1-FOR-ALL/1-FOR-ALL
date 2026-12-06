@@ -1,0 +1,158 @@
+# 新增功能模組：完整範例
+
+規則摘要見根目錄的 `AGENTS.md`。這份文件示範一個最小但完整的模組：在「檔案管理」（`/files`）放一個列表頁與「上傳檔案」子頁，並在頂部列顯示頁籤。
+
+把下面四個檔案原樣建立在 `src/features/files/`，不需要修改任何共用檔案，打開 `/files` 就會看到它取代「建置中」。
+
+## 運作方式
+
+```
+src/features/files/module.tsx   ← 匯出 featureModule，宣告 '/files' 的路由
+        │  （src/app/featureModules.ts 自動載入）
+        ▼
+router.tsx 把 '/files' 換成 FilesLayout，並沿用 navItems 裡「檔案管理」的角色權限
+        ▼
+FilesLayout 呼叫 useTopBarTabs() → 頂部列顯示「檔案管理｜上傳檔案」頁籤
+        ▼
+<Outlet /> 顯示子路由：index → FileListPage、new → UploadFilePage
+```
+
+## 1. `src/features/files/module.tsx`
+
+只放註冊資料，元件寫在其他檔案（讓 React 的熱更新正常運作）。
+
+```tsx
+import type { FeatureModule } from '../../app/featureModules'
+import { FileListPage } from './FileListPage'
+import { FilesLayout } from './FilesLayout'
+import { UploadFilePage } from './UploadFilePage'
+
+export const featureModule: FeatureModule = {
+  routes: {
+    // key 必須是 src/config/navItems.ts 已有的 path
+    '/files': {
+      element: <FilesLayout />,
+      children: [
+        { index: true, element: <FileListPage /> },
+        { path: 'new', element: <UploadFilePage /> },
+      ],
+    },
+  },
+}
+```
+
+## 2. `src/features/files/FilesLayout.tsx`
+
+模組版面：決定頂部列有哪些頁籤，並用 `<Outlet />` 顯示目前的子頁面。
+
+```tsx
+import { useMemo } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
+import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
+
+export function FilesLayout() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const onNew = pathname === '/files/new'
+
+  // tabs 要用 useMemo 包起來，避免每次渲染都重設頂部列
+  const tabs = useMemo<TopBarTab[]>(() => {
+    const list: TopBarTab[] = [{ id: 'list', label: '檔案管理', selected: !onNew, onSelect: () => navigate('/files') }]
+    if (onNew) {
+      list.push({ id: 'new', label: '上傳檔案', selected: true, onSelect: () => navigate('/files/new'), onClose: () => navigate('/files') })
+    }
+    return list
+  }, [onNew, navigate])
+
+  useTopBarTabs(tabs)
+
+  return <Outlet />
+}
+```
+
+想讓頁籤在切換、重新整理後保留（例如同時開多個編輯頁），請參考 `src/features/broadcasts/` 的做法：模組自己把開啟中的頁籤存在 sessionStorage，再交給 `useTopBarTabs`。
+
+選中頁籤的頂端色條由頂部列依網址所屬的側欄群組自動決定（個人作業：`yellow-400`；工作台、公司共用及其他：`teal-400`），模組不必、也不能在 `useTopBarTabs` 自己設定顏色。
+
+## 3. `src/features/files/FileListPage.tsx`
+
+```tsx
+import { useNavigate } from 'react-router'
+import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/EmptyState'
+
+export function FileListPage() {
+  const navigate = useNavigate()
+  return (
+    <section className="flex flex-col gap-4 p-8">
+      <div>
+        <Button onClick={() => navigate('/files/new')}>上傳檔案</Button>
+      </div>
+      <EmptyState title="目前沒有檔案" />
+    </section>
+  )
+}
+```
+
+## 4. `src/features/files/UploadFilePage.tsx`
+
+```tsx
+import { TextField } from '../../components/ui/TextField'
+
+export function UploadFilePage() {
+  return (
+    <section className="p-8">
+      <TextField label="檔案名稱" className="w-80" />
+    </section>
+  )
+}
+```
+
+## 需要全站狀態或橫幅時
+
+- **Provider**：在 `featureModule` 加 `Provider: FilesProvider`，它會包在整個路由外層，任何頁面都讀得到。不要依賴其他模組的 Provider。
+- **Banner**：加 `Banner: FilesBanner`，會顯示在整個版面最上方。根元素加 `data-app-banner`、高度用 `h-(--spacing-banner)`，不顯示時回傳 `null`，側欄會自動排在它下方。
+
+## 回報側欄紅點
+
+側欄項目的紅點（有待處理事項）可以由模組依即時狀態決定，不必改 `src/mocks/pendingCounts.ts` 或側欄程式碼。在 `featureModule` 加上 `usePendingCount`：
+
+```tsx
+// src/features/files/module.tsx
+import { useCurrentUser } from '../../auth/currentUserContext'
+import type { FeatureModule } from '../../app/featureModules'
+
+function usePendingCount() {
+  const { currentUser } = useCurrentUser()
+  // 例：計算等待目前使用者處理的筆數（實際資料可來自本模組的 context）
+  const waiting = currentUser.role === 'admin' ? 3 : 0
+  return { '/files': waiting }
+}
+
+export const featureModule: FeatureModule = {
+  routes: { '/files': { element: <FilesLayout />, children: [/* … */] } },
+  usePendingCount,
+}
+```
+
+- 它是 React hook，由系統為你的模組建立的回報元件在元件頂層呼叫（不會在迴圈或條件裡呼叫）。這個元件在所有模組 Provider 之內，可以使用 `useCurrentUser()` 和本模組 Provider 的 context；狀態一變，紅點就跟著更新。
+- 回傳「路徑 → 數量」，key 只能是本模組 `routes` 裡的路徑；其他路徑會被略過，開發模式下 console 會警告一次。
+- 數量大於 0 顯示紅點，0 不顯示。
+- **沒回報的路徑沿用 `mockPendingCounts` 的值**；同一路徑兩邊都有值時以模組回報的為準。所以要讓 mock 的紅點消失，必須回報 0，不能只是不回報：
+
+  | 路徑       | mock 值 | 模組回報 | 紅點              |
+  | ---------- | ------- | -------- | ----------------- |
+  | /messages  | 3       | 沒回報   | 顯示（沿用 mock） |
+  | /approvals | 5       | 0        | 不顯示            |
+  | /tasks     | 沒有    | 2        | 顯示              |
+
+- hook 必須純讀取、不可拋錯，也不要在裡面發 API 請求或改狀態，否則整個側欄都會受影響。
+
+## 檢查清單
+
+- [ ] 所有檔案都在 `src/features/<模組>/` 底下
+- [ ] `git diff --stat` 沒有出現 `AGENTS.md` 列出的共用檔案
+- [ ] 頁籤只透過 `useTopBarTabs()` 提供
+- [ ] 需要側欄紅點時用 `usePendingCount` 回報，沒有改 `src/mocks/pendingCounts.ts`
+- [ ] 顏色、間距用 tokens，沒有寫死色碼
+- [ ] `npm run build`、`npm run lint` 通過
