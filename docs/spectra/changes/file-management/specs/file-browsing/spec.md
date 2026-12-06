@@ -1,0 +1,150 @@
+## Purpose
+
+File browsing is the 檔案管理 home at `/files`: three file areas (personal, project, department), project cards, folders, keyword search with category filter, pagination, and the permission rules that decide which actions each user can take. It replaces the shared "建置中" placeholder through the feature module registry.
+
+## ADDED Requirements
+
+### Requirement: Module registration and top-bar tabs
+
+The files module SHALL register `/files` through `featureModule` in `src/features/files/module.tsx` and SHALL provide top-bar tabs only through `useTopBarTabs()`. The tab list SHALL always start with a non-closable 「檔案管理」 tab; when a sub-page is open, a second closable tab SHALL be added whose label is the sub-page name, and closing it SHALL navigate to `/files`.
+
+#### Scenario: Home shows the module instead of the placeholder
+
+- **WHEN** any role opens `/files`
+- **THEN** the page shows the h1 「檔案管理」 and the content tabs, and does not show 「建置中」
+
+#### Scenario: Sub-page tab
+
+- **WHEN** the user opens a sub-page and then closes its tab
+- **THEN** the app navigates to `/files`
+
+##### Example: tab labels per route
+
+| Path | Tabs |
+| --- | --- |
+| `/files` | 檔案管理 |
+| `/files/upload` | 檔案管理, 上傳檔案 (closable) |
+| `/files/new-document` | 檔案管理, 新增文件 (closable) |
+| `/files/documents/doc-1/edit` | 檔案管理, 編輯文件 (closable) |
+| `/files/dispatch` | 檔案管理, 派發檔案 (closable) |
+
+### Requirement: Three file areas as content tabs
+
+The home page SHALL show the shared `ContentTabs` with 「個人檔案區」, 「專案檔案區」 and the department area labelled with the current user's department name followed by 「檔案區」. The department tab SHALL NOT be shown for a user without a department. The selected area SHALL be kept in the URL query parameter `area` (`personal`, `project`, `department`), defaulting to `personal`.
+
+#### Scenario: Department tab label follows the current user
+
+- **WHEN** 王小明 (業務部 employee) opens `/files`
+- **THEN** the third tab reads 「業務部檔案區」
+
+#### Scenario: Admin has no department tab
+
+- **WHEN** 張雅婷 (admin, no department) opens `/files`
+- **THEN** only 「個人檔案區」 and 「專案檔案區」 are shown
+
+#### Scenario: Personal area only lists the current user's items
+
+- **WHEN** the current user switches from 王小明 to 林冠宇 on the personal area
+- **THEN** the table lists 林冠宇's personal items and none of 王小明's
+
+### Requirement: File table with pagination
+
+Personal, department and project-folder areas SHALL list the items of the current folder in a table with columns 檔名, 分類, 版本, 日期, 大小, 操作; the department area SHALL add 上傳者 between 版本 and 日期. Folders SHALL be listed before files, each group ordered by date descending; folders show 「資料夾」 as category and 「—」 for version and size. The table SHALL show 10 rows per page with 「共 N 筆」 and the shared `Pagination`. An empty folder SHALL show the shared `EmptyState`.
+
+#### Scenario: Sizes and ordering
+
+- **WHEN** a folder contains files of 9,017,754 bytes dated 2026/11/20 and 319,488 bytes dated 2026/11/18 and one folder
+- **THEN** rows are: the folder, then 「8.6 MB」 dated 2026/11/20, then 「312 KB」 dated 2026/11/18
+
+##### Example: size formatting
+
+| Bytes | Shown |
+| --- | --- |
+| 90,112 | 88 KB |
+| 319,488 | 312 KB |
+| 2,516,582 | 2.4 MB |
+| 13,107,200 | 12.5 MB |
+
+#### Scenario: Pagination
+
+- **WHEN** the personal area has 15 items and the user clicks page 2
+- **THEN** rows 11–15 are shown and the footer reads 「共 15 筆」
+
+### Requirement: Project cards
+
+The project area SHALL show one card per demo project (6 projects) with the project name, 「N 個檔案・更新 MM/DD」 and an arrow, followed by 「共 6 個專案」. Clicking a card SHALL open that project's file table (`?area=project&project=<id>`) with a link back to the project list.
+
+#### Scenario: Card counts
+
+- **WHEN** the project 「Q4 行銷活動」 contains 24 files, the latest dated 2026/11/24
+- **THEN** its card reads 「24 個檔案・更新 11/24」
+
+### Requirement: Folders
+
+Users with permission SHALL create a folder in the current location through the 「新增資料夾」 dialog showing 「建立在：<area> / <path>」. The name SHALL be required and SHALL NOT equal (case-insensitive, trimmed) another folder in the same location. On success the dialog closes, the table shows the folder, and a notice 「已建立資料夾「<name>」。」 appears. Clicking a folder SHALL open it (`folder` query parameter) and show a breadcrumb from the area root.
+
+#### Scenario: Duplicate folder name
+
+- **WHEN** the user creates 「會議資料」 where a folder 「會議資料」 already exists
+- **THEN** the field shows 「此位置已有同名資料夾，請改用其他名稱」 and nothing is created
+
+#### Scenario: Nested folder
+
+- **WHEN** the user opens folder 「2026 專案資料」 and creates 「Q1」
+- **THEN** 「Q1」 is listed inside 「2026 專案資料」 and the breadcrumb reads 「個人檔案區 / 2026 專案資料」
+
+### Requirement: Keyword search and category filter
+
+The search box (placeholder 「搜尋檔名或關鍵字」) and the category select (「全部分類」 plus every category used in the area) SHALL apply when the user presses 「搜尋」 or Enter. Matching SHALL be case-insensitive on the file name including extension, across the whole current area including sub-folders, and SHALL exclude folders. While a search is active the page SHALL show 「找到 N 筆符合「<keyword>」的檔案（<area name>）」 and 「清除搜尋」; with zero results it SHALL show 「查無符合「<keyword>」的檔案」 and the hint 「請確認關鍵字是否正確，或改用其他關鍵字、調整分類篩選。」.
+
+#### Scenario: Search results
+
+- **WHEN** the personal area holds 12 files whose names contain 「企劃」 and the user searches 「企劃」
+- **THEN** the summary reads 「找到 12 筆符合「企劃」的檔案（個人檔案區）」
+
+##### Example: matching rules
+
+| Keyword | Category | File | Match |
+| --- | --- | --- | --- |
+| 企劃 | 全部分類 | Q4_行銷企劃_v2.pptx | yes |
+| PPTX | 全部分類 | Q4_行銷企劃_v2.pptx | yes |
+| 企劃 | 報表 | Q4_行銷企劃_v2.pptx (分類 企劃) | no |
+| (empty) | 報表 | 團隊預算追蹤.xlsx (分類 報表) | yes |
+
+#### Scenario: Clear search
+
+- **WHEN** the user clicks 「清除搜尋」
+- **THEN** the keyword and category reset and the current folder's table returns
+
+### Requirement: Permission rules
+
+Every action SHALL be allowed or denied by one permission function of (user, item, area). Personal area: only the owner. Project area: everyone may open, upload, create folders and dispatch; only the uploader may rename, delete or edit. Department area: members may open and dispatch non-confidential items; confidential items may be opened only by the uploader and the department manager and dispatched only by the department manager; rename and delete only by the department manager or the uploader; creating folders only by the department manager. Denied menu items SHALL render disabled (ink-3, not clickable). Opening a denied item SHALL show the 「權限不足」 dialog 「您沒有開啟「<file>」的權限。」 and 「如需存取，請聯絡檔案擁有者（<department> <uploader>）。」. A non-manager in the department area SHALL see 「新增資料夾」 disabled with the hint 「僅負責人／主管可新增」.
+
+#### Scenario: Permission matrix
+
+- **WHEN** permissions are evaluated in the 業務部 area
+- **THEN** results match the table
+
+##### Example: department area
+
+| User | Item | Rename/Delete | Open | Dispatch |
+| --- | --- | --- | --- | --- |
+| 陳志豪 (業務部 manager) | uploaded by 林冠宇 | yes | yes | yes |
+| 王小明 (業務部 employee) | uploaded by 王小明 | yes | yes | yes |
+| 王小明 | uploaded by 林冠宇 | no | yes | yes |
+| 王小明 | confidential, uploaded by 林冠宇 | no | no | no |
+| 林冠宇 | confidential, uploaded by 林冠宇 | yes | yes | no |
+
+#### Scenario: Opening a confidential file without permission
+
+- **WHEN** 王小明 clicks the confidential 「2027_人事預算.xlsx」 uploaded by 陳志豪
+- **THEN** the 「權限不足」 dialog names 「業務部 陳志豪」 and no preview opens
+
+### Requirement: Data persistence in the browser
+
+File, folder and document metadata SHALL be stored in localStorage under `eip.files.v1` as `{ version: 1, items }` and SHALL survive a page reload. When the stored value is missing, unparsable or of another version, the demo data SHALL be loaded and written back without throwing.
+
+#### Scenario: Corrupted storage
+
+- **WHEN** `eip.files.v1` contains `not json` and the user opens `/files`
+- **THEN** the demo data is shown and `eip.files.v1` is overwritten with valid data
