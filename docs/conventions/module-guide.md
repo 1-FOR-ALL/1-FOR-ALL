@@ -113,6 +113,12 @@ export function UploadFilePage() {
 - **Provider**：在 `featureModule` 加 `Provider: FilesProvider`，它會包在整個路由外層，任何頁面都讀得到。不要依賴其他模組的 Provider。
 - **Banner**：加 `Banner: FilesBanner`，會顯示在整個版面最上方。根元素加 `data-app-banner`、高度用 `h-(--spacing-banner)`，不顯示時回傳 `null`，側欄會自動排在它下方。
 
+## 提供使用者通知
+
+模組可以在 `featureModule` 提供 `useNotifications`，由側欄鈴鐺將結果和既有通知合併，依時間排序。每筆通知需要固定且在模組內唯一的 `id`、`title` 與 ISO 8601 `time`，也可以提供 `detail` 與 `message`。
+
+通知 hook 在模組的 Provider 內執行。它應只回傳目前使用者有權查看的項目，沒有通知時回傳空陣列。鈴鐺會在切換身分時關閉清單，並為新身分重新取得通知。已讀狀態保存在當次頁面。
+
 ## 回報側欄紅點
 
 側欄項目的紅點（有待處理事項）可以由模組依即時狀態決定，不必改 `src/mocks/pendingCounts.ts` 或側欄程式碼。在 `featureModule` 加上 `usePendingCount`：
