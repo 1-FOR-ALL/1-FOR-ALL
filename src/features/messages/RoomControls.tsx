@@ -1,13 +1,13 @@
 import { ChevronDown, Users } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { Dialog } from '../../components/ui/Dialog'
-import { Select } from '../../components/ui/Select'
 import { TextField } from '../../components/ui/TextField'
 import { ImagePreview } from './AttachmentDialog'
 import { DirectoryDialog } from './DirectoryDialog'
 import { GroupAvatarField } from './GroupAvatarField'
+import { PersonAvatar } from './PersonAvatar'
 import { useMessages } from './messagesContext'
 import { contactName, directory, messagePreview, roomTitle, type Room } from './messagesData'
 
@@ -103,7 +103,8 @@ export function RoomActionDialog({
   const { updateRoom, setRoomSettings } = useMessages()
   const [query, setQuery] = useState('')
   const [muted, setMuted] = useState(room.settings[userId]?.muted ?? false)
-  const [recipient, setRecipient] = useState('')
+  const [recipient, setRecipient] = useState<number>()
+  const recipientField = useId()
   const [removeId, setRemoveId] = useState<number>()
   const [inviting, setInviting] = useState(false)
   const [memberFeedback, setMemberFeedback] = useState('')
@@ -113,6 +114,7 @@ export function RoomActionDialog({
   const isManager = room.kind === 'group' && room.managerId === userId
   const otherMembers = room.memberIds.filter((id) => id !== userId)
   const members = directory.filter(({ id }) => room.memberIds.includes(id))
+  const eligibleMembers = members.filter(({ id }) => id !== userId)
   const title = roomTitle(room, userId)
   const cancel = (
     <Button variant="secondary" onClick={onClose}>
@@ -340,11 +342,12 @@ export function RoomActionDialog({
           <>
             {cancel}
             <Button
-              disabled={!recipient}
+              disabled={!eligibleMembers.some(({ id }) => id === recipient)}
               onClick={() => {
+                if (recipient === undefined) return
                 updateRoom(room.id, (current) =>
-                  current.managerId === userId && current.memberIds.includes(Number(recipient))
-                    ? { ...current, managerId: Number(recipient) }
+                  current.managerId === userId && recipient !== userId && current.memberIds.includes(recipient)
+                    ? { ...current, managerId: recipient }
                     : current,
                 )
                 onClose()
@@ -356,13 +359,32 @@ export function RoomActionDialog({
         }
       >
         <p className="text-sm text-ink-2">交接後，你會以一般成員身分留在群組。</p>
-        {otherMembers.length ? (
-          <Select
-            label="接任成員"
-            value={recipient}
-            options={otherMembers.map((id) => ({ value: String(id), label: contactName(id) }))}
-            onChange={setRecipient}
-          />
+        {eligibleMembers.length ? (
+          <fieldset className="min-w-0">
+            <legend className="pb-2 text-sm font-bold">接任成員</legend>
+            <ul className="max-h-[min(calc(var(--spacing)*56),max(calc(var(--spacing)*12),calc(100dvh-var(--spacing)*64)))] divide-y divide-line overflow-y-auto overscroll-contain rounded border border-line">
+              {eligibleMembers.map(({ id, name, employeeNumber, department }) => (
+                <li key={id}>
+                  <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-teal-50 has-checked:bg-teal-100 has-focus-visible:outline has-focus-visible:-outline-offset-2 has-focus-visible:outline-ink">
+                    <PersonAvatar name={name} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold wrap-anywhere">{name}</span>
+                      <span className="block text-xs text-ink-2">
+                        {employeeNumber} · {department}
+                      </span>
+                    </span>
+                    <input
+                      type="radio"
+                      name={recipientField}
+                      checked={recipient === id}
+                      onChange={() => setRecipient(id)}
+                      className="size-4 shrink-0 accent-ink"
+                    />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
         ) : (
           <p className="text-sm text-ink-2">目前沒有其他成員可以接任。</p>
         )}

@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { TextArea } from '../../components/ui/TextArea'
 import { AttachmentDialog, AttachmentPreview, ImagePreview } from './AttachmentDialog'
+import { PersonAvatar } from './PersonAvatar'
 import { RoomMenu, type RoomAction } from './RoomControls'
 import { contactName, messagePreview, roomTitle, type Room } from './messagesData'
 
@@ -75,6 +76,7 @@ export function ConversationPanel({
           <ArrowLeft size={18} aria-hidden="true" />
         </Button>
         {room.avatar && <ImagePreview file={room.avatar} alt="" className="size-10 shrink-0 rounded-full object-cover" />}
+        {room.kind === 'direct' && <PersonAvatar name={title} />}
         <div className="min-w-0 flex-1">
           <h2 className="text-lg leading-6 font-bold break-words">{title}</h2>
           {room.kind === 'notes' && <p className="text-xs text-ink-2">只有你看得到</p>}
@@ -119,15 +121,8 @@ export function ConversationPanel({
               return (
                 <li key={id} id={`message-${id}`} tabIndex={-1} className="flex flex-col gap-1">
                   {startsDay && <p className="self-center font-mono text-xs text-ink-2">{date}</p>}
-                  <div className={`relative flex min-w-0 flex-col gap-1 ${isMine ? 'items-end' : 'items-start ps-11'}`}>
-                    {showAvatar && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute start-0 top-0 grid size-8 place-items-center rounded-full bg-teal-100 text-xs font-bold text-ink"
-                      >
-                        {author.charAt(0)}
-                      </span>
-                    )}
+                  <div className={`relative flex min-w-0 flex-col gap-1 ${isMine ? 'items-end' : 'items-start ps-12'}`}>
+                    {showAvatar && <PersonAvatar name={author} className="absolute start-0 top-0" />}
                     <div className="flex items-baseline gap-2 text-xs text-ink-2">
                       <span className={!isMine && !showAvatar ? 'sr-only' : undefined}>{author}</span>
                       <time dateTime={sentAt} className="font-mono">

@@ -34,12 +34,22 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
       [name, employeeNumber, department, email].some((value) => value.toLowerCase().includes(term)),
     )
     .filter((contact) => !department || contact.department === department)
+  const resultIds = results.map(({ id }) => id)
+  const allResultsSelected = resultIds.length > 0 && resultIds.every((id) => selected.includes(id))
 
   function selectEmployee(id: number, checked: boolean) {
     setSelected((previous) => {
       if (!checked) return previous.filter((selectedId) => selectedId !== id)
       return selectingMembers ? [...previous, id] : [id]
     })
+  }
+
+  function toggleAllResults() {
+    setSelected((previous) =>
+      resultIds.every((id) => previous.includes(id))
+        ? previous.filter((id) => !resultIds.includes(id))
+        : [...new Set([...previous, ...resultIds])],
+    )
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -94,6 +104,11 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
         />
         <fieldset className="min-w-0">
           <legend className="pb-2 text-sm font-bold">{selectingMembers ? '選取成員' : '員工搜尋結果'}</legend>
+          {creatingGroup && (
+            <Button variant="text" className="mb-2" disabled={!resultIds.length} onClick={toggleAllResults}>
+              {allResultsSelected ? '取消全選目前結果' : '全選目前結果'}
+            </Button>
+          )}
           <ul className="max-h-56 divide-y divide-line overflow-y-auto rounded border border-line">
             {results.map((contact) => {
               const alreadyJoined = joined?.has(contact.id)

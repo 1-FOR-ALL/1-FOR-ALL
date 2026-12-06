@@ -1,4 +1,4 @@
-import { BellOff, Building2, MessageSquare, NotebookPen, Plus, UserPlus, Users } from 'lucide-react'
+import { BellOff, Building2, NotebookPen, Plus, UserPlus, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
@@ -8,11 +8,12 @@ import type { User } from '../../types'
 import { ImagePreview } from './AttachmentDialog'
 import { ConversationPanel } from './ConversationPanel'
 import { DirectoryDialog } from './DirectoryDialog'
+import { PersonAvatar } from './PersonAvatar'
 import { RoomActionDialog, type RoomAction } from './RoomControls'
 import { useMessages } from './messagesContext'
 import { directory, directRoom, messagePreview, newRoom, notesRoomId, roomTitle, unreadCount, type Message } from './messagesData'
 
-const roomIcons = { notes: NotebookPen, department: Building2, direct: MessageSquare, group: Users }
+const roomIcons = { notes: NotebookPen, department: Building2, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
 
 export function MessagesPage() {
@@ -154,8 +155,11 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
           <nav aria-label="聊天室" className="flex-1 overflow-y-auto p-2">
             <ul className="flex flex-col gap-1">
               {rooms.map((entry) => {
-                const Icon = roomIcons[entry.kind]
+                const Icon = entry.kind === 'direct' ? null : roomIcons[entry.kind]
+                const title = roomTitle(entry, user.id)
                 const selected = entry.id === activeRoomId
+                const selectedStyle = entry.kind === 'notes' ? 'bg-yellow-100' : 'bg-teal-100'
+                const hoverStyle = entry.kind === 'notes' ? 'hover:bg-yellow-50' : 'hover:bg-teal-50'
                 const latest = entry.messages.at(-1)
                 const muted = entry.settings[user.id]?.muted
                 const unread = unreadCount(entry, user.id)
@@ -164,17 +168,21 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
                     <Link
                       to={roomPath(entry.id)}
                       aria-current={selected ? 'page' : undefined}
-                      className={`flex min-h-16 items-center gap-3 rounded px-3 py-2 outline-offset-2 focus-visible:outline focus-visible:outline-ink ${selected ? 'bg-teal-100' : 'hover:bg-teal-50'}`}
+                      className={`flex min-h-16 items-center gap-3 rounded px-3 py-2 outline-offset-2 focus-visible:outline focus-visible:outline-ink ${selected ? selectedStyle : hoverStyle}`}
                     >
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-teal-50">
-                        {entry.avatar ? (
-                          <ImagePreview file={entry.avatar} alt="" className="size-full rounded-full object-cover" />
-                        ) : (
+                      {entry.avatar ? (
+                        <ImagePreview file={entry.avatar} alt="" className="size-9 shrink-0 rounded-full object-cover" />
+                      ) : Icon ? (
+                        <span
+                          className={`flex size-9 shrink-0 items-center justify-center rounded-full ${entry.kind === 'notes' ? 'bg-yellow-50' : 'bg-teal-50'}`}
+                        >
                           <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
-                        )}
-                      </span>
+                        </span>
+                      ) : (
+                        <PersonAvatar name={title} />
+                      )}
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-bold">{roomTitle(entry, user.id)}</span>
+                        <span className="block truncate text-sm font-bold">{title}</span>
                         {latest && <span className="block truncate text-xs text-ink-2">{messagePreview(latest)}</span>}
                       </span>
                       {muted && <BellOff size={14} aria-label="通知已靜音" className="shrink-0 text-ink-2" />}
