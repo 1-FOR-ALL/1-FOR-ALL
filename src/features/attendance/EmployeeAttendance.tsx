@@ -1,0 +1,76 @@
+import { useState } from 'react'
+import { useCurrentUser } from '../../auth/currentUserContext'
+import { AttendanceDialog } from './AttendanceDialog'
+import { AttendanceRecords } from './AttendanceRecords'
+import { AttendanceTag } from './AttendanceTag'
+import { CorrectionDialog } from './CorrectionDialog'
+import { LeaveDialog } from './LeaveDialog'
+import { ProofButton } from './ProofButton'
+import { useAttendance } from './attendanceContext'
+import { applicationPeriod, applicationTitle } from './format'
+import type { Punch } from './model'
+import { attendanceForEmployee } from './queries'
+
+export function EmployeeAttendance() {
+  const { currentUser } = useCurrentUser()
+  const { snapshot } = useAttendance()
+  const [pendingOpen, setPendingOpen] = useState(false)
+  const [correction, setCorrection] = useState<{ date: string; punch: Punch } | null>(null)
+  const [leaveOpen, setLeaveOpen] = useState(false)
+  const attendance = attendanceForEmployee(snapshot, currentUser.id)
+  const { pending } = attendance
+  if (currentUser.role === 'admin') {
+    return <><h1 className="text-[28px] leading-9 font-black">出缺勤管理首頁</h1><p className="mt-6 text-ink-2">目前沒有個人出勤紀錄。</p></>
+  }
+  return (
+    <>
+      <h1 className="text-[28px] leading-9 font-black">出缺勤管理首頁</h1>
+      <section className="mt-6">
+        <div className="flex min-h-9 items-center justify-between gap-4 border-b-2 border-ink pb-1.5">
+          <h2 className="text-xl font-black">我的出缺勤</h2>
+          <button type="button" aria-label="請假申請" aria-haspopup="dialog"
+            className="attendance-action attendance-action--primary min-w-[132px]" onClick={() => setLeaveOpen(true)}>＋ 請假申請</button>
+        </div>
+        <div className="mt-3 grid grid-cols-1 rounded-lg border border-line sm:grid-cols-3">
+          <Summary label="本月出勤" value={`${attendance.completedDays} 天`} />
+          <Summary label="異常紀錄" value={`${attendance.anomalies} 筆`} />
+          <button className="attendance-summary-item relative min-h-[114px] rounded-r-lg px-6 py-5 text-left hover:bg-paper-soft"
+            type="button" aria-label="待審核申請" aria-haspopup="dialog" onClick={() => setPendingOpen(true)}>
+            <span className="block text-sm text-ink-2">待審核申請</span>
+            <strong className="attendance-number mt-2 block text-[28px] leading-[38px] font-bold">{pending.length} 筆</strong>
+          </button>
+        </div>
+      </section>
+      <AttendanceRecords records={attendance.records} pending={pending} onCorrection={(date, punch) => setCorrection({ date, punch })} />
+      {correction && <CorrectionDialog {...correction} onClose={() => setCorrection(null)} />}
+      {leaveOpen && <LeaveDialog onClose={() => setLeaveOpen(false)} />}
+      {pendingOpen && (
+        <AttendanceDialog title="待審核申請" onClose={() => setPendingOpen(false)}
+          footer={<button className="attendance-action" type="button" onClick={() => setPendingOpen(false)}>關閉</button>}>
+          <p className="attendance-number mb-3 text-sm text-ink-2">共 {pending.length} 筆</p>
+          {pending.length === 0 ? <p>目前沒有待審核申請。</p> : (
+            <ul className="space-y-2">
+              {pending.map((request) => (
+                <li key={request.id} className="flex items-center justify-between gap-2 rounded border border-line px-4 py-3">
+                  <div>
+                    <p className="font-bold">{applicationTitle(request.application)}</p>
+                    <p className="attendance-number mt-1 text-sm text-ink-2">{applicationPeriod(request.application)}</p>
+                    {request.application.type === 'leave' && request.application.proof && <ProofButton proof={request.application.proof} />}
+                  </div>
+                  <AttendanceTag tone="pending">待審核</AttendanceTag>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AttendanceDialog>
+      )}
+    </>
+  )
+}
+
+function Summary({ label, value }: { label: string; value: string }) {
+  return <div className="attendance-summary-item relative px-6 py-5">
+    <p className="text-sm text-ink-2">{label}</p>
+    <p className="attendance-number mt-2 text-[28px] leading-[38px] font-bold">{value}</p>
+  </div>
+}
