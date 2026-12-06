@@ -3,12 +3,10 @@ import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
-import { ContentTabs } from '../../../components/ui/ContentTabs'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { Pagination } from '../../../components/ui/Pagination'
-import { Select } from '../../../components/ui/Select'
-import { departmentLabels } from '../../../types'
 import { Breadcrumb, type Crumb } from '../components/Breadcrumb'
+import { AreaTabs, SearchBar } from '../components/Browsing'
 import { FileTable } from '../components/FileTable'
 import { FileDialogs, type FileDialogState } from '../components/FileDialogs'
 import { RowMenu } from '../components/RowMenu'
@@ -33,7 +31,7 @@ import { availability } from '../domain/availability'
 import { copyItem } from '../store/actions'
 import { downloadItem, type DownloadFormat } from '../store/download'
 import { printItem } from '../store/print'
-import type { AreaType, FileItem } from '../domain/types'
+import type { FileItem } from '../domain/types'
 import { useFileItems } from '../store/hooks'
 import { filePaths, homeHref, locationSearch, parseLocation, parseSearch, resolveArea, searchHref, type FilesLocation } from '../routes'
 
@@ -61,12 +59,6 @@ function FilesHome({ search }: { search: string }) {
   const [category, setCategory] = useState(applied?.category ?? ALL_CATEGORIES)
   const [notice, setNotice] = useState<string | null>(null)
   const [dialog, setDialog] = useState<FileDialogState | null>(null)
-
-  const tabs: { value: AreaType; label: string }[] = [
-    { value: 'personal', label: '個人檔案區' },
-    { value: 'project', label: '專案檔案區' },
-  ]
-  if (department) tabs.push({ value: 'department', label: `${departmentLabels[department]}檔案區` })
 
   const path = folderPath(items, location.folderId)
   const parentId = path.length > 0 ? path[path.length - 1].id : null
@@ -152,32 +144,14 @@ function FilesHome({ search }: { search: string }) {
     content = (
       <>
         {notice && <DoneNotice>{notice}</DoneNotice>}
-        <form
-          role="search"
-          className="flex gap-3"
-          onSubmit={(event) => {
-            event.preventDefault()
-            applySearch()
-          }}
-        >
-          <input
-            type="search"
-            aria-label="搜尋檔名或關鍵字"
-            placeholder="搜尋檔名或關鍵字"
-            value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
-            className="h-9 min-w-0 flex-1 rounded border border-line bg-white px-3 text-[15px] text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none"
-          />
-          <Select
-            aria-label="分類"
-            value={category}
-            onChange={setCategory}
-            options={[{ value: ALL_CATEGORIES, label: '全部分類' }, ...categoriesIn(items, area).map((value) => ({ value, label: value }))]}
-          />
-          <Button type="submit" variant="secondary">
-            搜尋
-          </Button>
-        </form>
+        <SearchBar
+          keyword={keyword}
+          category={category}
+          categories={categoriesIn(items, area)}
+          onKeywordChange={setKeyword}
+          onCategoryChange={setCategory}
+          onSubmit={applySearch}
+        />
         {applied && (
           <div className="flex items-center justify-between gap-4">
             <p className="text-[15px] leading-6 text-ink">
@@ -250,7 +224,7 @@ function FilesHome({ search }: { search: string }) {
           ) : null
         }
       />
-      <ContentTabs label="檔案區" tabs={tabs} value={location.area} onChange={(value) => navigate(homeHref({ area: value }))} />
+      <AreaTabs department={department} value={location.area} onChange={(value) => navigate(homeHref({ area: value }))} />
       {crumbs.length > 1 && <Breadcrumb crumbs={crumbs} />}
       {content}
 
