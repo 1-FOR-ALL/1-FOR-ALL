@@ -74,6 +74,8 @@ export function FilesLayout() {
 
 選中頁籤的頂端色條由頂部列依網址所屬的側欄群組自動決定（個人作業：`yellow-400`；工作台、公司共用及其他：`teal-400`），模組不必、也不能在 `useTopBarTabs` 自己設定顏色。
 
+側欄選中項目底色（個人作業：`yellow-200`；其他：`teal-200`）與共用 `ContentTabs` 選中頁籤底線（個人作業：`yellow-400`；其他：`teal-400`）也依同一套群組規則自動換色，模組不必設定。特殊情況需要固定顏色時，`ContentTabs` 可傳 `accent="teal"` 或 `accent="yellow"`。
+
 ## 3. `src/features/files/FileListPage.tsx`
 
 ```tsx

@@ -36,21 +36,27 @@ export function getActiveNavPath(items: NavItem[], pathname: string): string | n
   return active
 }
 
-/** 頂部列選中頁籤頂端色條的色系。 */
+/** 側欄群組的色系：頂部列頁籤色條、側欄選中底色、內容頁籤底線共用。 */
 export type TabAccent = 'teal' | 'yellow'
 
-/** 群組 → 頁籤色條色系；沒列出的群組（工作台、公司共用）用 teal。 */
+/** 群組 → 色系；沒列出的群組（工作台、公司共用）用 teal。 */
 const GROUP_ACCENT: Partial<Record<NavGroup, TabAccent>> = {
   個人作業: 'yellow',
 }
 
+/** 群組的色系：個人作業為 'yellow'，其他群組為 'teal'。 */
+export function getGroupAccent(group: NavGroup): TabAccent {
+  return GROUP_ACCENT[group] ?? 'teal'
+}
+
 /**
- * 頂部列頁籤色條：依目前網址所屬的側欄群組決定（與側欄所在頁相同的最長路徑比對）。
+ * 依目前網址所屬的側欄群組決定色系（與側欄所在頁相同的最長路徑比對），
+ * 用於頂部列頁籤色條與內容頁籤底線。
  * 請傳入完整的 navItems（不依角色過濾），顏色只跟網址有關；
  * 沒有相符項目（/account、找不到頁面）時回傳 'teal'。模組不需要自己設定。
  */
 export function getTabAccent(items: NavItem[], pathname: string): TabAccent {
   const activePath = getActiveNavPath(items, pathname)
   const group = items.find((item) => item.path === activePath)?.group
-  return (group && GROUP_ACCENT[group]) ?? 'teal'
+  return group ? getGroupAccent(group) : 'teal'
 }
