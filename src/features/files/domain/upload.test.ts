@@ -77,9 +77,21 @@ describe('Fill in information per file', () => {
     expect(firstErrorPage(errors)).toBe(2)
   })
 
+  it('an empty version is accepted; a malformed one is not', () => {
+    const base = { ...initialForm('a.pdf', personal, '2026-12-06'), category: '報告' }
+    expect(validateForms([{ ...base, version: '' }], ['a.pdf'], items, locations)[0]).toEqual({})
+    expect(validateForms([{ ...base, version: '1.0' }], ['a.pdf'], items, locations)[0].version).toBeDefined()
+  })
+
   it('a name existing in the chosen location is rejected', () => {
     const forms = [{ ...initialForm('年度企劃書_草稿.docx', personal, '2026-12-06'), category: '企劃' }]
     expect(validateForms(forms, ['年度企劃書_草稿.docx'], items, locations)[0].name).toBe('檔名已存在，請改用其他名稱')
+  })
+
+  it('admin location options list every department', () => {
+    const admin = mockUsers.find((candidate) => candidate.role === 'admin')!
+    const labels = storageLocations(admin, items, demoProjects, null).map((location) => location.label)
+    expect(labels.slice(7)).toEqual(['人資部檔案區', '財務部檔案區', '業務部檔案區', '行銷部檔案區', '資訊部檔案區'])
   })
 
   it('location options: personal, six projects and the department', () => {
@@ -88,6 +100,6 @@ describe('Fill in information per file', () => {
       ...demoProjects.map((project) => `專案檔案區／${project.name}`),
       '業務部檔案區',
     ])
-    expect(storageLocations(user(1), items, demoProjects, null)).toHaveLength(7)
+    expect(storageLocations(user(1), items, demoProjects, null)).toHaveLength(12)
   })
 })

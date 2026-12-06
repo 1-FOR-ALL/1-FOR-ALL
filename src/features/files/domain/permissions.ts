@@ -34,9 +34,11 @@ export function can(user: User, action: FileAction, area: FileArea, item?: FileI
     }
   }
 
-  const isMember = user.department === area.department
+  // 管理員在每個部門區都視同該部門主管
+  const isAdmin = user.role === 'admin'
+  const isMember = isAdmin || user.department === area.department
   if (!isMember) return deny('只有部門成員可以使用部門檔案區')
-  const isManager = user.role === 'manager'
+  const isManager = isAdmin || user.role === 'manager'
   const confidential = item?.confidential === true
 
   switch (action) {

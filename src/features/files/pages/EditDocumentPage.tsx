@@ -1,6 +1,6 @@
 import { FileX } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
@@ -14,12 +14,13 @@ import type { FileItem } from '../domain/types'
 import { saveDocumentEdit, validateDocument, type DocumentInput } from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { FILES_PATH, locationHref } from '../routes'
+import { useFilesTabs } from '../tabs/useFilesTabs'
 
 /** 編輯文件（Edit a document）：只有 DOCS 且有編輯權限時才能進入 */
 export function EditDocumentPage() {
   const { id = '' } = useParams()
   const { currentUser } = useCurrentUser()
-  const navigate = useNavigate()
+  const { leave } = useFilesTabs()
   const items = useFileItems()
   const item = items.find((candidate) => candidate.id === id)
 
@@ -30,7 +31,7 @@ export function EditDocumentPage() {
           icon={FileX}
           title="找不到此文件"
           description="文件可能已被刪除，或您沒有編輯權限。"
-          action={<Button onClick={() => navigate(FILES_PATH)}>回到檔案管理</Button>}
+          action={<Button onClick={() => leave(FILES_PATH)}>回到檔案管理</Button>}
         />
       </section>
     )
@@ -39,12 +40,13 @@ export function EditDocumentPage() {
 }
 
 function EditDocument({ item, label }: { item: FileItem; label: string }) {
-  const navigate = useNavigate()
+  const { leave } = useFilesTabs()
+  const { currentUser } = useCurrentUser()
   const doc = item.doc!
   const [form, setForm] = useState<DocumentInput>({ template: doc.template, title: doc.title, date: doc.date, body: doc.body })
   const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
   const [result, setResult] = useState<{ type: 'saved'; saved: FileItem } | { type: 'failed'; message: string } | null>(null)
-  const back = locationHref(item)
+  const back = locationHref(item, currentUser)
 
   function save() {
     const validation = validateDocument(form)
@@ -64,7 +66,7 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
         errors={errors}
         locationText={label}
         backLabel="取消"
-        onBack={() => navigate(back)}
+        onBack={() => leave(back)}
         onChange={(value) => {
           setForm(value)
           setErrors({})
@@ -72,11 +74,7 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
         onSave={save}
       />
       {result?.type === 'saved' && (
-        <MessageDialog
-          title="文件已儲存"
-          onClose={() => navigate(back)}
-          actions={<Button onClick={() => navigate(back)}>返回檔案管理頁</Button>}
-        >
+        <MessageDialog title="文件已儲存" onClose={() => leave(back)} actions={<Button onClick={() => leave(back)}>返回檔案管理頁</Button>}>
           <p>
             「{result.saved.name}」已儲存，版本更新為 {result.saved.version}。
           </p>

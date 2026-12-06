@@ -1,4 +1,8 @@
+import { demoProjects } from '../domain/demoData'
+import { fullName } from '../domain/format'
+import type { FileItem } from '../domain/types'
 import { FILES_PATH } from '../routes'
+import type { FilesTabsState } from './openTabs'
 
 export interface FilesTab {
   id: string
@@ -8,21 +12,36 @@ export interface FilesTab {
   closable: boolean
 }
 
-/** 子頁面路徑 → 頁籤標題 */
-const subpages: { match: RegExp; id: string; label: string }[] = [
-  { match: /^\/files\/upload\/?$/, id: 'upload', label: '上傳檔案' },
-  { match: /^\/files\/new-document\/?$/, id: 'new-document', label: '新增文件' },
-  { match: /^\/files\/documents\/[^/]+\/edit\/?$/, id: 'edit-document', label: '編輯文件' },
-  { match: /^\/files\/dispatch\/?$/, id: 'dispatch', label: '派發檔案' },
-]
+/** 子頁路徑 → 頁籤標題；預覽用完整檔名、專案等待頁用專案名稱 */
+export function tabTitle(path: string, items: readonly FileItem[]): string {
+  const pathname = path.split('?')[0]
+  if (/^\/files\/upload\/?$/.test(pathname)) return '上傳檔案'
+  if (/^\/files\/new-document\/?$/.test(pathname)) return '新增文件'
+  if (/^\/files\/documents\/[^/]+\/edit\/?$/.test(pathname)) return '編輯文件'
+  if (/^\/files\/dispatch\/?$/.test(pathname)) return '派發檔案'
+  const preview = pathname.match(/^\/files\/preview\/([^/]+)\/?$/)
+  if (preview) {
+    const item = items.find((candidate) => candidate.id === decodeURIComponent(preview[1]))
+    return item ? fullName(item) : '預覽'
+  }
+  const project = pathname.match(/^\/files\/projects\/([^/]+)\/?$/)
+  if (project) return demoProjects.find((candidate) => candidate.id === decodeURIComponent(project[1]))?.name ?? '專案'
+  return '檔案管理'
+}
 
 /**
- * 頂部列頁籤（頂部列頁籤依路由產生）：固定的「檔案管理」，
- * 在子頁面時再加一個可關閉的子頁頁籤；關閉後回到 /files。
+ * 頂部列頁籤（子頁頁籤沿用簽核的保留機制）：最左邊是不可關閉的「檔案管理」（回到首頁上次的位置），
+ * 後面依開啟順序列出可關閉的子頁頁籤；activeKey 為 null 時選中「檔案管理」。
  */
-export function buildFilesTabs(pathname: string, homeSearch = ''): FilesTab[] {
-  const subpage = subpages.find((page) => page.match.test(pathname))
-  const tabs: FilesTab[] = [{ id: 'home', label: '檔案管理', path: FILES_PATH + homeSearch, selected: !subpage, closable: false }]
-  if (subpage) tabs.push({ id: subpage.id, label: subpage.label, path: pathname, selected: true, closable: true })
-  return tabs
+export function buildFilesTabs(state: FilesTabsState, activeKey: string | null, items: readonly FileItem[]): FilesTab[] {
+  return [
+    { id: FILES_PATH, label: '檔案管理', path: state.home, selected: activeKey === null, closable: false },
+    ...state.tabs.map((tab) => ({
+      id: tab.key,
+      label: tabTitle(tab.path, items),
+      path: tab.path,
+      selected: tab.key === activeKey,
+      closable: true,
+    })),
+  ]
 }

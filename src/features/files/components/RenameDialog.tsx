@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../../components/ui/Button'
-import { Dialog } from '../../../components/ui/Dialog'
+import { TabDialog as Dialog } from './TabDialog'
 import { TextField } from '../../../components/ui/TextField'
 import { fullName } from '../domain/format'
 import type { FileItem } from '../domain/types'

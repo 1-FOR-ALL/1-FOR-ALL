@@ -25,9 +25,48 @@ const menuOf = (fileName: string) => click(byLabel(`${fileName} 的操作`))
 const menuItem = (label: string) => byText(label) as HTMLButtonElement
 
 describe('Preview dialog', () => {
+  it('File name opens a browser tab', async () => {
+    app = await mountFiles('/files', 9)
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      await click(byText('11/18 產品週會會議記錄.docx'))
+      expect(open).toHaveBeenCalledTimes(1)
+      expect(open).toHaveBeenCalledWith('/files/preview/demo-u9-2', '_blank', 'noopener')
+      expect(dialog()).toBeNull()
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('a file without open permission shows the denied dialog instead of a browser tab', async () => {
+    app = await mountFiles('/files?area=department', 9)
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      await click(byText('2027_人事預算.xlsx'))
+      expect(open).not.toHaveBeenCalled()
+      expect(dialog()?.getAttribute('aria-label')).toBe('權限不足')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('the preview page pages through a DOCS item', async () => {
+    app = await mountFiles('/files/preview/demo-u9-2', 9)
+    expect(pageText()).toContain('11/18 產品週會會議記錄.docx')
+    expect(pageText()).toContain('第 1 / 3 頁')
+    await click(byLabel('下一頁'))
+    expect(pageText()).toContain('第 2 / 3 頁')
+  })
+
+  it('the preview page hides items the user may not open', async () => {
+    app = await mountFiles('/files/preview/demo-u9-2', 10)
+    expect(pageText()).toContain('找不到此檔案')
+  })
+
   it('a DOCS item pages through 20 lines at a time', async () => {
     app = await mountFiles('/files', 9)
-    await click(byText('11/18 產品週會會議記錄.docx'))
+    await menuOf('11/18 產品週會會議記錄.docx')
+    await click(menuItem('預覽'))
     expect(dialog()?.getAttribute('aria-label')).toBe('11/18 產品週會會議記錄.docx')
     expect(pageText()).toContain('第 1 / 3 頁')
     expect(pageText()).toContain('上傳者王小明')

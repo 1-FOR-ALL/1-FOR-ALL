@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { byLabel, byText, click, dialog, mountFiles, pageText, type, type Mounted } from '../test/mountApp'
+import { byLabel, byText, click, dialog, mountFiles, pageText, type, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
 afterEach(() => app?.unmount())
 
-const dispatchButton = () => [...document.querySelectorAll('button')].find((button) => button.textContent === '派發') as HTMLButtonElement
+const dispatchButton = () => visible<HTMLButtonElement>('button').find((button) => button.textContent === '派發') as HTMLButtonElement
 
 describe('Dispatch files to colleagues: list', () => {
   it('starts with nothing selected; folders have no checkbox; select all picks the page', async () => {
@@ -40,7 +40,7 @@ describe('Dispatch files to colleagues: people and result', () => {
     expect(dialog()?.getAttribute('aria-label')).toBe('選取派發人員')
     expect(pageText()).toContain('派發檔案：Q4_行銷企劃_v2.pptx、客戶拜訪報告_A公司.pdf')
 
-    const people = document.querySelector('[aria-label="人員"]')!.textContent ?? ''
+    const people = visible('[aria-label="人員"]')[0].textContent ?? ''
     expect(people).toContain('陳志豪')
     expect(people).toContain('林冠宇')
     expect(people).not.toContain('王小明')

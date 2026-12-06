@@ -5,6 +5,7 @@ import { CurrentUserContext } from '../../../auth/currentUserContext'
 import { AppLayout } from '../../../layouts/AppLayout'
 import { mockUsers } from '../../../mocks/users'
 import { featureModule } from '../module'
+import { createFilesTabsStore, setFilesTabsStore } from '../tabs/useFilesTabs'
 import { createFileStore, setFileStore, type FileStore } from '../store/fileStore'
 
 /** 測試環境沒有 localStorage：用記憶體版本代替（側欄收合狀態等共用元件也會讀寫它） */
@@ -31,6 +32,7 @@ const routes: RouteObject[] = [{ path: '/', element: <AppLayout />, children: [{
  * 伺服器端渲染不執行 effect：頂部列頁籤（useTopBarTabs）不會出現，由 tabs/topBarTabs.test.ts 檢查。
  */
 export function renderApp(path: string, userId: number): string {
+  setFilesTabsStore(createFilesTabsStore(null))
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const currentUser = mockUsers.find((user) => user.id === userId)!
   return renderToString(

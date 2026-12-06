@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button } from '../../../components/ui/Button'
-import { Dialog } from '../../../components/ui/Dialog'
+import { TabDialog as Dialog } from './TabDialog'
 import { fullName } from '../domain/format'
 import type { FileItem } from '../domain/types'
 

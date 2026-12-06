@@ -5,6 +5,7 @@ import { CurrentUserContext } from '../../../auth/currentUserContext'
 import { AppLayout } from '../../../layouts/AppLayout'
 import { mockUsers } from '../../../mocks/users'
 import { featureModule } from '../module'
+import { createFilesTabsStore, setFilesTabsStore } from '../tabs/useFilesTabs'
 import { createMemoryBackend, setBlobBackend } from '../store/blobStore'
 import { createFileStore, setFileStore, type FileStore } from '../store/fileStore'
 
@@ -34,6 +35,7 @@ export async function mountFiles(path: string, userId: number, options: { failBl
   document.body.innerHTML = ''
 
   const store = createFileStore(localStorage)
+  setFilesTabsStore(createFilesTabsStore(null))
   setFileStore(store)
   const blobs = createMemoryBackend(options.failBlobKeys)
   setBlobBackend(blobs)
@@ -67,21 +69,28 @@ export async function mountFiles(path: string, userId: number, options: { failBl
   }
 }
 
-/** 整頁純文字（含對話框，對話框以 portal 掛在 body） */
-export function pageText(): string {
-  return (document.body.textContent ?? '').replace(/\s+/g, ' ')
+/** 看得到的元素：略過保持掛載的背景頁籤（hidden） */
+export function visible<T extends Element>(selector: string, root: ParentNode = document.body): T[] {
+  return [...root.querySelectorAll<T>(selector)].filter((element) => element.closest('[data-tab][hidden]') === null)
 }
 
-/** 依文字找可點擊元素（button、a、[role=menuitem]、[role=tab]）；找不到就拋錯 */
+/** 整頁看得到的純文字（含對話框，對話框以 portal 掛在 body；不含背景頁籤） */
+export function pageText(): string {
+  const copy = document.body.cloneNode(true) as HTMLElement
+  for (const hidden of copy.querySelectorAll('[data-tab][hidden]')) hidden.remove()
+  return (copy.textContent ?? '').replace(/\s+/g, ' ')
+}
+
+/** 依文字找看得到的可點擊元素（button、a、[role=menuitem]、[role=tab]）；找不到就拋錯 */
 export function byText(text: string, root: ParentNode = document.body): HTMLElement {
-  const candidates = [...root.querySelectorAll<HTMLElement>('button, a, [role="menuitem"], [role="tab"], [role="option"]')]
+  const candidates = visible<HTMLElement>('button, a, [role="menuitem"], [role="tab"], [role="option"]', root)
   const found = candidates.find((element) => element.textContent?.trim() === text)
   if (!found) throw new Error(`找不到「${text}」`)
   return found
 }
 
 export function byLabel<T extends HTMLElement = HTMLElement>(label: string): T {
-  const found = document.querySelector<T>(`[aria-label="${label}"]`)
+  const found = visible<T>(`[aria-label="${label}"]`)[0]
   if (!found) throw new Error(`找不到 aria-label「${label}」`)
   return found
 }

@@ -1,32 +1,32 @@
-import { useMemo, useState } from 'react'
-import { Outlet, useLocation, useNavigate } from 'react-router'
+import { useMemo } from 'react'
+import { Outlet, useNavigate } from 'react-router'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
-import { FILES_PATH } from './routes'
+import { useFileItems } from './store/hooks'
 import { buildFilesTabs } from './tabs/topBarTabs'
+import { useFilesTabs } from './tabs/useFilesTabs'
 
-/** 檔案管理版面：提供頂部列頁籤，子頁面以 <Outlet /> 顯示 */
+/**
+ * 檔案管理版面：記錄已開的子頁頁籤（sessionStorage），交給 useTopBarTabs 顯示在頂部列。
+ * 頁面本身由 <Outlet /> 裡的 FilesTabsOutlet 顯示。
+ */
 export function FilesLayout() {
-  const { pathname, search } = useLocation()
   const navigate = useNavigate()
-  const onHome = pathname === FILES_PATH || pathname === `${FILES_PATH}/`
+  const items = useFileItems()
+  const { home, tabs, activeKey, close } = useFilesTabs({ track: true })
 
-  // 上次在首頁的查詢字串（檔案區、專案、資料夾），讓「檔案管理」頁籤與關閉子頁時回到原位置
-  const [homeSearch, setHomeSearch] = useState(onHome ? search : '')
-  if (onHome && search !== homeSearch) setHomeSearch(search)
-
-  const tabs = useMemo<TopBarTab[]>(
+  const topBarTabs = useMemo<TopBarTab[]>(
     () =>
-      buildFilesTabs(pathname, homeSearch).map((tab) => ({
+      buildFilesTabs({ home, tabs }, activeKey, items).map((tab) => ({
         id: tab.id,
         label: tab.label,
         selected: tab.selected,
         onSelect: () => navigate(tab.path),
-        onClose: tab.closable ? () => navigate(FILES_PATH + homeSearch) : undefined,
+        onClose: tab.closable ? () => close(tab.id) : undefined,
       })),
-    [pathname, homeSearch, navigate],
+    [home, tabs, activeKey, items, navigate, close],
   )
 
-  useTopBarTabs(tabs)
+  useTopBarTabs(topBarTabs)
 
   return <Outlet />
 }

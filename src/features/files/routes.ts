@@ -1,4 +1,4 @@
-import type { Department } from '../../types'
+import { departmentLabels, type Department, type User } from '../../types'
 import type { AreaType, FileArea } from './domain/types'
 import { ALL_CATEGORIES } from './domain/listing'
 
@@ -11,14 +11,22 @@ export const filePaths = {
   newDocument: `${FILES_PATH}/new-document`,
   editDocument: (id: string) => `${FILES_PATH}/documents/${encodeURIComponent(id)}/edit`,
   dispatch: `${FILES_PATH}/dispatch`,
+  /** 整頁預覽（點檔名另開瀏覽器分頁） */
+  preview: (id: string) => `${FILES_PATH}/preview/${encodeURIComponent(id)}`,
+  /** 專案管理等待頁（專案管理完成後改連過去） */
+  project: (id: string) => `${FILES_PATH}/projects/${encodeURIComponent(id)}`,
 }
 
 /** 首頁目前的位置：檔案區、專案、資料夾，存在網址查詢參數 */
 export interface FilesLocation {
   area: AreaType
   projectId: string | null
+  /** 管理員在部門檔案區選的部門（一般使用者固定看自己部門，不帶此參數） */
+  departmentId: Department | null
   folderId: string | null
 }
+
+const isDepartment = (value: string | null): value is Department => value !== null && Object.hasOwn(departmentLabels, value)
 
 export function parseLocation(search: string): FilesLocation {
   const params = new URLSearchParams(search)
@@ -26,6 +34,7 @@ export function parseLocation(search: string): FilesLocation {
   return {
     area: area === 'project' || area === 'department' ? area : 'personal',
     projectId: params.get('project'),
+    departmentId: isDepartment(params.get('dept')) ? (params.get('dept') as Department) : null,
     folderId: params.get('folder'),
   }
 }
@@ -35,6 +44,7 @@ export function locationSearch(location: Partial<FilesLocation>): string {
   const params = new URLSearchParams()
   if (location.area && location.area !== 'personal') params.set('area', location.area)
   if (location.area === 'project' && location.projectId) params.set('project', location.projectId)
+  if (location.area === 'department' && location.departmentId) params.set('dept', location.departmentId)
   if (location.folderId) params.set('folder', location.folderId)
   const text = params.toString()
   return text ? `?${text}` : ''
@@ -45,11 +55,27 @@ export function homeHref(location: Partial<FilesLocation>): string {
   return FILES_PATH + locationSearch(location)
 }
 
-/** 目前位置對應的檔案區；在專案清單（尚未選專案）時為 null；沒有部門的使用者看部門區時退回個人區 */
-export function resolveArea(location: FilesLocation, userId: number, department: Department | null): FileArea | null {
+/** 能使用部門檔案區：有部門的使用者看自己部門；管理員可看全部部門 */
+export function hasDepartmentTab(user: User): boolean {
+  return user.department !== null || user.role === 'admin'
+}
+
+/**
+ * 目前位置對應的檔案區。在清單頁（尚未選專案，或管理員尚未選部門）時為 null；
+ * 不能使用部門區的使用者看部門區時退回個人區。
+ */
+export function resolveArea(location: FilesLocation, user: User): FileArea | null {
   if (location.area === 'project') return location.projectId ? { type: 'project', projectId: location.projectId } : null
-  if (location.area === 'department' && department) return { type: 'department', department }
-  return { type: 'personal', ownerId: userId }
+  if (location.area === 'department') {
+    if (user.department) return { type: 'department', department: user.department }
+    if (user.role === 'admin') return location.departmentId ? { type: 'department', department: location.departmentId } : null
+  }
+  return { type: 'personal', ownerId: user.id }
+}
+
+/** 位置正規化：不能使用部門區時改回個人區 */
+export function visibleLocation(location: FilesLocation, user: User): FilesLocation {
+  return location.area === 'department' && !hasDepartmentTab(user) ? { ...location, area: 'personal' } : location
 }
 
 /** 已套用的搜尋條件（按「搜尋」或 Enter 後寫入網址 q、category） */
@@ -75,7 +101,13 @@ export function searchHref(location: Partial<FilesLocation>, applied: AppliedSea
 }
 
 /** 存放位置（檔案區＋資料夾）→ 首頁該位置的路徑 */
-export function locationHref(location: { area: FileArea; parentId: string | null }): string {
+export function locationHref(location: { area: FileArea; parentId: string | null }, user: User): string {
   const area = location.area
-  return homeHref({ area: area.type, projectId: area.type === 'project' ? area.projectId : null, folderId: location.parentId })
+  return homeHref({
+    area: area.type,
+    projectId: area.type === 'project' ? area.projectId : null,
+    // 管理員沒有自己的部門，要在網址記住是哪個部門
+    departmentId: area.type === 'department' && !user.department ? area.department : null,
+    folderId: location.parentId,
+  })
 }

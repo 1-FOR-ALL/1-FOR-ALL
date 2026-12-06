@@ -1,4 +1,4 @@
-import type { User } from '../../../types'
+import { departmentLabels, type Department, type User } from '../../../types'
 import { areaLabel, folderPath, sameArea } from './listing'
 import { can } from './permissions'
 import type { FileArea, FileItem, Project } from './types'
@@ -42,9 +42,11 @@ export function storageLocations(
     { type: 'personal', ownerId: user.id },
     ...projects.map((project) => ({ type: 'project', projectId: project.id }) as const),
   ]
-  if (user.department) {
-    const department: FileArea = { type: 'department', department: user.department }
-    if (can(user, 'upload', department).allowed) roots.push(department)
+  // 一般使用者只有自己部門；管理員列出全部部門
+  const departments = user.department ? [user.department] : user.role === 'admin' ? (Object.keys(departmentLabels) as Department[]) : []
+  for (const department of departments) {
+    const area: FileArea = { type: 'department', department }
+    if (can(user, 'upload', area).allowed) roots.push(area)
   }
   const options = roots.map((area) => make(area, null))
   if (origin?.parentId && can(user, 'upload', origin.area).allowed) {

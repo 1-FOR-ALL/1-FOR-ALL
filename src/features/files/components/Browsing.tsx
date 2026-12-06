@@ -1,25 +1,18 @@
 import { Button } from '../../../components/ui/Button'
 import { ContentTabs } from '../../../components/ui/ContentTabs'
 import { Select } from '../../../components/ui/Select'
-import { departmentLabels, type Department } from '../../../types'
+import { departmentLabels, type User } from '../../../types'
 import { ALL_CATEGORIES } from '../domain/listing'
 import type { AreaType } from '../domain/types'
 
-/** 檔案區頁籤：個人、專案、使用者所屬部門（管理員沒有部門則不顯示） */
-export function AreaTabs({
-  department,
-  value,
-  onChange,
-}: {
-  department: Department | null
-  value: AreaType
-  onChange: (area: AreaType) => void
-}) {
+/** 檔案區頁籤：個人、專案、使用者所屬部門（管理員為「部門檔案區」，可看全部部門） */
+export function AreaTabs({ user, value, onChange }: { user: User; value: AreaType; onChange: (area: AreaType) => void }) {
   const tabs: { value: AreaType; label: string }[] = [
     { value: 'personal', label: '個人檔案區' },
     { value: 'project', label: '專案檔案區' },
   ]
-  if (department) tabs.push({ value: 'department', label: `${departmentLabels[department]}檔案區` })
+  if (user.department) tabs.push({ value: 'department', label: `${departmentLabels[user.department]}檔案區` })
+  else if (user.role === 'admin') tabs.push({ value: 'department', label: '部門檔案區' })
   return <ContentTabs label="檔案區" tabs={tabs} value={value} onChange={onChange} />
 }
 

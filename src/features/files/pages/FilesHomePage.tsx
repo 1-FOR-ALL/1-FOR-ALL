@@ -10,7 +10,7 @@ import { AreaTabs, SearchBar } from '../components/Browsing'
 import { FileTable } from '../components/FileTable'
 import { FileDialogs, type FileDialogState } from '../components/FileDialogs'
 import { RowMenu } from '../components/RowMenu'
-import { ProjectCards } from '../components/ProjectCards'
+import { DepartmentCards, ProjectCards } from '../components/ProjectCards'
 import { DisabledHint, DoneNotice, PageHeader } from '../components/ui'
 import { demoProjects } from '../domain/demoData'
 import {
@@ -33,7 +33,17 @@ import { downloadItem, type DownloadFormat } from '../store/download'
 import { printItem } from '../store/print'
 import type { FileItem } from '../domain/types'
 import { useFileItems } from '../store/hooks'
-import { filePaths, homeHref, locationSearch, parseLocation, parseSearch, resolveArea, searchHref, type FilesLocation } from '../routes'
+import {
+  filePaths,
+  homeHref,
+  locationSearch,
+  parseLocation,
+  parseSearch,
+  resolveArea,
+  searchHref,
+  visibleLocation,
+  type FilesLocation,
+} from '../routes'
 
 /** 檔案管理首頁（設計稿 1、1-a、1-b、4、4-1、4-2、7） */
 export function FilesHomePage() {
@@ -46,11 +56,10 @@ function FilesHome({ search }: { search: string }) {
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
   const items = useFileItems()
-  const department = currentUser.department
-
-  const parsed = parseLocation(search)
-  const location: FilesLocation = parsed.area === 'department' && !department ? { ...parsed, area: 'personal' } : parsed
-  const area = resolveArea(location, currentUser.id, department)
+  const location: FilesLocation = visibleLocation(parseLocation(search), currentUser)
+  const area = resolveArea(location, currentUser)
+  // 管理員在部門檔案區選了某個部門（一般使用者沒有部門清單這一層）
+  const pickedDepartment = location.area === 'department' && !currentUser.department && area !== null
   const project = location.projectId ? demoProjects.find((candidate) => candidate.id === location.projectId) : undefined
 
   const applied = parseSearch(search)
@@ -65,22 +74,23 @@ function FilesHome({ search }: { search: string }) {
   const rows = area ? (applied ? searchItems(items, area, applied.keyword, applied.category) : itemsIn(items, area, parentId)) : []
   const currentPage = clampPage(page, rows.length)
   const createFolderPermission = area ? can(currentUser, 'createFolder', area) : null
-  const label = area ? areaLabel(area, demoProjects) : '專案檔案區'
+  const label = area ? areaLabel(area, demoProjects) : location.area === 'department' ? '部門檔案區' : '專案檔案區'
   const locationText = `${label} / ${path.length > 0 ? path.map((folder) => folder.name).join(' / ') : '根目錄'}`
-  const subpageSearch = locationSearch({ area: location.area, projectId: location.projectId, folderId: parentId })
+  const subpageSearch = locationSearch({ ...location, folderId: parentId })
 
   const crumbs: Crumb[] = []
   if (location.area === 'project' && project) crumbs.push({ label: '專案檔案區', href: homeHref({ area: 'project' }) })
-  if (area && (path.length > 0 || project)) {
-    crumbs.push({ label: project ? project.name : label, href: homeHref({ area: location.area, projectId: location.projectId }) })
+  if (pickedDepartment) crumbs.push({ label: '部門檔案區', href: homeHref({ area: 'department' }) })
+  if (area && (path.length > 0 || project || pickedDepartment)) {
+    crumbs.push({ label: project ? project.name : label, href: homeHref({ ...location, folderId: null }) })
     for (const folder of path) crumbs.push({ label: folder.name, href: homeHref({ ...location, folderId: folder.id }) })
   }
 
-  /** 點檔名：資料夾進入；檔案沒有開啟權限時顯示「權限不足」，否則預覽 */
+  /** 點檔名：資料夾進入；檔案沒有開啟權限時顯示「權限不足」，否則另開瀏覽器分頁預覽 */
   function open(item: FileItem) {
     if (item.kind === 'folder') return navigate(homeHref({ ...location, folderId: item.id }))
     if (!can(currentUser, 'open', item.area, item).allowed) return setDialog({ type: 'openDenied', item })
-    runAction(item, 'preview')
+    window.open(filePaths.preview(item.id), '_blank', 'noopener')
   }
 
   function runAction(item: FileItem, action: MenuAction) {
@@ -113,6 +123,15 @@ function FilesHome({ search }: { search: string }) {
     navigate(searchHref({ ...location, folderId: parentId }, { keyword: keyword.trim(), category }))
   }
 
+  /** 分類選定即套用：沿用已套用的關鍵字（輸入框中尚未按搜尋的文字不套用）；全部分類且無關鍵字等同清除 */
+  function applyCategory(next: string) {
+    setCategory(next)
+    setPage(1)
+    const appliedKeyword = applied?.keyword ?? ''
+    if (next === ALL_CATEGORIES && !appliedKeyword) return navigate(homeHref({ ...location, folderId: parentId }))
+    navigate(searchHref({ ...location, folderId: parentId }, { keyword: appliedKeyword, category: next }))
+  }
+
   function clearSearch() {
     setKeyword('')
     setCategory(ALL_CATEGORIES)
@@ -133,8 +152,10 @@ function FilesHome({ search }: { search: string }) {
   }
 
   let content: ReactNode
-  if (!area) {
-    content = <ProjectCards projects={demoProjects} items={items} />
+  if (!area && location.area === 'department') {
+    content = <DepartmentCards items={items} hrefFor={(departmentId) => homeHref({ area: 'department', departmentId })} />
+  } else if (!area) {
+    content = <ProjectCards projects={demoProjects} items={items} hrefFor={filePaths.project} />
   } else if (location.area === 'project' && !project) {
     content = (
       <EmptyState title="找不到此專案" action={<Button onClick={() => navigate(homeHref({ area: 'project' }))}>回到專案清單</Button>} />
@@ -149,7 +170,7 @@ function FilesHome({ search }: { search: string }) {
           category={category}
           categories={categoriesIn(items, area)}
           onKeywordChange={setKeyword}
-          onCategoryChange={setCategory}
+          onCategoryChange={applyCategory}
           onSubmit={applySearch}
         />
         {applied && (
@@ -224,7 +245,7 @@ function FilesHome({ search }: { search: string }) {
           ) : null
         }
       />
-      <AreaTabs department={department} value={location.area} onChange={(value) => navigate(homeHref({ area: value }))} />
+      <AreaTabs user={currentUser} value={location.area} onChange={(value) => navigate(homeHref({ area: value }))} />
       {crumbs.length > 1 && <Breadcrumb crumbs={crumbs} />}
       {content}
 

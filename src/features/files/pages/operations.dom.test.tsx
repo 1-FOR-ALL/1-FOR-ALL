@@ -9,6 +9,15 @@ afterEach(() => app?.unmount())
 const openMenu = async (fileName: string) => click(byLabel(`${fileName} 的操作`))
 
 describe('Row action menu', () => {
+  it('Menu is not clipped by the table', async () => {
+    app = await mountFiles('/files', 9)
+    await openMenu('Q4_行銷企劃_v2.pptx')
+    const menu = document.querySelector('[role="menu"]')!
+    expect(menu.parentElement).toBe(document.body)
+    expect(menu.closest('[role="cell"]')).toBeNull()
+    expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(6)
+  })
+
   it('opens, closes with Escape and moves with arrow keys', async () => {
     app = await mountFiles('/files', 9)
     await openMenu('Q4_行銷企劃_v2.pptx')

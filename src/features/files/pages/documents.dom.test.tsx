@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { byLabel, byText, click, dialog, mountFiles, pageText, type, type Mounted } from '../test/mountApp'
+import { byLabel, byText, click, dialog, mountFiles, pageText, type, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
 afterEach(() => {
@@ -8,8 +8,8 @@ afterEach(() => {
   app?.unmount()
 })
 
-const titleInput = () => document.querySelector<HTMLInputElement>('input:not([type="date"]):not([type="file"])')!
-const bodyInput = () => document.querySelector<HTMLTextAreaElement>('textarea')!
+const titleInput = () => visible<HTMLInputElement>('input:not([type="date"]):not([type="file"])')[0]
+const bodyInput = () => visible<HTMLTextAreaElement>('textarea')[0]
 
 describe('Create a document from a template', () => {
   it('meeting template fills the outline and saving adds the document', async () => {

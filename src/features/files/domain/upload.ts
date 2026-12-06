@@ -58,7 +58,7 @@ export function initialForm(fileName: string, locationKey: string, date: string)
 }
 
 /**
- * 驗證所有卡片：必填、版本號格式、存放位置已有同名檔案、同一批內同位置同名。
+ * 驗證所有卡片：必填（版本號選填）、版本號格式、存放位置已有同名檔案、同一批內同位置同名。
  * 回傳每張卡的錯誤（沒有錯誤為空物件）。
  */
 export function validateForms(
@@ -85,8 +85,8 @@ export function validateForms(
     }
     if (!location) errors.locationKey = '請選擇存放位置'
     if (!form.category) errors.category = '請選擇分類'
-    if (!form.version.trim()) errors.version = '請輸入版本號'
-    else if (!validVersion(form.version)) errors.version = VERSION_HINT
+    // 版本號選填：有填才檢查格式
+    if (form.version.trim() && !validVersion(form.version)) errors.version = VERSION_HINT
     if (!form.date) errors.date = '請選擇日期'
     return errors
   })

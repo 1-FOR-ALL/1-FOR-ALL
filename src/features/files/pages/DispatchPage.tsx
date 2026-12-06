@@ -10,7 +10,7 @@ import { AreaTabs, SearchBar } from '../components/Browsing'
 import { DispatchPeopleDialog } from '../components/DispatchPeopleDialog'
 import { FileTable } from '../components/FileTable'
 import { MessageDialog } from '../components/MessageDialogs'
-import { ProjectCards } from '../components/ProjectCards'
+import { DepartmentCards, ProjectCards } from '../components/ProjectCards'
 import { demoProjects } from '../domain/demoData'
 import {
   ALL_CATEGORIES,
@@ -28,7 +28,8 @@ import { can } from '../domain/permissions'
 import type { FileItem } from '../domain/types'
 import { dispatchFiles } from '../store/actions'
 import { useFileItems } from '../store/hooks'
-import { filePaths, homeHref, locationSearch, parseLocation, resolveArea, type FilesLocation } from '../routes'
+import { filePaths, homeHref, locationSearch, parseLocation, resolveArea, visibleLocation, type FilesLocation } from '../routes'
+import { useFilesTabs } from '../tabs/useFilesTabs'
 
 type DialogState =
   | { type: 'people' }
@@ -40,13 +41,12 @@ type DialogState =
 export function DispatchPage() {
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
+  const { leave } = useFilesTabs()
   const { search } = useLocation()
   const items = useFileItems()
-  const department = currentUser.department
-
-  const parsed = parseLocation(search)
-  const location: FilesLocation = parsed.area === 'department' && !department ? { ...parsed, area: 'personal' } : parsed
-  const area = resolveArea(location, currentUser.id, department)
+  const location: FilesLocation = visibleLocation(parseLocation(search), currentUser)
+  const area = resolveArea(location, currentUser)
+  const pickedDepartment = location.area === 'department' && !currentUser.department && area !== null
   const project = location.projectId ? demoProjects.find((candidate) => candidate.id === location.projectId) : undefined
   const here = (next: Partial<FilesLocation>) => filePaths.dispatch + locationSearch(next)
 
@@ -76,10 +76,11 @@ export function DispatchPage() {
 
   const crumbs: Crumb[] = []
   if (location.area === 'project' && project) crumbs.push({ label: '專案檔案區', href: here({ area: 'project' }) })
-  if (area && (path.length > 0 || project)) {
+  if (pickedDepartment) crumbs.push({ label: '部門檔案區', href: here({ area: 'department' }) })
+  if (area && (path.length > 0 || project || pickedDepartment)) {
     crumbs.push({
       label: project ? project.name : areaLabel(area, demoProjects),
-      href: here({ area: location.area, projectId: location.projectId }),
+      href: here({ ...location, folderId: null }),
     })
     for (const folder of path) crumbs.push({ label: folder.name, href: here({ ...location, folderId: folder.id }) })
   }
@@ -112,7 +113,9 @@ export function DispatchPage() {
   const back = homeHref(location)
 
   let content: ReactNode
-  if (!area) {
+  if (!area && location.area === 'department') {
+    content = <DepartmentCards items={items} hrefFor={(departmentId) => here({ area: 'department', departmentId })} />
+  } else if (!area) {
     content = <ProjectCards projects={demoProjects} items={items} hrefFor={(projectId) => here({ area: 'project', projectId })} />
   } else if (rows.length === 0) {
     content = <EmptyState title={view.applied ? '查無符合的檔案' : '這裡還沒有檔案'} />
@@ -142,7 +145,7 @@ export function DispatchPage() {
         <h1 className="text-[28px] leading-9 font-black text-ink">派發檔案</h1>
         <div className="flex items-center gap-3">
           <span className="text-[13px] leading-5 text-ink-2">已選取 {selectedItems.length} 個檔案</span>
-          <Button variant="secondary" onClick={() => navigate(back)}>
+          <Button variant="secondary" onClick={() => leave(back)}>
             取消
           </Button>
           <Button disabled={selectedItems.length === 0} onClick={startDispatch}>
@@ -150,7 +153,7 @@ export function DispatchPage() {
           </Button>
         </div>
       </div>
-      <AreaTabs department={department} value={location.area} onChange={(value) => navigate(here({ area: value }))} />
+      <AreaTabs user={currentUser} value={location.area} onChange={(value) => navigate(here({ area: value }))} />
       {crumbs.length > 1 && <Breadcrumb crumbs={crumbs} />}
       {area && (
         <SearchBar
@@ -158,7 +161,12 @@ export function DispatchPage() {
           category={view.category}
           categories={categoriesIn(items, area)}
           onKeywordChange={(keyword) => setView({ ...view, keyword })}
-          onCategoryChange={(category) => setView({ ...view, category })}
+          onCategoryChange={(category) => {
+            // 分類選定即套用；關鍵字沿用已套用的
+            const appliedKeyword = view.applied?.keyword ?? ''
+            const applied = category === ALL_CATEGORIES && !appliedKeyword ? null : { keyword: appliedKeyword, category }
+            setView({ ...view, category, page: 1, applied })
+          }}
           onSubmit={() => setView({ ...view, page: 1, applied: { keyword: view.keyword.trim(), category: view.category } })}
         />
       )}
@@ -175,7 +183,7 @@ export function DispatchPage() {
         </MessageDialog>
       )}
       {dialog?.type === 'done' && (
-        <MessageDialog title="派發成功" onClose={() => navigate(back)} actions={<Button onClick={() => navigate(back)}>確定</Button>}>
+        <MessageDialog title="派發成功" onClose={() => leave(back)} actions={<Button onClick={() => leave(back)}>確定</Button>}>
           <p>{dispatchSummary(dialog.count, dialog.recipients)}</p>
           <p className="text-ink-2">
             {dialog.notify ? '對方會收到通知，檔案會出現在對方的個人檔案區。' : '檔案會出現在對方的個人檔案區。'}

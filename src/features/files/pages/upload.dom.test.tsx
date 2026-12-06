@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { byLabel, byText, click, dialog, mountFiles, pageText, settle, type Mounted } from '../test/mountApp'
+import { byLabel, byText, click, dialog, mountFiles, pageText, settle, type, type Mounted } from '../test/mountApp'
 
 let app: Mounted
 afterEach(() => app?.unmount())
@@ -75,6 +75,20 @@ describe('Fill in information per file', () => {
 })
 
 describe('Upload result', () => {
+  it('uploads with an empty version and shows 「—」', async () => {
+    app = await mountFiles('/files/upload', 9)
+    await choose([fakeFile('無版本.pdf', 12)])
+    await click(next())
+    const version = [...document.querySelectorAll('label')].find((label) => label.textContent === '版本號')!
+    await type(document.getElementById(version.htmlFor) as HTMLInputElement, '')
+    await click(byText('請選擇'))
+    await click(byText('報告'))
+    await click(byText('上傳'))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('上傳完成')
+    expect(app.store.getSnapshot().find((item) => item.name === '無版本')?.version).toBe('')
+  })
+
   it('uploads into the project the user came from and returns there', async () => {
     app = await mountFiles('/files/upload?area=project&project=q4-campaign', 9)
     await choose([fakeFile('新企劃.pdf', 12, 'hello upload')])

@@ -89,7 +89,12 @@ export function descendantsOf(items: readonly FileItem[], folderId: string): Fil
 
 /** 專案卡片：檔案數（不含資料夾）與最後更新日 */
 export function projectStats(items: readonly FileItem[], projectId: string): { count: number; latest: string | null } {
-  const files = items.filter((item) => item.area.type === 'project' && item.area.projectId === projectId && item.kind !== 'folder')
+  return areaStats(items, { type: 'project', projectId })
+}
+
+/** 檔案區的檔案數（不含資料夾）與最新日期 */
+export function areaStats(items: readonly FileItem[], area: FileArea): { count: number; latest: string | null } {
+  const files = items.filter((item) => sameArea(item.area, area) && item.kind !== 'folder')
   const latest = files.reduce<string | null>((max, item) => (max === null || item.date > max ? item.date : max), null)
   return { count: files.length, latest }
 }

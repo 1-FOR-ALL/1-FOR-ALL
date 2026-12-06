@@ -1,21 +1,16 @@
 import type { FeatureModule } from '../../app/featureModules'
 import { FilesLayout } from './FilesLayout'
-import { FilesHomePage } from './pages/FilesHomePage'
-import { DispatchPage } from './pages/DispatchPage'
-import { EditDocumentPage } from './pages/EditDocumentPage'
-import { NewDocumentPage } from './pages/NewDocumentPage'
-import { UploadPage } from './pages/UploadPage'
+import { FilesTabsOutlet } from './FilesTabsOutlet'
 
 export const featureModule: FeatureModule = {
   routes: {
     '/files': {
       element: <FilesLayout />,
+      // /files 本身（index）與底下所有網址（'*'）都交給同一種元件 FilesTabsOutlet，
+      // 它再依已開頁籤各自比對 childRoutes.tsx 的子頁面；在首頁與子頁之間切換時背景頁籤不會被重新掛載。
       children: [
-        { index: true, element: <FilesHomePage /> },
-        { path: 'upload', element: <UploadPage /> },
-        { path: 'new-document', element: <NewDocumentPage /> },
-        { path: 'documents/:id/edit', element: <EditDocumentPage /> },
-        { path: 'dispatch', element: <DispatchPage /> },
+        { index: true, element: <FilesTabsOutlet /> },
+        { path: '*', element: <FilesTabsOutlet /> },
       ],
     },
   },

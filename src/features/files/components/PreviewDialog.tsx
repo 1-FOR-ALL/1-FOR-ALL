@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, FileQuestion } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '../../../components/ui/Button'
-import { Dialog } from '../../../components/ui/Dialog'
+import { TabDialog as Dialog } from './TabDialog'
 import { availability, contentKind } from '../domain/availability'
 import { docPages } from '../domain/docs'
 import { formatDate, formatSize, fullName } from '../domain/format'
@@ -50,27 +50,35 @@ function PlaceholderLines() {
   )
 }
 
+/** 列印與下載按鈕；不能使用時停用並以 title 說明原因 */
+export function PreviewActions({ item, onPrint, onDownload }: { item: FileItem; onPrint: () => void; onDownload: () => void }) {
+  const printBlocked = availability(item, 'print')
+  const downloadBlocked = contentKind(item) === 'doc' ? null : availability(item, 'download')
+  return (
+    <>
+      <span title={printBlocked ?? undefined}>
+        <Button variant="secondary" disabled={printBlocked !== null} onClick={onPrint}>
+          列印
+        </Button>
+      </span>
+      <span title={downloadBlocked ?? undefined}>
+        <Button disabled={downloadBlocked !== null} onClick={onDownload}>
+          下載
+        </Button>
+      </span>
+    </>
+  )
+}
+
 /**
- * 預覽（設計稿 5-2）：寬 960；檔案資訊、預覽區（DOCS 每頁 20 行）、列印與下載。
- * 圖片與 PDF 顯示儲存的內容；其他格式提示下載；示範資料顯示示意頁並停用下載。
+ * 預覽內容：檔案資訊、預覽區（DOCS 每頁 20 行）與分頁。對話框與另開分頁的預覽頁共用。
+ * 圖片與 PDF 顯示儲存的內容；其他格式提示下載；示範資料顯示示意頁。
  */
-export function PreviewDialog({
-  item,
-  onClose,
-  onPrint,
-  onDownload,
-}: {
-  item: FileItem
-  onClose: () => void
-  onPrint: () => void
-  onDownload: () => void
-}) {
+export function PreviewContent({ item }: { item: FileItem }) {
   const kind = contentKind(item)
   const { url, failed } = useObjectUrl(item, kind === 'image' || kind === 'pdf')
   const pages = kind === 'doc' ? docPages(item.doc!) : [[]]
   const [page, setPage] = useState(1)
-  const printBlocked = availability(item, 'print')
-  const downloadBlocked = kind === 'doc' ? null : availability(item, 'download')
 
   let sheet: ReactNode
   if (kind === 'doc') {
@@ -114,26 +122,7 @@ export function PreviewDialog({
   }
 
   return (
-    <Dialog
-      title={fullName(item)}
-      width={960}
-      onClose={onClose}
-      showClose
-      actions={
-        <>
-          <span title={printBlocked ?? undefined}>
-            <Button variant="secondary" disabled={printBlocked !== null} onClick={onPrint}>
-              列印
-            </Button>
-          </span>
-          <span title={downloadBlocked ?? undefined}>
-            <Button disabled={downloadBlocked !== null} onClick={onDownload}>
-              下載
-            </Button>
-          </span>
-        </>
-      }
-    >
+    <>
       <div className="flex flex-wrap gap-6">
         <Info label="版本">{item.version}</Info>
         <Info label="上傳日期">{formatDate(item.date)}</Info>
@@ -166,6 +155,31 @@ export function PreviewDialog({
           </button>
         </div>
       </div>
+    </>
+  )
+}
+
+/** 預覽對話框（設計稿 5-2）：寬 960；選單的「預覽」使用 */
+export function PreviewDialog({
+  item,
+  onClose,
+  onPrint,
+  onDownload,
+}: {
+  item: FileItem
+  onClose: () => void
+  onPrint: () => void
+  onDownload: () => void
+}) {
+  return (
+    <Dialog
+      title={fullName(item)}
+      width={960}
+      onClose={onClose}
+      showClose
+      actions={<PreviewActions item={item} onPrint={onPrint} onDownload={onDownload} />}
+    >
+      <PreviewContent item={item} />
     </Dialog>
   )
 }

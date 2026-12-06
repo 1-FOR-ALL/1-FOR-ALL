@@ -22,10 +22,14 @@ describe('Three file areas as content tabs', () => {
     expect(mainText(renderApp('/files', 9))).toContain('業務部檔案區')
   })
 
-  it('the admin has no department tab', () => {
-    const page = mainText(renderApp('/files', 1))
-    expect(page).toContain('專案檔案區')
-    expect(page).not.toMatch(/(人資|財務|業務|行銷|資訊)部檔案區/)
+  it('Admin sees every department', () => {
+    expect(mainText(renderApp('/files', 1))).toContain('部門檔案區')
+    const cards = mainText(renderApp('/files?area=department', 1))
+    for (const name of ['人資部', '財務部', '業務部', '行銷部', '資訊部']) expect(cards).toContain(name)
+    expect(cards).toContain('共 5 個部門')
+    const sales = mainText(renderApp('/files?area=department&dept=sales', 1))
+    expect(sales).toContain('2027_人事預算.xlsx')
+    expect(sales).toContain('業務部檔案區')
   })
 
   it('the personal area only lists the current user items', () => {

@@ -1,6 +1,6 @@
 import { FileText, X } from 'lucide-react'
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useLocation } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { FieldError } from '../../../components/ui/FieldError'
@@ -30,6 +30,7 @@ import {
 import { useFileItems } from '../store/hooks'
 import { uploadEntries, type UploadEntry } from '../store/upload'
 import { homeHref, locationHref, parseLocation, resolveArea } from '../routes'
+import { useFilesTabs } from '../tabs/useFilesTabs'
 
 interface Selected {
   id: string
@@ -45,12 +46,12 @@ let selectionCounter = 0
 /** 上傳檔案（設計稿 3、3-1、3-2、3-3）：步驟 1 選擇檔案、步驟 2 逐檔填寫資訊 */
 export function UploadPage() {
   const { currentUser } = useCurrentUser()
-  const navigate = useNavigate()
+  const { leave } = useFilesTabs()
   const { search } = useLocation()
   const items = useFileItems()
 
   const fromLocation = parseLocation(search)
-  const originArea = resolveArea(fromLocation, currentUser.id, currentUser.department)
+  const originArea = resolveArea(fromLocation, currentUser)
   const origin = originArea ? { area: originArea, parentId: fromLocation.folderId } : null
   const backHref = homeHref(fromLocation)
 
@@ -102,7 +103,7 @@ export function UploadPage() {
         type: 'done',
         count: entries.length,
         label: single ? single.label : '各存放位置',
-        href: single ? locationHref(single) : backHref,
+        href: single ? locationHref(single, currentUser) : backHref,
       })
     } else {
       setResult({ type: 'partial', failed: outcome.failed, succeeded: outcome.succeeded.length, saveError: outcome.saveError })
@@ -175,7 +176,7 @@ export function UploadPage() {
             </>
           )}
           <FooterActions>
-            <Button variant="secondary" onClick={() => navigate(backHref)}>
+            <Button variant="secondary" onClick={() => leave(backHref)}>
               取消
             </Button>
             <Button disabled={!canGoNext(selected.length)} onClick={goNext}>
@@ -230,8 +231,8 @@ export function UploadPage() {
       {result?.type === 'done' && (
         <MessageDialog
           title="上傳完成"
-          onClose={() => navigate(result.href)}
-          actions={<Button onClick={() => navigate(result.href)}>返回檔案列表</Button>}
+          onClose={() => leave(result.href)}
+          actions={<Button onClick={() => leave(result.href)}>返回檔案列表</Button>}
         >
           <p>
             {result.count} 個檔案已上傳至{result.label}。
@@ -244,7 +245,7 @@ export function UploadPage() {
           onClose={() => setResult(null)}
           actions={
             <>
-              <Button variant="secondary" onClick={() => navigate(backHref)}>
+              <Button variant="secondary" onClick={() => leave(backHref)}>
                 返回檔案列表
               </Button>
               <Button

@@ -58,7 +58,7 @@ export function UploadCard({
           error={errors.category}
         />
         <TextField
-          label="版本號 *"
+          label="版本號"
           value={form.version}
           onChange={(event) => set({ version: event.target.value })}
           error={errors.version}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useLocation } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Select'
@@ -14,18 +14,19 @@ import type { DocTemplate } from '../domain/types'
 import { createDocument, validateDocument, type DocumentInput } from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { homeHref, locationHref, parseLocation, resolveArea } from '../routes'
+import { useFilesTabs } from '../tabs/useFilesTabs'
 
 type Result = { type: 'saved'; title: string; location: StorageLocation } | { type: 'failed'; message: string }
 
 /** 新增文件（設計稿 2、2-1、2-2、2-3）：步驟 1 選模板與存放位置、步驟 2 填寫文件 */
 export function NewDocumentPage() {
   const { currentUser } = useCurrentUser()
-  const navigate = useNavigate()
+  const { leave } = useFilesTabs()
   const { search } = useLocation()
   const items = useFileItems()
 
   const fromLocation = parseLocation(search)
-  const originArea = resolveArea(fromLocation, currentUser.id, currentUser.department)
+  const originArea = resolveArea(fromLocation, currentUser)
   const origin = originArea ? { area: originArea, parentId: fromLocation.folderId } : null
   const backHref = homeHref(fromLocation)
 
@@ -73,7 +74,7 @@ export function NewDocumentPage() {
             options={locations.map((option) => ({ value: option.key, label: option.label }))}
           />
           <FooterActions>
-            <Button variant="secondary" onClick={() => navigate(backHref)}>
+            <Button variant="secondary" onClick={() => leave(backHref)}>
               取消
             </Button>
             <Button onClick={goNext}>下一步</Button>
@@ -99,8 +100,8 @@ export function NewDocumentPage() {
       {result?.type === 'saved' && (
         <MessageDialog
           title="文件已儲存"
-          onClose={() => navigate(locationHref(result.location))}
-          actions={<Button onClick={() => navigate(locationHref(result.location))}>返回檔案管理頁</Button>}
+          onClose={() => leave(locationHref(result.location, currentUser))}
+          actions={<Button onClick={() => leave(locationHref(result.location, currentUser))}>返回檔案管理頁</Button>}
         >
           <p>
             「{result.title}」已存至{result.location.label}。

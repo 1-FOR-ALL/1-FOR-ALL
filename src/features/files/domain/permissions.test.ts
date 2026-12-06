@@ -53,6 +53,20 @@ describe('Permission rules: department area matrix', () => {
     expect(allowed(洪詩涵, 'upload', sales)).toBe(false)
   })
 
+  it('the admin acts as the manager of every department', () => {
+    const admin = mockUsers.find((candidate) => candidate.role === 'admin')!
+    const finance: FileArea = { type: 'department', department: 'finance' }
+    for (const area of [sales, finance]) {
+      expect(allowed(admin, 'open', area, item(8, true, area))).toBe(true)
+      expect(allowed(admin, 'dispatch', area, item(8, true, area))).toBe(true)
+      expect(allowed(admin, 'rename', area, item(8, true, area))).toBe(true)
+      expect(allowed(admin, 'delete', area, item(8, true, area))).toBe(true)
+      expect(allowed(admin, 'edit', area, item(8, true, area))).toBe(true)
+      expect(allowed(admin, 'createFolder', area)).toBe(true)
+      expect(allowed(admin, 'upload', area)).toBe(true)
+    }
+  })
+
   it('confidential dispatch denial explains why', () => {
     expect(can(王小明, 'dispatch', sales, item(8, true))).toEqual({ allowed: false, reason: '部門機密檔案僅限部門主管派發' })
   })
