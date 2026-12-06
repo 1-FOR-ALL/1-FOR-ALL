@@ -1,0 +1,68 @@
+import type { User } from '../../../types'
+import { areaLabel, folderPath, sameArea } from './listing'
+import { can } from './permissions'
+import type { FileArea, FileItem, Project } from './types'
+
+/** 存放位置選項（上傳、新增文件）：檔案區＋資料夾 */
+export interface StorageLocation {
+  key: string
+  label: string
+  area: FileArea
+  parentId: string | null
+}
+
+export function locationKey(area: FileArea, parentId: string | null): string {
+  const id = area.type === 'personal' ? area.ownerId : area.type === 'project' ? area.projectId : area.department
+  return `${area.type}:${id}:${parentId ?? ''}`
+}
+
+/** 「專案檔案區／Q4 行銷活動」，在資料夾內再加「 / 資料夾」 */
+export function locationLabel(items: readonly FileItem[], projects: readonly Project[], area: FileArea, parentId: string | null): string {
+  const path = folderPath(items, parentId).map((folder) => folder.name)
+  return [areaLabel(area, projects), ...path].join(' / ')
+}
+
+/**
+ * 存放位置選項：個人檔案區、每個專案、可上傳時的部門檔案區（皆為根目錄），
+ * 再加上使用者進來時所在的資料夾（若不是根目錄）。
+ */
+export function storageLocations(
+  user: User,
+  items: readonly FileItem[],
+  projects: readonly Project[],
+  origin: { area: FileArea; parentId: string | null } | null,
+): StorageLocation[] {
+  const make = (area: FileArea, parentId: string | null): StorageLocation => ({
+    key: locationKey(area, parentId),
+    label: locationLabel(items, projects, area, parentId),
+    area,
+    parentId,
+  })
+  const roots: FileArea[] = [
+    { type: 'personal', ownerId: user.id },
+    ...projects.map((project) => ({ type: 'project', projectId: project.id }) as const),
+  ]
+  if (user.department) {
+    const department: FileArea = { type: 'department', department: user.department }
+    if (can(user, 'upload', department).allowed) roots.push(department)
+  }
+  const options = roots.map((area) => make(area, null))
+  if (origin?.parentId && can(user, 'upload', origin.area).allowed) {
+    const folderOption = make(origin.area, origin.parentId)
+    const index = options.findIndex((option) => sameArea(option.area, origin.area))
+    options.splice(index + 1, 0, folderOption)
+  }
+  return options
+}
+
+/** 進來時所在位置對應的選項 key；沒有權限或找不到時用個人檔案區 */
+export function defaultLocationKey(
+  options: readonly StorageLocation[],
+  origin: { area: FileArea; parentId: string | null } | null,
+): string {
+  if (origin) {
+    const key = locationKey(origin.area, origin.parentId)
+    if (options.some((option) => option.key === key)) return key
+  }
+  return options[0].key
+}
