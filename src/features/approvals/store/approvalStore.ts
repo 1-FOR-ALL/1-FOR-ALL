@@ -90,9 +90,7 @@ export function createApprovalStore(storage: StorageLike | null, seed: () => App
       })
       if (!result.ok) return result
 
-      requests = current
-        ? requests.map((request) => (request.id === current.id ? result.request : request))
-        : [result.request, ...requests]
+      requests = current ? requests.map((request) => (request.id === current.id ? result.request : request)) : [result.request, ...requests]
       const persisted = write(requests)
       notify()
       return { ok: true, request: result.request, persisted }

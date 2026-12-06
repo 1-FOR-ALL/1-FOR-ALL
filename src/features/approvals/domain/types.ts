@@ -91,6 +91,4 @@ export interface WorkflowError {
   field?: WorkflowErrorField
 }
 
-export type WorkflowResult =
-  | { ok: true; request: ApprovalRequest }
-  | { ok: false; error: WorkflowError }
+export type WorkflowResult = { ok: true; request: ApprovalRequest } | { ok: false; error: WorkflowError }

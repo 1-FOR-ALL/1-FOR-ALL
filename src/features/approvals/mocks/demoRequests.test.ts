@@ -7,10 +7,7 @@ const userIds = new Set(mockUsers.map((user) => user.id))
 const requests = buildDemoRequests()
 
 function pendingFor(userId: number) {
-  return requests.filter(
-    (request) =>
-      request.status === 'in_review' && request.stages[request.currentStageIndex!].approverId === userId,
-  )
+  return requests.filter((request) => request.status === 'in_review' && request.stages[request.currentStageIndex!].approverId === userId)
 }
 
 describe('demo requests', () => {

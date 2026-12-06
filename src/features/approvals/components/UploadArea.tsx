@@ -6,13 +6,7 @@ import { addAttachmentFile } from '../store/attachmentFiles'
 import { AttachmentChip } from './AttachmentChip'
 
 /** 附件上傳：拖曳或選擇檔案；不符合規則的檔案不加入並顯示錯誤 */
-export function UploadArea({
-  attachments,
-  onChange,
-}: {
-  attachments: Attachment[]
-  onChange: (attachments: Attachment[]) => void
-}) {
+export function UploadArea({ attachments, onChange }: { attachments: Attachment[]; onChange: (attachments: Attachment[]) => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)

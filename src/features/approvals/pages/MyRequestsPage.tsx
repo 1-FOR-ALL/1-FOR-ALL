@@ -94,9 +94,7 @@ export function MyRequestsPage() {
           rows={pageSlice(rows, currentPage)}
           columns={columns}
           emptyText="沒有符合的申請"
-          hrefOf={(request) =>
-            request.status === 'draft' ? approvalPaths.edit(request.id) : approvalPaths.request(request.id)
-          }
+          hrefOf={(request) => (request.status === 'draft' ? approvalPaths.edit(request.id) : approvalPaths.request(request.id))}
         />
         <Pagination total={rows.length} page={currentPage} onChange={setPage} />
       </div>

@@ -13,10 +13,7 @@ import { useApprovals } from '../store/hooks'
 
 function SummaryCard({ title, count, caption, to }: { title: string; count: number; caption: string; to: string }) {
   return (
-    <Link
-      to={to}
-      className="flex items-center justify-between rounded-lg border border-line bg-paper px-6 py-8 hover:border-ink"
-    >
+    <Link to={to} className="flex items-center justify-between rounded-lg border border-line bg-paper px-6 py-8 hover:border-ink">
       <div>
         <p className="text-[16px] font-bold text-ink">{title}</p>
         <p className="mt-3 text-[40px] leading-[48px] font-black text-ink">{count}</p>

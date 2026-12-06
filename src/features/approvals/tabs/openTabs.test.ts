@@ -2,16 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { closeTab, parseOpenTabs, tabKeyOf, visitTab, type OpenTabsState } from './openTabs'
 
 const M = '/approvals'
-const visitAll = (paths: string[], start: OpenTabsState = {}) =>
-  paths.reduce((state, path) => visitTab(state, M, path), start)
+const visitAll = (paths: string[], start: OpenTabsState = {}) => paths.reduce((state, path) => visitTab(state, M, path), start)
 const titles = (state: OpenTabsState) => (state[M] ?? []).map((tab) => tab.path)
 
 describe('Open sub-page tabs per module', () => {
   it('opened sub-page tabs stay: 待簽核 → 文件簽核 → 我的申請 keeps both', () => {
-    expect(titles(visitAll(['/approvals/pending', '/approvals', '/approvals/mine']))).toEqual([
-      '/approvals/pending',
-      '/approvals/mine',
-    ])
+    expect(titles(visitAll(['/approvals/pending', '/approvals', '/approvals/mine']))).toEqual(['/approvals/pending', '/approvals/mine'])
   })
 
   it('the module home itself is not stored as a tab', () => {
@@ -54,9 +50,7 @@ describe('Open sub-page tabs per module', () => {
     expect(visitTab(closed, M, '/approvals/mine', { closingKey: '/approvals/mine' })).toBe(closed)
     expect(titles(closed)).toEqual(['/approvals/pending'])
     // 換頁完成後造訪左邊的頁籤，不會多出頁籤
-    expect(titles(visitTab(closed, M, '/approvals/pending', { closingKey: '/approvals/mine' }))).toEqual([
-      '/approvals/pending',
-    ])
+    expect(titles(visitTab(closed, M, '/approvals/pending', { closingKey: '/approvals/mine' }))).toEqual(['/approvals/pending'])
   })
 
   it('closing the first active tab goes back to the module home', () => {
@@ -73,9 +67,7 @@ describe('Open sub-page tabs per module', () => {
 
   it('closing a request tab navigates to its last path on the left neighbour', () => {
     const state = visitAll(['/approvals/requests/demo-03/edit', '/approvals/pending'])
-    expect(closeTab(state, M, '/approvals/pending', '/approvals/pending').navigateTo).toBe(
-      '/approvals/requests/demo-03/edit',
-    )
+    expect(closeTab(state, M, '/approvals/pending', '/approvals/pending').navigateTo).toBe('/approvals/requests/demo-03/edit')
   })
 
   it('saving a new draft replaces the 建立申請 tab in place', () => {
@@ -104,12 +96,9 @@ describe('Open tabs survive reload: parsing stored tabs', () => {
     expect(parseOpenTabs(JSON.stringify(stored))).toEqual(stored)
   })
 
-  it.each([['{not json'], ['[]'], ['null'], ['{"/approvals":[{"key":1}]}'], ['{"/approvals":"x"}']])(
-    'treats %s as invalid',
-    (raw) => {
-      expect(parseOpenTabs(raw)).toBeNull()
-    },
-  )
+  it.each([['{not json'], ['[]'], ['null'], ['{"/approvals":[{"key":1}]}'], ['{"/approvals":"x"}']])('treats %s as invalid', (raw) => {
+    expect(parseOpenTabs(raw)).toBeNull()
+  })
 
   it('missing value is null', () => {
     expect(parseOpenTabs(null)).toBeNull()

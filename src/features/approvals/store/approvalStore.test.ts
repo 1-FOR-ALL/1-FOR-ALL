@@ -130,14 +130,7 @@ describe('design acceptance flow (data layer)', () => {
 
     expect(done).toMatchObject({ ok: true, request: { status: 'approved', currentStageIndex: null } })
     const final = store.getSnapshot().find((request) => request.id === id)!
-    expect(final.history.map((entry) => entry.action)).toEqual([
-      'submit',
-      'approve',
-      'return',
-      'resubmit',
-      'approve',
-      'approve',
-    ])
+    expect(final.history.map((entry) => entry.action)).toEqual(['submit', 'approve', 'return', 'resubmit', 'approve', 'approve'])
   })
 })
 

@@ -54,7 +54,6 @@ export function RequestFormPage() {
   return <RequestForm key={request?.id ?? 'new'} request={request} />
 }
 
-
 function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -121,9 +120,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
     setSubmitted(result.request)
   }
 
-  const confirmation = submitted
-    ? withSaveWarning(submitConfirmation(submitted, isReturned, userName), submitPersisted)
-    : null
+  const confirmation = submitted ? withSaveWarning(submitConfirmation(submitted, isReturned, userName), submitPersisted) : null
 
   // 不可編輯（已送出、非本人）時導向申請詳情；剛送出、正在顯示確認對話框時不導向。
   // 背景頁籤不自行導向，切回這個頁籤時才導向
@@ -177,10 +174,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
           </Field>
 
           <Field label="附件上傳">
-            <UploadArea
-              attachments={fields.attachments}
-              onChange={(attachments: Attachment[]) => update({ attachments })}
-            />
+            <UploadArea attachments={fields.attachments} onChange={(attachments: Attachment[]) => update({ attachments })} />
           </Field>
         </div>
 
@@ -231,12 +225,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
       </div>
 
       {addingStage && (
-        <AddStageDialog
-          stages={fields.stages}
-          applicantId={applicantId}
-          onAdd={addStage}
-          onClose={() => setAddingStage(false)}
-        />
+        <AddStageDialog stages={fields.stages} applicantId={applicantId} onAdd={addStage} onClose={() => setAddingStage(false)} />
       )}
 
       {submitted && confirmation && (

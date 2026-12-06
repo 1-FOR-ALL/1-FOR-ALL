@@ -38,12 +38,7 @@ export function approveOutcome(request: ApprovalRequest, nameOf: NameOf): Outcom
 const decisionDone: Record<Decision, string> = { return: '已退回', reject: '已駁回' }
 
 /** 退回／駁回後的結果對話框 */
-export function decisionOutcome(
-  request: ApprovalRequest,
-  decision: Decision,
-  notifyApplicant: boolean,
-  nameOf: NameOf,
-): Outcome {
+export function decisionOutcome(request: ApprovalRequest, decision: Decision, notifyApplicant: boolean, nameOf: NameOf): Outcome {
   const done = decisionDone[decision]
   return {
     title: done,
@@ -98,4 +93,3 @@ export function decisionDialog(decision: Decision, comment: string, applicantNam
     notifyLabel: `以 Email 及系統通知申請人（${applicantName}）`,
   }
 }
-

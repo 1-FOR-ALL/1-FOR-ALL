@@ -29,11 +29,7 @@ export function AttachmentChip({ attachment, onRemove }: { attachment: Attachmen
           下載
         </a>
       ) : (
-        <span
-          aria-disabled="true"
-          title="示範資料，無實際檔案"
-          className="cursor-not-allowed text-[15px] font-bold text-ink-3"
-        >
+        <span aria-disabled="true" title="示範資料，無實際檔案" className="cursor-not-allowed text-[15px] font-bold text-ink-3">
           下載
         </span>
       )}

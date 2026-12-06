@@ -4,8 +4,7 @@ import { buildDemoRequests } from '../mocks/demoRequests'
 import { filterRequests } from './listFilters'
 
 const requests = buildDemoRequests()
-const applicantName = (request: { applicantId: number }) =>
-  mockUsers.find((user) => user.id === request.applicantId)?.name ?? ''
+const applicantName = (request: { applicantId: number }) => mockUsers.find((user) => user.id === request.applicantId)?.name ?? ''
 
 describe('Pending list page: search and type filter combine', () => {
   it('spec example: 筆記型電腦 + 採購申請 lists only the matching purchase request', () => {
@@ -22,10 +21,11 @@ describe('Pending list page: search and type filter combine', () => {
 
   it('matches request number and applicant name', () => {
     expect(filterRequests(requests, { query: 'sf-20261115', applicantName }).map((row) => row.id)).toEqual(['demo-14'])
-    expect(filterRequests(requests, { query: '林冠宇', applicantName }).map((row) => row.id).sort()).toEqual([
-      'demo-10',
-      'demo-11',
-    ])
+    expect(
+      filterRequests(requests, { query: '林冠宇', applicantName })
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual(['demo-10', 'demo-11'])
   })
 })
 

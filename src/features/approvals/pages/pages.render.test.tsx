@@ -63,7 +63,12 @@ function render(path: string, userId: number): string {
   return withoutHiddenTabs(renderAll(path, userId))
 }
 
-const text = (html: string) => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ')
+const text = (html: string) =>
+  html
+    .replace(/<!-- -->/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, ' ')
 
 describe('approval pages render inside the shared layout', () => {
   it('home page shows counts and recent activity for 陳志豪', () => {
@@ -176,9 +181,7 @@ describe('Request detail page: withdraw from detail', () => {
 
 describe('Status tag rendering: same tag on every page', () => {
   it('a returned request shows the identical 已退回 tag on home, my requests and detail', () => {
-    const tags = ['/approvals', '/approvals/mine', '/approvals/requests/demo-03'].map((path) =>
-      tagHtml(render(path, 9), '已退回'),
-    )
+    const tags = ['/approvals', '/approvals/mine', '/approvals/requests/demo-03'].map((path) => tagHtml(render(path, 9), '已退回'))
     expect(tags[0]).toBeDefined()
     expect(tags[0]).toContain('bg-warning-soft')
     expect(new Set(tags).size).toBe(1)
@@ -236,10 +239,7 @@ describe('Tab content is kept while switching tabs', () => {
   })
 
   it('a background tab of a request that can no longer be edited renders nothing instead of redirecting', () => {
-    getOpenTabsStore().set(
-      { '/approvals': [{ key: '/approvals/requests/demo-04', path: '/approvals/requests/demo-04/edit' }] },
-      null,
-    )
+    getOpenTabsStore().set({ '/approvals': [{ key: '/approvals/requests/demo-04', path: '/approvals/requests/demo-04/edit' }] }, null)
     const html = renderAll('/approvals', 9)
     expect(html).toMatch(/<div data-tab="\/approvals\/requests\/demo-04" hidden=""><\/div>/)
   })

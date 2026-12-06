@@ -20,8 +20,7 @@ export function useApprovalRequest(id: string | undefined): ApprovalRequest | un
 export function useApprovalActions() {
   const { currentUser } = useCurrentUser()
   const dispatch = useCallback(
-    (requestId: string | null, action: WorkflowAction): DispatchResult =>
-      getApprovalStore().dispatch(requestId, action, currentUser.id),
+    (requestId: string | null, action: WorkflowAction): DispatchResult => getApprovalStore().dispatch(requestId, action, currentUser.id),
     [currentUser.id],
   )
   return { dispatch }

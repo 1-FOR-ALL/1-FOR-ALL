@@ -42,9 +42,7 @@ export function visitTab(
   const tab = { key, path: normalized }
   const existing = tabs.findIndex((item) => item.key === key)
   const replacedIndex =
-    options.replace && options.replacedKey && options.replacedKey !== key
-      ? tabs.findIndex((item) => item.key === options.replacedKey)
-      : -1
+    options.replace && options.replacedKey && options.replacedKey !== key ? tabs.findIndex((item) => item.key === options.replacedKey) : -1
 
   let next: OpenTab[]
   if (existing >= 0) {
@@ -80,10 +78,7 @@ export function closeTab(
 
 function isOpenTab(value: unknown): value is OpenTab {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as OpenTab).key === 'string' &&
-    typeof (value as OpenTab).path === 'string'
+    typeof value === 'object' && value !== null && typeof (value as OpenTab).key === 'string' && typeof (value as OpenTab).path === 'string'
   )
 }
 

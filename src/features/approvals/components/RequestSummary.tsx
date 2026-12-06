@@ -7,15 +7,7 @@ import { AttachmentChip } from './AttachmentChip'
 import { StatusTag } from './StatusTag'
 
 /** 狀態標籤＋申請編號＋表單類型（可接主旨） */
-export function RequestHeading({
-  request,
-  viewerId,
-  withSubject,
-}: {
-  request: ApprovalRequest
-  viewerId: number
-  withSubject?: boolean
-}) {
+export function RequestHeading({ request, viewerId, withSubject }: { request: ApprovalRequest; viewerId: number; withSubject?: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-6">
       <StatusTag request={request} viewerId={viewerId} />

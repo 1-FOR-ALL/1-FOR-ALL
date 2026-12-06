@@ -25,9 +25,7 @@ export function ApprovalTabsOutlet() {
 
   return entries.map((tab) => {
     const active = tab.key === currentKey
-    const tabLocation: Location = active
-      ? location
-      : { pathname: tab.path, search: '', hash: '', state: null, key: tab.key }
+    const tabLocation: Location = active ? location : { pathname: tab.path, search: '', hash: '', state: null, key: tab.key }
     return (
       <div key={tab.key} data-tab={tab.key} hidden={!active}>
         <ActiveTabContext.Provider value={active}>

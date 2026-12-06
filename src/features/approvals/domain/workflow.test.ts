@@ -215,9 +215,7 @@ describe('Resubmit restarts approval', () => {
 describe('Approval history', () => {
   it('records actor, action, time, stage and comment for each action', () => {
     const later = new Date(2026, 11, 5, 10, 32)
-    const r = ok(
-      applyAction(submitted(), { type: 'return', comment: '請補件', notifyApplicant: true }, STAGE1, ctx(later)),
-    )
+    const r = ok(applyAction(submitted(), { type: 'return', comment: '請補件', notifyApplicant: true }, STAGE1, ctx(later)))
     expect(r.history).toHaveLength(2)
     expect(r.history[1]).toMatchObject({
       action: 'return',
@@ -296,9 +294,7 @@ describe('Request fields and validation', () => {
   })
 
   it('oversized or wrong-type attachment is rejected', () => {
-    expect(validateAttachmentFile({ name: '報價單.pdf', type: 'application/pdf', size: 12 * 1024 * 1024 })).toBe(
-      ATTACHMENT_RULE_MESSAGE,
-    )
+    expect(validateAttachmentFile({ name: '報價單.pdf', type: 'application/pdf', size: 12 * 1024 * 1024 })).toBe(ATTACHMENT_RULE_MESSAGE)
     expect(
       validateAttachmentFile({
         name: '說明.docx',

@@ -158,10 +158,7 @@ export function ReviewDetailPage() {
       )}
 
       {outcome && (
-        <Dialog
-          title={outcome.title}
-          footer={<Button onClick={() => navigate(approvalPaths.pending)}>返回待簽核列表</Button>}
-        >
+        <Dialog title={outcome.title} footer={<Button onClick={() => navigate(approvalPaths.pending)}>返回待簽核列表</Button>}>
           <div>
             {outcome.lines.map((line) => (
               <p key={line}>{line}</p>

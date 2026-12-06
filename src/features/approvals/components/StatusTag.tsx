@@ -8,14 +8,6 @@ export function Tag({ label, tone }: TagContent) {
 }
 
 /** 全部簽核頁面共用的狀態標籤 */
-export function StatusTag({
-  request,
-  viewerId,
-  showStage,
-}: {
-  request: ApprovalRequest
-  viewerId: number
-  showStage?: boolean
-}) {
+export function StatusTag({ request, viewerId, showStage }: { request: ApprovalRequest; viewerId: number; showStage?: boolean }) {
   return <Tag {...statusTagContent(request, viewerId, showStage)} />
 }

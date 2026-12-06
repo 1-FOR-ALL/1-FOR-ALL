@@ -91,4 +91,3 @@ describe('Review detail page: return and reject dialog contents', () => {
     expect(dialog.initialReason).toBe('')
   })
 })
-

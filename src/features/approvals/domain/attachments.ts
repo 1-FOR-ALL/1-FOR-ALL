@@ -8,8 +8,7 @@ const allowedExtensions = ['.pdf', '.jpg', '.jpeg', '.png']
 /** 檢查要附加的檔案；不符合時回傳錯誤訊息，符合時回傳 null */
 export function validateAttachmentFile(file: { name: string; type: string; size: number }): string | null {
   const name = file.name.toLowerCase()
-  const typeOk =
-    allowedMimeTypes.includes(file.type) || allowedExtensions.some((extension) => name.endsWith(extension))
+  const typeOk = allowedMimeTypes.includes(file.type) || allowedExtensions.some((extension) => name.endsWith(extension))
   if (!typeOk || file.size > MAX_ATTACHMENT_BYTES) return ATTACHMENT_RULE_MESSAGE
   return null
 }

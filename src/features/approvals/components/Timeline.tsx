@@ -52,9 +52,7 @@ export function Timeline({ request }: { request: ApprovalRequest }) {
               {index < items.length - 1 && <span className="w-0.5 flex-1 bg-line" aria-hidden="true" />}
             </div>
             <div className="pb-6">
-              <p className={`text-[16px] leading-6 font-bold ${item.state === 'upcoming' ? 'text-ink-2' : 'text-ink'}`}>
-                {item.title}
-              </p>
+              <p className={`text-[16px] leading-6 font-bold ${item.state === 'upcoming' ? 'text-ink-2' : 'text-ink'}`}>{item.title}</p>
               <p className="text-[15px] leading-6 text-ink-2">{subtitle(item)}</p>
               {item.comment && <p className="mt-1 text-[15px] leading-6 text-ink">意見：{item.comment}</p>}
             </div>

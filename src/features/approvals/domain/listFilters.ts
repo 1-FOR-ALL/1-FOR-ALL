@@ -21,9 +21,7 @@ export function filterRequests(requests: readonly ApprovalRequest[], filter: Lis
     .filter((request) => !filter.status || filter.status === 'all' || request.status === filter.status)
     .filter((request) => {
       if (!query) return true
-      return [request.number ?? '', request.subject, filter.applicantName(request)].some((text) =>
-        text.toLowerCase().includes(query),
-      )
+      return [request.number ?? '', request.subject, filter.applicantName(request)].some((text) => text.toLowerCase().includes(query))
     })
     .sort((a, b) => sortTime(b).localeCompare(sortTime(a)))
 }
