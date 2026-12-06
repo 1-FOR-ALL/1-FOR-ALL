@@ -45,5 +45,5 @@
 
 ## 7. 收尾
 
-- [ ] 7.1 全面檢查：`npm test`、`npm run lint`、`npm run build`、prettier（`--end-of-line auto`）皆通過；`git diff --stat origin/dev` 只含 `src/features/files/`、`docs/spectra/`、`package.json`、`package-lock.json`。驗證：上述指令輸出。[after: 6.2, 5.5, 5.4, 5.2, 4.3, 3.5, 3.4, 3.2, 2.6, 2.5, 2.4]
+- [x] 7.1 全面檢查：`npm test`、`npm run lint`、`npm run build`、prettier（`--end-of-line auto`）皆通過；`git diff --stat origin/dev` 只含 `src/features/files/`、`docs/spectra/`、`package.json`、`package-lock.json`。驗證：上述指令輸出。[after: 6.2, 5.5, 5.4, 5.2, 4.3, 3.5, 3.4, 3.2, 2.6, 2.5, 2.4]
 - [ ] 7.2 以 `npm run dev` 在瀏覽器對照 `.spectra/design-cache/file-management/` 的設計稿逐一檢查各流程（含切換角色檢查權限），記錄差異並修正。驗證：使用者確認畫面。[after: 7.1]
