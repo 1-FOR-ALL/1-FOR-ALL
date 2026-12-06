@@ -1,0 +1,91 @@
+import { useId, useRef, useState } from 'react'
+import { ProofButton } from './ProofButton'
+import { PROOF_TYPES, readProof, type Proof } from './proof'
+import type { TaskActionResult } from './actions'
+import type { Task } from './model'
+import { TaskButton, TaskDialog } from './TaskDialog'
+import { TaskField, taskInputClass } from './TaskForm'
+import { usePendingTaskWrite } from './write'
+
+export function TaskSubmissionForm({ task, onCancel, onSubmit, onSuccess }: {
+  task: Task
+  onCancel: () => void
+  onSubmit: (description: string, attachment: Proof | null) => Promise<TaskActionResult>
+  onSuccess: () => void
+}) {
+  const id = useId()
+  const generation = useRef(0)
+  const input = useRef<HTMLInputElement>(null)
+  const [description, setDescription] = useState('')
+  const [attachment, setAttachment] = useState<Proof | null>(null)
+  const [attachmentError, setAttachmentError] = useState('')
+  const [reading, setReading] = useState(false)
+  const [error, setError] = useState<Extract<TaskActionResult, { ok: false }>>()
+  const { pending, run } = usePendingTaskWrite()
+  const retry = task.status === 'returned'
+
+  async function selectFile(file: File) {
+    const attempt = ++generation.current
+    setReading(true)
+    setAttachmentError('')
+    setError(undefined)
+    try {
+      const proof = await readProof(file)
+      if (generation.current === attempt) setAttachment(proof)
+    } catch (failure) {
+      if (generation.current === attempt) {
+        setAttachmentError(failure instanceof Error ? failure.message.replace('證明文件', '附件') : '無法讀取附件。')
+      }
+    } finally {
+      if (generation.current === attempt) setReading(false)
+    }
+  }
+
+  function removeAttachment() {
+    generation.current += 1
+    setAttachment(null)
+    setAttachmentError('')
+    setReading(false)
+    if (error?.field === 'attachment') setError(undefined)
+    if (input.current) input.current.value = ''
+  }
+
+  return (
+    <TaskDialog title={retry ? '重新提交任務成果' : '提交任務成果'} onClose={() => { if (!pending) onCancel() }} footer={<>
+      <TaskButton disabled={pending} onClick={onCancel}>取消</TaskButton>
+      <TaskButton tone="primary" type="submit" form={id} disabled={pending || reading || Boolean(attachmentError)}>送出審核</TaskButton>
+    </>}>
+      <form id={id} noValidate inert={pending} className="grid gap-4" onSubmit={async event => {
+        event.preventDefault()
+        if (reading || attachmentError) return
+        const result = await run(() => onSubmit(description, attachment))
+        if (!result) return
+        if (result.ok) onSuccess()
+        else setError(result)
+      }}>
+        <p className="text-sm font-semibold wrap-anywhere">{task.title}</p>
+        {task.returnReason && <p className="rounded-sm bg-warning/5 p-2 text-sm text-warning">退回原因：{task.returnReason}</p>}
+        <TaskField label="成果說明" required error={error?.field === 'description' ? error.message : undefined}>
+          <textarea name="description" required value={description} aria-invalid={error?.field === 'description'}
+            onChange={event => { setDescription(event.target.value); if (error?.field === 'description') setError(undefined) }}
+            className={`${taskInputClass} min-h-24 resize-y`} placeholder="請說明完成的內容與結果" />
+        </TaskField>
+        <TaskField label="附件（選填）" error={attachmentError || (error?.field === 'attachment' ? error.message : undefined)}>
+          <input ref={input} name="attachment" type="file" accept={PROOF_TYPES.join(',')}
+            aria-invalid={Boolean(attachmentError || error?.field === 'attachment')}
+            onChange={event => { const file = event.target.files?.[0]; if (file) void selectFile(file) }}
+            className={`${taskInputClass} file:mr-3 file:rounded-sm file:border-0 file:bg-paper-soft file:px-2 file:py-1 file:font-semibold`} />
+        </TaskField>
+        <p className="text-xs text-ink-2">PDF、PNG 或 JPEG，單一檔案上限 1 MiB。</p>
+        {reading && <p role="status" className="text-sm text-ink-2">正在讀取附件。</p>}
+        {(attachment || attachmentError) && <div className="flex flex-wrap items-center gap-2">
+          {attachment && <ProofButton proof={attachment} />}
+          <TaskButton onClick={removeAttachment}>移除附件</TaskButton>
+        </div>}
+        {error && error.field !== 'attachment' && error.field !== 'description' && (
+          <p role="alert" className="text-sm text-warning">{error.message}</p>
+        )}
+      </form>
+    </TaskDialog>
+  )
+}
