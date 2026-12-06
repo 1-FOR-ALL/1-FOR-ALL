@@ -11,7 +11,7 @@ import { UploadCard } from '../components/UploadCard'
 import { FooterActions, InfoText, PageHeader } from '../components/ui'
 import { demoProjects } from '../domain/demoData'
 import { formatSize, today } from '../domain/format'
-import { pageCountOf, pageSlice } from '../domain/listing'
+import { pageCountOf, pageSlice, sameArea } from '../domain/listing'
 import { defaultLocationKey, storageLocations } from '../domain/locations'
 import {
   addSelected,
@@ -57,7 +57,12 @@ export function UploadPage() {
 
   // 存放位置選項依目前使用者與現有資料夾即時計算：頁籤保持掛載時換了使用者、或資料夾被刪除，選項跟著更新；
   // 已選的位置不在選項裡時，驗證會在該卡片顯示「請選擇存放位置」
-  const locations = storageLocations(currentUser, items, demoProjects, origin)
+  // 記住這個頁籤開啟過的位置：頁籤重用時網址換成新位置，先前選的資料夾仍保留在選項裡
+  const [visited, setVisited] = useState(origin ? [origin] : [])
+  if (origin && !visited.some((place) => place.parentId === origin.parentId && sameArea(place.area, origin.area))) {
+    setVisited([...visited, origin])
+  }
+  const locations = storageLocations(currentUser, items, demoProjects, origin, visited)
   const defaultKey = defaultLocationKey(locations, origin)
 
   const [step, setStep] = useState<1 | 2>(1)

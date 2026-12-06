@@ -97,8 +97,23 @@ export function createZip(entries: readonly ZipEntry[]): Uint8Array {
   return zip
 }
 
-function escapeXml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+/** XML 1.0 允許的字元：tab、換行、歸位與一般字元；控制字元、U+FFFE/U+FFFF、落單的代理字元都不允許 */
+function isXmlChar(code: number): boolean {
+  return (
+    code === 0x9 ||
+    code === 0xa ||
+    code === 0xd ||
+    (code >= 0x20 && code <= 0xd7ff) ||
+    (code >= 0xe000 && code <= 0xfffd) ||
+    code >= 0x10000
+  )
+}
+
+export function escapeXml(text: string): string {
+  let clean = ''
+  // for...of 以字碼點走訪：成對的代理字元是一個字，落單的會以單一代理字元出現而被濾掉
+  for (const char of text) if (isXmlChar(char.codePointAt(0)!)) clean += char
+  return clean.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 function paragraph(text: string, options: { bold?: boolean; size?: number } = {}): string {
@@ -106,7 +121,9 @@ function paragraph(text: string, options: { bold?: boolean; size?: number } = {}
     options.bold || options.size
       ? `<w:rPr>${options.bold ? '<w:b/>' : ''}${options.size ? `<w:sz w:val="${options.size}"/>` : ''}</w:rPr>`
       : ''
-  return `<w:p><w:r>${props}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`
+  // Word 的 Shift+Enter（垂直定位字元 U+000B）與換頁字元轉成段落內換行，其餘不允許的字元由 escapeXml 移除
+  const runs = text.split(/\v|\f/).map((part) => `<w:t xml:space="preserve">${escapeXml(part)}</w:t>`)
+  return `<w:p><w:r>${props}${runs.join('<w:br/>')}</w:r></w:p>`
 }
 
 /** word/document.xml：標題（粗體 18pt）、日期、內文每行一段 */

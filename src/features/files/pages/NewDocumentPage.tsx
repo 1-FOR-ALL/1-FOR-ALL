@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useLocation } from 'react-router'
+import { sameArea } from '../domain/listing'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Select'
@@ -31,7 +32,12 @@ export function NewDocumentPage() {
   const backHref = homeHref(fromLocation)
 
   // 存放位置選項即時計算；選的位置不見了（換使用者、資料夾被刪除）時改回預設位置，步驟 2 會顯示實際的存放位置
-  const locations = storageLocations(currentUser, items, demoProjects, origin)
+  // 記住這個頁籤開啟過的位置：頁籤重用時網址換成新位置，先前選的資料夾仍保留在選項裡
+  const [visited, setVisited] = useState(origin ? [origin] : [])
+  if (origin && !visited.some((place) => place.parentId === origin.parentId && sameArea(place.area, origin.area))) {
+    setVisited([...visited, origin])
+  }
+  const locations = storageLocations(currentUser, items, demoProjects, origin, visited)
   const [locationKey, setLocationKey] = useState(() => defaultLocationKey(locations, origin))
   const [step, setStep] = useState<1 | 2>(1)
   const [template, setTemplate] = useState<DocTemplate>('blank')

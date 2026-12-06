@@ -44,6 +44,12 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
   const { currentUser } = useCurrentUser()
   const doc = item.doc!
   const [form, setForm] = useState<DocumentInput>({ template: doc.template, title: doc.title, date: doc.date, body: doc.body })
+  // 頁籤保持開著時，文件可能在別處被重新命名：使用者沒改過主題名稱就跟著更新，存檔才不會把檔名改回舊名
+  const [savedTitle, setSavedTitle] = useState(doc.title)
+  if (doc.title !== savedTitle) {
+    setSavedTitle(doc.title)
+    if (form.title === savedTitle) setForm({ ...form, title: doc.title })
+  }
   const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
   const [result, setResult] = useState<{ type: 'saved'; saved: FileItem } | { type: 'failed'; message: string } | null>(null)
   const back = locationHref(item, currentUser)

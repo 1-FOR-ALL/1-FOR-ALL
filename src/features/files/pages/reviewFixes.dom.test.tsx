@@ -126,7 +126,7 @@ describe('Review fixes', () => {
     await commit(app.store.getSnapshot().filter((item) => item.id !== folder.id && item.parentId !== folder.id))
     await choose([fakeFile('孤兒.pdf')])
     await click(byText('下一步'))
-    expect(pageText()).not.toContain('個人檔案區／會議資料')
+    expect(pageText()).not.toContain('個人檔案區 / 會議資料')
     await pickCategories(1)
     await click(byText('上傳'))
     await settle()

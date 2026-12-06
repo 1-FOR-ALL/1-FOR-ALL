@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { availability, CANNOT_PRINT, DEMO_NO_CONTENT } from './availability'
 import { createDemoItems, DEMO_MEETING_DOC } from './demoData'
-import { buildDocx, crc32 } from './docx'
+import { buildDocx, crc32, documentXml } from './docx'
 import type { FileItem } from './types'
 
 /** 讀取不壓縮 ZIP 的中央目錄，回傳 檔名 → 內容 */
@@ -68,5 +68,31 @@ describe('Browser print availability', () => {
   it('demo files cannot be downloaded', () => {
     expect(availability(base, 'download')).toBe(DEMO_NO_CONTENT)
     expect(availability(uploaded('.xlsx'), 'download')).toBeNull()
+  })
+})
+
+describe('Word XML stays well-formed', () => {
+  const allowed = (code: number) =>
+    code === 0x9 ||
+    code === 0xa ||
+    code === 0xd ||
+    (code >= 0x20 && code <= 0xd7ff) ||
+    (code >= 0xe000 && code <= 0xfffd) ||
+    code >= 0x10000
+
+  it('turns Shift+Enter into a line break and drops characters XML does not allow', () => {
+    const body = [
+      '第一行',
+      String.fromCharCode(0x0b),
+      '同段第二行',
+      String.fromCharCode(0x01),
+      String.fromCharCode(0xd800),
+      '😀 & <b>',
+    ].join('')
+    const xml = documentXml({ template: 'blank', title: '標題' + String.fromCharCode(0x0c) + '續', date: '2026-12-07', body })
+    expect(xml).toContain('第一行</w:t><w:br/><w:t xml:space="preserve">同段第二行')
+    expect(xml).toContain('標題</w:t><w:br/><w:t xml:space="preserve">續')
+    expect(xml).toContain('😀 &amp; &lt;b&gt;')
+    expect([...xml].every((char) => allowed(char.codePointAt(0)!))).toBe(true)
   })
 })

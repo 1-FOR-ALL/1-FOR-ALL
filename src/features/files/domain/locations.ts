@@ -25,12 +25,15 @@ export function locationLabel(items: readonly FileItem[], projects: readonly Pro
 /**
  * 存放位置選項：個人檔案區、每個專案、可上傳時的部門檔案區（皆為根目錄），
  * 再加上使用者進來時所在的資料夾（若不是根目錄）。
+ * keep 為這個頁籤先前開啟過的位置（頁籤重用時網址換成新位置，卡片已選的舊資料夾仍要能選）；
+ * 資料夾都要還在且可上傳。
  */
 export function storageLocations(
   user: User,
   items: readonly FileItem[],
   projects: readonly Project[],
   origin: { area: FileArea; parentId: string | null } | null,
+  keep: readonly { area: FileArea; parentId: string | null }[] = [],
 ): StorageLocation[] {
   const make = (area: FileArea, parentId: string | null): StorageLocation => ({
     key: locationKey(area, parentId),
@@ -49,9 +52,12 @@ export function storageLocations(
     if (can(user, 'upload', area).allowed) roots.push(area)
   }
   const options = roots.map((area) => make(area, null))
-  if (origin?.parentId && folderExists(items, origin.area, origin.parentId) && can(user, 'upload', origin.area).allowed) {
-    const folderOption = make(origin.area, origin.parentId)
-    const index = options.findIndex((option) => sameArea(option.area, origin.area))
+  for (const place of origin ? [origin, ...keep] : keep) {
+    if (!place.parentId || !folderExists(items, place.area, place.parentId) || !can(user, 'upload', place.area).allowed) continue
+    const folderOption = make(place.area, place.parentId)
+    if (options.some((option) => option.key === folderOption.key)) continue
+    const index = options.findIndex((option) => sameArea(option.area, place.area) && option.parentId === null)
+    if (index < 0) continue
     options.splice(index + 1, 0, folderOption)
   }
   return options
