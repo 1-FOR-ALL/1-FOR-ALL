@@ -46,7 +46,12 @@ The 「重新命名」 dialog SHALL show 「原檔名：<full name>」, a requir
 
 ### Requirement: Delete
 
-「刪除檔案」 SHALL ask 「確定要刪除「<full name>」嗎？刪除後將無法復原。」 with 取消 and a danger 刪除 button. Deleting a folder SHALL state how many items inside will also be deleted. After deletion the notice 「已刪除「<full name>」。」 appears and the count decreases. Stored content SHALL be removed only when no remaining item references it.
+「刪除檔案」 SHALL ask 「確定要刪除「<full name>」嗎？刪除後將無法復原。」 with 取消 and a danger 刪除 button. Deleting a folder SHALL state how many items inside will also be deleted. Because a folder is deleted with everything inside it, 「刪除資料夾」 SHALL be disabled, with a reason naming one blocking item, when the user may not delete the folder or any item inside it. After deletion the notice 「已刪除「<full name>」。」 appears and the count decreases. Stored content SHALL be removed only when no remaining item references it.
+
+#### Scenario: Folder holding someone else's file
+
+- **WHEN** 王小明 created folder 「我的資料夾」 in the 「Q4 行銷活動」 project area and 林冠宇 uploaded 「別人的檔案」 into it
+- **THEN** 王小明's 「刪除資料夾」 is disabled with a reason containing 「別人的檔案」, and 林冠宇's file is kept
 
 #### Scenario: Shared content survives
 

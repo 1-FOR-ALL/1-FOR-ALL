@@ -1,4 +1,6 @@
 import type { User } from '../../../types'
+import { descendantsOf } from './listing'
+import { fullName } from './format'
 import type { FileArea, FileItem } from './types'
 
 /**
@@ -59,4 +61,20 @@ export function can(user: User, action: FileAction, area: FileArea, item?: FileI
 
 export function allowed(user: User, action: FileAction, area: FileArea, item?: FileItem): boolean {
   return can(user, action, area, item).allowed
+}
+
+/**
+ * 刪除資料夾會連同裡面所有項目一起刪除：除了資料夾本身，裡面每個項目也都要能刪，
+ * 否則停用並說明（避免繞過專案區「只有上傳者本人可以刪除」等規則）。
+ */
+export function canDeleteFolder(user: User, items: readonly FileItem[], folder: FileItem): PermissionResult {
+  const own = can(user, 'delete', folder.area, folder)
+  if (!own.allowed) return own
+  const blocked = descendantsOf(items, folder.id).find((item) => !can(user, 'delete', item.area, item).allowed)
+  return blocked ? deny('資料夾內有您無法刪除的項目（例如「' + fullName(blocked) + '」），無法刪除整個資料夾') : ALLOWED
+}
+
+/** 不允許時的原因；允許時為 null（選單停用原因用） */
+export function denialReason(result: PermissionResult): string | null {
+  return result.allowed ? null : result.reason
 }

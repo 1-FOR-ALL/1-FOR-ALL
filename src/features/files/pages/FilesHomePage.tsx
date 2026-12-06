@@ -26,7 +26,7 @@ import {
 } from '../domain/listing'
 import { fullName } from '../domain/format'
 import { menuEntries, type MenuAction } from '../domain/menu'
-import { can } from '../domain/permissions'
+import { can, canDeleteFolder, denialReason } from '../domain/permissions'
 import { availability } from '../domain/availability'
 import { copyItem } from '../store/actions'
 import { downloadItem, type DownloadFormat } from '../store/download'
@@ -48,8 +48,9 @@ import {
 /** 檔案管理首頁（設計稿 1、1-a、1-b、4、4-1、4-2、7） */
 export function FilesHomePage() {
   const { search } = useLocation()
-  // 位置改變（換檔案區、專案、資料夾）時重設輸入、分頁與提示；搜尋條件本身在網址上
-  return <FilesHome key={locationSearch(parseLocation(search))} search={search} />
+  // 位置或搜尋條件改變（換檔案區、專案、資料夾、套用或清除搜尋、瀏覽器上一頁）時重設輸入、分頁與提示，
+  // 讓搜尋框與分類永遠顯示網址上實際套用的條件
+  return <FilesHome key={search} search={search} />
 }
 
 function FilesHome({ search }: { search: string }) {
@@ -200,7 +201,11 @@ function FilesHome({ search }: { search: string }) {
               menu={(item) => (
                 <RowMenu
                   label={`${fullName(item)} 的操作`}
-                  entries={menuEntries(currentUser, item.area, item, (action) => availability(item, action))}
+                  entries={menuEntries(currentUser, item.area, item, (action) =>
+                    item.kind === 'folder' && action === 'delete'
+                      ? denialReason(canDeleteFolder(currentUser, items, item))
+                      : availability(item, action),
+                  )}
                   onSelect={(action) => runAction(item, action)}
                 />
               )}
@@ -249,7 +254,7 @@ function FilesHome({ search }: { search: string }) {
         area={area}
         parentId={parentId}
         locationLabel={locationText}
-        userId={currentUser.id}
+        user={currentUser}
         onDownload={(item, format) => void runDownload(item, format)}
         onPrint={(item) => void runPrint(item)}
       />

@@ -174,3 +174,9 @@ export function copyName(items: readonly FileItem[], area: FileArea, parentId: s
 export function freeName(items: readonly FileItem[], area: FileArea, parentId: string | null, name: string, ext: string): string {
   return fileNameTaken(items, area, parentId, name, ext) ? copyName(items, area, parentId, name, ext) : name
 }
+
+/** 資料夾是否還在且屬於這個檔案區；根目錄（null）一律存在 */
+export function folderExists(items: readonly FileItem[], area: FileArea, folderId: string | null): boolean {
+  if (folderId === null) return true
+  return items.some((item) => item.id === folderId && item.kind === 'folder' && sameArea(item.area, area))
+}

@@ -38,7 +38,7 @@ export function menuEntries(
   if (item.kind === 'folder') {
     return [
       { action: 'rename', label: '重新命名', disabledReason: rename },
-      { action: 'delete', label: '刪除資料夾', disabledReason: remove, danger: true },
+      { action: 'delete', label: '刪除資料夾', disabledReason: remove ?? availability('delete'), danger: true },
     ]
   }
 

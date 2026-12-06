@@ -99,8 +99,23 @@ export function createFileStore(storage: StorageLike | null): FileStore {
 let singleton: FileStore | null = null
 
 export function getFileStore(): FileStore {
-  if (!singleton) singleton = createFileStore(typeof localStorage === 'undefined' ? null : localStorage)
+  if (!singleton) {
+    singleton = createFileStore(typeof localStorage === 'undefined' ? null : localStorage)
+    if (typeof window !== 'undefined') syncAcrossTabs(singleton, window)
+  }
   return singleton
+}
+
+/**
+ * 其他瀏覽器分頁寫入 localStorage 時（storage 事件只發給其他分頁）重新讀取，
+ * 避免這個分頁用舊清單整份覆蓋、把對方剛上傳或修改的資料蓋掉。回傳取消監聽的函式。
+ */
+export function syncAcrossTabs(store: FileStore, target: Pick<Window, 'addEventListener' | 'removeEventListener'>): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY || event.key === null) store.reload()
+  }
+  target.addEventListener('storage', onStorage)
+  return () => target.removeEventListener('storage', onStorage)
 }
 
 /** 測試用：換成指定的 store */

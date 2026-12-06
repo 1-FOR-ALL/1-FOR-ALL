@@ -4,6 +4,12 @@ import { bumpVersion, templateInfo, utf8Size } from '../domain/docs'
 import type { DocTemplate, FileArea, FileItem } from '../domain/types'
 import { releaseBlob } from './blobStore'
 import { getFileStore } from './fileStore'
+import type { User } from '../../../types'
+import { can, canDeleteFolder } from '../domain/permissions'
+import { folderExists } from '../domain/listing'
+
+/** 存放位置的資料夾已被刪除（例如保持開著的上傳頁籤） */
+export const MISSING_FOLDER = '存放位置的資料夾已不存在，請重新選擇存放位置'
 
 /** 動作結果：驗證錯誤顯示在欄位下；saveFailed 表示 localStorage 寫入失敗 */
 export type ActionResult<T = void> = { ok: true; value: T } | { ok: false; error: string; saveFailed?: boolean }
@@ -53,7 +59,8 @@ export function renameItem(id: string, rawName: string): ActionResult<FileItem> 
       ? folderNameTaken(items(), target.area, target.parentId, name, id)
       : fileNameTaken(items(), target.area, target.parentId, name, target.ext, id)
   if (taken) return { ok: false, error: target.kind === 'folder' ? '此位置已有同名資料夾，請改用其他名稱' : '檔名已存在，請改用其他名稱' }
-  const renamed = { ...target, name }
+  // 文件（DOCS）的標題與檔名一致：編輯頁、預覽、列印、Word 都讀標題
+  const renamed = { ...target, name, doc: target.doc ? { ...target.doc, title: name } : undefined }
   return commit(
     items().map((item) => (item.id === id ? renamed : item)),
     renamed,
@@ -63,21 +70,24 @@ export function renameItem(id: string, rawName: string): ActionResult<FileItem> 
 export function copyItem(id: string, userId: number): ActionResult<FileItem> {
   const target = items().find((item) => item.id === id)
   if (!target || target.kind === 'folder') return { ok: false, error: '找不到此檔案' }
+  const name = copyName(items(), target.area, target.parentId, target.name, target.ext)
   const copy: FileItem = {
     ...target,
     id: newId('file'),
-    name: copyName(items(), target.area, target.parentId, target.name, target.ext),
+    name,
     date: today(),
     uploaderId: userId,
-    doc: target.doc ? { ...target.doc } : undefined,
+    doc: target.doc ? { ...target.doc, title: name } : undefined,
   }
   return commit([...items(), copy], copy)
 }
 
-/** 刪除項目（資料夾連同所有內容）；回傳刪除的項目數（含本身） */
-export function deleteItem(id: string): ActionResult<number> {
+/** 刪除項目（資料夾連同所有內容，裡面每個項目都要有刪除權限）；回傳刪除的項目數（含本身） */
+export function deleteItem(id: string, user: User): ActionResult<number> {
   const target = items().find((item) => item.id === id)
   if (!target) return { ok: false, error: '找不到此項目' }
+  const permission = target.kind === 'folder' ? canDeleteFolder(user, items(), target) : can(user, 'delete', target.area, target)
+  if (!permission.allowed) return { ok: false, error: permission.reason }
   const removed = new Set([id, ...(target.kind === 'folder' ? descendantsOf(items(), id).map((item) => item.id) : [])])
   const removedItems = items().filter((item) => removed.has(item.id))
   const remaining = items().filter((item) => !removed.has(item.id))
@@ -91,6 +101,7 @@ export function deleteItem(id: string): ActionResult<number> {
 }
 
 export function addItems(newItems: FileItem[]): ActionResult<FileItem[]> {
+  if (newItems.some((item) => !folderExists(items(), item.area, item.parentId))) return { ok: false, error: MISSING_FOLDER }
   return commit([...items(), ...newItems], newItems)
 }
 
@@ -112,16 +123,17 @@ export function dispatchFiles(fileIds: readonly string[], recipientIds: readonly
   for (const recipientId of recipientIds) {
     const area: FileArea = { type: 'personal', ownerId: recipientId }
     for (const source of sources) {
+      const name = freeName(next, area, null, source.name, source.ext)
       const copy: FileItem = {
         ...source,
         id: newId('file'),
         area,
         parentId: null,
-        name: freeName(next, area, null, source.name, source.ext),
+        name,
         date: today(),
         uploaderId: senderId,
         confidential: false,
-        doc: source.doc ? { ...source.doc } : undefined,
+        doc: source.doc ? { ...source.doc, title: name } : undefined,
       }
       next.push(copy)
       created.push(copy)
@@ -148,6 +160,7 @@ export function validateDocument(input: DocumentInput): { title?: string; date?:
 /** 新增文件：建立 .docx 的 DOCS 項目，分類為模板名稱、版本 v1.0、大小為內文 UTF-8 位元組數 */
 export function createDocument(area: FileArea, parentId: string | null, input: DocumentInput, userId: number): ActionResult<FileItem> {
   const title = input.title.trim()
+  if (!folderExists(items(), area, parentId)) return { ok: false, error: MISSING_FOLDER }
   if (fileNameTaken(items(), area, parentId, title, '.docx')) return { ok: false, error: '檔名已存在，請改用其他名稱' }
   const doc: FileItem = {
     id: newId('doc'),

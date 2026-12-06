@@ -30,7 +30,8 @@ export function NewDocumentPage() {
   const origin = originArea ? { area: originArea, parentId: fromLocation.folderId } : null
   const backHref = homeHref(fromLocation)
 
-  const [locations] = useState(() => storageLocations(currentUser, items, demoProjects, origin))
+  // 存放位置選項即時計算；選的位置不見了（換使用者、資料夾被刪除）時改回預設位置，步驟 2 會顯示實際的存放位置
+  const locations = storageLocations(currentUser, items, demoProjects, origin)
   const [locationKey, setLocationKey] = useState(() => defaultLocationKey(locations, origin))
   const [step, setStep] = useState<1 | 2>(1)
   const [template, setTemplate] = useState<DocTemplate>('blank')
@@ -38,7 +39,9 @@ export function NewDocumentPage() {
   const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
   const [result, setResult] = useState<Result | null>(null)
 
-  const location = locations.find((option) => option.key === locationKey)!
+  const location =
+    locations.find((option) => option.key === locationKey) ??
+    locations.find((option) => option.key === defaultLocationKey(locations, origin))!
 
   function goNext() {
     // 換了模板才重填大綱；回上一步再進來時保留已填的內容
@@ -69,7 +72,7 @@ export function NewDocumentPage() {
           <Select
             label="存放位置"
             className="w-108"
-            value={locationKey}
+            value={location.key}
             onChange={setLocationKey}
             options={locations.map((option) => ({ value: option.key, label: option.label }))}
           />

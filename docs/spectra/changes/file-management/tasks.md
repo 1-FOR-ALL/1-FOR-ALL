@@ -63,4 +63,10 @@
 
 - [x] 9.1 以 `npm run dev` 在瀏覽器對照 `.spectra/design-cache/file-management/` 的設計稿逐一檢查各流程（含切換角色檢查權限），記錄差異並修正。驗證：使用者確認畫面。[after: 8.9]
 
+## 10. 程式碼審查後的修正（2026-12-07）
+
+- [x] 10.1 依「程式碼審查後的修正」實作刪除資料夾的權限：資料夾內有使用者無法刪除的項目時，選單「刪除資料夾」停用並說明，`deleteItem` 也拒絕。驗證：store 測試「deleting a folder is refused when it holds someone else's file」與 DOM 測試「a folder holding someone else’s file cannot be deleted from the menu」。[after: 9.1]
+- [x] 10.2 文件標題隨重新命名、複製、派發更新；存檔前檢查存放資料夾仍存在；上傳與新增文件的存放位置選項即時依目前使用者與現有資料夾計算。驗證：store 測試「renaming a document keeps its title in step…」「copies and dispatched documents take their new name as title」「saving into a deleted folder is refused」，DOM 測試「an open upload tab follows a user switch」「an open upload tab does not offer a folder deleted meanwhile」。[after: 9.1]
+- [x] 10.3 跨分頁同步（storage 事件重新讀取）、瀏覽器上一頁重設搜尋輸入、上傳失敗對話框 Esc 關閉移除已成功檔案、預覽無版本號顯示「—」。驗證：DOM 測試「another browser tab’s save is picked up…」「browser Back after choosing a category resets the dropdown」「closing the partial-failure dialog with Esc keeps only the failed file」「the preview shows 「—」 for a file without a version」；`npm test`、`npm run lint`、`npm run build`、prettier 通過。[after: 10.1, 10.2]
+
 變更說明：原 7.2（使用者在瀏覽器確認畫面）尚未完成；因 2026-12-06 的回饋新增第 8 組調整，改列為 9.1、排在 8.8 之後，內容不變。

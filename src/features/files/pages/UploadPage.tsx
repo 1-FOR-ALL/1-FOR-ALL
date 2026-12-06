@@ -55,9 +55,10 @@ export function UploadPage() {
   const origin = originArea ? { area: originArea, parentId: fromLocation.folderId } : null
   const backHref = homeHref(fromLocation)
 
-  // 存放位置選項在進入頁面時決定，之後上傳的檔案不影響選項
-  const [locations] = useState(() => storageLocations(currentUser, items, demoProjects, origin))
-  const [defaultKey] = useState(() => defaultLocationKey(locations, origin))
+  // 存放位置選項依目前使用者與現有資料夾即時計算：頁籤保持掛載時換了使用者、或資料夾被刪除，選項跟著更新；
+  // 已選的位置不在選項裡時，驗證會在該卡片顯示「請選擇存放位置」
+  const locations = storageLocations(currentUser, items, demoProjects, origin)
+  const defaultKey = defaultLocationKey(locations, origin)
 
   const [step, setStep] = useState<1 | 2>(1)
   const [selected, setSelected] = useState<Selected[]>([])
@@ -242,7 +243,12 @@ export function UploadPage() {
       {result?.type === 'partial' && (
         <MessageDialog
           title="上傳失敗"
-          onClose={() => setResult(null)}
+          onClose={() => {
+            // 用 Esc 或 × 關閉：已上傳成功的檔案一樣從清單移除，只留失敗的讓使用者再上傳
+            const failed = result.failed
+            setResult(null)
+            setSelected((list) => list.filter((entry) => failed.some((item) => item.id === entry.id)))
+          }}
           actions={
             <>
               <Button variant="secondary" onClick={() => leave(backHref)}>

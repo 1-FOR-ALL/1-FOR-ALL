@@ -1,5 +1,5 @@
 import { departmentLabels, type Department, type User } from '../../../types'
-import { areaLabel, folderPath, sameArea } from './listing'
+import { areaLabel, folderExists, folderPath, sameArea } from './listing'
 import { can } from './permissions'
 import type { FileArea, FileItem, Project } from './types'
 
@@ -49,7 +49,7 @@ export function storageLocations(
     if (can(user, 'upload', area).allowed) roots.push(area)
   }
   const options = roots.map((area) => make(area, null))
-  if (origin?.parentId && can(user, 'upload', origin.area).allowed) {
+  if (origin?.parentId && folderExists(items, origin.area, origin.parentId) && can(user, 'upload', origin.area).allowed) {
     const folderOption = make(origin.area, origin.parentId)
     const index = options.findIndex((option) => sameArea(option.area, origin.area))
     options.splice(index + 1, 0, folderOption)

@@ -124,7 +124,7 @@ export function PreviewContent({ item }: { item: FileItem }) {
   return (
     <>
       <div className="flex flex-wrap gap-6">
-        <Info label="版本">{item.version}</Info>
+        <Info label="版本">{item.version || '—'}</Info>
         <Info label="上傳日期">{formatDate(item.date)}</Info>
         <Info label="上傳者">{userName(item.uploaderId)}</Info>
         <Info label="大小">{formatSize(item.size)}</Info>

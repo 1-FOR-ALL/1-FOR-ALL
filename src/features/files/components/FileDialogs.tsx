@@ -1,6 +1,7 @@
 import { Button } from '../../../components/ui/Button'
 import { formatSize, fullName } from '../domain/format'
 import { descendantsOf } from '../domain/listing'
+import type { User } from '../../../types'
 import type { FileArea, FileItem } from '../domain/types'
 import { deleteItem } from '../store/actions'
 import type { DownloadFormat } from '../store/download'
@@ -31,7 +32,7 @@ export function FileDialogs({
   area,
   parentId,
   locationLabel,
-  userId,
+  user,
   onDownload,
   onPrint,
 }: {
@@ -41,7 +42,7 @@ export function FileDialogs({
   area: FileArea | null
   parentId: string | null
   locationLabel: string
-  userId: number
+  user: User
   onDownload: (item: FileItem, format: DownloadFormat) => void
   onPrint: (item: FileItem) => void
 }) {
@@ -60,7 +61,7 @@ export function FileDialogs({
           area={area}
           parentId={parentId}
           locationLabel={locationLabel}
-          userId={userId}
+          userId={user.id}
           onClose={close}
           onCreated={(folder) => done(`已建立資料夾「${folder.name}」。`)}
           onSaveFailed={saveFailed}
@@ -84,7 +85,7 @@ export function FileDialogs({
           childCount={childCount}
           onClose={close}
           onConfirm={() => {
-            const result = deleteItem(item.id)
+            const result = deleteItem(item.id, user)
             if (result.ok) done(`已刪除「${fullName(item)}」。`)
             else saveFailed(result.error)
           }}
