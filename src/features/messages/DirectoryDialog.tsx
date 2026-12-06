@@ -2,10 +2,9 @@ import { useId, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { Dialog } from '../../components/ui/Dialog'
-import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
 import { TextField } from '../../components/ui/TextField'
-import { ImagePreview } from './AttachmentDialog'
+import { GroupAvatarField } from './GroupAvatarField'
 import type { DirectoryContact } from './messagesData'
 
 type DirectoryDialogProps = {
@@ -24,7 +23,7 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
   const [selected, setSelected] = useState<number[]>([])
   const [department, setDepartment] = useState('')
   const [avatar, setAvatar] = useState<File>()
-  const [avatarError, setAvatarError] = useState('')
+  const [editingAvatar, setEditingAvatar] = useState(false)
   const creatingGroup = props.mode === 'group'
   const selectingMembers = props.mode !== 'friend'
   const joined = props.mode === 'friend' ? props.friends : props.mode === 'invite' ? props.members : undefined
@@ -45,7 +44,7 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (props.mode === 'group' && name.trim() && selected.length && !avatarError) props.onCreateGroup(name.trim(), selected, avatar)
+    if (props.mode === 'group' && name.trim() && selected.length && !editingAvatar) props.onCreateGroup(name.trim(), selected, avatar)
     if (props.mode === 'friend' && selected.length && !props.friends.has(selected[0])) props.onAddFriend(selected[0])
     if (props.mode === 'invite' && selected.length) props.onInvite(selected)
   }
@@ -59,7 +58,7 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
           <Button variant="secondary" onClick={props.onClose}>
             取消
           </Button>
-          <Button type="submit" form={formId} disabled={!selected.length || (creatingGroup && (!name.trim() || !!avatarError))}>
+          <Button type="submit" form={formId} disabled={!selected.length || (creatingGroup && (!name.trim() || editingAvatar))}>
             {creatingGroup ? '建立群組' : props.mode === 'invite' ? '邀請成員' : '加入好友'}
           </Button>
         </>
@@ -76,23 +75,7 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
             required
           />
         )}
-        {creatingGroup && (
-          <div className="flex flex-col gap-2">
-            <TextField
-              label="群組頭貼（選填）"
-              type="file"
-              accept="image/*"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                const error = file && (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) ? '請選擇 10 MB 以內的圖片' : ''
-                setAvatarError(error)
-                setAvatar(error ? undefined : file)
-              }}
-            />
-            {avatar && <ImagePreview file={avatar} alt="群組頭貼預覽" className="size-12 rounded-full object-cover" />}
-            {avatarError && <FieldError>{avatarError}</FieldError>}
-          </div>
-        )}
+        {creatingGroup && <GroupAvatarField value={avatar} onChange={setAvatar} onEditingChange={setEditingAvatar} />}
         {selectingMembers && (
           <Select
             label="部門"

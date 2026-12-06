@@ -10,19 +10,31 @@ import { ConversationPanel } from './ConversationPanel'
 import { DirectoryDialog } from './DirectoryDialog'
 import { RoomActionDialog, type RoomAction } from './RoomControls'
 import { useMessages } from './messagesContext'
-import { directory, directRoom, messagePreview, newRoom, roomTitle, unreadCount, type Message } from './messagesData'
+import { directory, directRoom, messagePreview, newRoom, notesRoomId, roomTitle, unreadCount, type Message } from './messagesData'
 
 const roomIcons = { notes: NotebookPen, department: Building2, direct: MessageSquare, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
 
 export function MessagesPage() {
   const { currentUser } = useCurrentUser()
-  return <MessagesWorkspace key={currentUser.id} user={currentUser} />
+  const { roomId } = useParams()
+  const navigate = useNavigate()
+  const [viewUserId, setViewUserId] = useState(currentUser.id)
+  const notesId = notesRoomId(currentUser.id)
+  const switchingUser = viewUserId !== currentUser.id
+
+  if (switchingUser && roomId === notesId) setViewUserId(currentUser.id)
+
+  useEffect(() => {
+    if (switchingUser && roomId !== notesId) void navigate(roomPath(notesId), { replace: true })
+  }, [navigate, notesId, roomId, switchingUser])
+
+  // 切換完成前，舊帳號的聊天室路由不能觸發新帳號的已讀回報。
+  return <MessagesWorkspace key={currentUser.id} user={currentUser} roomId={switchingUser ? undefined : roomId} />
 }
 
-function MessagesWorkspace({ user }: { user: User }) {
+function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   const { rooms, addRoom, updateRoom, setRoomSettings } = useMessages()
-  const { roomId } = useParams()
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string } | null>(null)
   const [messageTarget, setMessageTarget] = useState<{ roomId: string; id: string }>()

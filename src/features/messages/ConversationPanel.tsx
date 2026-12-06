@@ -111,51 +111,62 @@ export function ConversationPanel({
           <ul className="flex flex-col gap-4">
             {room.messages.map(({ id, authorId, text, sentAt, attachment }, index) => {
               const isMine = authorId === userId
+              const author = contactName(authorId)
               const date = messageDate.format(new Date(sentAt))
               const previous = room.messages[index - 1]
+              const startsDay = !previous || messageDate.format(new Date(previous.sentAt)) !== date
+              const showAvatar = !isMine && (startsDay || previous.authorId !== authorId)
               return (
-                <li key={id} id={`message-${id}`} tabIndex={-1} className={`flex flex-col gap-1 ${isMine ? 'items-end' : 'items-start'}`}>
-                  {(!previous || messageDate.format(new Date(previous.sentAt)) !== date) && (
-                    <p className="self-center font-mono text-xs text-ink-2">{date}</p>
-                  )}
-                  <div className="flex items-baseline gap-2 text-xs text-ink-2">
-                    <span>{contactName(authorId)}</span>
-                    <time dateTime={sentAt} className="font-mono">
-                      {messageTime.format(new Date(sentAt))}
-                    </time>
-                  </div>
-                  <div
-                    className={`max-w-3/4 rounded-lg px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap ${isMine ? 'bg-teal-100' : 'bg-paper-soft'} ${messageTarget?.id === id ? 'outline-2 outline-offset-2 outline-teal-600' : ''}`}
-                  >
-                    {text && <p>{text}</p>}
-                    {attachment && (
-                      <Button variant="text" className="max-w-full whitespace-normal!" onClick={() => setPreview(attachment)}>
-                        <Paperclip size={16} className="shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 break-all">{attachment.name}</span>
-                      </Button>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="text"
-                      className="h-7! text-xs!"
-                      aria-expanded={messageMenu === id}
-                      aria-label={`訊息操作：${text || attachment?.name}`}
-                      onClick={() => setMessageMenu(messageMenu === id ? undefined : id)}
-                    >
-                      ⋯
-                    </Button>
-                    {messageMenu === id && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          onPin(id)
-                          setMessageMenu(undefined)
-                        }}
+                <li key={id} id={`message-${id}`} tabIndex={-1} className="flex flex-col gap-1">
+                  {startsDay && <p className="self-center font-mono text-xs text-ink-2">{date}</p>}
+                  <div className={`relative flex min-w-0 flex-col gap-1 ${isMine ? 'items-end' : 'items-start ps-11'}`}>
+                    {showAvatar && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute start-0 top-0 grid size-8 place-items-center rounded-full bg-teal-100 text-xs font-bold text-ink"
                       >
-                        {room.pinnedId === id ? '取消釘選' : '釘選這則訊息'}
-                      </Button>
+                        {author.charAt(0)}
+                      </span>
                     )}
+                    <div className="flex items-baseline gap-2 text-xs text-ink-2">
+                      <span className={!isMine && !showAvatar ? 'sr-only' : undefined}>{author}</span>
+                      <time dateTime={sentAt} className="font-mono">
+                        {messageTime.format(new Date(sentAt))}
+                      </time>
+                    </div>
+                    <div
+                      className={`max-w-3/4 rounded-lg px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap ${isMine ? 'bg-teal-100' : 'bg-paper-soft'} ${messageTarget?.id === id ? 'outline-2 outline-offset-2 outline-teal-600' : ''}`}
+                    >
+                      {text && <p>{text}</p>}
+                      {attachment && (
+                        <Button variant="text" className="max-w-full whitespace-normal!" onClick={() => setPreview(attachment)}>
+                          <Paperclip size={16} className="shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-all">{attachment.name}</span>
+                        </Button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="text"
+                        className="h-7! text-xs!"
+                        aria-expanded={messageMenu === id}
+                        aria-label={`訊息操作：${text || attachment?.name}`}
+                        onClick={() => setMessageMenu(messageMenu === id ? undefined : id)}
+                      >
+                        ⋯
+                      </Button>
+                      {messageMenu === id && (
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            onPin(id)
+                            setMessageMenu(undefined)
+                          }}
+                        >
+                          {room.pinnedId === id ? '取消釘選' : '釘選這則訊息'}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </li>
               )

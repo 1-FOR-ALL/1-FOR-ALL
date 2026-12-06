@@ -49,8 +49,12 @@ export function newRoom(options: Pick<Room, 'id' | 'title' | 'kind' | 'memberIds
   return { ...options, messages: [], settings: {} }
 }
 
+export function notesRoomId(userId: number) {
+  return `notes-${userId}`
+}
+
 export function initialRooms() {
-  const notes = mockUsers.map(({ id }) => newRoom({ id: `notes-${id}`, title: '我的記事', kind: 'notes', memberIds: [id] }))
+  const notes = mockUsers.map(({ id }) => newRoom({ id: notesRoomId(id), title: '我的記事', kind: 'notes', memberIds: [id] }))
   const departments = Object.entries(departmentLabels).map(([key, title]) =>
     newRoom({
       id: `department-${key}`,

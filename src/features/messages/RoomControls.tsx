@@ -1,11 +1,13 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Users } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { Dialog } from '../../components/ui/Dialog'
 import { Select } from '../../components/ui/Select'
 import { TextField } from '../../components/ui/TextField'
+import { ImagePreview } from './AttachmentDialog'
 import { DirectoryDialog } from './DirectoryDialog'
+import { GroupAvatarField } from './GroupAvatarField'
 import { useMessages } from './messagesContext'
 import { contactName, directory, messagePreview, roomTitle, type Room } from './messagesData'
 
@@ -105,6 +107,9 @@ export function RoomActionDialog({
   const [removeId, setRemoveId] = useState<number>()
   const [inviting, setInviting] = useState(false)
   const [memberFeedback, setMemberFeedback] = useState('')
+  const [showAvatarEditor, setShowAvatarEditor] = useState(false)
+  const [draftAvatar, setDraftAvatar] = useState<File>()
+  const [editingAvatar, setEditingAvatar] = useState(false)
   const isManager = room.kind === 'group' && room.managerId === userId
   const otherMembers = room.memberIds.filter((id) => id !== userId)
   const members = directory.filter(({ id }) => room.memberIds.includes(id))
@@ -129,6 +134,41 @@ export function RoomActionDialog({
   }
 
   if (action === 'info') {
+    if (showAvatarEditor && isManager) {
+      function closeAvatarEditor() {
+        setShowAvatarEditor(false)
+        setEditingAvatar(false)
+      }
+
+      return (
+        <Dialog
+          title="更換群組頭貼"
+          onClose={closeAvatarEditor}
+          actions={
+            <>
+              <Button variant="secondary" onClick={closeAvatarEditor}>
+                取消
+              </Button>
+              <Button
+                disabled={!draftAvatar || draftAvatar === room.avatar || editingAvatar}
+                onClick={() => {
+                  if (!draftAvatar || draftAvatar === room.avatar || editingAvatar) return
+                  updateRoom(room.id, (current) =>
+                    current.kind === 'group' && current.managerId === userId ? { ...current, avatar: draftAvatar } : current,
+                  )
+                  setMemberFeedback('群組頭貼已更新')
+                  closeAvatarEditor()
+                }}
+              >
+                儲存頭貼
+              </Button>
+            </>
+          }
+        >
+          <GroupAvatarField value={draftAvatar} onChange={setDraftAvatar} onEditingChange={setEditingAvatar} />
+        </Dialog>
+      )
+    }
     if (inviting && isManager)
       return (
         <DirectoryDialog
@@ -180,7 +220,28 @@ export function RoomActionDialog({
           )
         }
       >
-        <p className="text-lg font-bold wrap-anywhere">{title}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {room.kind === 'group' &&
+            (room.avatar ? (
+              <ImagePreview file={room.avatar} alt="群組頭貼" className="size-12 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="grid size-12 shrink-0 place-items-center rounded-full bg-teal-50">
+                <Users size={20} aria-hidden="true" />
+              </span>
+            ))}
+          <p className="min-w-0 flex-1 text-lg font-bold wrap-anywhere">{title}</p>
+          {isManager && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDraftAvatar(room.avatar)
+                setShowAvatarEditor(true)
+              }}
+            >
+              更換頭貼
+            </Button>
+          )}
+        </div>
         {memberFeedback && (
           <p role="status" className="text-sm text-ink-2">
             {memberFeedback}
