@@ -11,21 +11,28 @@ export interface DirectoryContact {
 
 export interface Message {
   id: string
-  author: string
+  authorId: number
   text: string
   sentAt: string
-  isMine: boolean
+  attachment?: File
 }
 
-interface RoomDetails {
+export interface RoomSettings {
+  readCount?: number
+  muted?: boolean
+}
+
+export interface Room {
   id: string
   title: string
-  unread: number
+  kind: 'notes' | 'department' | 'direct' | 'group'
+  memberIds: number[]
   messages: Message[]
+  settings: Partial<Record<number, RoomSettings>>
+  managerId?: number
+  pinnedId?: string
+  avatar?: File
 }
-
-export type Room = RoomDetails &
-  ({ kind: 'notes' | 'department' } | { kind: 'direct'; contactId: number } | { kind: 'group'; memberIds: number[]; managerId: number })
 
 export const directory: DirectoryContact[] = mockUsers.map(({ id, name, department }) => {
   const employeeNumber = `E${String(id).padStart(4, '0')}`
@@ -38,33 +45,48 @@ export const directory: DirectoryContact[] = mockUsers.map(({ id, name, departme
   }
 })
 
-export function initialRooms(user: User): Room[] {
-  const rooms: Room[] = [{ id: 'notes', title: '我的記事', kind: 'notes', unread: 0, messages: [] }]
+export function newRoom(options: Pick<Room, 'id' | 'title' | 'kind' | 'memberIds' | 'managerId' | 'avatar'>): Room {
+  return { ...options, messages: [], settings: {} }
+}
 
-  if (user.department) {
-    rooms.push({ id: 'department', title: `${departmentLabels[user.department]}群組`, kind: 'department', unread: 0, messages: [] })
-  }
+export function initialRooms() {
+  const notes = mockUsers.map(({ id }) => newRoom({ id: `notes-${id}`, title: '我的記事', kind: 'notes', memberIds: [id] }))
+  const departments = Object.entries(departmentLabels).map(([key, title]) =>
+    newRoom({
+      id: `department-${key}`,
+      title: `${title}群組`,
+      kind: 'department',
+      memberIds: mockUsers.filter((user) => user.department === key).map(({ id }) => id),
+    }),
+  )
+  const project = newRoom({ id: 'project', title: '入口網站專案', kind: 'group', memberIds: [8, 9, 10], managerId: 8 })
+  project.messages.push({
+    id: 'project-welcome',
+    authorId: 8,
+    text: '首頁線稿已經更新，請大家有空時看一下。',
+    sentAt: '2026-12-06T09:30:00+08:00',
+  })
+  return [...notes, ...departments, project]
+}
 
-  // 一般成員的示範帳號有一則尚未讀取的自訂群組訊息。
-  if (user.id === 9) {
-    rooms.push({
-      id: 'project',
-      title: '入口網站專案',
-      kind: 'group',
-      memberIds: [8, 9, 10],
-      managerId: 8,
-      unread: 1,
-      messages: [
-        {
-          id: 'project-welcome',
-          author: '陳志豪',
-          text: '首頁線稿已經更新，請大家有空時看一下。',
-          sentAt: '2026-12-06T09:30:00+08:00',
-          isMine: false,
-        },
-      ],
-    })
-  }
+export function directRoom(user: User, contactId: number) {
+  const memberIds = [user.id, contactId].sort((a, b) => a - b)
+  return newRoom({ id: `friend-${memberIds.join('-')}`, title: '', kind: 'direct', memberIds })
+}
 
-  return rooms
+export function contactName(id: number) {
+  return directory.find((contact) => contact.id === id)?.name ?? '員工'
+}
+
+export function roomTitle(room: Room, userId: number) {
+  if (room.kind !== 'direct') return room.title
+  return contactName(room.memberIds.find((id) => id !== userId) ?? userId)
+}
+
+export function unreadCount(room: Room, userId: number) {
+  return room.messages.slice(room.settings[userId]?.readCount ?? 0).filter((entry) => entry.authorId !== userId).length
+}
+
+export function messagePreview(message: Message) {
+  return message.text || message.attachment?.name || ''
 }

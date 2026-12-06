@@ -1,9 +1,12 @@
 import { createContext, useContext } from 'react'
-import type { Room } from './messagesData'
+import { useCurrentUser } from '../../auth/currentUserContext'
+import { unreadCount, type Room, type RoomSettings } from './messagesData'
 
 export interface MessagesContextValue {
   rooms: Room[]
-  updateRooms: (update: (rooms: Room[]) => Room[]) => void
+  addRoom: (room: Room) => void
+  updateRoom: (id: string, update: (room: Room) => Room) => void
+  setRoomSettings: (id: string, settings: RoomSettings) => void
 }
 
 export const MessagesContext = createContext<MessagesContextValue | null>(null)
@@ -16,5 +19,8 @@ export function useMessages() {
 
 export function useMessagesPendingCount() {
   const context = useContext(MessagesContext)
-  return { '/messages': context?.rooms.reduce((total, room) => total + room.unread, 0) ?? 0 }
+  const { currentUser } = useCurrentUser()
+  const id = currentUser.id
+  const total = context?.rooms.reduce((sum, room) => sum + unreadCount(room, id), 0)
+  return { '/messages': total ?? 0 }
 }

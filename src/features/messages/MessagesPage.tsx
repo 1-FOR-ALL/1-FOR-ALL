@@ -1,30 +1,41 @@
-import { Building2, MessageSquare, NotebookPen, Plus, UserPlus, Users } from 'lucide-react'
+import { BellOff, Building2, MessageSquare, NotebookPen, Plus, UserPlus, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { Button } from '../../components/ui/Button'
+import type { User } from '../../types'
+import { ImagePreview } from './AttachmentDialog'
 import { ConversationPanel } from './ConversationPanel'
 import { DirectoryDialog } from './DirectoryDialog'
+import { RoomActionDialog, type RoomAction } from './RoomControls'
 import { useMessages } from './messagesContext'
-import { directory, type Message, type Room } from './messagesData'
+import { directory, directRoom, messagePreview, newRoom, roomTitle, unreadCount, type Message } from './messagesData'
 
 const roomIcons = { notes: NotebookPen, department: Building2, direct: MessageSquare, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
 
 export function MessagesPage() {
   const { currentUser } = useCurrentUser()
-  const { rooms, updateRooms } = useMessages()
+  return <MessagesWorkspace key={currentUser.id} user={currentUser} />
+}
+
+function MessagesWorkspace({ user }: { user: User }) {
+  const { rooms, addRoom, updateRoom, setRoomSettings } = useMessages()
   const { roomId } = useParams()
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<'friend' | 'group' | null>(null)
-  const dialogTrigger = useRef<HTMLButtonElement>(null)
+  const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string } | null>(null)
+  const [messageTarget, setMessageTarget] = useState<{ roomId: string; id: string }>()
+  const dialogTrigger = useRef<HTMLElement>(null)
   const room = rooms.find(({ id }) => id === roomId)
+  const openRoomId = room?.id
   const activeRoom = room ?? rooms[0]
   const activeRoomId = activeRoom.id
-  const unread = activeRoom.unread
-  const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? [entry.contactId] : [])))
-  const contacts = directory.filter(({ id }) => id !== currentUser.id)
+  const readCount = activeRoom.settings[user.id]?.readCount ?? 0
+  const latestCount = activeRoom.messages.length
+  const actionRoom = typeof dialog === 'object' && dialog ? rooms.find(({ id }) => id === dialog.roomId) : undefined
+  const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? entry.memberIds.filter((id) => id !== user.id) : [])))
+  const contacts = directory.filter(({ id }) => id !== user.id)
 
   const tabs = useMemo<TopBarTab[]>(
     () => [{ id: 'messages', label: '通訊管理', selected: true, onSelect: () => void navigate('/messages') }],
@@ -37,49 +48,74 @@ export function MessagesPage() {
   }, [roomId, room, navigate])
 
   useEffect(() => {
-    if (unread) updateRooms((previous) => previous.map((entry) => (entry.id === activeRoomId ? { ...entry, unread: 0 } : entry)))
-  }, [unread, activeRoomId, updateRooms])
+    if (openRoomId && readCount < latestCount) setRoomSettings(openRoomId, { readCount: latestCount })
+  }, [openRoomId, latestCount, readCount, setRoomSettings])
+
+  useEffect(() => {
+    if (!messageTarget) return
+    const timeout = window.setTimeout(() => setMessageTarget(undefined), 2500)
+    return () => window.clearTimeout(timeout)
+  }, [messageTarget])
+
+  function openDialog(
+    next: typeof dialog,
+    trigger: HTMLElement | null = document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  ) {
+    dialogTrigger.current = trigger
+    setDialog(next)
+  }
 
   function closeDialog() {
     setDialog(null)
     requestAnimationFrame(() => dialogTrigger.current?.focus())
   }
 
+  function openRoom(id: string) {
+    setDialog(null)
+    void navigate(roomPath(id))
+  }
+
   function addFriend(id: number) {
-    const contact = contacts.find((entry) => entry.id === id)
-    if (!contact) return
-    const newRoom: Room = { id: `friend-${id}`, title: contact.name, kind: 'direct', contactId: id, unread: 0, messages: [] }
-    updateRooms((previous) => (previous.some((entry) => entry.id === newRoom.id) ? previous : [...previous, newRoom]))
-    setDialog(null)
-    void navigate(roomPath(newRoom.id))
+    if (!contacts.some((entry) => entry.id === id)) return
+    const entry = directRoom(user, id)
+    addRoom(entry)
+    openRoom(entry.id)
   }
 
-  function createGroup(name: string, memberIds: number[]) {
-    const newRoom: Room = {
+  function createGroup(title: string, memberIds: number[], avatar?: File) {
+    const entry = newRoom({
       id: `group-${crypto.randomUUID()}`,
-      title: name,
+      title,
       kind: 'group',
-      managerId: currentUser.id,
-      memberIds: [currentUser.id, ...memberIds],
-      unread: 0,
-      messages: [],
-    }
-    updateRooms((previous) => [...previous, newRoom])
-    setDialog(null)
-    void navigate(roomPath(newRoom.id))
+      managerId: user.id,
+      memberIds: [user.id, ...memberIds],
+      avatar,
+    })
+    addRoom(entry)
+    openRoom(entry.id)
   }
 
-  function sendMessage(text: string) {
-    const message: Message = {
-      id: crypto.randomUUID(),
-      author: currentUser.name,
-      text,
-      sentAt: new Date().toISOString(),
-      isMine: true,
-    }
-    updateRooms((previous) =>
-      previous.map((entry) => (entry.id === activeRoomId ? { ...entry, messages: [...entry.messages, message] } : entry)),
-    )
+  function sendMessage(text: string, attachment?: File) {
+    const message: Message = { id: crypto.randomUUID(), authorId: user.id, text, sentAt: new Date().toISOString(), attachment }
+    updateRoom(activeRoomId, (current) => ({ ...current, messages: [...current.messages, message] }))
+  }
+
+  function togglePin(id: string) {
+    updateRoom(activeRoomId, (current) => ({ ...current, pinnedId: current.pinnedId === id ? undefined : id }))
+  }
+
+  function roomAction(action: RoomAction) {
+    openDialog({ action, roomId: activeRoomId })
+  }
+
+  function jumpToMessage(id: string) {
+    setDialog(null)
+    setMessageTarget({ roomId: activeRoomId, id })
+  }
+
+  function backToList() {
+    setDialog(null)
+    void navigate('/messages')
   }
 
   return (
@@ -95,22 +131,10 @@ export function MessagesPage() {
           <header className="flex flex-col gap-3 border-b border-line p-4">
             <h1 className="text-xl leading-7 font-bold">聊天室</h1>
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                onClick={(event) => {
-                  dialogTrigger.current = event.currentTarget
-                  setDialog('friend')
-                }}
-              >
+              <Button variant="secondary" onClick={(event) => openDialog('friend', event.currentTarget)}>
                 <UserPlus size={16} aria-hidden="true" /> 加入好友
               </Button>
-              <Button
-                variant="secondary"
-                onClick={(event) => {
-                  dialogTrigger.current = event.currentTarget
-                  setDialog('group')
-                }}
-              >
+              <Button variant="secondary" onClick={(event) => openDialog('group', event.currentTarget)}>
                 <Plus size={16} aria-hidden="true" /> 建立群組
               </Button>
             </div>
@@ -121,22 +145,31 @@ export function MessagesPage() {
                 const Icon = roomIcons[entry.kind]
                 const selected = entry.id === activeRoomId
                 const latest = entry.messages.at(-1)
+                const muted = entry.settings[user.id]?.muted
+                const unread = unreadCount(entry, user.id)
                 return (
                   <li key={entry.id}>
                     <Link
                       to={roomPath(entry.id)}
-                      aria-current={selected && (roomId || entry.kind === 'notes') ? 'page' : undefined}
-                      className={`flex min-h-14 items-center gap-3 rounded px-3 py-2 outline-offset-2 focus-visible:outline focus-visible:outline-ink ${selected ? 'bg-teal-100' : 'hover:bg-teal-50'}`}
+                      aria-current={selected ? 'page' : undefined}
+                      className={`flex min-h-16 items-center gap-3 rounded px-3 py-2 outline-offset-2 focus-visible:outline focus-visible:outline-ink ${selected ? 'bg-teal-100' : 'hover:bg-teal-50'}`}
                     >
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-teal-50">
-                        <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+                        {entry.avatar ? (
+                          <ImagePreview file={entry.avatar} alt="" className="size-full rounded-full object-cover" />
+                        ) : (
+                          <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+                        )}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-bold">{entry.title}</span>
-                        {latest && <span className="block truncate text-xs text-ink-2">{latest.text}</span>}
+                        <span className="block truncate text-sm font-bold">{roomTitle(entry, user.id)}</span>
+                        {latest && <span className="block truncate text-xs text-ink-2">{messagePreview(latest)}</span>}
                       </span>
-                      {entry.unread > 0 && (
-                        <span aria-label={`${entry.unread} 則未讀訊息`} className="size-2 shrink-0 rounded-full bg-warning" />
+                      {muted && <BellOff size={14} aria-label="通知已靜音" className="shrink-0 text-ink-2" />}
+                      {unread > 0 && (
+                        <span className="size-2 shrink-0 rounded-full bg-warning">
+                          <span className="sr-only">{unread} 則未讀訊息</span>
+                        </span>
                       )}
                     </Link>
                   </li>
@@ -147,11 +180,15 @@ export function MessagesPage() {
         </aside>
         <div className={`${roomId ? 'flex' : 'hidden @3xl:flex'} min-w-0 flex-1`}>
           <ConversationPanel
-            key={`${currentUser.id}-${activeRoomId}`}
+            key={activeRoomId}
             room={activeRoom}
-            userId={currentUser.id}
-            onBack={() => void navigate('/messages')}
+            userId={user.id}
+            onBack={backToList}
             onSend={sendMessage}
+            onPin={togglePin}
+            onAction={roomAction}
+            messageTarget={messageTarget?.roomId === activeRoomId ? messageTarget : undefined}
+            onMessageSelect={jumpToMessage}
           />
         </div>
       </div>
@@ -159,6 +196,16 @@ export function MessagesPage() {
         <DirectoryDialog mode="friend" contacts={contacts} friends={friends} onClose={closeDialog} onAddFriend={addFriend} />
       )}
       {dialog === 'group' && <DirectoryDialog mode="group" contacts={contacts} onClose={closeDialog} onCreateGroup={createGroup} />}
+      {actionRoom && dialog && typeof dialog === 'object' && (
+        <RoomActionDialog
+          action={dialog.action}
+          room={actionRoom}
+          userId={user.id}
+          onClose={closeDialog}
+          onExit={backToList}
+          onMessageSelect={jumpToMessage}
+        />
+      )}
     </div>
   )
 }
