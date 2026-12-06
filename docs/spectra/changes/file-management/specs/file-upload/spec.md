@@ -30,7 +30,7 @@ Step 1 「步驟 1／2 選擇檔案」 at `/files/upload` SHALL accept files by 
 
 ### Requirement: Fill in information per file
 
-Step 2 「填寫文件資訊」 (「步驟 2／2」) SHALL show one card per file, 3 per page, titled 「檔案 i／N」 with the original name and size. Each card SHALL require 檔案名稱 (prefilled with the name without extension), 存放位置 (prefilled with the area and folder the user came from; options are the personal area, every project and, when the user may create there, the department area), 分類, 版本號 and 日期 (default today). 版本號 SHALL match `v<major>.<minor>` and show the hint 「格式：v主版本.次版本，例：v1.0、v2.1」. A name that already exists (same name and extension) in the chosen location SHALL be rejected with 「檔名已存在，請改用其他名稱」. Pressing 「上傳」 with any invalid card SHALL show the field errors and move to the first page containing an error. 「上一步」 SHALL return to step 1 keeping the selection.
+Step 2 「填寫文件資訊」 (「步驟 2／2」) SHALL show one card per file, 3 per page, titled 「檔案 i／N」 with the original name and size. Each card SHALL require 檔案名稱 (prefilled with the name without extension), 存放位置 (prefilled with the area and folder the user came from; options are the personal area, every project and, when the user may create there, the department area), 分類, 日期 (default today), and SHALL offer an optional 版本號. A filled-in 版本號 SHALL match `v<major>.<minor>`; an empty 版本號 SHALL be accepted and shown as 「—」 in the table and show the hint 「格式：v主版本.次版本，例：v1.0、v2.1」. A name that already exists (same name and extension) in the chosen location SHALL be rejected with 「檔名已存在，請改用其他名稱」. Pressing 「上傳」 with any invalid card SHALL show the field errors and move to the first page containing an error. 「上一步」 SHALL return to step 1 keeping the selection.
 
 #### Scenario: Version format
 
@@ -41,6 +41,7 @@ Step 2 「填寫文件資訊」 (「步驟 2／2」) SHALL show one card per fil
 
 | Input | Valid |
 | --- | --- |
+| (empty) | yes |
 | v1.0 | yes |
 | v12.3 | yes |
 | 1.0 | no |

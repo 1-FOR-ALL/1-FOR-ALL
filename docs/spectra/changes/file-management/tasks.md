@@ -46,4 +46,20 @@
 ## 7. 收尾
 
 - [x] 7.1 全面檢查：`npm test`、`npm run lint`、`npm run build`、prettier（`--end-of-line auto`）皆通過；`git diff --stat origin/dev` 只含 `src/features/files/`、`docs/spectra/`、`package.json`、`package-lock.json`。驗證：上述指令輸出。[after: 6.2, 5.5, 5.4, 5.2, 4.3, 3.5, 3.4, 3.2, 2.6, 2.5, 2.4]
-- [ ] 7.2 以 `npm run dev` 在瀏覽器對照 `.spectra/design-cache/file-management/` 的設計稿逐一檢查各流程（含切換角色檢查權限），記錄差異並修正。驗證：使用者確認畫面。[after: 7.1]
+
+## 8. 畫面檢查後的調整（2026-12-06 使用者回饋）
+
+- [ ] 8.1 依「操作選單不被表格裁切」修正「Row action menu」：選單以 portal 掛到 body、依按鈕位置 fixed 定位，下方空間不足時往上，捲動或視窗大小改變時關閉；鍵盤操作與關閉規則不變。驗證：DOM 測試「Menu is not clipped by the table」確認選單元素在 body 下、不在任何表格儲存格內；原有選單測試仍通過；手動在瀏覽器點最後一列的「⋯」看到完整選單。[after: 7.1]
+- [ ] 8.2 依「關鍵字按搜尋套用、分類選定即套用」調整「Keyword search and category filter」（補償已完成的 2.6）：首頁與派發頁的分類選定即套用並回第 1 頁，選回「全部分類」且無關鍵字時清除搜尋，摘要在無關鍵字時用分類名稱。驗證：DOM 測試「Category applies on selection」選「報表」不按搜尋即只剩報表；原有搜尋測試仍通過。[after: 7.1]
+- [ ] 8.3 依「上傳的版本號改為選填」調整「Fill in information per file」（補償已完成的 4.2）：版本號標題去掉 *、留白可上傳、有填才檢查格式、留白項目版本欄顯示「—」。驗證：純函式測試 version 表加上 (empty) → yes；DOM 測試清空版本號後上傳成功。[after: 7.1]
+- [ ] 8.4 依「管理員在每個部門區視同部門主管」與「資料模型與三個檔案區」實作管理員的部門檔案區（補償已完成的 1.6、2.2）：權限函式把管理員視為各部門主管；管理員的「部門檔案區」頁籤先顯示 5 張部門卡片、`dept` 查詢參數、麵包屑回部門清單；上傳與新增文件的存放位置列出 5 個部門區；派發頁同樣適用。驗證：權限測試管理員可開啟與派發機密檔、可新增資料夾；渲染測試「Admin sees every department」。[after: 8.2]
+- [ ] 8.5 依「專案卡片前往專案管理等待頁」調整「Project cards」（補償已完成的 2.4）：首頁卡片連到 `/files/projects/<id>` 等待頁（專案名稱、等待文字、回到專案清單），找不到專案時顯示「找不到此專案」；派發頁卡片維持進入專案檔案表格。驗證：DOM 測試「Card goes to the project management waiting page」。[after: 7.1]
+- [ ] 8.6 依「點檔名另開瀏覽器分頁預覽」實作 `/files/preview/:id` 整頁預覽與點檔名另開分頁：與預覽對話框共用預覽區元件，含列印與下載；無權限仍在原分頁顯示權限不足；預覽頁找不到或無權限顯示「找不到此檔案」。驗證：DOM 測試「File name opens a browser tab」以假的 `window.open` 確認參數；DOM 測試直接開 `/files/preview/demo-u9-2` 顯示「第 1 / 3 頁」。[after: 7.1]
+- [ ] 8.7 依「子頁頁籤沿用簽核的保留機制」改寫「Module registration and top-bar tabs」（補償已完成的 2.1）：`FilesTabsOutlet`、sessionStorage `eip.files.openTabs.v1`、多個子頁頁籤、切換保留輸入、關閉才卸載並回左邊頁籤、背景頁籤不顯示對話框；頁籤標題含預覽檔名與專案名稱。驗證：純函式測試開啟／關閉頁籤與 spec 的路由對照表；DOM 測試「Unsaved input survives switching tabs」與「Closing the selected tab」；全部既有 DOM 測試仍通過。[after: 8.4, 8.5, 8.6]
+- [ ] 8.8 重跑全面檢查：`npm test`、`npm run lint`、`npm run build`、prettier（`--end-of-line auto`）皆通過，`git diff --stat origin/dev` 只含允許的路徑。驗證：上述指令輸出。[after: 8.1, 8.3, 8.7]
+
+## 9. 使用者確認
+
+- [ ] 9.1 以 `npm run dev` 在瀏覽器對照 `.spectra/design-cache/file-management/` 的設計稿逐一檢查各流程（含切換角色檢查權限），記錄差異並修正。驗證：使用者確認畫面。[after: 8.8]
+
+變更說明：原 7.2（使用者在瀏覽器確認畫面）尚未完成；因 2026-12-06 的回饋新增第 8 組調整，改列為 9.1、排在 8.8 之後，內容不變。

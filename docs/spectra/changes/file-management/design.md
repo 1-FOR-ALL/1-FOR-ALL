@@ -41,11 +41,11 @@
 
 **Non-Goals:**
 
-- 與專案管理模組同步專案清單（專案管理尚未合併；本變更用模組自己的 6 個示範專案，之後另開變更同步）。
+- 與專案管理模組同步專案清單與連結（專案管理尚未合併；本變更用模組自己的 6 個示範專案，之後另開變更同步）。
 - 派發時真的發送站內通知（共用通知機制不在 `dev`；只記錄「同時發送通知」的選擇並在結果文字說明，之後另開變更串接）。
 - 設計稿的「列印設定」「列印完成」對話框（使用者 2026-12-06 決定改用瀏覽器內建列印，印表機、份數、頁數、色彩、方向都在瀏覽器的列印視窗設定）。
 - 檔案版本歷史、回收區還原、跨區移動檔案。
-- 頂部列背景頁籤保留未存輸入（見決策「頂部列頁籤依路由產生」）。
+- 專案卡片直接連到專案管理頁（專案管理尚未完成，先顯示等待頁，見決策「專案卡片前往專案管理等待頁」）。
 
 ## Decisions
 
@@ -59,15 +59,19 @@
 
 ### 資料模型與三個檔案區
 
-`FileItem = { id, kind: 'file' | 'folder' | 'doc', area, parentId: string | null, name, ext, category, version, date, size, uploaderId, confidential, blobKey?, doc? }`；`area` 為 `{ type: 'personal', ownerId }`、`{ type: 'project', projectId }` 或 `{ type: 'department', department }`。`name` 不含副檔名，顯示時為 `name + ext`。`doc = { template, title, date, body }`。部門區只顯示目前使用者部門的項目；管理員沒有部門，不顯示部門區頁籤。
+`FileItem = { id, kind: 'file' | 'folder' | 'doc', area, parentId: string | null, name, ext, category, version, date, size, uploaderId, confidential, blobKey?, doc? }`；`area` 為 `{ type: 'personal', ownerId }`、`{ type: 'project', projectId }` 或 `{ type: 'department', department }`。`name` 不含副檔名，顯示時為 `name + ext`。`doc = { template, title, date, body }`。部門區只顯示目前使用者部門的項目。管理員（沒有部門）也有「部門檔案區」頁籤：先顯示 5 個部門卡片（版型同專案卡片），點卡片進入該部門的檔案（`?area=department&dept=<部門>`），麵包屑可回部門清單；一般使用者的部門頁籤名稱仍為「<部門>檔案區」，網址不帶 `dept`。
 
-### 頂部列頁籤依路由產生
+### 子頁頁籤沿用簽核的保留機制
 
-`FilesLayout` 依目前路由提供頁籤：固定的「檔案管理」，加上目前子頁（上傳檔案、新增文件、編輯文件、派發檔案）一個可關閉頁籤，關閉回 `/files`。子頁路由：`/files/upload`、`/files/new-document`、`/files/documents/:id/edit`、`/files/dispatch`。目前檔案區、專案、資料夾以網址查詢參數表示（`?area=project&project=p1&folder=<id>`），返回與重新整理都能回到同一位置。替代方案：簽核的背景頁籤保留機制——檔案管理的子頁都是短流程、完成後回列表，複雜度不值得；記為 Non-Goal。
+Supersedes：原決策「頂部列頁籤依路由產生」（每次只有一個子頁頁籤、切回時不保留輸入，背景頁籤保留記為 Non-Goal）。使用者在畫面檢查後要求改成與文件簽核相同。
 
-### 搜尋與分類篩選在按下搜尋時套用
+做法比照 `src/features/approvals/` 的 `ApprovalTabsOutlet` 與 `useOpenTabs`（只參考寫法，程式放在 `src/features/files/tabs/`，不引用簽核的檔案）：`module.tsx` 的 `/files` 子路由改為 index 與 `*` 都掛 `FilesTabsOutlet`；已開頁籤存 sessionStorage `eip.files.openTabs.v1`（每個瀏覽器分頁各自一份），每個頁籤記錄 key（路徑，不含查詢參數）與最後造訪的路徑（含查詢參數）。首頁與每個已開子頁各自保持掛載、只顯示目前頁籤（`hidden`），切換頁籤時搜尋、頁碼、勾選與未存的表單輸入都保留；可同時開多個子頁頁籤（例如上傳檔案與兩份編輯文件）；關閉頁籤才卸載，關閉目前頁籤時回到左邊的頁籤。背景頁籤以 `ActiveTabContext` 標示，不顯示對話框、不回應 Esc 等全域按鍵。頁籤標題：上傳檔案、新增文件、編輯文件、派發檔案、「完整檔名」（預覽）、「專案名稱」（專案管理等待頁）。
 
-關鍵字（比對檔名，不分大小寫）與分類在按「搜尋」或 Enter 時套用到目前檔案區（含所有子資料夾）；有搜尋條件時表格上方顯示「找到 N 筆符合「關鍵字」的檔案（區名）」與「清除搜尋」，0 筆時顯示查無資料畫面。
+子頁路由：`/files/upload`、`/files/new-document`、`/files/documents/:id/edit`、`/files/dispatch`、`/files/preview/:id`、`/files/projects/:projectId`。首頁位置仍以查詢參數表示（`?area=project&project=p1&folder=<id>`），返回與重新整理都能回到同一位置。
+
+### 關鍵字按搜尋套用、分類選定即套用
+
+Supersedes：原決策「搜尋與分類篩選在按下搜尋時套用」中「分類也要按搜尋才套用」的部分。分類下拉選單選定一個類別（含「全部分類」）就立即套用篩選並回到第 1 頁；關鍵字仍在按「搜尋」或 Enter 時套用。套用的條件寫在網址（`q`、`category`），範圍為目前檔案區（含所有子資料夾）；有條件時顯示「找到 N 筆符合「關鍵字」的檔案（區名）」與「清除搜尋」，0 筆時顯示查無資料畫面。沒有關鍵字、只選分類時，摘要以分類名稱代替關鍵字；選回「全部分類」且沒有關鍵字時等同清除搜尋。
 
 ### 權限規則集中在一個純函式模組
 
@@ -82,6 +86,26 @@
 | 編輯文件 | 本人 | 上傳者本人 | 上傳者本人、該部門主管 |
 
 選單內不可用的項目灰色停用；直接開啟（點檔名）沒有權限時顯示「權限不足」對話框，說明可聯絡的人（上傳者姓名與部門）。
+
+### 管理員在每個部門區視同部門主管
+
+管理員（role `admin`）在任何部門檔案區的權限與該部門主管相同：可開啟與派發機密檔、重新命名、刪除、編輯、新增資料夾、上傳。規則仍集中在 `domain/permissions.ts` 的 `can()`。上傳與新增文件的存放位置選項，管理員會列出 5 個部門檔案區。
+
+### 點檔名另開瀏覽器分頁預覽
+
+點檔名（有開啟權限時）以 `window.open('/files/preview/<id>', '_blank', 'noopener')` 另開瀏覽器分頁；該分頁是完整的 App 版面，內容為整頁預覽：檔案資訊、與預覽對話框相同的預覽區與分頁、「列印」「下載」按鈕。沒有開啟權限時仍在原分頁顯示「權限不足」對話框、不開新分頁。選單的「預覽」維持預覽對話框。預覽頁找不到項目或沒有開啟權限時顯示「找不到此檔案」。兩個分頁共用同一份 localStorage／IndexedDB。
+
+### 專案卡片前往專案管理等待頁
+
+專案檔案區點專案卡片改為前往 `/files/projects/<專案 id>`，顯示專案名稱、「此專案將連接專案管理，待專案管理完成後進行連接。」與「回到專案清單」。專案管理模組完成後再把卡片連結改到專案管理的路徑；不修改共用檔案與專案管理模組。原本的專案檔案表格（`?area=project&project=<id>`）保留，上傳或新增文件到專案後「返回檔案列表」仍回到這裡。派發頁的專案卡片維持進入該專案的檔案表格（派發需要勾選檔案）。
+
+### 上傳的版本號改為選填
+
+上傳時版本號可留白，有填才檢查 `^v\d+\.\d+$`；欄位標題改為「版本號」（不加 *）。留白上傳的檔案版本欄顯示「—」。新增文件建立的 DOCS 仍為 v1.0。
+
+### 操作選單不被表格裁切
+
+「⋯」選單以 portal 掛到 `document.body`，依按鈕位置用 `position: fixed` 定位（貼齊按鈕右下，下方空間不足時改往上），不受表格儲存格 `overflow: hidden`（截斷檔名用）影響；頁面捲動或視窗大小改變時關閉選單。
 
 ### DOCS 下載與預覽
 
@@ -116,8 +140,9 @@
 **Interface / data shape**
 
 - `src/features/files/module.tsx` 匯出 `featureModule`，`routes['/files']` 掛 `FilesLayout` 與子路由；不設 `Provider`、`Banner`、`usePendingCount`。
+- sessionStorage `eip.files.openTabs.v1`：已開的子頁頁籤 `{ key, path }[]`。
 - localStorage `eip.files.v1`：`{ version: 1, items: FileItem[] }`；IndexedDB `eip-files` / `blobs`：`blobKey → Blob`。
-- 版本號格式 `^v\d+\.\d+$`；單檔上限 52,428,800 bytes（50MB）；一次最多 10 個檔案；表格每頁 10 筆。
+- 版本號選填，有填時格式為 `^v\d+\.\d+$`；單檔上限 52,428,800 bytes（50MB）；一次最多 10 個檔案；表格每頁 10 筆。
 
 **Failure modes**
 

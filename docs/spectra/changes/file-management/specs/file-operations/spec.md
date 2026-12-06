@@ -6,7 +6,12 @@ File operations covers the row action menu (⋯) and the actions that change ite
 
 ### Requirement: Row action menu
 
-Each file row's 「⋯」 button SHALL open a menu with, in order: 編輯 (DOCS only), 預覽, 下載, 重新命名, 複製, 列印, a divider, and 刪除檔案 (warning colour with a trash icon). Folder rows SHALL offer only 重新命名 and 刪除資料夾. Items the user is not permitted to use SHALL be disabled. The menu SHALL close on Escape, on an outside click and after choosing an item, and SHALL be keyboard reachable (arrow keys move, Enter selects).
+Each file row's 「⋯」 button SHALL open a menu with, in order: 編輯 (DOCS only), 預覽, 下載, 重新命名, 複製, 列印, a divider, and 刪除檔案 (warning colour with a trash icon). Folder rows SHALL offer only 重新命名 and 刪除資料夾. Items the user is not permitted to use SHALL be disabled. The menu SHALL close on Escape, on an outside click and after choosing an item, and SHALL be keyboard reachable (arrow keys move, Enter selects). The menu SHALL be rendered outside the table (attached to the page body and positioned next to its button) so that no table cell clips it; it SHALL open upward when there is not enough room below and close when the page scrolls or the window resizes.
+
+#### Scenario: Menu is not clipped by the table
+
+- **WHEN** the user clicks the 「⋯」 button of a row
+- **THEN** the menu element is attached to the page body, outside every table cell, and lists all its items
 
 #### Scenario: Restricted user
 

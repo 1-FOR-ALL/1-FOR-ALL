@@ -6,17 +6,22 @@ File browsing is the 檔案管理 home at `/files`: three file areas (personal, 
 
 ### Requirement: Module registration and top-bar tabs
 
-The files module SHALL register `/files` through `featureModule` in `src/features/files/module.tsx` and SHALL provide top-bar tabs only through `useTopBarTabs()`. The tab list SHALL always start with a non-closable 「檔案管理」 tab; when a sub-page is open, a second closable tab SHALL be added whose label is the sub-page name, and closing it SHALL navigate to `/files`.
+The files module SHALL register `/files` through `featureModule` in `src/features/files/module.tsx` and SHALL provide top-bar tabs only through `useTopBarTabs()`. The tab list SHALL always start with a non-closable 「檔案管理」 tab, followed by one closable tab per sub-page opened in this browser tab, in opening order; several sub-page tabs MAY be open at once (for example 上傳檔案 and two 編輯文件 tabs). The home page and every open sub-page SHALL stay mounted while only the selected tab is shown, so switching tabs SHALL keep search, page, selection and unsaved form input. Closing a tab SHALL unmount it; closing the selected tab SHALL navigate to the tab on its left (or `/files`). Open tabs SHALL be remembered in sessionStorage `eip.files.openTabs.v1`. Pages in a background tab SHALL NOT show dialogs or react to global keys.
 
 #### Scenario: Home shows the module instead of the placeholder
 
 - **WHEN** any role opens `/files`
 - **THEN** the page shows the h1 「檔案管理」 and the content tabs, and does not show 「建置中」
 
-#### Scenario: Sub-page tab
+#### Scenario: Unsaved input survives switching tabs
 
-- **WHEN** the user opens a sub-page and then closes its tab
-- **THEN** the app navigates to `/files`
+- **WHEN** the user types 「季度報告」 as 主題名稱 on 新增文件, selects the 「檔案管理」 tab and then selects the 「新增文件」 tab again
+- **THEN** 主題名稱 still reads 「季度報告」
+
+#### Scenario: Closing the selected tab
+
+- **WHEN** the tabs are 檔案管理, 上傳檔案, 派發檔案 and the user closes the selected 「派發檔案」 tab
+- **THEN** the app shows 上傳檔案 and the 派發檔案 page is unmounted
 
 ##### Example: tab labels per route
 
@@ -27,20 +32,22 @@ The files module SHALL register `/files` through `featureModule` in `src/feature
 | `/files/new-document` | 檔案管理, 新增文件 (closable) |
 | `/files/documents/doc-1/edit` | 檔案管理, 編輯文件 (closable) |
 | `/files/dispatch` | 檔案管理, 派發檔案 (closable) |
+| `/files/preview/demo-u9-2` | 檔案管理, 11/18 產品週會會議記錄.docx (closable) |
+| `/files/projects/q4-campaign` | 檔案管理, Q4 行銷活動 (closable) |
 
 ### Requirement: Three file areas as content tabs
 
-The home page SHALL show the shared `ContentTabs` with 「個人檔案區」, 「專案檔案區」 and the department area labelled with the current user's department name followed by 「檔案區」. The department tab SHALL NOT be shown for a user without a department. The selected area SHALL be kept in the URL query parameter `area` (`personal`, `project`, `department`), defaulting to `personal`.
+The home page SHALL show the shared `ContentTabs` with 「個人檔案區」, 「專案檔案區」 and the department area labelled with the current user's department name followed by 「檔案區」. For the admin (no department) the third tab SHALL read 「部門檔案區」 and SHALL first show one card per department (人資部, 財務部, 業務部, 行銷部, 資訊部, same layout as the project cards); clicking a card SHALL open that department's file table (`?area=department&dept=<department>`) with a breadcrumb back to the department list. The selected area SHALL be kept in the URL query parameter `area` (`personal`, `project`, `department`), defaulting to `personal`.
 
 #### Scenario: Department tab label follows the current user
 
 - **WHEN** 王小明 (業務部 employee) opens `/files`
 - **THEN** the third tab reads 「業務部檔案區」
 
-#### Scenario: Admin has no department tab
+#### Scenario: Admin sees every department
 
-- **WHEN** 張雅婷 (admin, no department) opens `/files`
-- **THEN** only 「個人檔案區」 and 「專案檔案區」 are shown
+- **WHEN** 張雅婷 (admin, no department) opens the 「部門檔案區」 tab and clicks the 「業務部」 card
+- **THEN** five department cards were listed and the table now lists 業務部's files including 「2027_人事預算.xlsx」
 
 #### Scenario: Personal area only lists the current user's items
 
@@ -72,12 +79,17 @@ Personal, department and project-folder areas SHALL list the items of the curren
 
 ### Requirement: Project cards
 
-The project area SHALL show one card per demo project (6 projects) with the project name, 「N 個檔案・更新 MM/DD」 and an arrow, followed by 「共 6 個專案」. Clicking a card SHALL open that project's file table (`?area=project&project=<id>`) with a link back to the project list.
+The project area SHALL show one card per demo project (6 projects) with the project name, 「N 個檔案・更新 MM/DD」 and an arrow, followed by 「共 6 個專案」. Clicking a card SHALL open `/files/projects/<id>`, a waiting page for the project management link that shows the project name, 「此專案將連接專案管理，待專案管理完成後進行連接。」 and 「回到專案清單」. The project file table (`?area=project&project=<id>`) SHALL remain reachable from upload and new-document results, and the dispatch page's project cards SHALL still open that table.
 
 #### Scenario: Card counts
 
 - **WHEN** the project 「Q4 行銷活動」 contains 24 files, the latest dated 2026/11/24
 - **THEN** its card reads 「24 個檔案・更新 11/24」
+
+#### Scenario: Card goes to the project management waiting page
+
+- **WHEN** the user clicks the 「Q4 行銷活動」 card on the home page
+- **THEN** `/files/projects/q4-campaign` shows 「此專案將連接專案管理，待專案管理完成後進行連接。」
 
 ### Requirement: Folders
 
@@ -95,7 +107,7 @@ Users with permission SHALL create a folder in the current location through the 
 
 ### Requirement: Keyword search and category filter
 
-The search box (placeholder 「搜尋檔名或關鍵字」) and the category select (「全部分類」 plus every category used in the area) SHALL apply when the user presses 「搜尋」 or Enter. Matching SHALL be case-insensitive on the file name including extension, across the whole current area including sub-folders, and SHALL exclude folders. While a search is active the page SHALL show 「找到 N 筆符合「<keyword>」的檔案（<area name>）」 and 「清除搜尋」; with zero results it SHALL show 「查無符合「<keyword>」的檔案」 and the hint 「請確認關鍵字是否正確，或改用其他關鍵字、調整分類篩選。」.
+The search box (placeholder 「搜尋檔名或關鍵字」) and the category select (「全部分類」 plus every category used in the area) SHALL work as follows: the keyword SHALL apply when the user presses 「搜尋」 or Enter, and choosing a category SHALL apply the filter immediately and return to page 1 without pressing 「搜尋」. Choosing 「全部分類」 with no keyword SHALL clear the search. Without a keyword the summary SHALL use the category name in place of the keyword. Matching SHALL be case-insensitive on the file name including extension, across the whole current area including sub-folders, and SHALL exclude folders. While a search is active the page SHALL show 「找到 N 筆符合「<keyword>」的檔案（<area name>）」 and 「清除搜尋」; with zero results it SHALL show 「查無符合「<keyword>」的檔案」 and the hint 「請確認關鍵字是否正確，或改用其他關鍵字、調整分類篩選。」.
 
 #### Scenario: Search results
 
@@ -111,6 +123,11 @@ The search box (placeholder 「搜尋檔名或關鍵字」) and the category sel
 | 企劃 | 報表 | Q4_行銷企劃_v2.pptx (分類 企劃) | no |
 | (empty) | 報表 | 團隊預算追蹤.xlsx (分類 報表) | yes |
 
+#### Scenario: Category applies on selection
+
+- **WHEN** the user chooses 「報表」 in the category select on the personal area without pressing 「搜尋」
+- **THEN** the table lists only files of category 報表 and the summary reads 「找到 N 筆符合「報表」的檔案（個人檔案區）」
+
 #### Scenario: Clear search
 
 - **WHEN** the user clicks 「清除搜尋」
@@ -118,7 +135,7 @@ The search box (placeholder 「搜尋檔名或關鍵字」) and the category sel
 
 ### Requirement: Permission rules
 
-Every action SHALL be allowed or denied by one permission function of (user, item, area). Personal area: only the owner. Project area: everyone may open, upload, create folders and dispatch; only the uploader may rename, delete or edit. Department area: members may open and dispatch non-confidential items; confidential items may be opened only by the uploader and the department manager and dispatched only by the department manager; rename and delete only by the department manager or the uploader; creating folders only by the department manager. Denied menu items SHALL render disabled (ink-3, not clickable). Opening a denied item SHALL show the 「權限不足」 dialog 「您沒有開啟「<file>」的權限。」 and 「如需存取，請聯絡檔案擁有者（<department> <uploader>）。」. A non-manager in the department area SHALL see 「新增資料夾」 disabled with the hint 「僅負責人／主管可新增」.
+Every action SHALL be allowed or denied by one permission function of (user, item, area). Personal area: only the owner. Project area: everyone may open, upload, create folders and dispatch; only the uploader may rename, delete or edit. The admin SHALL be treated as the department manager of every department area. Department area: members may open and dispatch non-confidential items; confidential items may be opened only by the uploader and the department manager and dispatched only by the department manager; rename and delete only by the department manager or the uploader; creating folders only by the department manager. Denied menu items SHALL render disabled (ink-3, not clickable). Opening a denied item SHALL show the 「權限不足」 dialog 「您沒有開啟「<file>」的權限。」 and 「如需存取，請聯絡檔案擁有者（<department> <uploader>）。」. A non-manager in the department area SHALL see 「新增資料夾」 disabled with the hint 「僅負責人／主管可新增」.
 
 #### Scenario: Permission matrix
 
