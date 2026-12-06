@@ -1,12 +1,13 @@
-import { ArrowLeft, BellOff, MessageSquare, Paperclip, Pin } from 'lucide-react'
+import { ArrowLeft, BellOff, MessageSquare, Paperclip } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { TextArea } from '../../components/ui/TextArea'
 import { AttachmentDialog, AttachmentPreview, ImagePreview } from './AttachmentDialog'
 import { PersonAvatar } from './PersonAvatar'
+import { PinnedMessages } from './PinnedMessages'
 import { RoomMenu, type RoomAction } from './RoomControls'
-import { contactName, messagePreview, roomTitle, type Room } from './messagesData'
+import { contactName, pinnedMessageIds, roomTitle, type Room } from './messagesData'
 
 const messageTime = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
 const messageDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeZone: 'Asia/Taipei' })
@@ -38,7 +39,7 @@ export function ConversationPanel({
   const [messageMenu, setMessageMenu] = useState<string>()
   const title = roomTitle(room, userId)
   const settings = room.settings[userId]
-  const pinned = room.messages.find((entry) => entry.id === room.pinnedId)
+  const pins = pinnedMessageIds(room)
 
   useEffect(() => {
     if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight
@@ -89,25 +90,7 @@ export function ConversationPanel({
         {settings?.muted && <BellOff size={16} aria-label="通知已靜音" />}
         <RoomMenu room={room} userId={userId} onAction={onAction} />
       </header>
-      {pinned && (
-        <div className="flex items-center gap-2 border-b border-line bg-teal-50 px-4 py-2 text-sm @3xl:px-6">
-          <Pin size={16} className="shrink-0" aria-hidden="true" />
-          <span className="shrink-0 font-bold">已釘選</span>
-          <a
-            className="min-w-0 flex-1 truncate underline"
-            href={`#message-${pinned.id}`}
-            onClick={(event) => {
-              event.preventDefault()
-              onMessageSelect(pinned.id)
-            }}
-          >
-            {messagePreview(pinned)}
-          </a>
-          <Button variant="text" onClick={() => onPin(pinned.id)}>
-            取消釘選
-          </Button>
-        </div>
-      )}
+      {pins.length > 0 && <PinnedMessages messageIds={pins} messages={room.messages} onSelect={onMessageSelect} onUnpin={onPin} />}
       <div ref={timeline} role="log" aria-label="聊天訊息" className="flex-1 overflow-y-auto px-4 py-6 @3xl:px-6">
         {room.messages.length ? (
           <ul className="flex flex-col gap-4">
@@ -158,7 +141,7 @@ export function ConversationPanel({
                             setMessageMenu(undefined)
                           }}
                         >
-                          {room.pinnedId === id ? '取消釘選' : '釘選這則訊息'}
+                          {pins.includes(id) ? '取消釘選' : '釘選這則訊息'}
                         </Button>
                       )}
                     </div>

@@ -30,6 +30,7 @@ export interface Room {
   messages: Message[]
   settings: Partial<Record<number, RoomSettings>>
   managerId?: number
+  pinnedIds?: string[]
   pinnedId?: string
   avatar?: File
 }
@@ -93,4 +94,9 @@ export function unreadCount(room: Room, userId: number) {
 
 export function messagePreview(message: Message) {
   return message.text || message.attachment?.name || ''
+}
+
+export function pinnedMessageIds(room: Room) {
+  // 舊版的模擬聊天室可能仍帶有單則釘選。
+  return room.pinnedIds ?? (room.pinnedId ? [room.pinnedId] : [])
 }

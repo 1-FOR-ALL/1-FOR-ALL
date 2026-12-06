@@ -11,7 +11,17 @@ import { DirectoryDialog } from './DirectoryDialog'
 import { PersonAvatar } from './PersonAvatar'
 import { RoomActionDialog, type RoomAction } from './RoomControls'
 import { useMessages } from './messagesContext'
-import { directory, directRoom, messagePreview, newRoom, notesRoomId, roomTitle, unreadCount, type Message } from './messagesData'
+import {
+  directory,
+  directRoom,
+  messagePreview,
+  newRoom,
+  notesRoomId,
+  pinnedMessageIds,
+  roomTitle,
+  unreadCount,
+  type Message,
+} from './messagesData'
 
 const roomIcons = { notes: NotebookPen, department: Building2, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
@@ -114,7 +124,10 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   }
 
   function togglePin(id: string) {
-    updateRoom(activeRoomId, (current) => ({ ...current, pinnedId: current.pinnedId === id ? undefined : id }))
+    updateRoom(activeRoomId, (current) => {
+      const pins = pinnedMessageIds(current)
+      return { ...current, pinnedIds: pins.includes(id) ? pins.filter((pin) => pin !== id) : [id, ...pins] }
+    })
   }
 
   function roomAction(action: RoomAction) {
