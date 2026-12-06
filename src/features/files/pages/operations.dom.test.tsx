@@ -22,8 +22,9 @@ describe('Row action menu', () => {
       '刪除檔案',
     ])
     expect(document.activeElement?.textContent).toBe('預覽')
+    // 示範資料的「下載」停用，方向鍵跳過停用項目
     await press(document.activeElement!, 'ArrowDown')
-    expect(document.activeElement?.textContent).toBe('下載')
+    expect(document.activeElement?.textContent).toBe('重新命名')
     await press(document.activeElement!, 'Escape')
     expect(document.querySelector('[role="menu"]')).toBeNull()
   })
