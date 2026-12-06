@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { byLabel, byText, click, dialog, mountFiles, pageText, press, type, type Mounted } from '../test/mountApp'
+
+let app: Mounted
+afterEach(() => app?.unmount())
+
+const openMenu = async (fileName: string) => click(byLabel(`${fileName} 的操作`))
+
+describe('Row action menu', () => {
+  it('opens, closes with Escape and moves with arrow keys', async () => {
+    app = await mountFiles('/files', 9)
+    await openMenu('Q4_行銷企劃_v2.pptx')
+    const menu = document.querySelector('[role="menu"]')!
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual([
+      '預覽',
+      '下載',
+      '重新命名',
+      '複製',
+      '列印',
+      '刪除檔案',
+    ])
+    expect(document.activeElement?.textContent).toBe('預覽')
+    await press(document.activeElement!, 'ArrowDown')
+    expect(document.activeElement?.textContent).toBe('下載')
+    await press(document.activeElement!, 'Escape')
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+  })
+
+  it('closes on an outside click', async () => {
+    app = await mountFiles('/files', 9)
+    await openMenu('Q4_行銷企劃_v2.pptx')
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+  })
+
+  it('王小明 sees rename and delete disabled on 林冠宇 department file', async () => {
+    app = await mountFiles('/files?area=department', 9)
+    const file = app.store
+      .getSnapshot()
+      .find((item) => item.area.type === 'department' && item.area.department === 'sales' && item.uploaderId === 10)!
+    await openMenu(`${file.name}${file.ext}`)
+    expect((byText('重新命名') as HTMLButtonElement).disabled).toBe(true)
+    expect((byText('刪除檔案') as HTMLButtonElement).disabled).toBe(true)
+    expect((byText('複製') as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('Rename', () => {
+  it('rejects a duplicate name and keeps the item', async () => {
+    app = await mountFiles('/files', 9)
+    await openMenu('11/18 產品週會會議記錄.docx')
+    await click(byText('重新命名'))
+    expect(pageText()).toContain('原檔名：11/18 產品週會會議記錄.docx')
+    expect(pageText()).toContain('副檔名不可修改')
+    await type(dialog()!.querySelector('input')!, '年度企劃書_草稿')
+    await click(byText('確定'))
+    expect(pageText()).toContain('檔名已存在，請改用其他名稱')
+    expect(app.store.getSnapshot().some((item) => item.name === '11/18 產品週會會議記錄')).toBe(true)
+  })
+
+  it('renames and shows the notice', async () => {
+    app = await mountFiles('/files', 9)
+    await openMenu('11/18 產品週會會議記錄.docx')
+    await click(byText('重新命名'))
+    await type(dialog()!.querySelector('input')!, '產品週會紀錄')
+    await click(byText('確定'))
+    expect(dialog()).toBeNull()
+    expect(pageText()).toContain('已將檔名改為「產品週會紀錄.docx」。')
+  })
+})
+
+describe('Copy', () => {
+  it('creates a copy, shows the notice and the count grows by one', async () => {
+    app = await mountFiles('/files', 9)
+    expect(pageText()).toContain('共 15 筆')
+    await openMenu('Q4_行銷企劃_v2.pptx')
+    await click(byText('複製'))
+    expect(pageText()).toContain('已建立副本「Q4_行銷企劃_v2 (副本).pptx」。')
+    expect(pageText()).toContain('共 16 筆')
+  })
+})
+
+describe('Delete', () => {
+  it('asks for confirmation and removes the file', async () => {
+    app = await mountFiles('/files', 9)
+    await openMenu('Q4_行銷企劃_v2.pptx')
+    await click(byText('刪除檔案'))
+    expect(pageText()).toContain('確定要刪除「Q4_行銷企劃_v2.pptx」嗎？刪除後將無法復原。')
+    await click(byText('刪除'))
+    expect(pageText()).toContain('已刪除「Q4_行銷企劃_v2.pptx」。')
+    expect(pageText()).toContain('共 14 筆')
+  })
+
+  it('a folder states how many items go with it', async () => {
+    app = await mountFiles('/files', 9)
+    await openMenu('會議資料')
+    await click(byText('刪除資料夾'))
+    expect(pageText()).toContain('資料夾內的 2 個項目也會一併刪除。')
+  })
+})
+
+describe('Permission rules: opening', () => {
+  it('王小明 opening the confidential file sees who to contact', async () => {
+    app = await mountFiles('/files?area=department', 9)
+    await click(byText('2027_人事預算.xlsx'))
+    expect(dialog()?.getAttribute('aria-label')).toBe('權限不足')
+    expect(pageText()).toContain('您沒有開啟「2027_人事預算.xlsx」的權限。')
+    expect(pageText()).toContain('如需存取，請聯絡檔案擁有者（業務部 陳志豪）。')
+  })
+})

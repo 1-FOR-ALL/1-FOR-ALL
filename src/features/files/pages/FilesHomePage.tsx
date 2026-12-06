@@ -4,14 +4,14 @@ import { useLocation, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { ContentTabs } from '../../../components/ui/ContentTabs'
-import { Dialog } from '../../../components/ui/Dialog'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { Pagination } from '../../../components/ui/Pagination'
 import { Select } from '../../../components/ui/Select'
 import { departmentLabels } from '../../../types'
 import { Breadcrumb, type Crumb } from '../components/Breadcrumb'
 import { FileTable } from '../components/FileTable'
-import { NewFolderDialog } from '../components/NewFolderDialog'
+import { FileDialogs, type FileDialogState } from '../components/FileDialogs'
+import { RowMenu } from '../components/RowMenu'
 import { ProjectCards } from '../components/ProjectCards'
 import { DisabledHint, DoneNotice, PageHeader } from '../components/ui'
 import { demoProjects } from '../domain/demoData'
@@ -26,7 +26,10 @@ import {
   pageSlice,
   searchItems,
 } from '../domain/listing'
+import { fullName } from '../domain/format'
+import { menuEntries, type MenuAction } from '../domain/menu'
 import { can } from '../domain/permissions'
+import { copyItem } from '../store/actions'
 import type { AreaType, FileItem } from '../domain/types'
 import { useFileItems } from '../store/hooks'
 import { filePaths, homeHref, locationSearch, parseLocation, parseSearch, resolveArea, searchHref, type FilesLocation } from '../routes'
@@ -54,7 +57,7 @@ function FilesHome({ search }: { search: string }) {
   const [keyword, setKeyword] = useState(applied?.keyword ?? '')
   const [category, setCategory] = useState(applied?.category ?? ALL_CATEGORIES)
   const [notice, setNotice] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<{ type: 'newFolder' } | { type: 'saveFailed'; message: string } | null>(null)
+  const [dialog, setDialog] = useState<FileDialogState | null>(null)
 
   const tabs: { value: AreaType; label: string }[] = [
     { value: 'personal', label: '個人檔案區' },
@@ -78,8 +81,25 @@ function FilesHome({ search }: { search: string }) {
     for (const folder of path) crumbs.push({ label: folder.name, href: homeHref({ ...location, folderId: folder.id }) })
   }
 
+  /** 點檔名：資料夾進入；檔案沒有開啟權限時顯示「權限不足」，否則預覽 */
   function open(item: FileItem) {
-    if (item.kind === 'folder') navigate(homeHref({ ...location, folderId: item.id }))
+    if (item.kind === 'folder') return navigate(homeHref({ ...location, folderId: item.id }))
+    if (!can(currentUser, 'open', item.area, item).allowed) return setDialog({ type: 'openDenied', item })
+    runAction(item, 'preview')
+  }
+
+  function runAction(item: FileItem, action: MenuAction) {
+    switch (action) {
+      case 'rename':
+        return setDialog({ type: 'rename', item })
+      case 'delete':
+        return setDialog({ type: 'delete', item })
+      case 'copy': {
+        const result = copyItem(item.id, currentUser.id)
+        if (result.ok) return setNotice(`已建立副本「${fullName(result.value)}」。`)
+        return setDialog({ type: 'message', title: '儲存失敗', lines: [result.error] })
+      }
+    }
   }
 
   function applySearch() {
@@ -159,7 +179,18 @@ function FilesHome({ search }: { search: string }) {
           )
         ) : (
           <>
-            <FileTable rows={pageSlice(rows, currentPage)} showUploader={area.type === 'department'} onOpen={open} />
+            <FileTable
+              rows={pageSlice(rows, currentPage)}
+              showUploader={area.type === 'department'}
+              onOpen={open}
+              menu={(item) => (
+                <RowMenu
+                  label={`${fullName(item)} 的操作`}
+                  entries={menuEntries(currentUser, item.area, item)}
+                  onSelect={(action) => runAction(item, action)}
+                />
+              )}
+            />
             <div className="grid grid-cols-[1fr_auto_1fr] items-center">
               <p className="text-[13px] leading-5 text-ink-2">共 {rows.length} 筆</p>
               <Pagination page={currentPage} pageCount={pageCountOf(rows.length)} onChange={setPage} />
@@ -197,25 +228,15 @@ function FilesHome({ search }: { search: string }) {
       {crumbs.length > 1 && <Breadcrumb crumbs={crumbs} />}
       {content}
 
-      {dialog?.type === 'newFolder' && area && (
-        <NewFolderDialog
-          area={area}
-          parentId={parentId}
-          locationLabel={locationText}
-          userId={currentUser.id}
-          onClose={() => setDialog(null)}
-          onCreated={(folder) => {
-            setDialog(null)
-            setNotice(`已建立資料夾「${folder.name}」。`)
-          }}
-          onSaveFailed={(message) => setDialog({ type: 'saveFailed', message })}
-        />
-      )}
-      {dialog?.type === 'saveFailed' && (
-        <Dialog title="儲存失敗" onClose={() => setDialog(null)} actions={<Button onClick={() => setDialog(null)}>確定</Button>}>
-          <p className="text-[15px] leading-6">{dialog.message}</p>
-        </Dialog>
-      )}
+      <FileDialogs
+        dialog={dialog}
+        setDialog={setDialog}
+        onDone={setNotice}
+        area={area}
+        parentId={parentId}
+        locationLabel={locationText}
+        userId={currentUser.id}
+      />
     </section>
   )
 }
