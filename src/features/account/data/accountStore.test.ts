@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import { memoryStorage } from '../test/memoryStorage'
+import { INITIAL_PASSWORD, loginRecordsOf, profileSeedOf, recentLoginRecords } from './accountMock'
+import { ACCOUNT_STORAGE_KEY, AccountStorageError, createAccountStore, parseStoredAccounts, pushPassword } from './accountStore'
+
+describe('account data store', () => {
+  it('falls back to the mock when nothing is stored', () => {
+    const store = createAccountStore(memoryStorage())
+    expect(store.get(9)).toMatchObject({
+      employeeNo: 'EMP-000009',
+      jobTitle: '業務專員',
+      email: 'xiaoming.wang@company.com',
+      phone: '0912-345-678',
+      hireDate: '2021-03-01',
+      avatar: null,
+      passwords: [INITIAL_PASSWORD],
+      passwordChangedAt: '2026-09-15T14:32',
+    })
+  })
+
+  it('an Email override only affects that user and survives a new store', () => {
+    const storage = memoryStorage()
+    createAccountStore(storage).update(9, { email: 'new@company.com' })
+    const reloaded = createAccountStore(storage)
+    expect(reloaded.get(9).email).toBe('new@company.com')
+    expect(reloaded.get(10).email).toBe(profileSeedOf(10).email)
+  })
+
+  it('returns the same snapshot until the user data changes', () => {
+    const store = createAccountStore(memoryStorage())
+    const first = store.get(9)
+    expect(store.get(9)).toBe(first)
+    store.update(10, { phone: '0987-654-321' })
+    expect(store.get(9)).toBe(first)
+    store.update(9, { phone: '0987-654-321' })
+    expect(store.get(9)).not.toBe(first)
+  })
+
+  it('broken JSON does not throw and falls back to the mock', () => {
+    const storage = memoryStorage()
+    storage.data.set(ACCOUNT_STORAGE_KEY, '{oops')
+    expect(createAccountStore(storage).get(9).email).toBe('xiaoming.wang@company.com')
+    expect(parseStoredAccounts('[1,2]')).toEqual({})
+    expect(parseStoredAccounts('{"9":{"email":5,"phone":"0911-111-111"}}')).toEqual({ '9': { phone: '0911-111-111' } })
+  })
+
+  it('avatar null means the user removed the avatar', () => {
+    const store = createAccountStore(memoryStorage())
+    store.update(9, { avatar: 'data:image/jpeg;base64,AAA' })
+    expect(store.get(9).avatar).toBe('data:image/jpeg;base64,AAA')
+    store.update(9, { avatar: null })
+    expect(store.get(9).avatar).toBeNull()
+  })
+
+  it('keeps at most 3 passwords, newest first', () => {
+    expect(pushPassword(['c', 'b', 'a'], 'd')).toEqual(['d', 'c', 'b'])
+    expect(parseStoredAccounts('{"9":{"passwords":["d","c","b","a"]}}')['9'].passwords).toEqual(['d', 'c', 'b'])
+  })
+
+  it('a failed write throws AccountStorageError and keeps the old data', () => {
+    const store = createAccountStore(memoryStorage(true))
+    expect(() => store.update(9, { email: 'new@company.com' })).toThrow(AccountStorageError)
+    expect(store.get(9).email).toBe('xiaoming.wang@company.com')
+  })
+
+  it("another tab's saved password is not overwritten by a stale store", () => {
+    const storage = memoryStorage()
+    const tabA = createAccountStore(storage)
+    const tabB = createAccountStore(storage)
+    const unsubscribe = tabB.subscribe(() => {})
+    expect(tabB.get(9).passwords).toEqual([INITIAL_PASSWORD])
+    unsubscribe()
+
+    tabA.update(9, { passwords: ['Abcdef1!', INITIAL_PASSWORD], passwordChangedAt: '2026-12-08T14:00' })
+    // 分頁 B 沒有頁面在讀取時錯過了變動；存個人資料時仍保留分頁 A 的密碼
+    tabB.update(9, { phone: '0987-654-321' })
+    const saved = createAccountStore(storage).get(9)
+    expect(saved.passwords).toEqual(['Abcdef1!', INITIAL_PASSWORD])
+    expect(saved.passwordChangedAt).toBe('2026-12-08T14:00')
+    expect(saved.phone).toBe('0987-654-321')
+  })
+
+  it('a page reopened later sees changes made by another tab', () => {
+    const storage = memoryStorage()
+    const tabA = createAccountStore(storage)
+    const tabB = createAccountStore(storage)
+    expect(tabB.get(9).email).toBe('xiaoming.wang@company.com')
+    tabA.update(9, { email: 'other@company.com' })
+    tabB.subscribe(() => {})
+    expect(tabB.get(9).email).toBe('other@company.com')
+  })
+
+  it('login records are listed newest first, at most 7', () => {
+    expect(loginRecordsOf(9)).toHaveLength(9)
+    const recent = recentLoginRecords(loginRecordsOf(9))
+    expect(recent).toHaveLength(7)
+    expect(recent[0].time).toBe('2026-11-24T09:12')
+    expect(recent.at(-1)!.time).toBe('2026-11-20T09:10')
+  })
+})

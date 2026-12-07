@@ -1,0 +1,182 @@
+import { INITIAL_PASSWORD, profileSeedOf } from './accountMock'
+
+export const ACCOUNT_STORAGE_KEY = 'eip.account.v1'
+
+/** 一位使用者存在 localStorage 的修改；沒有的欄位沿用 mock */
+export interface StoredAccount {
+  email?: string
+  phone?: string
+  /** 頭像 data URL；null 表示使用者移除了頭像 */
+  avatar?: string | null
+  /** 第一個為目前密碼，最多 3 個 */
+  passwords?: string[]
+  /** 本地時間 ISO，不含時區 */
+  passwordChangedAt?: string
+}
+
+/** 頁面用的帳號資料：mock 為底、localStorage 覆蓋 */
+export interface AccountData {
+  employeeNo: string
+  jobTitle: string
+  email: string
+  phone: string
+  hireDate: string
+  avatar: string | null
+  passwords: string[]
+  passwordChangedAt: string
+}
+
+export interface StorageLike {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+/** localStorage 寫入失敗（通常是容量不足） */
+export class AccountStorageError extends Error {
+  constructor() {
+    super('無法儲存，瀏覽器儲存空間不足')
+    this.name = 'AccountStorageError'
+  }
+}
+
+const PASSWORD_HISTORY = 3
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+/** 只保留型別正確的欄位，其餘忽略 */
+function sanitize(value: unknown): StoredAccount | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  const result: StoredAccount = {}
+  if (typeof raw.email === 'string') result.email = raw.email
+  if (typeof raw.phone === 'string') result.phone = raw.phone
+  if (typeof raw.avatar === 'string' || raw.avatar === null) result.avatar = raw.avatar
+  if (isStringArray(raw.passwords) && raw.passwords.length > 0) result.passwords = raw.passwords.slice(0, PASSWORD_HISTORY)
+  if (typeof raw.passwordChangedAt === 'string') result.passwordChangedAt = raw.passwordChangedAt
+  return result
+}
+
+/** 解析整份 localStorage 字串；JSON 壞掉或格式不符時回傳空物件 */
+export function parseStoredAccounts(raw: string | null): Record<string, StoredAccount> {
+  if (raw === null) return {}
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+    const result: Record<string, StoredAccount> = {}
+    for (const [id, entry] of Object.entries(value)) {
+      const clean = sanitize(entry)
+      if (clean) result[id] = clean
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+export function mergeAccount(userId: number, stored: StoredAccount | undefined): AccountData {
+  const seed = profileSeedOf(userId)
+  return {
+    employeeNo: seed.employeeNo,
+    jobTitle: seed.jobTitle,
+    hireDate: seed.hireDate,
+    email: stored?.email ?? seed.email,
+    phone: stored?.phone ?? seed.phone,
+    avatar: stored?.avatar ?? null,
+    passwords: stored?.passwords ?? [INITIAL_PASSWORD],
+    passwordChangedAt: stored?.passwordChangedAt ?? seed.passwordChangedAt,
+  }
+}
+
+export interface AccountStore {
+  /** 同一位使用者在資料沒變時回傳同一個物件（給 useSyncExternalStore 用） */
+  get(userId: number): AccountData
+  /** 合併寫入一位使用者的修改；寫入失敗時丟出 AccountStorageError，記憶體與畫面不變 */
+  update(userId: number, patch: StoredAccount): void
+  subscribe(listener: () => void): () => void
+}
+
+export function createAccountStore(storage: StorageLike | null): AccountStore {
+  const listeners = new Set<() => void>()
+  let raw = storage?.getItem(ACCOUNT_STORAGE_KEY) ?? null
+  let stored = parseStoredAccounts(raw)
+  let cache = new Map<number, AccountData>()
+
+  function emit() {
+    for (const listener of listeners) listener()
+  }
+
+  /** 重新讀取 localStorage（其他分頁可能改過）；內容有變時清掉快取並回傳 true */
+  function refresh(): boolean {
+    const latest = storage?.getItem(ACCOUNT_STORAGE_KEY) ?? null
+    if (latest === raw) return false
+    raw = latest
+    stored = parseStoredAccounts(latest)
+    cache = new Map()
+    return true
+  }
+
+  // 同一瀏覽器其他分頁改了資料：整個 store 只掛一個監聽，有頁面在讀取時才掛
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== ACCOUNT_STORAGE_KEY) return
+    if (refresh()) emit()
+  }
+
+  return {
+    get(userId) {
+      let data = cache.get(userId)
+      if (!data) {
+        data = mergeAccount(userId, stored[String(userId)])
+        cache.set(userId, data)
+      }
+      return data
+    },
+    update(userId, patch) {
+      // 先合併其他分頁的最新資料，避免用舊資料蓋掉它們剛存的修改
+      const changedElsewhere = refresh()
+      const key = String(userId)
+      const next = { ...stored, [key]: { ...stored[key], ...patch } }
+      const text = JSON.stringify(next)
+      try {
+        storage?.setItem(ACCOUNT_STORAGE_KEY, text)
+      } catch {
+        if (changedElsewhere) emit()
+        throw new AccountStorageError()
+      }
+      raw = text
+      stored = next
+      cache.delete(userId)
+      emit()
+    },
+    subscribe(listener) {
+      if (listeners.size === 0) {
+        // 沒有頁面在讀取的期間可能錯過了其他分頁的修改
+        if (refresh()) emit()
+        if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
+      }
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size === 0 && typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
+      }
+    },
+  }
+}
+
+/** 新密碼放在最前面，保留最近 3 個 */
+export function pushPassword(history: string[], password: string): string[] {
+  return [password, ...history].slice(0, PASSWORD_HISTORY)
+}
+
+let singleton: AccountStore | null = null
+
+export function getAccountStore(): AccountStore {
+  if (!singleton) singleton = createAccountStore(typeof localStorage === 'undefined' ? null : localStorage)
+  return singleton
+}
+
+/** 測試用：換一份 store */
+export function setAccountStore(store: AccountStore) {
+  singleton = store
+}
