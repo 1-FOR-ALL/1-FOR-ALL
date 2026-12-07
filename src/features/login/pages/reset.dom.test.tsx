@@ -1,0 +1,193 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createLoginService } from '../data/loginService'
+import {
+  banners,
+  memoryStorage,
+  byText,
+  click,
+  dialog,
+  field,
+  fieldError,
+  mountLogin,
+  pageText,
+  path,
+  ruleStates,
+  type,
+  unmountLogin,
+} from '../test/mountLogin'
+
+afterEach(() => {
+  unmountLogin()
+  vi.useRealTimers()
+})
+
+async function requestFor(email: string, service?: ReturnType<typeof createLoginService>) {
+  const app = await mountLogin('/forgot-password', { service })
+  await type(field('公司 Email *'), email)
+  await click(byText('寄送重設連結'))
+  return app
+}
+
+describe('Request a reset link', () => {
+  it('Known email', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    expect(path(app)).toBe('/forgot-password/sent')
+    expect(app.service.resetInfo('t1', new Date())?.userId).toBe(9)
+    expect(pageText()).toContain('請查看您的信箱')
+    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+  })
+
+  it('Unknown email', async () => {
+    const app = await requestFor('nobody@company.com')
+    expect(fieldError('公司 Email *')).toBe('此 Email 未綁定任何帳號')
+    expect(path(app)).toBe('/forgot-password')
+  })
+
+  it('format errors', async () => {
+    await requestFor('')
+    expect(fieldError('公司 Email *')).toBe('請輸入 Email')
+    await type(field('公司 Email *'), 'abc')
+    await click(byText('寄送重設連結'))
+    expect(fieldError('公司 Email *')).toBe('Email 格式不正確，例：name@company.com')
+  })
+
+  it('back to login', async () => {
+    const app = await mountLogin('/forgot-password')
+    await click(byText('返回登入'))
+    expect(path(app)).toBe('/login')
+  })
+})
+
+describe('Link sent page', () => {
+  it('Resend invalidates the old link', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    await click(byText('重新寄送'))
+    await click(byText('開啟重設信件（demo）'))
+    expect(path(app)).toBe('/forgot-password/mail?token=t2')
+    expect(pageText()).toContain('【1 FOR ALL】重設您的密碼')
+
+    await mountLogin('/forgot-password/mail?token=t1', { service: app.service })
+    expect(pageText()).toContain('連結已失效')
+  })
+
+  it('Sent page without a request', async () => {
+    const app = await mountLogin('/forgot-password/sent')
+    expect(path(app)).toBe('/forgot-password')
+  })
+})
+
+describe('Reset mail preview', () => {
+  it('Preview for user 9', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    await click(byText('開啟重設信件（demo）'))
+    expect(pageText()).toContain('信件預覽（demo）')
+    expect(pageText()).toContain('寄件者：1 FOR ALL 企業資訊入口 <no-reply@company.com>')
+    expect(pageText()).toContain('收件者：xiaoming.wang@company.com')
+    expect(pageText()).toContain('王小明 您好：')
+    expect(pageText()).toContain('帳號（user009）')
+    expect(pageText()).toContain('此連結將於 30 分鐘後失效。')
+    await click(byText('重設密碼'))
+    expect(path(app)).toBe('/reset-password?token=t1')
+  })
+})
+
+describe('Set a new password', () => {
+  it('Reset then sign in', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    await mountLogin('/reset-password?token=t1', { service: app.service })
+    expect(pageText()).toContain('設定新密碼')
+    expect(pageText()).toContain('帳號：user009')
+    await type(field('新密碼 *'), 'Abcdef1!')
+    await type(field('確認新密碼 *'), 'Abcdef1!')
+    await click(byText('確認重設'))
+    expect(dialog()?.textContent).toContain('密碼已重設')
+    expect(dialog()?.textContent).toContain('請使用新密碼重新登入。')
+    expect(Object.values(ruleStates())).toEqual(Array(6).fill('met'))
+    expect(app.service.signedInUserId()).toBeNull()
+
+    const reset = await mountLogin('/reset-password?token=t1', { service: app.service })
+    expect(pageText()).toContain('連結已失效')
+    await click(byText('重新申請'))
+    expect(path(reset)).toBe('/forgot-password')
+
+    expect(app.service.signIn('user009', 'Passw0rd!', new Date()).status).toBe('invalid')
+    expect(app.service.signIn('user009', 'Abcdef1!', new Date()).status).toBe('ok')
+  })
+
+  it('return to login after the reset', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    const page = await mountLogin('/reset-password?token=t1', { service: app.service })
+    await type(field('新密碼 *'), 'Abcdef1!')
+    await type(field('確認新密碼 *'), 'Abcdef1!')
+    await click(byText('確認重設'))
+    await click(byText('返回登入', dialog()!))
+    expect(path(page)).toBe('/login')
+  })
+
+  it('expired token after 30 minutes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 8, 10, 0))
+    const app = await requestFor('xiaoming.wang@company.com')
+    vi.setSystemTime(new Date(2026, 11, 8, 10, 29))
+    await mountLogin('/reset-password?token=t1', { service: app.service })
+    expect(pageText()).toContain('設定新密碼')
+    vi.setSystemTime(new Date(2026, 11, 8, 10, 30))
+    await mountLogin('/reset-password?token=t1', { service: app.service })
+    expect(pageText()).toContain('連結已失效')
+    await mountLogin('/forgot-password/mail?token=t1', { service: app.service })
+    expect(pageText()).toContain('連結已失效')
+  })
+})
+
+describe('error handling in the reset flow', () => {
+  it('storage failure when requesting a link', async () => {
+    const app = await requestFor('xiaoming.wang@company.com', createLoginService({ storage: memoryStorage(true) }))
+    expect(banners()).toEqual(['無法儲存，瀏覽器儲存空間不足'])
+    expect(path(app)).toBe('/forgot-password')
+  })
+
+  it('storage failure when resending', async () => {
+    const storage = memoryStorage()
+    const app = await requestFor('xiaoming.wang@company.com', createLoginService({ storage }))
+    storage.failWrites = true
+    await click(byText('重新寄送'))
+    expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
+    expect(path(app)).toBe('/forgot-password/sent')
+  })
+
+  it('storage failure when saving the new password', async () => {
+    const storage = memoryStorage()
+    let n = 0
+    const service = createLoginService({ storage, createToken: () => `t${++n}` })
+    await requestFor('xiaoming.wang@company.com', service)
+    await mountLogin('/reset-password?token=t1', { service })
+    storage.failWrites = true
+    await type(field('新密碼 *'), 'Abcdef1!')
+    await type(field('確認新密碼 *'), 'Abcdef1!')
+    await click(byText('確認重設'))
+    expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
+    expect(dialog()).toBeNull()
+  })
+
+  it('a token that expired before submitting shows 連結已失效', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    await mountLogin('/reset-password?token=t1', { service: app.service })
+    app.service.requestReset('xiaoming.wang@company.com', new Date())
+    await type(field('新密碼 *'), 'Abcdef1!')
+    await type(field('確認新密碼 *'), 'Abcdef1!')
+    await click(byText('確認重設'))
+    expect(pageText()).toContain('連結已失效')
+    expect(app.service.passwordHistory(9)).toEqual(['Passw0rd!'])
+  })
+})
+
+describe('tokens that match built-in object properties', () => {
+  it.each(['/reset-password?token=constructor', '/forgot-password/mail?token=toString', '/reset-password?token=__proto__'])(
+    '%s shows 連結已失效',
+    async (url) => {
+      await mountLogin(url)
+      expect(pageText()).toContain('連結已失效')
+    },
+  )
+})
