@@ -1,0 +1,260 @@
+{
+  "name": "2-2b. 查無資料",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#FFFFFF",
+  "children": [
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜留言板管理",
+          "type": "board",
+          "x": 232,
+          "y": 22,
+          "w": 112,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "否",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "留言板管理"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "頁面標題",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 140,
+      "h": 37,
+      "fill": "#111111",
+      "text": "留言板管理",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.3"
+    },
+    {
+      "name": "內容頁籤底線",
+      "type": "rectangle",
+      "x": 264,
+      "y": 191,
+      "w": 1144,
+      "h": 1,
+      "fill": "#e4e4e0"
+    },
+    {
+      "name": "內容頁籤｜一般",
+      "type": "board",
+      "x": 264,
+      "y": 156,
+      "w": 30,
+      "h": 36,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "1. 留言板總管理頁（一般）"
+        }
+      ],
+      "component": "內容頁籤",
+      "variant": {
+        "狀態": "選中",
+        "色系": "公司共用"
+      },
+      "texts": [
+        "一般"
+      ]
+    },
+    {
+      "name": "內容頁籤｜封存",
+      "type": "board",
+      "x": 356,
+      "y": 156,
+      "w": 30,
+      "h": 36,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "2-1. 依狀態篩選（封存）"
+        }
+      ],
+      "component": "內容頁籤",
+      "variant": {
+        "狀態": "未選",
+        "色系": "公司共用"
+      },
+      "texts": [
+        "封存"
+      ]
+    },
+    {
+      "name": "內容頁籤｜已刪除",
+      "type": "board",
+      "x": 448,
+      "y": 156,
+      "w": 45,
+      "h": 36,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "5. 已刪除區"
+        }
+      ],
+      "component": "內容頁籤",
+      "variant": {
+        "狀態": "未選",
+        "色系": "公司共用"
+      },
+      "texts": [
+        "已刪除"
+      ]
+    },
+    {
+      "name": "下拉｜範圍",
+      "type": "board",
+      "x": 264,
+      "y": 216,
+      "w": 200,
+      "h": 36,
+      "fill": "#ffffff",
+      "stroke": "1px #8a8a8a inner",
+      "radius": 4,
+      "component": "下拉",
+      "variant": {
+        "狀態": "已選擇"
+      },
+      "texts": [
+        "全部範圍"
+      ]
+    },
+    {
+      "name": "輸入框｜搜尋",
+      "type": "board",
+      "x": 1022,
+      "y": 216,
+      "w": 320,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "季度報告"
+      ]
+    },
+    {
+      "name": "按鈕｜搜尋",
+      "type": "board",
+      "x": 1354,
+      "y": 216,
+      "w": 54,
+      "h": 36,
+      "fill": "#ffffff",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "搜尋"
+      ]
+    },
+    {
+      "name": "空狀態｜查無資料",
+      "type": "board",
+      "x": 636,
+      "y": 320,
+      "w": 400,
+      "h": 224,
+      "component": "空狀態",
+      "texts": [
+        "查無符合「季度報告」的留言",
+        "請試試其他關鍵字，或切換狀態篩選。",
+        "清除搜尋"
+      ]
+    },
+    {
+      "name": "Icon｜search-x（覆蓋）",
+      "type": "board",
+      "x": 824,
+      "y": 368,
+      "w": 24,
+      "h": 24,
+      "component": "search-x",
+      "texts": []
+    }
+  ]
+}
