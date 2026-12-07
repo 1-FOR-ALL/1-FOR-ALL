@@ -25,6 +25,9 @@ import {
 
 const roomIcons = { notes: NotebookPen, department: Building2, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
+const roomMessageDay = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeZone: 'Asia/Taipei' })
+const roomMessageDate = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Taipei' })
+const roomMessageTime = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Taipei' })
 
 export function MessagesPage() {
   const { currentUser } = useCurrentUser()
@@ -59,6 +62,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   const actionRoom = typeof dialog === 'object' && dialog ? rooms.find(({ id }) => id === dialog.roomId) : undefined
   const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? entry.memberIds.filter((id) => id !== user.id) : [])))
   const contacts = directory.filter(({ id }) => id !== user.id)
+  const today = roomMessageDay.format(new Date())
 
   const tabs = useMemo<TopBarTab[]>(
     () => [{ id: 'messages', label: '通訊管理', selected: true, onSelect: () => void navigate('/messages') }],
@@ -174,6 +178,9 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
                 const selectedStyle = entry.kind === 'notes' ? 'bg-yellow-100' : 'bg-teal-100'
                 const hoverStyle = entry.kind === 'notes' ? 'hover:bg-yellow-50' : 'hover:bg-teal-50'
                 const latest = entry.messages.at(-1)
+                const lastSentAt = latest ? new Date(latest.sentAt) : undefined
+                const lastSentDay = lastSentAt ? roomMessageDay.format(lastSentAt) : undefined
+                const lastSentTime = lastSentAt ? roomMessageTime.format(lastSentAt) : undefined
                 const muted = entry.settings[user.id]?.muted
                 const unread = unreadCount(entry, user.id)
                 return (
@@ -194,16 +201,35 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
                       ) : (
                         <PersonAvatar name={title} />
                       )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-bold">{title}</span>
-                        {latest && <span className="block truncate text-xs text-ink-2">{messagePreview(latest)}</span>}
-                      </span>
-                      {muted && <BellOff size={14} aria-label="通知已靜音" className="shrink-0 text-ink-2" />}
-                      {unread > 0 && (
-                        <span className="size-2 shrink-0 rounded-full bg-warning">
-                          <span className="sr-only">{unread} 則未讀訊息</span>
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="min-w-0 truncate text-sm font-bold" title={title}>
+                            {title}
+                          </span>
+                          {latest && lastSentAt && (
+                            <time
+                              dateTime={latest.sentAt}
+                              title={`${lastSentDay} ${lastSentTime}`}
+                              className="shrink-0 font-mono text-xs text-ink-2"
+                            >
+                              {lastSentDay !== today && `${roomMessageDate.format(lastSentAt)} `}
+                              {lastSentTime}
+                            </time>
+                          )}
                         </span>
-                      )}
+                        {(latest || muted || unread > 0) && (
+                          <span className="flex items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{latest && messagePreview(latest)}</span>
+                            {muted && <BellOff size={14} aria-label="通知已靜音" className="shrink-0 text-ink-2" />}
+                            {unread > 0 && (
+                              <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning px-1.5 font-mono text-xs font-bold text-paper">
+                                <span aria-hidden="true">{unread}</span>
+                                <span className="sr-only">{unread} 則未讀訊息</span>
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </span>
                     </Link>
                   </li>
                 )
