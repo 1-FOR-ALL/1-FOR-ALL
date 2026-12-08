@@ -60,11 +60,28 @@ export function mentionsUser(post: Post, user: User): boolean {
   return post.body.includes(tag) || visibleReplies(post).some((reply) => reply.body.includes(tag))
 }
 
+/** 對使用者未讀：看得到、作者不是自己、且從沒打開過 */
+export function isUnread(post: Post, user: User, readMarks: ReadMarks): boolean {
+  return canSeePost(user, post) && post.author_id !== user.id && !(readMarks[user.id] ?? []).includes(post.id)
+}
+
+function unreadPostsOf(posts: Post[], user: User, readMarks: ReadMarks): Post[] {
+  return posts.filter((post) => isUnread(post, user, readMarks))
+}
+
 /** 未讀＝作者不是自己且從沒打開過；被提及＝未讀之中內文或回覆含「@姓名」 */
 export function unreadStats(posts: Post[], user: User, readMarks: ReadMarks): { unread: number; mentioned: number } {
-  const read = new Set(readMarks[user.id] ?? [])
-  const unreadPosts = posts.filter((post) => canSeePost(user, post) && post.author_id !== user.id && !read.has(post.id))
+  const unreadPosts = unreadPostsOf(posts, user, readMarks)
   return { unread: unreadPosts.length, mentioned: unreadPosts.filter((post) => mentionsUser(post, user)).length }
+}
+
+/** 內容頁籤紅點：公司留言板、自己部門的留言板各自是否還有未讀（不受搜尋影響） */
+export function unreadByScope(posts: Post[], user: User, readMarks: ReadMarks): { company: boolean; dept: boolean } {
+  const unreadPosts = unreadPostsOf(posts, user, readMarks)
+  return {
+    company: unreadPosts.some((post) => post.scope === 'company'),
+    dept: unreadPosts.some((post) => post.scope !== 'company'),
+  }
 }
 
 /** 只有作者本人能編輯、刪除自己的留言或回覆 */

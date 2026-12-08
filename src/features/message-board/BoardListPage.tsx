@@ -3,37 +3,49 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
-import { StatusTag } from '../../components/ui/StatusTag'
-import { ContentTabs } from '../../components/ui/ContentTabs'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { StatusTag } from '../../components/ui/StatusTag'
 import { Pagination } from '../../components/ui/Pagination'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels } from '../../types'
 import { formatDateTime, scopeLabel, userName } from './format'
+import { BoardTabs } from './BoardTabs'
 import { useListSearch } from './listSearchContext'
 import { useMessageBoard } from './messageBoardContext'
 import { Avatar, AuthorLine, PostStats } from './parts'
-import { ALL_DEPARTMENTS, latestRepliers, latestRepliersText, listPosts, unreadStats, visibleReplies } from './selectors'
+import {
+  ALL_DEPARTMENTS,
+  isUnread,
+  latestRepliers,
+  latestRepliersText,
+  listPosts,
+  unreadByScope,
+  unreadStats,
+  visibleReplies,
+} from './selectors'
 import type { Post } from './types'
 
 const PAGE_SIZE = 3
 
 type Board = 'company' | 'dept'
 
-/** showScope：所有部門頁籤在標題旁顯示部門標籤 */
-function PostCard({ post, showScope = false }: { post: Post; showScope?: boolean }) {
+/** showScope：所有部門頁籤在標題旁顯示部門標籤；unread：標題旁顯示紅色「未讀」 */
+function PostCard({ post, unread, showScope = false }: { post: Post; unread: boolean; showScope?: boolean }) {
   const repliersText = latestRepliersText(post, userName)
   return (
     <Link
       to={`/message-board/${post.id}`}
       className="flex flex-col gap-2 rounded-lg border border-line bg-white p-6 text-ink outline-offset-2 hover:border-ink-3 focus-visible:outline focus-visible:outline-ink"
-      aria-label={post.title}
+      aria-label={unread ? `${post.title}（未讀）` : post.title}
     >
-      <h2 className="flex items-center gap-2 text-[16px] leading-6 font-bold">
-        {post.is_pinned && <Pin className="size-4 shrink-0" strokeWidth={1.5} aria-label="置頂" />}
-        {post.title}
-        {showScope && <StatusTag type="範圍">{scopeLabel(post.scope)}</StatusTag>}
-      </h2>
+      <div className="flex items-center gap-2">
+        <h2 className="flex items-center gap-2 text-[16px] leading-6 font-bold">
+          {post.is_pinned && <Pin className="size-4 shrink-0" strokeWidth={1.5} aria-label="置頂" />}
+          {post.title}
+          {showScope && <StatusTag type="範圍">{scopeLabel(post.scope)}</StatusTag>}
+        </h2>
+        {unread && <StatusTag type="退回錯誤">未讀</StatusTag>}
+      </div>
       <AuthorLine userId={post.author_id} time={formatDateTime(post.created_at)} />
       <p className="line-clamp-2 text-[15px] leading-6 whitespace-pre-line">{post.body}</p>
       <div className="flex items-center justify-between gap-4">
@@ -78,9 +90,10 @@ export function BoardListPage({ board }: { board: Board }) {
   const visible = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
   const { unread, mentioned } = unreadStats(posts, currentUser, readMarks)
 
-  const tabs: { value: Board; label: string }[] = [{ value: 'company', label: '公司留言板' }]
-  if (allDepartments) tabs.push({ value: 'dept', label: '所有部門' })
-  else if (department) tabs.push({ value: 'dept', label: departmentLabels[department] })
+  const dots = unreadByScope(posts, currentUser, readMarks)
+  const tabs: { value: Board; label: string; dot: boolean }[] = [{ value: 'company', label: '公司留言板', dot: dots.company }]
+  if (allDepartments) tabs.push({ value: 'dept', label: '所有部門', dot: dots.dept })
+  else if (department) tabs.push({ value: 'dept', label: departmentLabels[department], dot: dots.dept })
 
   const applySearch = (text: string) => {
     setDraft(text)
@@ -100,7 +113,7 @@ export function BoardListPage({ board }: { board: Board }) {
         <Button onClick={() => navigate(board === 'dept' ? '/message-board/new?board=dept' : '/message-board/new')}>＋ 新增留言</Button>
       </div>
 
-      <ContentTabs
+      <BoardTabs
         label="留言板"
         tabs={tabs}
         value={board}
@@ -145,7 +158,12 @@ export function BoardListPage({ board }: { board: Board }) {
         <>
           <div className="flex flex-col gap-6">
             {visible.map((post) => (
-              <PostCard key={post.id} post={post} showScope={board === 'dept' && allDepartments} />
+              <PostCard
+                key={post.id}
+                post={post}
+                unread={isUnread(post, currentUser, readMarks)}
+                showScope={board === 'dept' && allDepartments}
+              />
             ))}
           </div>
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
