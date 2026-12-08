@@ -686,7 +686,7 @@
   font-size: 14px;
   font-weight: 700;
 }
-.calendar-event-form :is(input, textarea, select, button) {
+.calendar-event-form :is(input:not([type='checkbox']), textarea, select, button) {
   min-width: 0;
   min-height: 36px;
   padding: 6px 12px;
@@ -696,7 +696,7 @@
   color: var(--calendar-ink);
   font: inherit;
 }
-.calendar-event-form :is(input, textarea, select) {
+.calendar-event-form :is(input:not([type='checkbox']), textarea, select) {
   width: 100%;
   font-weight: 400;
 }
