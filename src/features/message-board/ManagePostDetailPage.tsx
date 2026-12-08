@@ -186,5 +186,6 @@ export function ManagePostDetailPage() {
       </section>
     )
   }
-  return <ManagePostDetail post={post} />
+  // 以留言 id 當 key：切換到另一則留言的管理頁籤時重建元件，回覆草稿與對話框不會帶過去
+  return <ManagePostDetail key={post.id} post={post} />
 }
