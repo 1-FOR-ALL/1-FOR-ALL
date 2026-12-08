@@ -1,6 +1,42 @@
 import { Bell } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { featureModules, type FeatureNotification } from '../../app/featureModules'
+import { useCurrentUser } from '../../auth/currentUserContext'
 import { mockNotifications } from '../../mocks/notifications'
+
+const notificationSources = featureModules.flatMap(({ name, useNotifications }) => (useNotifications ? [{ name, useNotifications }] : []))
+
+function NotificationReporter({
+  name,
+  useNotifications,
+  report,
+}: {
+  name: string
+  useNotifications: () => readonly FeatureNotification[]
+  report: (name: string, items: readonly FeatureNotification[]) => void
+}) {
+  const items = useNotifications()
+  useEffect(() => {
+    report(name, items)
+  }, [items, name, report])
+  return null
+}
+
+function sameNotifications(previous: readonly FeatureNotification[] | undefined, next: readonly FeatureNotification[]) {
+  return (
+    previous?.length === next.length &&
+    previous.every((item, index) => {
+      const other = next[index]
+      return (
+        item.id === other.id &&
+        item.title === other.title &&
+        item.time === other.time &&
+        item.detail === other.detail &&
+        item.message === other.message
+      )
+    })
+  )
+}
 
 function formatTime(iso: string) {
   return new Date(iso).toLocaleString('zh-TW', {
@@ -14,12 +50,25 @@ function formatTime(iso: string) {
 
 /** 鈴鐺與通知清單：已讀狀態只存在記憶體，重新整理會回到 mock 初始值 */
 export function NotificationBell() {
-  const [notifications, setNotifications] = useState(mockNotifications)
+  const { currentUser } = useCurrentUser()
+  return <UserNotificationBell key={currentUser.id} />
+}
+
+function UserNotificationBell() {
+  const [moduleItems, setModuleItems] = useState<Record<string, readonly FeatureNotification[]>>({})
+  const [readIds, setReadIds] = useState(() => new Set(mockNotifications.filter(({ read }) => read).map(({ id }) => `mock:${id}`)))
   const [open, setOpen] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
 
-  const hasUnread = notifications.some((n) => !n.read)
-  const sorted = [...notifications].sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+  const report = useCallback((name: string, items: readonly FeatureNotification[]) => {
+    setModuleItems((previous) => (sameNotifications(previous[name], items) ? previous : { ...previous, [name]: items }))
+  }, [])
+  const notifications: FeatureNotification[] = [
+    ...mockNotifications.map(({ id, title, time }) => ({ id: `mock:${id}`, title, time })),
+    ...Object.entries(moduleItems).flatMap(([name, items]) => items.map((item) => ({ ...item, id: `module:${name}:${item.id}` }))),
+  ]
+  const hasUnread = notifications.some((notice) => !readIds.has(notice.id))
+  const sorted = notifications.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
 
   useEffect(() => {
     if (!open) return
@@ -39,13 +88,16 @@ export function NotificationBell() {
 
   const toggle = () => {
     if (!open) {
-      setNotifications((list) => list.map((n) => ({ ...n, read: true })))
+      setReadIds((previous) => new Set([...previous, ...notifications.map(({ id }) => id)]))
     }
     setOpen(!open)
   }
 
   return (
     <div ref={wrapperRef} className="relative">
+      {notificationSources.map(({ name, useNotifications }) => (
+        <NotificationReporter key={name} name={name} useNotifications={useNotifications} report={report} />
+      ))}
       <button
         type="button"
         onClick={toggle}
@@ -64,10 +116,12 @@ export function NotificationBell() {
           className="absolute bottom-0 left-full z-40 ml-3 w-72 rounded-lg border border-line bg-white py-2 shadow-lg"
         >
           <p className="px-4 pb-2 text-[13px] font-bold text-ink-2">通知</p>
-          <ul>
+          <ul className="max-h-[min(50vh,360px)] overflow-y-auto">
             {sorted.map((n) => (
               <li key={n.id} className="px-4 py-2 hover:bg-black/5">
                 <p className="text-[15px] text-ink">{n.title}</p>
+                {n.detail && <p className="text-[13px] text-ink-2">{n.detail}</p>}
+                {n.message && <p className="my-1 text-[13px] wrap-anywhere whitespace-pre-wrap text-ink">{n.message}</p>}
                 <p className="text-[13px] text-ink-2">{formatTime(n.time)}</p>
               </li>
             ))}
