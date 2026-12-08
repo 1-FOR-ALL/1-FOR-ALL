@@ -463,10 +463,13 @@
 }
 .calendar-holiday-label {
   display: block;
-  color: var(--color-warning-strong);
+  color: var(--color-ink);
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+.calendar-holiday-label[data-workday='false'] {
+  background: var(--color-warning-soft);
 }
 .calendar-holiday-label[data-workday='true'] {
   color: var(--color-teal-600);
