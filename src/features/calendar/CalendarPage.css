@@ -586,7 +586,8 @@
   padding: 0;
   list-style: none;
 }
-.calendar-scope-legend li {
+.calendar-scope-legend li,
+.calendar-holiday-legend {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -598,6 +599,9 @@
   height: 12px;
   border: 1px solid var(--calendar-line);
   border-radius: 3px;
+}
+.calendar-scope-swatch.holiday {
+  background: var(--color-warning-soft);
 }
 .timeline-empty {
   margin: 0;

@@ -269,6 +269,10 @@ export function CalendarPage() {
                           </li>
                         ),
                     )}
+                    <li>
+                      <span className="calendar-scope-swatch holiday" aria-hidden="true" />
+                      國定假日
+                    </li>
                   </ul>
                 ) : (
                   <div className="filter-list" role="group" aria-label="行程篩選">
@@ -284,6 +288,10 @@ export function CalendarPage() {
                         {item.label}
                       </button>
                     ))}
+                    <span className="calendar-holiday-legend">
+                      <span className="calendar-scope-swatch holiday" aria-hidden="true" />
+                      國定假日
+                    </span>
                   </div>
                 )}
                 <div className="calendar-views" role="group" aria-label="行事曆檢視">
