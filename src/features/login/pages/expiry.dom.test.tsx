@@ -65,6 +65,23 @@ describe('Forced password change', () => {
     expect(app.service.signIn('user016', 'Abcdef1!', new Date()).status).toBe('ok')
   })
 
+  it('reloading after the change restores the 密碼已更新 dialog', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 8, 14, 0))
+    const app = await toForcedChange()
+    const state = app.router.state.location.state
+    await fill('Abcdef1!')
+    await click(byText('變更密碼並登入'))
+    expect(dialog()?.textContent).toContain('密碼已更新')
+
+    // 重新整理：網址的 state 與臨時通行紀錄都還在，記憶體中的畫面狀態消失
+    const reloaded = await mountLogin('/login/change-password', { service: app.service, state })
+    expect(dialog()?.textContent).toContain('新密碼已生效，下次須變更日期為 2027 / 03 / 08。')
+    await click(byText('進入系統', dialog()!))
+    expect(path(reloaded)).toBe('/')
+    expect(reloaded.service.signedInUserId()).toBe(16)
+  })
+
   it('sign out goes back to the login page', async () => {
     const app = await toForcedChange()
     await click(byText('登出'))
