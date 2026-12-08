@@ -11,6 +11,7 @@ import { WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventS
 import { MOCK_CALENDAR_EVENTS } from './data/mockEvents'
 import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes } from './utils/calendarOccurrences'
+import { isUnreadInvitation, loadReadInvitations, saveReadInvitations } from './utils/calendarInvitations'
 import type { User } from '../../types'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import './CalendarPage.css'
@@ -39,6 +40,7 @@ export function CalendarPage() {
   const [visibleDate, setVisibleDate] = useState(() => new Date())
   const [view, setView] = useState<CalendarView>('month')
   const [events, setEvents] = useState(MOCK_CALENDAR_EVENTS)
+  const [readInvitations, setReadInvitations] = useState(loadReadInvitations)
   const [isCreateTabOpen, setIsCreateTabOpen] = useState(false)
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
@@ -77,6 +79,19 @@ export function CalendarPage() {
     from,
     to,
   )
+  const unreadEvents = visibleEvents.filter((event) => isUnreadInvitation(event, currentUser, readInvitations))
+  const unreadEventIds = new Set(unreadEvents.map(({ id }) => id))
+  const unreadDates = view === 'month' ? getCalendarOccurrences(unreadEvents, from, to) : {}
+
+  // 打開行程詳情時，只清除目前使用者對該行程的紅點。
+  function openEvent(event: CalendarEvent) {
+    if (unreadEventIds.has(event.id)) {
+      const next = { ...readInvitations, [currentUser.id]: [...(readInvitations[currentUser.id] ?? []), event.id] }
+      setReadInvitations(next)
+      saveReadInvitations(next)
+    }
+    setOpenedEvent(event)
+  }
 
   // 依檢視移動一個月、一週或一天。
   function movePeriod(amount: number) {
@@ -358,6 +373,9 @@ export function CalendarPage() {
                             {date.getDate()}
                           </button>
                           {isToday && <span className="today-label">今天</span>}
+                          {unreadDates[dateKey]?.length > 0 && (
+                            <span className="dot calendar-invitation-dot" role="img" aria-label="有未讀行程邀請" />
+                          )}
                         </div>
                         <CalendarHolidayLabel date={dateKey} />
                         <div className="event-list">
@@ -389,7 +407,8 @@ export function CalendarPage() {
                   eventsByDate={eventsByDate}
                   todayKey={todayKey}
                   onOpenDay={openDay}
-                  onOpenEvent={setOpenedEvent}
+                  onOpenEvent={openEvent}
+                  unreadEventIds={unreadEventIds}
                   returnFocusId={returnFocusId}
                 />
               )}

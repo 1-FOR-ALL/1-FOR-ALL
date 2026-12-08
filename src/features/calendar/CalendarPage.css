@@ -603,6 +603,12 @@
 .dot.holiday {
   background: var(--color-warning-soft);
 }
+.dot.calendar-invitation-dot {
+  background: var(--color-warning);
+}
+.timeline-event .calendar-invitation-dot {
+  margin-inline-end: 4px;
+}
 .timeline-empty {
   margin: 0;
   padding: 10px 16px;
@@ -678,7 +684,7 @@
   align-content: start;
   padding-inline-end: 32px;
 }
-.calendar-event-form label {
+.calendar-event-form label:not(:has(> input[type='checkbox'])) {
   display: grid;
   gap: 6px;
   min-width: 0;

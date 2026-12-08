@@ -48,6 +48,7 @@ export function CalendarTimeline({
   todayKey,
   onOpenDay,
   onOpenEvent,
+  unreadEventIds,
   returnFocusId,
 }: {
   dates: Date[]
@@ -55,6 +56,7 @@ export function CalendarTimeline({
   todayKey: string
   onOpenDay: (date: Date) => void
   onOpenEvent: (event: CalendarEvent) => void
+  unreadEventIds: ReadonlySet<string>
   returnFocusId: string | null
 }) {
   const returnFocus = useRef<HTMLButtonElement>(null)
@@ -129,7 +131,12 @@ export function CalendarTimeline({
                   width: `${100 / lanes}%`,
                 }}
               >
-                <strong>{event.title}</strong>
+                <strong>
+                  {!isWeek && unreadEventIds.has(event.id) && (
+                    <span className="dot calendar-invitation-dot" role="img" aria-label="未讀行程邀請" />
+                  )}
+                  {event.title}
+                </strong>
                 <small>
                   <span className="timeline-event-time">
                     {times.start}–{times.end}
