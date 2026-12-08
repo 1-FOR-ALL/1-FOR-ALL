@@ -470,6 +470,8 @@
 }
 .calendar-holiday-label[data-workday='false'] {
   background: var(--color-warning-soft);
+  border-radius: var(--radius-sm);
+  padding-inline: 6px;
 }
 .calendar-holiday-label[data-workday='true'] {
   color: var(--color-teal-600);
