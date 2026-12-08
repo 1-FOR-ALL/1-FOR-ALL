@@ -14,7 +14,7 @@ function loadPosts(): Post[] {
     const raw = localStorage.getItem(POSTS_KEY)
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
-      if (Array.isArray(parsed)) return parsed as Post[]
+      if (Array.isArray(parsed)) return store.normalizePosts(parsed as Post[])
     }
   } catch {
     // 資料損壞：改用種子資料
@@ -51,6 +51,7 @@ export function MessageBoardProvider({ children }: { children: ReactNode }) {
   }, [readMarks])
 
   const userId = currentUser.id
+  const isAdmin = currentUser.role === 'admin'
 
   const createPost = useCallback<MessageBoardContextValue['createPost']>(
     (values, scope) => {
@@ -79,14 +80,19 @@ export function MessageBoardProvider({ children }: { children: ReactNode }) {
       readMarks,
       createPost,
       updatePost: (postId, values) => setPosts((list) => store.updatePost(list, postId, values, new Date())),
-      deletePost: (postId) => setPosts((list) => store.deletePost(list, postId)),
+      deletePost: (postId) => setPosts((list) => store.setStatus(list, postId, 'deleted')),
       addReply: (postId, body) => setPosts((list) => store.addReply(list, postId, body, { authorId: userId, now: new Date() })),
       updateReply: (postId, replyId, body) => setPosts((list) => store.updateReply(list, postId, replyId, body)),
-      deleteReply: (postId, replyId) => setPosts((list) => store.deleteReply(list, postId, replyId)),
+      deleteReply: (postId, replyId) => setPosts((list) => store.setReplyDeleted(list, postId, replyId, true, 'author')),
       markRead,
       incrementView,
+      setPinned: (postId, pinned) => setPosts((list) => store.setPinned(list, postId, pinned)),
+      setStatus: (postId, status) => setPosts((list) => store.setStatus(list, postId, status)),
+      restorePost: (postId) => setPosts((list) => store.restorePost(list, postId)),
+      setReplyDeleted: (postId, replyId, deleted) =>
+        setPosts((list) => store.setReplyDeleted(list, postId, replyId, deleted, isAdmin ? 'admin' : 'author')),
     }),
-    [posts, readMarks, createPost, markRead, incrementView, userId],
+    [posts, readMarks, createPost, markRead, incrementView, userId, isAdmin],
   )
 
   return <MessageBoardContext.Provider value={value}>{children}</MessageBoardContext.Provider>

@@ -6,6 +6,7 @@ import type { ListSearch } from './listSearchContext'
 import { useMessageBoard } from './messageBoardContext'
 import { canSeePost } from './selectors'
 import * as tabsLib from './tabs'
+import { useToast } from './useToast'
 
 const STORAGE_KEY = 'eip.messageBoardTabs'
 
@@ -14,6 +15,7 @@ const STORAGE_KEY = 'eip.messageBoardTabs'
  * - 頂部列頁籤：固定的「留言板」＋每則打開的留言各一個可關閉頁籤（存在 sessionStorage）。
  *   新開留言頁籤時點擊數 +1；切換到已開啟的頁籤或重新整理不加。
  * - 保留列表的搜尋文字，切換公司／部門頁籤時沿用。
+ * - 完成提示列（主管封存留言後顯示）。
  */
 export function MessageBoardLayout() {
   const { pathname } = useLocation()
@@ -22,7 +24,8 @@ export function MessageBoardLayout() {
   const { posts, incrementView } = useMessageBoard()
   const [state, setState] = useState(() => tabsLib.parseTabsState(sessionStorage.getItem(STORAGE_KEY)))
   const [query, setQuery] = useState('')
-  const search: ListSearch = { query, setQuery }
+  const { toast, showToast } = useToast()
+  const search: ListSearch = { query, setQuery, showToast }
 
   const postId = tabsLib.postIdFromPath(pathname)
   const listPath = tabsLib.listPathFromPath(pathname)
@@ -49,7 +52,7 @@ export function MessageBoardLayout() {
     setSeen(seenKey)
     let next = listPath ? tabsLib.setLastList(state, listPath) : state
     if (postId && currentVisible) {
-      const result = tabsLib.openTab(next, postId, (id) => posts.some((post) => post.id === id))
+      const result = tabsLib.openTab(next, postId, (id) => posts.some((post) => post.id === id && post.status === 'normal'))
       next = result.state
       if (result.added) setViewRequest({ postId })
     }
@@ -92,5 +95,10 @@ export function MessageBoardLayout() {
   }, [state, visiblePost, postId, navigate, close])
   useTopBarTabs(topBarTabs)
 
-  return <Outlet context={search} />
+  return (
+    <div className="relative">
+      {toast}
+      <Outlet context={search} />
+    </div>
+  )
 }

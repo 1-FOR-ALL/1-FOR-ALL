@@ -1,4 +1,4 @@
-import { ChevronLeft } from 'lucide-react'
+import { CircleCheck, ChevronLeft, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { userName } from './format'
@@ -43,5 +43,36 @@ export function PostStats({ replies, views }: { replies: number; views: number }
     <span className="shrink-0 text-[13px] leading-5 text-ink-2">
       回覆數 {replies}｜點擊數 {views}
     </span>
+  )
+}
+
+/** 提示列（完成）：白底 1px line、圓角 4、高 44、寬 620，置中在內容區頂部列下方 28px */
+export function Toast({ message }: { message: string }) {
+  return (
+    <div
+      role="status"
+      className="absolute top-7 left-1/2 z-40 flex h-11 w-[620px] -translate-x-1/2 items-center gap-2 rounded border border-line bg-white px-4 text-[15px] leading-6 text-ink shadow-sm"
+    >
+      <CircleCheck className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+      <span className="font-bold">完成</span>
+      <span className="text-ink-3" aria-hidden="true">
+        ｜
+      </span>
+      <span className="truncate">{message}</span>
+    </div>
+  )
+}
+
+/** 卡片右上的文字操作：圖示 16＋文字 13，高 24 */
+export function ActionButton({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative z-10 flex h-6 items-center gap-1 rounded px-1 text-[13px] leading-5 font-bold text-ink-2 outline-offset-2 hover:bg-teal-50 hover:text-ink focus-visible:outline focus-visible:outline-ink"
+    >
+      <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
+      {label}
+    </button>
   )
 }

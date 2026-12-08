@@ -4,13 +4,15 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
+import { Select } from '../../components/ui/Select'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
+import { departmentLabels, type Department } from '../../types'
 import { boardPath, scopeLabel } from './format'
 import { useMessageBoard } from './messageBoardContext'
 import { BackLink } from './parts'
 import { PostNotFound } from './PostDetailPage'
-import { canEdit, canSeePost } from './selectors'
+import { ALL_DEPARTMENTS, canEdit, canSeePost } from './selectors'
 import { validatePostForm } from './store'
 import type { BoardScope, Post, PostFormValues } from './types'
 
@@ -25,7 +27,9 @@ const toolbar: { icon: LucideIcon; label: string; gapBefore?: boolean }[] = [
   { icon: Image, label: '圖片', gapBefore: true },
 ]
 
-type Errors = Partial<Record<keyof PostFormValues, string>>
+type Errors = Partial<Record<keyof PostFormValues | 'department', string>>
+
+const departmentOptions = ALL_DEPARTMENTS.map((value) => ({ value, label: departmentLabels[value] }))
 
 /** 新增／編輯共用的表單（畫板「新增留言」）；內文為純文字，格式工具列與上傳先停用 */
 function PostForm({
@@ -35,6 +39,7 @@ function PostForm({
   backLabel,
   submitLabel,
   initial,
+  pickDepartment = false,
   onSubmit,
   onCancel,
 }: {
@@ -44,12 +49,15 @@ function PostForm({
   backLabel: string
   submitLabel: string
   initial: PostFormValues
-  onSubmit: (values: PostFormValues) => void
+  /** 管理員從「所有部門」新增時，顯示必填的「發布到」下拉 */
+  pickDepartment?: boolean
+  onSubmit: (values: PostFormValues, department?: Department) => void
   onCancel: () => void
 }) {
   const bodyId = useId()
   const [values, setValues] = useState(initial)
   const [errors, setErrors] = useState<Errors>({})
+  const [department, setDepartment] = useState<Department | ''>('')
 
   const change = (field: keyof PostFormValues, value: string) => {
     setValues((current) => ({ ...current, [field]: value }))
@@ -58,9 +66,10 @@ function PostForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    const found = validatePostForm(values)
+    const found: Errors = validatePostForm(values)
+    if (pickDepartment && !department) found.department = '請選擇要發布的部門'
     setErrors(found)
-    if (Object.keys(found).length === 0) onSubmit(values)
+    if (Object.keys(found).length === 0) onSubmit(values, department || undefined)
   }
 
   return (
@@ -69,9 +78,23 @@ function PostForm({
         <BackLink to={backTo}>{backLabel}</BackLink>
         <div className="flex items-center gap-3">
           <h1 className="text-[28px] leading-9 font-black text-ink">{heading}</h1>
-          <StatusTag type="範圍">{scopeTag}</StatusTag>
+          <StatusTag type="範圍">{pickDepartment && department ? `發布到：${departmentLabels[department]}` : scopeTag}</StatusTag>
         </div>
       </div>
+
+      {pickDepartment && (
+        <Select
+          label="發布到 *"
+          placeholder="請選擇部門"
+          value={department}
+          options={departmentOptions}
+          error={errors.department}
+          onChange={(value) => {
+            setDepartment(value)
+            setErrors((current) => ({ ...current, department: undefined }))
+          }}
+        />
+      )}
 
       <TextField label="標題 *" value={values.title} error={errors.title} onChange={(event) => change('title', event.target.value)} />
 
@@ -133,24 +156,31 @@ function PostForm({
   )
 }
 
-/** 新增留言：?board=dept 且使用者有部門時發到部門留言板，其餘發到公司留言板 */
+/**
+ * 新增留言：?board=dept 且使用者有部門時發到部門留言板，其餘發到公司留言板。
+ * 管理員從「所有部門」（?board=dept）新增時，在表單選擇要發布的部門。
+ */
 export function NewPostPage() {
   const { currentUser } = useCurrentUser()
   const { createPost } = useMessageBoard()
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const scope: BoardScope = params.get('board') === 'dept' && currentUser.department ? currentUser.department : 'company'
-  const back = boardPath(scope)
+  const fromDept = params.get('board') === 'dept'
+  const pickDepartment = fromDept && currentUser.role === 'admin'
+  const scope: BoardScope = fromDept && currentUser.department ? currentUser.department : 'company'
+  const back = pickDepartment ? '/message-board/dept' : boardPath(scope)
+  const backLabel = pickDepartment ? '所有部門' : scopeLabel(scope)
 
   return (
     <PostForm
       heading="新增留言"
-      scopeTag={`發布到：${scopeLabel(scope)}`}
+      scopeTag={pickDepartment ? '發布到：所有部門' : `發布到：${scopeLabel(scope)}`}
       backTo={back}
-      backLabel={scopeLabel(scope)}
+      backLabel={backLabel}
       submitLabel="發布"
       initial={{ title: '', body: '' }}
-      onSubmit={(values) => navigate(`/message-board/${createPost(values, scope).id}`)}
+      pickDepartment={pickDepartment}
+      onSubmit={(values, department) => navigate(`/message-board/${createPost(values, department ?? scope).id}`)}
       onCancel={() => navigate(back)}
     />
   )

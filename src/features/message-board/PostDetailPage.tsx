@@ -10,7 +10,8 @@ import { TextField } from '../../components/ui/TextField'
 import { boardPath, formatDateTime, scopeLabel } from './format'
 import { useMessageBoard } from './messageBoardContext'
 import { AuthorLine, Avatar, BackLink, PostStats } from './parts'
-import { canEdit, canSeePost } from './selectors'
+import { useListSearch } from './listSearchContext'
+import { canArchiveAsManager, canDeleteOwn, canEdit, canSeePost, visibleReplies } from './selectors'
 import type { Post, Reply } from './types'
 
 /** 找不到留言（不存在，或是其他部門的留言） */
@@ -93,12 +94,17 @@ function ReplyItem({ postId, reply, onDelete }: { postId: string; reply: Reply; 
 
 function PostDetail({ post }: { post: Post }) {
   const { currentUser } = useCurrentUser()
-  const { addReply, deletePost, deleteReply } = useMessageBoard()
+  const { addReply, deletePost, deleteReply, setStatus } = useMessageBoard()
+  const { showToast } = useListSearch()
   const navigate = useNavigate()
   const [replyText, setReplyText] = useState('')
   const [confirmDeletePost, setConfirmDeletePost] = useState(false)
+  const [confirmArchive, setConfirmArchive] = useState(false)
   const [deletingReply, setDeletingReply] = useState<Reply | null>(null)
+  const replies = visibleReplies(post)
   const isAuthor = canEdit(currentUser, post)
+  const canArchive = canArchiveAsManager(currentUser, post)
+  const canDelete = canDeleteOwn(currentUser, post)
 
   const sendReply = (event: FormEvent) => {
     event.preventDefault()
@@ -116,14 +122,23 @@ function PostDetail({ post }: { post: Post }) {
             <h1 className="text-[28px] leading-9 font-black break-words text-ink">{post.title}</h1>
             <StatusTag type="範圍">{scopeLabel(post.scope)}</StatusTag>
           </div>
-          {isAuthor && (
+          {(isAuthor || canArchive) && (
             <div className="flex shrink-0 gap-2">
-              <Button variant="secondary" onClick={() => navigate(`/message-board/${post.id}/edit`)}>
-                編輯留言
-              </Button>
-              <Button variant="danger" onClick={() => setConfirmDeletePost(true)}>
-                刪除留言
-              </Button>
+              {isAuthor && (
+                <Button variant="secondary" onClick={() => navigate(`/message-board/${post.id}/edit`)}>
+                  編輯留言
+                </Button>
+              )}
+              {canArchive && (
+                <Button variant="danger" onClick={() => setConfirmArchive(true)}>
+                  封存留言
+                </Button>
+              )}
+              {canDelete && (
+                <Button variant="danger" onClick={() => setConfirmDeletePost(true)}>
+                  刪除留言
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -131,7 +146,7 @@ function PostDetail({ post }: { post: Post }) {
 
       <div className="flex items-center justify-between gap-4">
         <AuthorLine userId={post.author_id} time={formatDateTime(post.created_at)} />
-        <PostStats replies={post.replies.length} views={post.view_count} />
+        <PostStats replies={replies.length} views={post.view_count} />
       </div>
 
       <div className="rounded-lg border border-line bg-white px-6 py-5">
@@ -139,7 +154,7 @@ function PostDetail({ post }: { post: Post }) {
       </div>
 
       <div className="flex flex-col gap-4">
-        <h2 className="text-[16px] leading-6 font-bold text-ink">回覆（{post.replies.length}）</h2>
+        <h2 className="text-[16px] leading-6 font-bold text-ink">回覆（{replies.length}）</h2>
         <form className="flex items-center gap-3" onSubmit={sendReply}>
           <Avatar userId={currentUser.id} size="md" />
           <TextField
@@ -154,7 +169,7 @@ function PostDetail({ post }: { post: Post }) {
           </Button>
         </form>
         <ul className="flex flex-col">
-          {post.replies.map((reply) => (
+          {replies.map((reply) => (
             <ReplyItem key={reply.id} postId={post.id} reply={reply} onDelete={() => setDeletingReply(reply)} />
           ))}
         </ul>
@@ -181,7 +196,33 @@ function PostDetail({ post }: { post: Post }) {
             </>
           }
         >
-          <p className="text-[15px] leading-6 text-ink">刪除後內容與下方回覆都無法復原。</p>
+          <p className="text-[15px] leading-6 text-ink">留言將移至已刪除區，如需復原請聯絡管理員。</p>
+        </Dialog>
+      )}
+
+      {confirmArchive && (
+        <Dialog
+          title="確定封存留言？"
+          onClose={() => setConfirmArchive(false)}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setConfirmArchive(false)}>
+                取消
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  navigate('/message-board/dept')
+                  setStatus(post.id, 'archived')
+                  showToast(`已封存「${post.title}」`)
+                }}
+              >
+                確定封存
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[15px] leading-6 text-ink">封存後部門同仁將看不到這則留言，只有管理員可以取消封存。</p>
         </Dialog>
       )}
 
@@ -206,7 +247,7 @@ function PostDetail({ post }: { post: Post }) {
             </>
           }
         >
-          <p className="text-[15px] leading-6 text-ink">刪除後無法復原。</p>
+          <p className="text-[15px] leading-6 text-ink">回覆刪除後，如需復原請聯絡管理員。</p>
         </Dialog>
       )}
     </section>

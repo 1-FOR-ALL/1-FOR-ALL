@@ -3,23 +3,25 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
+import { StatusTag } from '../../components/ui/StatusTag'
 import { ContentTabs } from '../../components/ui/ContentTabs'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Pagination } from '../../components/ui/Pagination'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels } from '../../types'
-import { formatDateTime, userName } from './format'
+import { formatDateTime, scopeLabel, userName } from './format'
 import { useListSearch } from './listSearchContext'
 import { useMessageBoard } from './messageBoardContext'
 import { Avatar, AuthorLine, PostStats } from './parts'
-import { latestRepliers, latestRepliersText, listPosts, unreadStats } from './selectors'
+import { ALL_DEPARTMENTS, latestRepliers, latestRepliersText, listPosts, unreadStats, visibleReplies } from './selectors'
 import type { Post } from './types'
 
 const PAGE_SIZE = 3
 
 type Board = 'company' | 'dept'
 
-function PostCard({ post }: { post: Post }) {
+/** showScope：所有部門頁籤在標題旁顯示部門標籤 */
+function PostCard({ post, showScope = false }: { post: Post; showScope?: boolean }) {
   const repliersText = latestRepliersText(post, userName)
   return (
     <Link
@@ -30,6 +32,7 @@ function PostCard({ post }: { post: Post }) {
       <h2 className="flex items-center gap-2 text-[16px] leading-6 font-bold">
         {post.is_pinned && <Pin className="size-4 shrink-0" strokeWidth={1.5} aria-label="置頂" />}
         {post.title}
+        {showScope && <StatusTag type="範圍">{scopeLabel(post.scope)}</StatusTag>}
       </h2>
       <AuthorLine userId={post.author_id} time={formatDateTime(post.created_at)} />
       <p className="line-clamp-2 text-[15px] leading-6 whitespace-pre-line">{post.body}</p>
@@ -48,7 +51,7 @@ function PostCard({ post }: { post: Post }) {
         ) : (
           <span />
         )}
-        <PostStats replies={post.replies.length} views={post.view_count} />
+        <PostStats replies={visibleReplies(post).length} views={post.view_count} />
       </div>
     </Link>
   )
@@ -64,9 +67,11 @@ export function BoardListPage({ board }: { board: Board }) {
   const [page, setPage] = useState(1)
 
   const department = currentUser.department
-  if (board === 'dept' && !department) return <Navigate to="/message-board" replace />
+  // 管理員沒有部門，第二個頁籤是「所有部門」
+  const allDepartments = currentUser.role === 'admin'
+  if (board === 'dept' && !department && !allDepartments) return <Navigate to="/message-board" replace />
 
-  const scope = board === 'dept' && department ? department : 'company'
+  const scope = board !== 'dept' ? 'company' : allDepartments ? ALL_DEPARTMENTS : (department ?? 'company')
   const list = listPosts(posts, scope, query)
   const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
@@ -74,7 +79,8 @@ export function BoardListPage({ board }: { board: Board }) {
   const { unread, mentioned } = unreadStats(posts, currentUser, readMarks)
 
   const tabs: { value: Board; label: string }[] = [{ value: 'company', label: '公司留言板' }]
-  if (department) tabs.push({ value: 'dept', label: departmentLabels[department] })
+  if (allDepartments) tabs.push({ value: 'dept', label: '所有部門' })
+  else if (department) tabs.push({ value: 'dept', label: departmentLabels[department] })
 
   const applySearch = (text: string) => {
     setDraft(text)
@@ -139,7 +145,7 @@ export function BoardListPage({ board }: { board: Board }) {
         <>
           <div className="flex flex-col gap-6">
             {visible.map((post) => (
-              <PostCard key={post.id} post={post} />
+              <PostCard key={post.id} post={post} showScope={board === 'dept' && allDepartments} />
             ))}
           </div>
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
