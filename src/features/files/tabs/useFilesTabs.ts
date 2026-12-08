@@ -32,7 +32,12 @@ export interface FilesTabsStore {
 /** 已開頁籤 store：讀不到或格式不對時以空狀態覆寫；寫入失敗時只留在記憶體 */
 export function createFilesTabsStore(storage: SessionStorageLike | null): FilesTabsStore {
   const listeners = new Set<() => void>()
-  const raw = storage?.getItem(FILES_TABS_STORAGE_KEY) ?? null
+  let raw: string | null = null
+  try {
+    raw = storage?.getItem(FILES_TABS_STORAGE_KEY) ?? null
+  } catch {
+    // 瀏覽器封鎖本機儲存：從空的頁籤開始
+  }
   const parsed = parseOpenTabs(raw)
   let snapshot: Snapshot = { state: parsed ?? EMPTY_TABS, closingKey: null }
 
@@ -61,10 +66,19 @@ export function createFilesTabsStore(storage: SessionStorageLike | null): FilesT
   }
 }
 
+/** 安全取得 sessionStorage；瀏覽器封鎖本機儲存時，連讀取 sessionStorage 都會拋出例外，此時回傳 null 只在記憶體保存頁籤 */
+export function getBrowserSessionStorage(): SessionStorageLike | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage
+  } catch {
+    return null
+  }
+}
+
 let singleton: FilesTabsStore | null = null
 
 export function getFilesTabsStore(): FilesTabsStore {
-  if (!singleton) singleton = createFilesTabsStore(typeof sessionStorage === 'undefined' ? null : sessionStorage)
+  if (!singleton) singleton = createFilesTabsStore(getBrowserSessionStorage())
   return singleton
 }
 
