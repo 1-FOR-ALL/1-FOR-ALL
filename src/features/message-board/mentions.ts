@@ -1,0 +1,62 @@
+import type { User } from '../../types'
+import type { BoardScope } from './types'
+
+/** 選單最多顯示幾位同事 */
+export const MENTION_LIMIT = 6
+
+/**
+ * 可提及的同事：公司留言板＝所有使用者；部門留言板＝該部門成員與管理員。
+ * 兩者都排除目前使用者，依 users 原順序。
+ */
+export function mentionCandidates(scope: BoardScope, currentUser: User, users: User[]): User[] {
+  return users.filter((user) => user.id !== currentUser.id && (scope === 'company' || user.department === scope || user.role === 'admin'))
+}
+
+/** 依「@」後面已輸入的文字篩選姓名，最多 MENTION_LIMIT 位 */
+export function filterCandidates(candidates: User[], query: string): User[] {
+  return candidates.filter((user) => user.name.includes(query)).slice(0, MENTION_LIMIT)
+}
+
+/**
+ * 游標前是否正在輸入提及：往前找最近的「@」，它必須在開頭或接在空白、換行之後，
+ * 且「@」到游標之間沒有空白或換行。是的話回傳「@」的位置與已輸入的篩選文字。
+ */
+export function activeMentionQuery(text: string, caret: number): { start: number; query: string } | null {
+  const before = text.slice(0, caret)
+  const start = before.lastIndexOf('@')
+  if (start < 0) return null
+  if (start > 0 && !/\s/.test(before[start - 1])) return null
+  const query = before.slice(start + 1)
+  if (/\s/.test(query)) return null
+  return { start, query }
+}
+
+/** 把 start 到 caret 之間（「@」與篩選文字）換成「@姓名 」，回傳新文字與新游標位置 */
+export function insertMention(text: string, start: number, caret: number, name: string): { text: string; caret: number } {
+  const inserted = `@${name} `
+  return { text: text.slice(0, start) + inserted + text.slice(caret), caret: start + inserted.length }
+}
+
+export type MentionPart = { type: 'text'; text: string } | { type: 'mention'; text: string; name: string }
+
+/** 把文字切成一般片段與提及片段；只認 names 裡的姓名，同一位置符合多個時取最長的 */
+export function splitMentions(text: string, names: string[]): MentionPart[] {
+  const sorted = [...names].sort((a, b) => b.length - a.length)
+  const parts: MentionPart[] = []
+  let plain = ''
+  let index = 0
+  while (index < text.length) {
+    const name = text[index] === '@' ? sorted.find((candidate) => text.startsWith(candidate, index + 1)) : undefined
+    if (name) {
+      if (plain) parts.push({ type: 'text', text: plain })
+      plain = ''
+      parts.push({ type: 'mention', text: `@${name}`, name })
+      index += name.length + 1
+    } else {
+      plain += text[index]
+      index += 1
+    }
+  }
+  if (plain) parts.push({ type: 'text', text: plain })
+  return parts
+}

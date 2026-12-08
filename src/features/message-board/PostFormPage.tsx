@@ -8,6 +8,7 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { boardPath, scopeLabel } from './format'
 import { useMessageBoard } from './messageBoardContext'
+import { useMentionField } from './useMentionField'
 import { BackLink } from './parts'
 import { PostNotFound } from './PostDetailPage'
 import { canEdit, canSeePost } from './selectors'
@@ -29,6 +30,7 @@ type Errors = Partial<Record<keyof PostFormValues, string>>
 
 /** 新增／編輯共用的表單（畫板「新增留言」）；內文為純文字，格式工具列與上傳先停用 */
 function PostForm({
+  scope,
   heading,
   scopeTag,
   backTo,
@@ -38,6 +40,7 @@ function PostForm({
   onSubmit,
   onCancel,
 }: {
+  scope: BoardScope
   heading: string
   scopeTag: string
   backTo: string
@@ -55,6 +58,7 @@ function PostForm({
     setValues((current) => ({ ...current, [field]: value }))
     setErrors((current) => ({ ...current, [field]: undefined }))
   }
+  const body = useMentionField(values.body, (value) => change('body', value), scope)
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -75,7 +79,7 @@ function PostForm({
 
       <TextField label="標題 *" value={values.title} error={errors.title} onChange={(event) => change('title', event.target.value)} />
 
-      <div className="flex flex-col gap-1">
+      <div className="relative flex flex-col gap-1">
         <label htmlFor={bodyId} className="text-[13px] leading-5 font-bold text-ink">
           內文 *
         </label>
@@ -99,12 +103,12 @@ function PostForm({
           </div>
           <textarea
             id={bodyId}
-            value={values.body}
-            onChange={(event) => change('body', event.target.value)}
+            {...body.fieldProps}
             aria-invalid={errors.body ? true : undefined}
             className="h-[360px] resize-y px-4 py-4 text-[15px] leading-6 text-ink outline-none placeholder:text-ink-3"
           />
         </div>
+        {body.menu}
         {errors.body ? (
           <FieldError>{errors.body}</FieldError>
         ) : (
@@ -144,6 +148,7 @@ export function NewPostPage() {
 
   return (
     <PostForm
+      scope={scope}
       heading="新增留言"
       scopeTag={`發布到：${scopeLabel(scope)}`}
       backTo={back}
@@ -162,6 +167,7 @@ function EditPostForm({ post }: { post: Post }) {
   const detail = `/message-board/${post.id}`
   return (
     <PostForm
+      scope={post.scope}
       heading="編輯留言"
       scopeTag={scopeLabel(post.scope)}
       backTo={detail}
