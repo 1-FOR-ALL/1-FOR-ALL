@@ -57,8 +57,17 @@ export function createApprovalStore(storage: StorageLike | null, seed: () => App
     }
   }
 
+  function read(): string | null {
+    if (!storage) return null
+    try {
+      return storage.getItem(STORAGE_KEY)
+    } catch {
+      return null
+    }
+  }
+
   function load() {
-    const stored = parse(storage?.getItem(STORAGE_KEY) ?? null)
+    const stored = parse(read())
     if (stored) {
       requests = stored
     } else {
@@ -102,12 +111,21 @@ export function createApprovalStore(storage: StorageLike | null, seed: () => App
   }
 }
 
+/** 安全取得瀏覽器的 localStorage；瀏覽器封鎖本機儲存時，連讀取 localStorage 都會拋出例外，此時回傳 null 改用記憶體資料 */
+export function getBrowserStorage(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
 let singleton: ApprovalStore | null = null
 
 /** 全站共用的 store；第一次使用時才讀取 localStorage，並監聽其他分頁的修改 */
 export function getApprovalStore(): ApprovalStore {
   if (!singleton) {
-    const store = createApprovalStore(typeof localStorage === 'undefined' ? null : localStorage, buildDemoRequests)
+    const store = createApprovalStore(getBrowserStorage(), buildDemoRequests)
     if (typeof window !== 'undefined') {
       window.addEventListener('storage', (event) => {
         if (event.key === STORAGE_KEY) store.reload()

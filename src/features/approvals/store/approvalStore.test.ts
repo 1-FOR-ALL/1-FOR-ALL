@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest } from '../domain/types'
 import { buildDemoRequests } from '../mocks/demoRequests'
-import { createApprovalStore, STORAGE_KEY, type StorageLike } from './approvalStore'
+import { createApprovalStore, getBrowserStorage, STORAGE_KEY, type StorageLike } from './approvalStore'
 
 class MemoryStorage implements StorageLike {
   data = new Map<string, string>()
   failWrites = false
+  failReads = false
   getItem(key: string) {
+    if (this.failReads) throw new Error('SecurityError')
     return this.data.get(key) ?? null
   }
   setItem(key: string, value: string) {
@@ -150,5 +152,33 @@ describe('Create and edit request form: save draft', () => {
     const mine = store.getSnapshot().filter((request) => request.applicantId === 9)
     const drafts = filterRequests(mine, { status: 'draft', applicantName: () => '王小明' })
     expect(drafts.map((request) => request.subject)).toContain('補休半天')
+  })
+})
+
+describe('Blocked browser storage', () => {
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage
+  })
+
+  it('returns null instead of throwing when reading localStorage is denied', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      },
+    })
+    expect(getBrowserStorage()).toBeNull()
+  })
+
+  it('falls back to in-memory demo data when there is no storage', () => {
+    const store = createApprovalStore(null, seed)
+    expect(store.getSnapshot()).toHaveLength(16)
+    expect(store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: false })
+  })
+
+  it('falls back to demo data when getItem throws', () => {
+    const storage = new MemoryStorage()
+    storage.failReads = true
+    expect(createApprovalStore(storage, seed).getSnapshot()).toHaveLength(16)
   })
 })
