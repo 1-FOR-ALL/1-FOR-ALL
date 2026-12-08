@@ -70,7 +70,7 @@ export function ManagerAttendance() {
             </Button>
           )}
         />
-        {pending.length > 0 && <p className="attendance-number mt-4 text-center text-sm text-ink-2">共 {pending.length} 筆</p>}
+        {pending.length > 0 && <p className="font-mono tabular-nums mt-4 text-center text-sm text-ink-2">共 {pending.length} 筆</p>}
       </section>
       {history.length > 0 && (
         <section className="mt-8">
@@ -108,7 +108,10 @@ function ReviewTable({
 }) {
   return (
     <div className="mt-3.5 overflow-x-auto border-x border-t border-line">
-      <table aria-label={label} className="attendance-table min-w-[900px] table-fixed">
+      <table
+        aria-label={label}
+        className="w-full border-collapse [&_th]:bg-paper-soft [&_th]:font-bold [&_tr>*]:h-12 [&_tr>*]:border-b [&_tr>*]:border-line [&_tr>*]:px-4 [&_tr>*]:py-1 [&_tr>*]:text-left [&_tr>*]:align-middle min-w-[900px] table-fixed"
+      >
         <thead>
           <tr>
             <th scope="col" className="w-[14.7%]">
@@ -138,8 +141,8 @@ function ReviewTable({
               <tr key={request.id}>
                 <td className="font-bold">{employeeName(request.employeeId)}</td>
                 <td>{decision ? `${kind}｜${subtype}` : kind}</td>
-                <td className="attendance-number">{applicationPeriod(application, !decision)}</td>
-                <td className="attendance-number">{formatSubmittedDate(request.submittedAt, true)}</td>
+                <td className="font-mono tabular-nums">{applicationPeriod(application, !decision)}</td>
+                <td className="font-mono tabular-nums">{formatSubmittedDate(request.submittedAt, true)}</td>
                 <td>
                   {request.decision?.status === 'approved' ? (
                     <AttendanceTag tone="approved">已核准</AttendanceTag>
@@ -172,7 +175,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
       <p className="font-bold">
         {employeeName(request.employeeId)}｜{application.type === 'leave' ? '請假' : '補登'}
       </p>
-      <p className="attendance-number mt-1 text-sm text-ink-2">{applicationPeriod(application)}</p>
+      <p className="font-mono tabular-nums mt-1 text-sm text-ink-2">{applicationPeriod(application)}</p>
     </>
   )
 
@@ -196,7 +199,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
               返回審核清單
             </Button>
             {decision.status === 'approved' && (
-              <Button type="button" className="attendance-emphasis" onClick={onPreview}>
+              <Button type="button" className="min-w-28" onClick={onPreview}>
                 預覽員工結果
               </Button>
             )}
@@ -229,7 +232,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
             <Button type="button" variant="secondary" onClick={back}>
               取消
             </Button>
-            <Button type="button" className="attendance-emphasis" onClick={() => decide({ status: 'approved' })}>
+            <Button type="button" className="min-w-28" onClick={() => decide({ status: 'approved' })}>
               確認核准
             </Button>
           </>
@@ -256,7 +259,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
             <Button
               type="button"
               variant="danger"
-              className="attendance-emphasis"
+              className="min-w-28"
               onClick={() => {
                 if (reason.trim()) open('confirmReject')
                 else setError('請輸入駁回原因。')
@@ -299,7 +302,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
             <Button type="button" variant="secondary" onClick={back}>
               取消
             </Button>
-            <Button type="button" variant="danger" className="attendance-emphasis" onClick={() => decide({ status: 'rejected', reason })}>
+            <Button type="button" variant="danger" className="min-w-28" onClick={() => decide({ status: 'rejected', reason })}>
               確定駁回
             </Button>
           </>
@@ -324,10 +327,10 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
           <Button type="button" variant="secondary" className="mr-auto" onClick={onClose}>
             關閉
           </Button>
-          <Button type="button" variant="danger" className="attendance-emphasis" onClick={() => open('reject')}>
+          <Button type="button" variant="danger" className="min-w-28" onClick={() => open('reject')}>
             駁回
           </Button>
-          <Button type="button" className="attendance-emphasis" onClick={() => open('approve')}>
+          <Button type="button" className="min-w-28" onClick={() => open('approve')}>
             核准
           </Button>
         </>
@@ -348,9 +351,9 @@ function RequestDetails({ request }: { request: AttendanceRequest }) {
       <dt>類型</dt>
       <dd>{application.type === 'leave' ? '請假' : '補登'}</dd>
       <dt>{application.type === 'leave' ? '請假日期／時間' : '補登日期／時間'}</dt>
-      <dd className="attendance-number">{applicationPeriod(application)}</dd>
+      <dd className="font-mono tabular-nums">{applicationPeriod(application)}</dd>
       <dt>送出日期</dt>
-      <dd className="attendance-number">{formatSubmittedDate(request.submittedAt)}</dd>
+      <dd className="font-mono tabular-nums">{formatSubmittedDate(request.submittedAt)}</dd>
       {application.type === 'leave' ? (
         <>
           <dt>假別</dt>

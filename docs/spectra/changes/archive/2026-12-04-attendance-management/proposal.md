@@ -21,4 +21,4 @@
 
 - `src/router.tsx` 將現有選單路徑接到 `src/features/attendance/` 下的出缺勤功能。
 - 原型沿用現有共用版面、模擬使用者與開發用角色切換工具，示範資料儲存在瀏覽器本機。
-- `attendance-wireframe-v2.json` 提供驗收用的參考畫面、視覺樣式與互動流程。
+- [Penpot「出缺勤管理 Wireframe V2」](https://design.penpot.app/?screen=workspace&team-id=51f2d744-23b9-8138-8008-eee2cadf0426&project-id=51f2d744-23b9-8138-8008-eee2cadffec5&file-id=5b5434ad-cdfe-80c3-8009-09ddfdafa172&page-id=cf924903-cff3-81f4-8008-fc00ef0e127a) 提供驗收用的參考畫面、視覺樣式與互動流程。

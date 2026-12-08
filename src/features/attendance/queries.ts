@@ -104,14 +104,20 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
           const midnight = day * DAY_MS
           rows.push({
             ...(row ?? {
-              employeeId, date: new Date(midnight).toISOString().slice(0, 10), clockIn: null, clockOut: null,
-              hasPunchRecord: false, corrected: false,
+              employeeId,
+              date: new Date(midnight).toISOString().slice(0, 10),
+              clockIn: null,
+              clockOut: null,
+              hasPunchRecord: false,
+              corrected: false,
             }),
-            leave: leaveRanges.filter((leave) => day >= leave.first && day <= leave.last).map((leave) => ({
-              leaveType: leave.leaveType,
-              start: new Date(Math.max(leave.start, midnight)).toISOString().slice(11, 16),
-              end: leave.end >= midnight + DAY_MS ? '24:00' : new Date(leave.end).toISOString().slice(11, 16),
-            })),
+            leave: leaveRanges
+              .filter((leave) => day >= leave.first && day <= leave.last)
+              .map((leave) => ({
+                leaveType: leave.leaveType,
+                start: new Date(Math.max(leave.start, midnight)).toISOString().slice(11, 16),
+                end: leave.end >= midnight + DAY_MS ? '24:00' : new Date(leave.end).toISOString().slice(11, 16),
+              })),
           })
         }
         if (rows.length === limit) break
@@ -123,8 +129,8 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
   return {
     records,
     pending: applications.filter((request) => request.decision === null).sort(newestApplicationFirst),
-    completedDays: punches.filter((record) => record.date.startsWith(DEMO_MONTH)
-      && record.clockIn !== null && record.clockOut !== null).length,
+    completedDays: punches.filter((record) => record.date.startsWith(DEMO_MONTH) && record.clockIn !== null && record.clockOut !== null)
+      .length,
     anomalies: punches.filter((record) => record.clockIn === null || record.clockOut === null).length,
   }
 }

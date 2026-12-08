@@ -1,7 +1,4 @@
-import {
-  DEMO_MONTH, STORAGE_KEY, isDate, isLeaveType, isLocalDateTime, isTime,
-  type AttendanceSnapshot,
-} from './model.ts'
+import { DEMO_MONTH, STORAGE_KEY, isDate, isLeaveType, isLocalDateTime, isTime, type AttendanceSnapshot } from './model.ts'
 import { isProof } from './proof.ts'
 
 function demoSnapshot(): AttendanceSnapshot {
@@ -18,16 +15,22 @@ function demoSnapshot(): AttendanceSnapshot {
   return {
     version: 1,
     records: times.map(([day, clockIn, clockOut]) => ({ employeeId: 9, date: `${DEMO_MONTH}-${day}`, clockIn, clockOut })),
-    requests: [{
-      id: 'demo-leave-2026-11-25',
-      employeeId: 9,
-      submittedAt: '2026-11-20T02:00:00.000Z',
-      application: {
-        type: 'leave', leaveType: '事假', start: '2026-11-25T09:00', end: '2026-11-25T18:00',
-        reason: '個人事務', proof: null,
+    requests: [
+      {
+        id: 'demo-leave-2026-11-25',
+        employeeId: 9,
+        submittedAt: '2026-11-20T02:00:00.000Z',
+        application: {
+          type: 'leave',
+          leaveType: '事假',
+          start: '2026-11-25T09:00',
+          end: '2026-11-25T18:00',
+          reason: '個人事務',
+          proof: null,
+        },
+        decision: null,
       },
-      decision: null,
-    }],
+    ],
   }
 }
 
@@ -53,17 +56,24 @@ function isApplication(value: unknown) {
   if (value.type === 'correction') {
     return isDate(value.date) && (value.punch === 'clockIn' || value.punch === 'clockOut') && isTime(value.time)
   }
-  return value.type === 'leave' && isLeaveType(value.leaveType)
-    && isLocalDateTime(value.start) && isLocalDateTime(value.end) && value.start < value.end
-    && typeof value.reason === 'string' && (value.proof === null || isProof(value.proof))
+  return (
+    value.type === 'leave' &&
+    isLeaveType(value.leaveType) &&
+    isLocalDateTime(value.start) &&
+    isLocalDateTime(value.end) &&
+    value.start < value.end &&
+    typeof value.reason === 'string' &&
+    (value.proof === null || isProof(value.proof))
+  )
 }
 
 function isDecision(value: unknown) {
-  return value === null || (
-    isObject(value) && isUserId(value.reviewerId) && isTimestamp(value.decidedAt)
-    && (value.status === 'approved' || (
-      value.status === 'rejected' && typeof value.reason === 'string' && Boolean(value.reason.trim())
-    ))
+  return (
+    value === null ||
+    (isObject(value) &&
+      isUserId(value.reviewerId) &&
+      isTimestamp(value.decidedAt) &&
+      (value.status === 'approved' || (value.status === 'rejected' && typeof value.reason === 'string' && Boolean(value.reason.trim()))))
   )
 }
 
@@ -71,20 +81,37 @@ function isSnapshot(value: unknown): value is AttendanceSnapshot {
   if (!isObject(value) || value.version !== 1 || !Array.isArray(value.records) || !Array.isArray(value.requests)) return false
   const recordKeys = new Set<string>()
   const ids = new Set<string>()
-  return value.records.every((item: unknown) => {
-    if (!isObject(item) || !isUserId(item.employeeId) || !isDate(item.date)
-      || !(item.clockIn === null || isTime(item.clockIn)) || !(item.clockOut === null || isTime(item.clockOut))) return false
-    const key = `${item.employeeId}:${item.date}`
-    if (recordKeys.has(key)) return false
-    recordKeys.add(key)
-    return true
-  }) && value.requests.every((item: unknown) => {
-    if (!isObject(item) || typeof item.id !== 'string' || !item.id || ids.has(item.id)
-      || !isUserId(item.employeeId) || !isTimestamp(item.submittedAt)
-      || !isApplication(item.application) || !isDecision(item.decision)) return false
-    ids.add(item.id)
-    return true
-  })
+  return (
+    value.records.every((item: unknown) => {
+      if (
+        !isObject(item) ||
+        !isUserId(item.employeeId) ||
+        !isDate(item.date) ||
+        !(item.clockIn === null || isTime(item.clockIn)) ||
+        !(item.clockOut === null || isTime(item.clockOut))
+      )
+        return false
+      const key = `${item.employeeId}:${item.date}`
+      if (recordKeys.has(key)) return false
+      recordKeys.add(key)
+      return true
+    }) &&
+    value.requests.every((item: unknown) => {
+      if (
+        !isObject(item) ||
+        typeof item.id !== 'string' ||
+        !item.id ||
+        ids.has(item.id) ||
+        !isUserId(item.employeeId) ||
+        !isTimestamp(item.submittedAt) ||
+        !isApplication(item.application) ||
+        !isDecision(item.decision)
+      )
+        return false
+      ids.add(item.id)
+      return true
+    })
+  )
 }
 
 type GetStorage = () => Pick<Storage, 'getItem' | 'setItem'>
@@ -112,7 +139,9 @@ export function createAttendanceStore(getStorage: GetStorage) {
     getState: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener)
-      return () => { listeners.delete(listener) }
+      return () => {
+        listeners.delete(listener)
+      }
     },
     commit(snapshot: AttendanceSnapshot) {
       try {

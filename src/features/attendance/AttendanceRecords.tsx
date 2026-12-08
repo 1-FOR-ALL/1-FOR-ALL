@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
+import { Pagination } from '../../components/ui/Pagination'
 import { formatShortDate } from './format'
 import { PUNCH_LABELS, type AttendanceRequest, type Punch } from './model'
 import { RECORDS_PER_PAGE, type AttendanceRecordList } from './queries'
@@ -22,19 +23,23 @@ export function AttendanceRecords({
     const index = focusDate ? records.indexOf(focusDate) : 0
     return Math.floor(Math.max(0, index) / RECORDS_PER_PAGE) + 1
   })
+  const [pageInput, setPageInput] = useState<string | null>(null)
   const pageCount = Math.ceil(records.count / RECORDS_PER_PAGE)
   const page = Math.min(selectedPage, Math.max(1, pageCount))
   const offset = (page - 1) * RECORDS_PER_PAGE
   const visible = records.slice(offset, RECORDS_PER_PAGE)
-  const pageNumbers =
-    pageCount <= 5
-      ? Array.from({ length: pageCount }, (_, index) => index + 1)
-      : [...new Set([1, page - 1, page, page + 1, pageCount])].filter((number) => number >= 1 && number <= pageCount)
+  function changePage(number: number) {
+    setPage(number)
+    setPageInput(null)
+  }
   return (
     <section className="mt-7">
       <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">出缺勤紀錄</h2>
       <div className="mt-3.5 overflow-x-auto border-x border-t border-line">
-        <table aria-label="出缺勤紀錄" className="attendance-table min-w-[540px] table-fixed">
+        <table
+          aria-label="出缺勤紀錄"
+          className="w-full border-collapse [&_th]:bg-paper-soft [&_th]:font-bold [&_tr>*]:h-12 [&_tr>*]:border-b [&_tr>*]:border-line [&_tr>*]:px-4 [&_tr>*]:py-1 [&_tr>*]:text-left [&_tr>*]:align-middle min-w-[540px] table-fixed"
+        >
           <thead>
             <tr>
               <th scope="col" className="w-[20.3%]">
@@ -54,9 +59,9 @@ export function AttendanceRecords({
               const missing = record.hasPunchRecord ? punches.filter((punch) => record[punch] === null) : []
               return (
                 <tr key={record.date}>
-                  <td className="attendance-number">{formatShortDate(record.date)}</td>
-                  <td className="attendance-number">{record.clockIn ?? '—'}</td>
-                  <td className="attendance-number">{record.clockOut ?? '—'}</td>
+                  <td className="font-mono tabular-nums">{formatShortDate(record.date)}</td>
+                  <td className="font-mono tabular-nums">{record.clockIn ?? '—'}</td>
+                  <td className="font-mono tabular-nums">{record.clockOut ?? '—'}</td>
                   <td>
                     <div className="flex flex-wrap items-center gap-2">
                       {missing.length > 0 ? (
@@ -68,7 +73,7 @@ export function AttendanceRecords({
                       {record.leave.map((leave, index) => (
                         <div key={index} className="flex flex-wrap items-center gap-2">
                           <AttendanceTag tone="approved">請假</AttendanceTag>
-                          <span className="attendance-number text-xs">
+                          <span className="font-mono tabular-nums text-xs">
                             {leave.leaveType}｜{leave.start}–{leave.end}
                           </span>
                         </div>
@@ -108,27 +113,50 @@ export function AttendanceRecords({
         {records.count === 0 && <p className="border-b border-line p-6 text-sm text-ink-2">目前沒有出缺勤紀錄。</p>}
       </div>
       {records.count > 0 && (
-        <nav aria-label="出缺勤紀錄分頁" className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm">
-          <p className="attendance-number text-ink-2">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm">
+          <p className="font-mono tabular-nums text-ink-2">
             第 {offset + 1}–{offset + visible.length} 筆，共 {records.count} 筆
           </p>
-          <div className="flex gap-2">
-            {pageNumbers.map((number, index) => (
-              <div key={number} className="flex items-center gap-2">
-                {index > 0 && number - pageNumbers[index - 1] > 1 && <span aria-hidden="true">…</span>}
-                <Button
-                  variant={page === number ? 'primary' : 'secondary'}
-                  aria-label={`第 ${number} 頁`}
-                  aria-current={page === number ? 'page' : undefined}
-                  className="attendance-pager-button attendance-number"
-                  onClick={() => setPage(number)}
-                >
-                  {number}
+          {pageCount <= 5 ? (
+            <Pagination page={page} pageCount={pageCount} onChange={changePage} />
+          ) : (
+            <nav aria-label="出缺勤紀錄分頁">
+              <form
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const target = Number(pageInput ?? page)
+                  if (Number.isInteger(target) && target >= 1 && target <= pageCount) changePage(target)
+                }}
+              >
+                <Button variant="secondary" disabled={page === 1} onClick={() => changePage(page - 1)}>
+                  上一頁
                 </Button>
-              </div>
-            ))}
-          </div>
-        </nav>
+                <label className="flex items-center gap-1">
+                  第
+                  <input
+                    className="h-9 w-22 rounded border border-line px-2 font-mono"
+                    name="page"
+                    type="number"
+                    min={1}
+                    max={pageCount}
+                    value={pageInput ?? page}
+                    onChange={(event) => setPageInput(event.target.value)}
+                    required
+                    aria-label="頁碼"
+                  />
+                  頁
+                </label>
+                <Button type="submit" variant="text">
+                  前往
+                </Button>
+                <Button variant="secondary" disabled={page === pageCount} onClick={() => changePage(page + 1)}>
+                  下一頁
+                </Button>
+              </form>
+            </nav>
+          )}
+        </div>
       )}
     </section>
   )

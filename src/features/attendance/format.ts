@@ -31,6 +31,9 @@ export function applicationPeriod(application: Application, short = false) {
 
 export function formatSubmittedDate(instant: string, short = false) {
   return new Intl.DateTimeFormat('zh-TW', {
-    timeZone: 'Asia/Taipei', year: short ? undefined : 'numeric', month: '2-digit', day: '2-digit',
+    timeZone: 'Asia/Taipei',
+    year: short ? undefined : 'numeric',
+    month: '2-digit',
+    day: '2-digit',
   }).format(new Date(instant))
 }

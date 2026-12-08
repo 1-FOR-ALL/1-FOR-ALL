@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
+import { Select } from '../../components/ui/Select'
 import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
 import { useCurrentUser } from '../../auth/currentUserContext'
@@ -10,15 +11,18 @@ import { ProofButton } from './ProofButton'
 import { submitLeave, validateLeave } from './actions'
 import { useAttendance } from './attendanceContext'
 import { applicationPeriod } from './format'
-import { LEAVE_TYPES, isLeaveType, type Application, type Proof } from './model'
+import { LEAVE_TYPES, PROOF_LIMIT_KIB, type Application, type LeaveType, type Proof } from './model'
 import { readProof } from './proof'
+
+const leaveOptions = LEAVE_TYPES.map((value) => ({ value, label: value }))
 
 export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const { currentUser } = useCurrentUser()
   const { store } = useAttendance()
   const formId = useId()
+  const leaveTypeField = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<'form' | 'confirm' | 'success'>('form')
-  const [leaveType, setLeaveType] = useState<string>('')
+  const [leaveType, setLeaveType] = useState<LeaveType | ''>('')
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [reason, setReason] = useState('')
@@ -26,7 +30,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const [readingFile, setReadingFile] = useState(false)
   const [proofError, setProofError] = useState('')
   const [formError, setFormError] = useState('')
-  const application: Extract<Application, { type: 'leave' }> | null = isLeaveType(leaveType)
+  const application: Extract<Application, { type: 'leave' }> | null = leaveType
     ? { type: 'leave', leaveType, start, end, reason, proof }
     : null
 
@@ -49,12 +53,12 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         title="請假申請已送出"
         onClose={onClose}
         footer={
-          <Button className="attendance-emphasis" type="button" onClick={onClose}>
+          <Button className="min-w-28" type="button" onClick={onClose}>
             完成
           </Button>
         }
       >
-        <p className="attendance-number mb-3">{applicationPeriod(application)}</p>
+        <p className="font-mono tabular-nums mb-3">{applicationPeriod(application)}</p>
         <div className="flex items-center gap-3 text-sm">
           審核狀態 <AttendanceTag tone="pending">待審核</AttendanceTag>
         </div>
@@ -77,7 +81,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
               取消
             </Button>
             <Button
-              className="attendance-emphasis"
+              className="min-w-28"
               type="button"
               onClick={() => {
                 const error = submitLeave(store, currentUser, application)
@@ -91,7 +95,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         }
       >
         <p className="font-bold">{application.leaveType}</p>
-        <p className="attendance-number mt-1 text-sm">{applicationPeriod(application)}</p>
+        <p className="font-mono tabular-nums mt-1 text-sm">{applicationPeriod(application)}</p>
         <p className="mt-4 text-sm text-ink-2">送出後，申請將進入待審核。</p>
         {formError && <FieldError>{formError}</FieldError>}
       </AttendanceDialog>
@@ -107,7 +111,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
           <Button variant="secondary" type="button" onClick={onClose}>
             取消
           </Button>
-          <Button className="attendance-emphasis" type="submit" disabled={readingFile} form={formId}>
+          <Button className="min-w-28" type="submit" disabled={readingFile} form={formId}>
             送出申請
           </Button>
         </>
@@ -124,28 +128,33 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
           if (!error && !proofError && !readingFile) setPhase('confirm')
         }}
       >
-        <label className="attendance-field">
-          假別 *
-          <select
-            name="leaveType"
+        <div
+          ref={leaveTypeField}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || !event.currentTarget.querySelector('[role="listbox"]')) return
+            event.stopPropagation()
+            event.currentTarget.querySelector('button')?.focus()
+          }}
+        >
+          <Select
+            label="假別 *"
+            aria-label="假別"
+            className="w-full"
+            placeholder="選擇假別"
             value={leaveType}
-            onChange={(event) => {
-              setLeaveType(event.target.value)
+            options={leaveOptions}
+            onChange={(type) => {
+              leaveTypeField.current?.querySelector('button')?.focus()
+              setLeaveType(type)
               setFormError('')
             }}
-            required
-          >
-            <option value="">選擇假別</option>
-            {LEAVE_TYPES.map((type) => (
-              <option key={type}>{type}</option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <TextField
             label="開始時間 *"
             className="min-w-0"
-            inputClassName="attendance-number"
+            inputClassName="font-mono tabular-nums"
             name="start"
             type="datetime-local"
             value={start}
@@ -158,7 +167,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
           <TextField
             label="結束時間 *"
             className="min-w-0"
-            inputClassName="attendance-number"
+            inputClassName="font-mono tabular-nums"
             name="end"
             type="datetime-local"
             value={end}
@@ -187,7 +196,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <label className="attendance-file-picker cursor-pointer focus-within:outline-2">
+            <label className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded border border-line px-4 py-1.5 text-sm font-bold text-ink hover:bg-paper-soft focus-within:outline-2">
               ＋ 選擇檔案
               <input
                 className="sr-only"
@@ -214,7 +223,9 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
               </Button>
             )}
           </div>
-          <p className="text-xs text-ink-2">{proof ? '按檔名可預覽已附的證明文件。' : '選填，支援 PDF、PNG 或 JPEG，上限 1 MiB。'}</p>
+          <p className="text-xs text-ink-2">
+            {proof ? '按檔名可預覽已附的證明文件。' : `選填，支援 PDF、PNG 或 JPEG，上限 ${PROOF_LIMIT_KIB} KiB。`}
+          </p>
           {proofError && <FieldError>{proofError}</FieldError>}
         </fieldset>
       </form>

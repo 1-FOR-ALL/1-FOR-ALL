@@ -191,11 +191,30 @@ async function seedAttendance(...requests: AttendanceRequest[]) {
   await reloadAttendance()
 }
 
-async function clickMainButton(label: string) {
-  const expression = `Array.from(document.querySelectorAll('main button')).find(
-    (button) => (button.getAttribute('aria-label') || button.textContent.trim()) === ${JSON.stringify(label)}
-  )?.click()`
-  await send('Runtime.evaluate', { expression })
+async function clickAttendanceButton(label: string) {
+  const expression = `(() => {
+    const scope = document.querySelector('[role="dialog"]') ?? document.querySelector('main');
+    const button = Array.from(scope.querySelectorAll('button')).find(
+      (item) => (item.getAttribute('aria-label') || item.textContent.trim()) === ${JSON.stringify(label)}
+    );
+    if (!button || button.disabled) throw new Error('Attendance button unavailable');
+    button.focus();
+    button.click();
+  })()`
+  const response = await send('Runtime.evaluate', { expression })
+  assert.equal(response.exceptionDetails, undefined, `Could not click "${label}"`)
+}
+
+async function chooseLeaveType(label: string) {
+  await clickAttendanceButton('假別')
+  const expression = `(() => {
+    const options = document.querySelectorAll('[role="dialog"] [role="option"]');
+    const option = Array.from(options).find((item) => item.textContent.trim() === ${JSON.stringify(label)});
+    if (!option) throw new Error('Leave type unavailable');
+    option.click();
+  })()`
+  const response = await send('Runtime.evaluate', { expression })
+  assert.equal(response.exceptionDetails, undefined, `Could not choose "${label}"`)
 }
 
 async function clickRequestAction(rowText: string, action: string) {
@@ -221,7 +240,7 @@ async function setField(selector: string, value: string) {
 
 async function selectProof(name: string, type: string, base64: string) {
   const expression = `(() => {
-    const field = document.querySelector('main input[type="file"]');
+    const field = document.querySelector('[role="dialog"] input[type="file"]');
     const transfer = new DataTransfer();
     transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(base64)}), (byte) => byte.charCodeAt(0))],
       ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
@@ -239,11 +258,11 @@ test('existing route opens the current role’s attendance view', { skip }, asyn
   assert.equal(await evaluate(() => document.querySelectorAll('main button').length), 0)
   await chooseUser(9)
   assert.equal(await mainHeading(), '出缺勤管理首頁')
-  await clickMainButton('待審核申請')
-  assert.ok(await evaluate(() => Boolean(document.querySelector('main [role="dialog"]'))))
+  await clickAttendanceButton('待審核申請')
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"]'))))
   await chooseUser(8)
   assert.equal(await mainHeading(), '出缺勤審核管理（主管）')
-  assert.equal(await evaluate(() => document.querySelectorAll('main [role="dialog"]').length), 0)
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
 })
 
 // spectra-scenario: attendance-management / Read a later page of attendance
@@ -253,19 +272,38 @@ test('employee records paginate and the pending summary matches its dialog', { s
   await chooseUser(9)
   assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 5)
   await capture('employee-attendance')
-  await clickMainButton('第 2 頁')
+  await clickAttendanceButton('2')
   assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 3)
   assert.equal(await evaluate(() => document.querySelector('main tbody tr td')?.textContent), '11/13（五）')
-  assert.match(await evaluate(() => document.querySelector('main nav')?.textContent ?? ''), /第 6–8 筆，共 8 筆/)
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /第 6–8 筆，共 8 筆/)
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /1 筆/)
-  await clickMainButton('待審核申請')
-  assert.equal(await evaluate(() => document.querySelectorAll('main [role="dialog"] li').length), 1)
-  await clickMainButton('關閉')
+  await clickAttendanceButton('待審核申請')
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"] li').length), 1)
+  await clickAttendanceButton('關閉')
   await chooseUser(10)
   assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 0)
-  await clickMainButton('待審核申請')
-  assert.equal(await evaluate(() => document.querySelectorAll('main [role="dialog"] li').length), 0)
-  await clickMainButton('關閉')
+  await clickAttendanceButton('待審核申請')
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"] li').length), 0)
+  await clickAttendanceButton('關閉')
+})
+
+test('long attendance histories support a direct page jump with a bounded number of controls', { skip }, async () => {
+  const longLeave = pendingRequest('long-leave', {
+    type: 'leave',
+    leaveType: '事假',
+    start: '2026-06-01T09:00',
+    end: '2026-08-01T18:00',
+    reason: '',
+    proof: null,
+  })
+  await seedAttendance({ ...longLeave, decision: { ...decision, status: 'approved' } })
+  await chooseUser(9)
+  assert.equal(await evaluate(() => document.querySelectorAll('main nav button').length), 3)
+  await setField('main input[name="page"]', '7')
+  await clickAttendanceButton('前往')
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /第 31–35 筆/)
+  await clickAttendanceButton('上一頁')
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /第 26–30 筆/)
 })
 
 // spectra-scenario: attendance-management / Submit a missing clock-in
@@ -274,12 +312,12 @@ test('employee records paginate and the pending summary matches its dialog', { s
 test('employee submits each missing punch without changing attendance before approval', { skip }, async () => {
   await seedAttendance()
   await chooseUser(9)
-  await clickMainButton('申請補登 11/19（四） 上班')
-  assert.match(await evaluate(() => document.querySelector('main input[readonly]')?.getAttribute('value') ?? ''), /2026\/11\/19/)
-  await setField('main input[type="time"]', '09:00')
-  await clickMainButton('送出申請')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /補登申請已送出/)
-  await clickMainButton('完成')
+  await clickAttendanceButton('申請補登 11/19（四） 上班')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] input[readonly]')?.getAttribute('value') ?? ''), /2026\/11\/19/)
+  await setField('[role="dialog"] input[type="time"]', '09:00')
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /補登申請已送出/)
+  await clickAttendanceButton('完成')
   assert.equal(
     await evaluate(() => {
       const row = [...document.querySelectorAll('main tbody tr')].find((item) => item.textContent.includes('11/19'))
@@ -288,12 +326,12 @@ test('employee submits each missing punch without changing attendance before app
     '—',
   )
   assert.equal(await evaluate(() => Boolean(document.querySelector('main button[aria-label="申請補登 11/19（四） 上班"]'))), false)
-  await clickMainButton('申請補登 11/18（三） 下班')
-  assert.match(await evaluate(() => document.querySelector('main input[readonly]')?.getAttribute('value') ?? ''), /2026\/11\/18/)
-  await setField('main input[type="time"]', '18:05')
-  await clickMainButton('送出申請')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /補登申請已送出/)
-  await clickMainButton('完成')
+  await clickAttendanceButton('申請補登 11/18（三） 下班')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] input[readonly]')?.getAttribute('value') ?? ''), /2026\/11\/18/)
+  await setField('[role="dialog"] input[type="time"]', '18:05')
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /補登申請已送出/)
+  await clickAttendanceButton('完成')
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
 })
 
@@ -305,26 +343,34 @@ test('employee submits each missing punch without changing attendance before app
 test('leave validates its draft, supports optional proof and confirms before it commits', { skip }, async () => {
   await seedAttendance(missingClockIn, missingClockOut)
   await chooseUser(9)
-  await clickMainButton('請假申請')
-  await setField('main select[name="leaveType"]', '事假')
-  await setField('main input[name="start"]', '2026-11-27T13:00')
-  await setField('main input[name="end"]', '2026-11-27T13:00')
-  await clickMainButton('送出申請')
-  assert.ok(await evaluate(() => Boolean(document.querySelector('main form [role="alert"]'))))
+  await clickAttendanceButton('請假申請')
+  await clickAttendanceButton('假別')
+  await evaluate(() => {
+    const option = document.querySelector<HTMLElement>('[role="option"]')
+    option?.focus()
+    option?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"] [role="listbox"]').length), 0)
+  assert.equal(await evaluate(() => document.activeElement?.getAttribute('aria-label')), '假別')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-27T13:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-27T13:00')
+  await clickAttendanceButton('送出申請')
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] form [role="alert"]'))))
   assert.deepEqual(
     await evaluate(() => [...document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')].map((input) => input.value)),
     ['2026-11-27T13:00', '2026-11-27T13:00'],
   )
-  await setField('main input[name="end"]', '2026-11-27T18:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-27T18:00')
   await capture('leave-form')
   await selectProof('unsafe.txt', 'text/plain', 'dGVzdA==')
   await waitFor(
-    async () => evaluate(() => Boolean(document.querySelector('main form [role="alert"]'))),
+    async () => evaluate(() => Boolean(document.querySelector('[role="dialog"] form [role="alert"]'))),
     'Invalid proof did not show an error',
   )
   await selectProof(proofName, 'image/png', pngContent)
   await waitFor(
-    async () => evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))),
+    async () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))),
     'Proof was not selected',
   )
   await evaluate(() => {
@@ -335,7 +381,7 @@ test('leave validates its draft, supports optional proof and confirms before it 
       return null
     }
   })
-  await clickMainButton('預覽附件 事假證明.png')
+  await clickAttendanceButton('預覽附件 事假證明.png')
   assert.equal(
     await evaluate(async () => {
       const state = (window as unknown as { attendancePreview: { url: string } }).attendancePreview
@@ -343,40 +389,40 @@ test('leave validates its draft, supports optional proof and confirms before it 
     }),
     'image/png',
   )
-  await clickMainButton('移除附件')
-  assert.equal(await evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))), false)
+  await clickAttendanceButton('移除附件')
+  assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))), false)
   await selectProof(proofName, 'image/png', pngContent)
   await waitFor(
-    async () => evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))),
+    async () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))),
     'Proof was not reselected',
   )
-  await clickMainButton('送出申請')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /確定送出/)
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定送出/)
   await capture('leave-confirmation')
-  await clickMainButton('取消')
+  await clickAttendanceButton('取消')
   assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('input[name="end"]')?.value), '2026-11-27T18:00')
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
-  await clickMainButton('送出申請')
-  await clickMainButton('確定送出')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
-  await clickMainButton('完成')
-  await clickMainButton('待審核申請')
-  assert.equal(await evaluate(() => document.querySelectorAll('main [role="dialog"] li').length), 4)
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] ul')?.textContent ?? ''), /請假.*補登/s)
-  assert.ok(await evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))))
-  await clickMainButton('關閉')
-  await clickMainButton('請假申請')
-  await setField('main select[name="leaveType"]', '事假')
-  await setField('main input[name="start"]', '2026-11-26T13:00')
-  await setField('main input[name="end"]', '2026-11-26T18:00')
-  await clickMainButton('送出申請')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /確定送出/)
-  await clickMainButton('確定送出')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
-  await clickMainButton('完成')
-  await clickMainButton('請假申請')
+  await clickAttendanceButton('送出申請')
+  await clickAttendanceButton('確定送出')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+  await clickAttendanceButton('完成')
+  await clickAttendanceButton('待審核申請')
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"] li').length), 4)
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] ul')?.textContent ?? ''), /請假.*補登/s)
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))))
+  await clickAttendanceButton('關閉')
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-26T13:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-26T18:00')
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定送出/)
+  await clickAttendanceButton('確定送出')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+  await clickAttendanceButton('完成')
+  await clickAttendanceButton('請假申請')
   await chooseUser(8)
-  assert.equal(await evaluate(() => document.querySelectorAll('main [role="dialog"]').length), 0)
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
   await chooseUser(9)
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /5 筆/)
 })
@@ -389,14 +435,14 @@ test('sales manager can inspect both application types but finance cannot access
   assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 5)
   await capture('manager-queue')
   await clickRequestAction('11/27', '查看詳情')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"]')?.textContent ?? ''), /王小明.*請假/s)
-  assert.ok(await evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))))
-  await clickMainButton('關閉')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /王小明.*請假/s)
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))))
+  await clickAttendanceButton('關閉')
   await clickRequestAction('11/19', '查看詳情')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"]')?.textContent ?? ''), /缺上班打卡/)
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /缺上班打卡/)
   await chooseUser(5)
-  assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr, main [role="dialog"]').length), 0)
-  assert.equal(await evaluate(() => Boolean(document.querySelector('main button[aria-label^="預覽附件"]'))), false)
+  assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr, [role="dialog"]').length), 0)
+  assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label^="預覽附件"]'))), false)
 })
 
 // spectra-scenario: attendance-management / Reject with a documented reason
@@ -404,27 +450,27 @@ test('manager confirms rejection and approval and can reopen the saved rejection
   await seedAttendance(...pendingReviews)
   await chooseUser(8)
   await clickRequestAction('11/18', '查看詳情')
-  await clickMainButton('駁回')
-  await setField('main textarea[name="rejectionReason"]', '   ')
-  await clickMainButton('確認駁回')
-  assert.ok(await evaluate(() => Boolean(document.querySelector('main [role="dialog"] [role="alert"]'))))
+  await clickAttendanceButton('駁回')
+  await setField('[role="dialog"] textarea[name="rejectionReason"]', '   ')
+  await clickAttendanceButton('確認駁回')
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] [role="alert"]'))))
   assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 5)
-  await setField('main textarea[name="rejectionReason"]', ' 請核對實際時間。 ')
-  await clickMainButton('確認駁回')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /確定駁回/)
-  await clickMainButton('確定駁回')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"]')?.textContent ?? ''), /已駁回.*請核對實際時間。/s)
-  await clickMainButton('返回審核清單')
+  await setField('[role="dialog"] textarea[name="rejectionReason"]', ' 請核對實際時間。 ')
+  await clickAttendanceButton('確認駁回')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定駁回/)
+  await clickAttendanceButton('確定駁回')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已駁回.*請核對實際時間。/s)
+  await clickAttendanceButton('返回審核清單')
   await clickRequestAction('11/18', '查看駁回原因')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"]')?.textContent ?? ''), /請核對實際時間。/)
-  await clickMainButton('返回審核清單')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /請核對實際時間。/)
+  await clickAttendanceButton('返回審核清單')
   await clickRequestAction('11/19', '查看詳情')
-  await clickMainButton('核准')
+  await clickAttendanceButton('核准')
   await capture('manager-approval')
-  await clickMainButton('確認核准')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /已核准/)
+  await clickAttendanceButton('確認核准')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /已核准/)
   await capture('manager-result')
-  await clickMainButton('返回審核清單')
+  await clickAttendanceButton('返回審核清單')
   assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 3)
   assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="審核紀錄"] tbody tr').length), 2)
 })
@@ -449,13 +495,13 @@ test('approved review updates employee attendance and managers can only preview 
     }),
     ['11/19（四）', '09:00', '18:10', '正常補登已核准'],
   )
-  await clickMainButton('返回審核清單')
+  await clickAttendanceButton('返回審核清單')
   await clickRequestAction('11/25', '查看詳情')
-  await clickMainButton('核准')
-  await clickMainButton('確認核准')
-  await clickMainButton('預覽員工結果')
+  await clickAttendanceButton('核准')
+  await clickAttendanceButton('確認核准')
+  await clickAttendanceButton('預覽員工結果')
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/25.*事假｜09:00–18:00/s)
-  await clickMainButton('返回審核清單')
+  await clickAttendanceButton('返回審核清單')
   await chooseUser(9)
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /2 筆/)
   assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /異常紀錄1 筆/)
@@ -470,10 +516,10 @@ test('reloaded attendance preserves the review results and pending proof', { ski
   await reloadAttendance()
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/19.*09:00.*18:10.*補登已核准/s)
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/18.*09:00.*缺下班打卡/s)
-  await clickMainButton('待審核申請')
-  assert.doesNotMatch(await evaluate(() => document.querySelector('main [role="dialog"]')?.textContent ?? ''), /11\/19|11\/18/)
-  assert.ok(await evaluate(() => Boolean(document.querySelector('main button[aria-label="預覽附件 事假證明.png"]'))))
-  await clickMainButton('關閉')
+  await clickAttendanceButton('待審核申請')
+  assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /11\/19|11\/18/)
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))))
+  await clickAttendanceButton('關閉')
 })
 
 // spectra-scenario: attendance-management / Reject without changing attendance
@@ -500,11 +546,11 @@ test('the leave confirmation reports a failed save and can retry the same draft 
   await seedAttendance(leaveWithProof)
   await chooseUser(9)
   const before = await evaluate(() => localStorage.getItem('eip.attendance.v1'))
-  await clickMainButton('請假申請')
-  await setField('main select[name="leaveType"]', '事假')
-  await setField('main input[name="start"]', '2026-11-28T09:00')
-  await setField('main input[name="end"]', '2026-11-28T18:00')
-  await clickMainButton('送出申請')
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-28T09:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-28T18:00')
+  await clickAttendanceButton('送出申請')
   await evaluate(() => {
     const original = Storage.prototype.setItem
     Object.assign(window, {
@@ -518,15 +564,15 @@ test('the leave confirmation reports a failed save and can retry the same draft 
     }
   })
   try {
-    await clickMainButton('確定送出')
-    assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /確定送出/)
-    assert.ok(await evaluate(() => Boolean(document.querySelector('main [role="dialog"] [role="alert"]'))))
+    await clickAttendanceButton('確定送出')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定送出/)
+    assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] [role="alert"]'))))
     assert.equal(await evaluate(() => localStorage.getItem('eip.attendance.v1')), before)
   } finally {
     await evaluate(() => (window as unknown as { restoreAttendanceStorage: () => void }).restoreAttendanceStorage())
   }
-  await clickMainButton('確定送出')
-  assert.match(await evaluate(() => document.querySelector('main [role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
-  await clickMainButton('完成')
+  await clickAttendanceButton('確定送出')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+  await clickAttendanceButton('完成')
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
 })

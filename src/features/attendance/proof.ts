@@ -1,4 +1,7 @@
-import { PROOF_LIMIT, isProofType, type Proof } from './model.ts'
+import { PROOF_LIMIT, PROOF_LIMIT_KIB, isProofType, type Proof } from './model.ts'
+
+// Previously stored proofs can be larger than the limit for new requests.
+const STORED_PROOF_LIMIT = 1024 * 1024
 
 function detectType(bytes: Uint8Array): Proof['type'] | undefined {
   if ([37, 80, 68, 70, 45].every((byte, index) => bytes[index] === byte)) return 'application/pdf'
@@ -6,18 +9,25 @@ function detectType(bytes: Uint8Array): Proof['type'] | undefined {
   if ([255, 216, 255].every((byte, index) => bytes[index] === byte)) return 'image/jpeg'
 }
 
-export function isProof(value: unknown): value is Proof {
+export function isProof(value: unknown, limit = STORED_PROOF_LIMIT): value is Proof {
   if (typeof value !== 'object' || value === null) return false
   const { name, type, data } = value as Partial<Proof>
-  if (!isProofType(type) || typeof name !== 'string' || !name || typeof data !== 'string'
-    || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return false
+  if (
+    !isProofType(type) ||
+    typeof name !== 'string' ||
+    !name ||
+    typeof data !== 'string' ||
+    data.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
+  )
+    return false
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
-  if (data.length / 4 * 3 - padding > PROOF_LIMIT) return false
+  if ((data.length / 4) * 3 - padding > limit) return false
   return detectType(Uint8Array.from(atob(data.slice(0, 12)), (byte) => byte.charCodeAt(0))) === type
 }
 
 export async function readProof(file: File): Promise<Proof> {
-  if (file.size > PROOF_LIMIT) throw new Error('證明文件須為 1 MiB 以下。')
+  if (file.size > PROOF_LIMIT) throw new Error(`證明文件須為 ${PROOF_LIMIT_KIB} KiB 以下。`)
   const bytes = new Uint8Array(await file.arrayBuffer())
   const type = detectType(bytes)
   if (!type || (file.type && file.type !== type)) throw new Error('請選擇有效的 PDF、PNG 或 JPEG 檔案。')

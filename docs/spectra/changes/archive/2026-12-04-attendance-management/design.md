@@ -4,7 +4,7 @@
 
 ## Design Source
 
-設計來源為專案根目錄的 `attendance-wireframe-v2.json`，這是 2026-12-03（UTC）從 Penpot 匯出的「出缺勤管理 Wireframe V2」。工作區中的原始檔是設計依據，此次設計以 Penpot JSON 交付。
+設計來源為 [Penpot「出缺勤管理 Wireframe V2」](https://design.penpot.app/?screen=workspace&team-id=51f2d744-23b9-8138-8008-eee2cadf0426&project-id=51f2d744-23b9-8138-8008-eee2cadffec5&file-id=5b5434ad-cdfe-80c3-8009-09ddfdafa172&page-id=cf924903-cff3-81f4-8008-fc00ef0e127a)。
 
 參考「出缺勤管理原型」頁面的「員工申請」與「主管審核」流程。視覺比對從「員工｜出勤首頁｜第 1 頁」、「員工｜請假｜申請表單」、「主管｜審核清單｜待審核」及對應的確認與結果畫面開始。字型與元件規則參考「規則樣式」。出缺勤內容沿用現有應用程式的共用版面。
 

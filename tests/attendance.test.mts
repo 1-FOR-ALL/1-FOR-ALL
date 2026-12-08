@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mockUsers } from '../src/mocks/users.ts'
-import { reviewRequest, submitCorrection } from '../src/features/attendance/actions.ts'
+import { reviewRequest, submitCorrection, submitLeave } from '../src/features/attendance/actions.ts'
 import { PROOF_LIMIT, STORAGE_KEY } from '../src/features/attendance/model.ts'
 import { attendanceNotificationsForUser } from '../src/features/attendance/notifications.ts'
 import { readProof } from '../src/features/attendance/proof.ts'
@@ -145,8 +145,29 @@ test('local proofs accept exactly the size limit and reject an oversized or mism
   const proof = await readProof(new File([bytes], '證明.png', { type: 'image/png' }))
   assert.equal(proof.type, 'image/png')
   assert.equal(atob(proof.data).length, PROOF_LIMIT)
-  await assert.rejects(readProof(new File([bytes, 'x'], '證明.png', { type: 'image/png' })), /1 MiB/)
+  await assert.rejects(readProof(new File([bytes, 'x'], '證明.png', { type: 'image/png' })), /256 KiB/)
   await assert.rejects(readProof(new File([bytes], '證明.pdf', { type: 'application/pdf' })), /PDF、PNG 或 JPEG/)
+})
+
+test('previously stored large proofs remain readable and cannot be submitted with new requests', () => {
+  const store = createAttendanceStore(() => memoryStorage())
+  const { snapshot } = store.getState()
+  const request = snapshot.requests[0]
+  assert.equal(request.application.type, 'leave')
+  const bytes = Buffer.alloc(PROOF_LIMIT + 1)
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10])
+  const application = {
+    ...request.application,
+    proof: { name: '舊證明.png', type: 'image/png', data: bytes.toString('base64') },
+  } as const
+  const stored = JSON.stringify({ ...snapshot, requests: [{ ...request, application }] })
+  const reloaded = createAttendanceStore(() => memoryStorage(stored))
+  assert.equal(reloaded.getState().error, '')
+  assert.deepEqual(reloaded.getState().snapshot.requests[0].application, application)
+
+  const employee = mockUsers.find((user) => user.id === request.employeeId)!
+  assert.match(submitLeave(reloaded, employee, application), /有效的證明文件/)
+  assert.equal(reloaded.getState().snapshot.requests.length, 1)
 })
 
 // spectra-scenario: attendance-management / Reject without changing attendance

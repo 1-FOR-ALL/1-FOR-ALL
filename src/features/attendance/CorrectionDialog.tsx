@@ -25,12 +25,12 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
         title="補登申請已送出"
         onClose={onClose}
         footer={
-          <Button className="attendance-emphasis" type="button" onClick={onClose}>
+          <Button className="min-w-28" type="button" onClick={onClose}>
             完成
           </Button>
         }
       >
-        <p className="attendance-number mb-3">
+        <p className="font-mono tabular-nums mb-3">
           {formatFullDate(date)} {label}時間 {time}
         </p>
         <div className="flex items-center gap-3 text-sm">
@@ -49,7 +49,7 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
           <Button variant="secondary" type="button" onClick={onClose}>
             取消
           </Button>
-          <Button className="attendance-emphasis" type="submit" form={formId}>
+          <Button className="min-w-28" type="submit" form={formId}>
             送出申請
           </Button>
         </>
@@ -69,10 +69,10 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
         <div>
           <AttendanceTag tone="pending">缺{label}打卡</AttendanceTag>
         </div>
-        <TextField label="補登日期" inputClassName="attendance-number" value={formatFullDate(date)} readOnly />
+        <TextField label="補登日期" inputClassName="font-mono tabular-nums" value={formatFullDate(date)} readOnly />
         <TextField
           label={`補登${label}時間 *`}
-          inputClassName="attendance-number"
+          inputClassName="font-mono tabular-nums"
           type="time"
           required
           value={time}

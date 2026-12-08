@@ -2,7 +2,7 @@ export const DEMO_MONTH = '2026-11'
 export const STORAGE_KEY = 'eip.attendance.v1'
 export const LEAVE_TYPES = ['事假', '病假', '特休'] as const
 
-export type LeaveType = typeof LEAVE_TYPES[number]
+export type LeaveType = (typeof LEAVE_TYPES)[number]
 export type Punch = 'clockIn' | 'clockOut'
 
 export interface AttendanceRecord {
@@ -40,7 +40,8 @@ export interface AttendanceSnapshot {
   requests: AttendanceRequest[]
 }
 
-export const PROOF_LIMIT = 1024 * 1024
+export const PROOF_LIMIT_KIB = 256
+export const PROOF_LIMIT = PROOF_LIMIT_KIB * 1024
 export const PROOF_TYPES: readonly Proof['type'][] = ['application/pdf', 'image/png', 'image/jpeg']
 
 export const PUNCH_LABELS: Record<Punch, string> = { clockIn: '上班', clockOut: '下班' }
@@ -56,8 +57,7 @@ export function isTime(value: unknown): value is string {
 }
 
 export function isLocalDateTime(value: unknown): value is string {
-  return typeof value === 'string' && value.length === 16 && value[10] === 'T'
-    && isDate(value.slice(0, 10)) && isTime(value.slice(11))
+  return typeof value === 'string' && value.length === 16 && value[10] === 'T' && isDate(value.slice(0, 10)) && isTime(value.slice(11))
 }
 
 export function isLeaveType(value: unknown): value is LeaveType {

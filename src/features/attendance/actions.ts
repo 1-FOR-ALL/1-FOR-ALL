@@ -1,5 +1,5 @@
 import type { User } from '../../types.ts'
-import { isDate, isLeaveType, isLocalDateTime, isTime, type Application, type Decision } from './model.ts'
+import { PROOF_LIMIT, isDate, isLeaveType, isLocalDateTime, isTime, type Application, type Decision } from './model.ts'
 import { isProof } from './proof.ts'
 import { canReview } from './queries.ts'
 import type { createAttendanceStore } from './storage.ts'
@@ -12,9 +12,14 @@ export function submitCorrection(store: AttendanceStore, user: User, application
   const { snapshot } = store.getState()
   const record = snapshot.records.find((item) => item.employeeId === user.id && item.date === application.date)
   if (!isDate(application.date) || record?.[application.punch] !== null) return '這筆打卡目前無法補登。'
-  const existing = snapshot.requests.find((item) => item.employeeId === user.id && item.decision?.status !== 'rejected'
-    && item.application.type === 'correction' && item.application.date === application.date
-    && item.application.punch === application.punch)
+  const existing = snapshot.requests.find(
+    (item) =>
+      item.employeeId === user.id &&
+      item.decision?.status !== 'rejected' &&
+      item.application.type === 'correction' &&
+      item.application.date === application.date &&
+      item.application.punch === application.punch,
+  )
   if (existing?.decision?.status === 'approved') return '這筆打卡已完成補登。'
   if (existing) return '這筆打卡已有待審核的補登申請。'
   return saveApplication(store, user, application)
@@ -31,7 +36,7 @@ export function submitLeave(store: AttendanceStore, user: User, application: Ext
   if (user.role !== 'employee') return '只有員工可以申請請假。'
   const error = validateLeave(application.leaveType, application.start, application.end)
   if (error) return error
-  if (application.proof && !isProof(application.proof)) return '請選擇有效的證明文件。'
+  if (application.proof && !isProof(application.proof, PROOF_LIMIT)) return '請選擇有效的證明文件。'
   return saveApplication(store, user, { ...application, reason: application.reason.trim() })
 }
 
@@ -43,13 +48,12 @@ export function reviewRequest(store: AttendanceStore, user: User, id: string, ch
   if (!request || !canReview(user, request)) return '你無法審核這筆申請。'
   if (request.decision) return '這筆申請已完成審核。'
   const base = { reviewerId: user.id, decidedAt: new Date().toISOString() }
-  const decision: Decision = choice.status === 'rejected'
-    ? { ...base, status: 'rejected', reason: choice.reason.trim() }
-    : { ...base, status: 'approved' }
+  const decision: Decision =
+    choice.status === 'rejected' ? { ...base, status: 'rejected', reason: choice.reason.trim() } : { ...base, status: 'approved' }
   if (decision.status === 'rejected' && !decision.reason) return '請輸入駁回原因。'
   const ok = store.commit({
     ...snapshot,
-    requests: snapshot.requests.map((item) => item.id === id ? { ...item, decision } : item),
+    requests: snapshot.requests.map((item) => (item.id === id ? { ...item, decision } : item)),
   })
   return ok ? '' : store.getState().error
 }
@@ -58,13 +62,16 @@ function saveApplication(store: AttendanceStore, user: User, application: Applic
   const { snapshot } = store.getState()
   const ok = store.commit({
     ...snapshot,
-    requests: [...snapshot.requests, {
-      id: crypto.randomUUID(),
-      employeeId: user.id,
-      submittedAt: new Date().toISOString(),
-      application,
-      decision: null,
-    }],
+    requests: [
+      ...snapshot.requests,
+      {
+        id: crypto.randomUUID(),
+        employeeId: user.id,
+        submittedAt: new Date().toISOString(),
+        application,
+        decision: null,
+      },
+    ],
   })
   return ok ? '' : store.getState().error
 }

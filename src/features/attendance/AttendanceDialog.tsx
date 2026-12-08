@@ -1,13 +1,18 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Dialog } from '../../components/ui/Dialog'
 
-export function AttendanceDialog({ title, children, footer, onClose }: {
+export function AttendanceDialog({
+  title,
+  children,
+  footer,
+  onClose,
+}: {
   title: string
   children: ReactNode
   footer: ReactNode
   onClose: () => void
 }) {
-  const titleId = useId()
-  const panel = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const previouslyFocused = document.activeElement
@@ -16,44 +21,37 @@ export function AttendanceDialog({ title, children, footer, onClose }: {
     }
   }, [])
 
-  useEffect(() => { panel.current?.focus() }, [title])
+  useEffect(() => {
+    const panel = content.current?.closest<HTMLElement>('[role="dialog"]')
+    if (!panel) return
 
-  function handleKeys(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
-      event.stopPropagation()
-      onClose()
+    panel.tabIndex = -1
+    panel.focus()
+
+    function keepFocusInDialog(event: KeyboardEvent) {
+      if (event.key !== 'Tab' || !panel) return
+      const controls = panel.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], [role="option"]',
+      )
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      if (!first || !last) return
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
     }
-    if (event.key !== 'Tab') return
-    const controls = panel.current?.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]',
-    )
-    if (!controls?.length) return
-    const first = controls[0]
-    const last = controls[controls.length - 1]
-    if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
+
+    panel.addEventListener('keydown', keepFocusInDialog)
+    return () => panel.removeEventListener('keydown', keepFocusInDialog)
+  }, [title])
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center overflow-auto bg-ink/40 p-4">
-      <div
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className="w-full max-w-[480px] max-h-[calc(100dvh-32px)] overflow-auto rounded-lg bg-white px-6 outline-none"
-        onKeyDown={handleKeys}
-        ref={panel}
-        role="dialog"
-        tabIndex={-1}
-      >
-        <h2 id={titleId} className="border-b-2 border-ink pt-4 pb-3 text-xl leading-7 font-black">{title}</h2>
-        <div className="pt-4 pb-5">{children}</div>
-        <div className="attendance-dialog-footer flex flex-wrap justify-end gap-3 border-t border-line py-4">{footer}</div>
-      </div>
-    </div>
+    <Dialog title={title} onClose={onClose} actions={footer}>
+      <div ref={content}>{children}</div>
+    </Dialog>
   )
 }

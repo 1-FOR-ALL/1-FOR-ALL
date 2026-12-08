@@ -141,7 +141,7 @@ code:
 
 ---
 ### Requirement: Leave request and local proof
-The leave form SHALL require a supported leave type and start and end times with the start before the end. It SHALL accept an optional reason and one optional local PDF, PNG, or JPEG proof file up to the 1 MiB prototype limit. Employees SHALL be able to preview and remove the selected proof. Whether or not a file is attached, the flow SHALL validate the form, request confirmation, show success on commit, and return to the employee view with the new pending request.
+The leave form SHALL require a supported leave type and start and end times with the start before the end. It SHALL accept an optional reason and one optional local PDF, PNG, or JPEG proof file up to 256 KiB. Employees SHALL be able to preview and remove the selected proof. Existing local requests with a valid proof file up to the previous 1 MiB limit SHALL remain readable and their proof files SHALL remain available for preview. Whether or not a file is attached, the flow SHALL validate the form, request confirmation, show success on commit, and return to the employee view with the new pending request.
 
 #### Scenario: Confirm leave with proof
 - **WHEN** an employee submits a valid 事假 form with a supported proof file and confirms it
