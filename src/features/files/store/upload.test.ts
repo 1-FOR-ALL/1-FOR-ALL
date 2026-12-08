@@ -77,3 +77,35 @@ describe('Upload result', () => {
     expect(loaded.ok && (await loaded.value.text())).toBe('content of 報告.pdf')
   })
 })
+
+describe('Duplicate names at commit time', () => {
+  it('two same-name uploads submitted together: only the first is saved, the other is a conflict', async () => {
+    const [first] = entries(['重複.pdf'])
+    const [second] = entries(['重複.pdf'])
+    const outcomes = await Promise.all([uploadEntries([first], 9), uploadEntries([{ ...second, id: 'sel-other' }], 9)])
+
+    expect(outcomes[0]).toMatchObject({ failed: [], conflicts: [] })
+    expect(outcomes[0].succeeded).toHaveLength(1)
+    expect(outcomes[1].succeeded).toEqual([])
+    expect(outcomes[1].conflicts.map((entry) => entry.id)).toEqual(['sel-other'])
+    expect(outcomes[1].failed.map((entry) => entry.id)).toEqual(['sel-other'])
+
+    const saved = store.getSnapshot().filter((item) => item.name === '重複' && item.ext === '.pdf')
+    expect(saved).toHaveLength(1)
+    // 衝突檔案剛寫入的內容已刪除，只剩成功那筆
+    expect(data.size).toBe(1)
+  })
+
+  it('a conflict does not block the other files in the same batch', async () => {
+    await uploadEntries(entries(['已存在.pdf']), 9)
+    const outcome = await uploadEntries(entries(['新檔案.pdf', '已存在.pdf']), 9)
+    expect(outcome.succeeded.map((item) => item.name)).toEqual(['新檔案'])
+    expect(outcome.conflicts.map((entry) => entry.file.name)).toEqual(['已存在.pdf'])
+  })
+})
+
+it('same name twice in one batch: the second is a conflict', async () => {
+  const outcome = await uploadEntries(entries(['同名.pdf', '同名.pdf']), 9)
+  expect(outcome.succeeded).toHaveLength(1)
+  expect(outcome.conflicts.map((entry) => entry.id)).toEqual(['sel-1'])
+})

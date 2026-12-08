@@ -17,13 +17,15 @@ export interface UploadEntry {
 export interface UploadOutcome {
   succeeded: FileItem[]
   failed: UploadEntry[]
+  /** failed 中因存放位置已有同名檔案而沒寫入的檔案（需改名，重試也會失敗） */
+  conflicts: UploadEntry[]
   /** localStorage 寫入失敗時的訊息（內容已寫入但資訊沒存起來，視同全部失敗） */
   saveError?: string
 }
 
 /**
  * 上傳（Upload result）：每個檔案先把內容寫進 IndexedDB，成功的再一次寫入檔案資訊。
- * 寫入失敗的檔案列在 failed，可只重試這些檔案。
+ * 寫入資訊前會用當下資料再檢查同名，衝突的檔案列在 conflicts；寫入失敗的檔案列在 failed，可只重試這些檔案。
  */
 export async function uploadEntries(entries: readonly UploadEntry[], userId: number): Promise<UploadOutcome> {
   const results = await Promise.all(
@@ -34,33 +36,50 @@ export async function uploadEntries(entries: readonly UploadEntry[], userId: num
     }),
   )
 
-  const succeeded: FileItem[] = results
+  const saved = results
     .filter((result) => result.ok)
     .map(({ entry, blobKey }) => ({
-      id: newId('file'),
-      kind: 'file',
-      area: entry.location.area,
-      parentId: entry.location.parentId,
-      name: entry.form.name.trim(),
-      ext: splitFileName(entry.file.name).ext,
-      category: entry.form.category,
-      version: entry.form.version.trim(),
-      date: entry.form.date,
-      size: entry.file.size,
-      uploaderId: userId,
-      confidential: false,
-      blobKey,
-      mimeType: entry.file.type || undefined,
+      entry,
+      item: {
+        id: newId('file'),
+        kind: 'file',
+        area: entry.location.area,
+        parentId: entry.location.parentId,
+        name: entry.form.name.trim(),
+        ext: splitFileName(entry.file.name).ext,
+        category: entry.form.category,
+        version: entry.form.version.trim(),
+        date: entry.form.date,
+        size: entry.file.size,
+        uploaderId: userId,
+        confidential: false,
+        blobKey,
+        mimeType: entry.file.type || undefined,
+      } satisfies FileItem,
     }))
-  const failed = results.filter((result) => !result.ok).map((result) => result.entry)
+  const writeFailed = results.filter((result) => !result.ok).map((result) => result.entry)
 
-  if (succeeded.length === 0) return { succeeded, failed }
-  const committed = addItems(succeeded)
+  if (saved.length === 0) return { succeeded: [], failed: writeFailed, conflicts: [] }
+  const committed = addItems(saved.map(({ item }) => item))
   if (!committed.ok) {
     // 檔案資訊沒存起來：刪掉剛寫入的內容，全部視為失敗
     const remaining = getFileStore().getSnapshot()
-    await Promise.all(succeeded.map((item) => releaseBlob(item.blobKey!, remaining)))
-    return { succeeded: [], failed: [...entries], saveError: committed.error }
+    await Promise.all(saved.map(({ item }) => releaseBlob(item.blobKey, remaining)))
+    return { succeeded: [], failed: [...entries], conflicts: [], saveError: committed.error }
   }
-  return { succeeded, failed }
+
+  // 同名衝突的檔案沒寫入清單：刪掉剛寫入的內容
+  const conflictIds = new Set(committed.value.conflicts.map((item) => item.id))
+  const conflictSaved = saved.filter(({ item }) => conflictIds.has(item.id))
+  const remaining = getFileStore().getSnapshot()
+  await Promise.all(conflictSaved.map(({ item }) => releaseBlob(item.blobKey, remaining)))
+
+  const conflicts = conflictSaved.map(({ entry }) => entry)
+  const failedIds = new Set([...writeFailed, ...conflicts].map((entry) => entry.id))
+  return {
+    succeeded: committed.value.added,
+    // 維持使用者選擇的順序，卡片錯誤才能對應
+    failed: entries.filter((entry) => failedIds.has(entry.id)),
+    conflicts,
+  }
 }

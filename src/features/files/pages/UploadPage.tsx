@@ -39,7 +39,7 @@ interface Selected {
 
 type Result =
   | { type: 'done'; count: number; label: string; href: string }
-  | { type: 'partial'; failed: UploadEntry[]; succeeded: number; saveError?: string }
+  | { type: 'partial'; failed: UploadEntry[]; conflicts: UploadEntry[]; succeeded: number; saveError?: string }
 
 let selectionCounter = 0
 
@@ -112,12 +112,19 @@ export function UploadPage() {
         href: single ? locationHref(single, currentUser) : backHref,
       })
     } else {
-      setResult({ type: 'partial', failed: outcome.failed, succeeded: outcome.succeeded.length, saveError: outcome.saveError })
+      setResult({
+        type: 'partial',
+        failed: outcome.failed,
+        conflicts: outcome.conflicts,
+        succeeded: outcome.succeeded.length,
+        saveError: outcome.saveError,
+      })
     }
   }
 
-  function submit() {
-    const ordered = selected.map(({ id, file }) => ({ id, file, form: forms[id] }))
+  /** 驗證卡片：有錯誤時顯示在卡片上並跳到第一張有錯的卡；全部正確且 send 為 true 才上傳 */
+  function validateAndUpload(list: readonly Selected[], send: boolean) {
+    const ordered = list.map(({ id, file }) => ({ id, file, form: forms[id] }))
     const validation = validateForms(
       ordered.map((entry) => entry.form),
       ordered.map((entry) => entry.file.name),
@@ -127,7 +134,22 @@ export function UploadPage() {
     setErrors(validation)
     const errorPage = firstErrorPage(validation)
     if (errorPage !== null) return setCardPage(errorPage)
-    void upload(ordered.map((entry) => ({ ...entry, location: locations.find((location) => location.key === entry.form.locationKey)! })))
+    if (send) {
+      void upload(ordered.map((entry) => ({ ...entry, location: locations.find((location) => location.key === entry.form.locationKey)! })))
+    }
+  }
+
+  function submit() {
+    validateAndUpload(selected, true)
+  }
+
+  /** 關閉失敗對話框：已上傳成功的檔案從清單移除，只留失敗的；同名衝突的卡片會顯示「檔名已存在」，改名後再上傳 */
+  function keepFailed(failed: readonly UploadEntry[], send: boolean) {
+    setResult(null)
+    const remaining = selected.filter((entry) => failed.some((item) => item.id === entry.id))
+    setSelected(remaining)
+    setCardPage(1)
+    validateAndUpload(remaining, send)
   }
 
   const tooMany = countError(selected.length)
@@ -248,27 +270,16 @@ export function UploadPage() {
       {result?.type === 'partial' && (
         <MessageDialog
           title="上傳失敗"
-          onClose={() => {
-            // 用 Esc 或 × 關閉：已上傳成功的檔案一樣從清單移除，只留失敗的讓使用者再上傳
-            const failed = result.failed
-            setResult(null)
-            setSelected((list) => list.filter((entry) => failed.some((item) => item.id === entry.id)))
-          }}
+          // 用 Esc 或 × 關閉：已上傳成功的檔案一樣從清單移除，只留失敗的讓使用者再上傳
+          onClose={() => keepFailed(result.failed, false)}
           actions={
             <>
               <Button variant="secondary" onClick={() => leave(backHref)}>
                 返回檔案列表
               </Button>
-              <Button
-                onClick={() => {
-                  const failed = result.failed
-                  setResult(null)
-                  // 只重試失敗的檔案：成功的已存起來，從清單移除
-                  setSelected((list) => list.filter((entry) => failed.some((item) => item.id === entry.id)))
-                  void upload(failed)
-                }}
-              >
-                重新上傳
+              {/* 只重試失敗的檔案；有同名衝突時重試一定失敗，改成回到卡片修改檔名 */}
+              <Button onClick={() => keepFailed(result.failed, result.conflicts.length === 0)}>
+                {result.conflicts.length > 0 ? '修改檔名' : '重新上傳'}
               </Button>
             </>
           }
@@ -276,7 +287,10 @@ export function UploadPage() {
           <p>{result.saveError ?? '以下檔案上傳失敗，請重新上傳：'}</p>
           <ul className="list-disc pl-5">
             {result.failed.map((entry) => (
-              <li key={entry.id}>{entry.file.name}</li>
+              <li key={entry.id}>
+                {entry.file.name}
+                {result.conflicts.some((conflict) => conflict.id === entry.id) && '（此位置已有同名檔案，請修改檔名）'}
+              </li>
             ))}
           </ul>
           {result.succeeded > 0 && <p className="text-ink-2">其他 {result.succeeded} 個檔案已上傳成功。</p>}

@@ -100,9 +100,22 @@ export function deleteItem(id: string, user: User): ActionResult<number> {
   return result
 }
 
-export function addItems(newItems: FileItem[]): ActionResult<FileItem[]> {
-  if (newItems.some((item) => !folderExists(items(), item.area, item.parentId))) return { ok: false, error: MISSING_FOLDER }
-  return commit([...items(), ...newItems], newItems)
+/**
+ * 新增檔案：寫入前用當下資料再檢查一次同名（含同一批內），表單驗證後才出現的同名檔案（例如其他分頁剛上傳）不會被寫入，
+ * 放在 conflicts 回傳。
+ */
+export function addItems(newItems: FileItem[]): ActionResult<{ added: FileItem[]; conflicts: FileItem[] }> {
+  const current = items()
+  if (newItems.some((item) => !folderExists(current, item.area, item.parentId))) return { ok: false, error: MISSING_FOLDER }
+  const added: FileItem[] = []
+  const conflicts: FileItem[] = []
+  for (const item of newItems) {
+    const taken = item.kind !== 'folder' && fileNameTaken([...current, ...added], item.area, item.parentId, item.name, item.ext)
+    if (taken) conflicts.push(item)
+    else added.push(item)
+  }
+  if (added.length === 0) return { ok: true, value: { added, conflicts } }
+  return commit([...current, ...added], { added, conflicts })
 }
 
 export function updateItem(updated: FileItem): ActionResult<FileItem> {
