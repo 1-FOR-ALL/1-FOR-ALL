@@ -46,32 +46,56 @@ export function demoTaskSnapshot(): TaskSnapshot {
     const returnReason = status === 'returned' ? '請補上表單送出失敗時的驗證紀錄。' : null
     const reviewed = status === 'returned' || status === 'completed'
     const isMobileCheck = title === '檢查行動版導覽'
-    const submission: TaskSubmission | null = status === 'pendingReview' || reviewed ? {
-      id: `${id}-result`,
-      assigneeId,
-      submittedAt: '2026-11-09T03:00:00.000Z',
-      description: isMobileCheck ? '已檢查手機版導覽選單、返回操作及目前頁面的標示，測試結果整理於附件。' : `已完成「${title}」並記錄結果。`,
-      attachment: isMobileCheck ? attachment : null,
-      review: reviewed ? {
-        reviewerId: 8,
-        reviewedAt: '2026-11-09T04:00:00.000Z',
-        outcome: status === 'returned' ? 'returned' : 'approved',
-        opinion: returnReason ?? '',
-      } : null,
-    } : null
+    const submission: TaskSubmission | null =
+      status === 'pendingReview' || reviewed
+        ? {
+            id: `${id}-result`,
+            assigneeId,
+            submittedAt: '2026-11-09T03:00:00.000Z',
+            description: isMobileCheck
+              ? '已檢查手機版導覽選單、返回操作及目前頁面的標示，測試結果整理於附件。'
+              : `已完成「${title}」並記錄結果。`,
+            attachment: isMobileCheck ? attachment : null,
+            review: reviewed
+              ? {
+                  reviewerId: 8,
+                  reviewedAt: '2026-11-09T04:00:00.000Z',
+                  outcome: status === 'returned' ? 'returned' : 'approved',
+                  opinion: returnReason ?? '',
+                }
+              : null,
+          }
+        : null
     return {
-      id, revision: 0, department: 'sales', title, description: explanations[title] ?? '',
-      assigneeId, deadline, kind: isProject ? 'project' : 'general',
-      projectId: isProject ? 'website-refresh' : null, status,
-      pendingSubmissionId: status === 'pendingReview' ? submission?.id ?? null : null,
-      returnReason, submissions: submission ? [submission] : [],
+      id,
+      revision: 0,
+      department: 'sales',
+      title,
+      description: explanations[title] ?? '',
+      assigneeId,
+      deadline,
+      kind: isProject ? 'project' : 'general',
+      projectId: isProject ? 'website-refresh' : null,
+      status,
+      pendingSubmissionId: status === 'pendingReview' ? (submission?.id ?? null) : null,
+      returnReason,
+      submissions: submission ? [submission] : [],
     }
   })
   tasks.push({
-    id: 'demo-it-01', revision: 0, department: 'it', title: '確認系統升級清單',
-    description: '整理升級前需要備份的項目。', assigneeId: 15, deadline: '2026-12-23',
-    kind: 'project', projectId: 'system-upgrade', status: 'todo',
-    pendingSubmissionId: null, returnReason: null, submissions: [],
+    id: 'demo-it-01',
+    revision: 0,
+    department: 'it',
+    title: '確認系統升級清單',
+    description: '整理升級前需要備份的項目。',
+    assigneeId: 15,
+    deadline: '2026-12-23',
+    kind: 'project',
+    projectId: 'system-upgrade',
+    status: 'todo',
+    pendingSubmissionId: null,
+    returnReason: null,
+    submissions: [],
   })
   return { version: 1, tasks }
 }

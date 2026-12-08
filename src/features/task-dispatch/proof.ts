@@ -20,10 +20,17 @@ function detectType(bytes: Uint8Array): Proof['type'] | undefined {
 export function isProof(value: unknown): value is Proof {
   if (typeof value !== 'object' || value === null) return false
   const { name, type, data } = value as Partial<Proof>
-  if (!isProofType(type) || typeof name !== 'string' || !name || typeof data !== 'string'
-    || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return false
+  if (
+    !isProofType(type) ||
+    typeof name !== 'string' ||
+    !name ||
+    typeof data !== 'string' ||
+    data.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
+  )
+    return false
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
-  if (data.length / 4 * 3 - padding > PROOF_LIMIT) return false
+  if ((data.length / 4) * 3 - padding > PROOF_LIMIT) return false
   return detectType(Uint8Array.from(atob(data.slice(0, 12)), (byte) => byte.charCodeAt(0))) === type
 }
 

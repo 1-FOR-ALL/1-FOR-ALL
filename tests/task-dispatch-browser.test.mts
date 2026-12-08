@@ -527,6 +527,10 @@ test('the desktop and narrow layouts keep the task controls reachable by keyboar
   await click('響應式切版')
   await dialogTitle('任務詳情')
   await click('關閉', '[role="dialog"]')
+  assert.equal(await evaluate(() => {
+    const status = document.querySelector('button[aria-label="響應式切版的狀態：進行中"]')
+    return Boolean(status) && status?.querySelector('svg') === null
+  }), true)
   await click('響應式切版的狀態：進行中')
   await dialogTitle('任務詳情')
   await click('關閉', '[role="dialog"]')
@@ -560,9 +564,13 @@ test('the desktop and narrow layouts keep the task controls reachable by keyboar
     })
     await writeFile(join(process.env.TASK_DISPATCH_SCREENSHOTS, 'layout.json'), JSON.stringify(metrics))
   }
-  await click('第 2 頁')
+  await click('2', 'nav[aria-label="分頁"]')
+  assert.equal(await evaluate(() => document.querySelector('nav[aria-label="分頁"] [aria-current="page"]')?.textContent?.trim()), '2')
   await filterTasks('待審核')
-  assert.equal(await evaluate(() => document.querySelector('[aria-current="page"][aria-label="第 1 頁"]') !== null), true)
+  assert.equal(await evaluate(() => {
+    const pagination = document.querySelector('nav[aria-label="分頁"]')
+    return !pagination || pagination.querySelector('[aria-current="page"]')?.textContent?.trim() === '1'
+  }), true)
   await click('截止日')
   assert.equal(await evaluate(() => document.querySelector('th[aria-sort="descending"]') !== null), true)
   await filterTasks('全部')

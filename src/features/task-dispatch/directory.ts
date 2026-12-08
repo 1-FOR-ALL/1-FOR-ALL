@@ -17,17 +17,17 @@ const projects: DemoProject[] = [
 ]
 
 export function findTaskUser(id: number | null) {
-  return mockUsers.find(user => user.id === id)
+  return mockUsers.find((user) => user.id === id)
 }
 
 export function departmentEmployees(department: Department) {
-  return mockUsers.filter(user => user.role === 'employee' && user.department === department)
+  return mockUsers.filter((user) => user.role === 'employee' && user.department === department)
 }
 
 export function departmentProjects(department: Department) {
-  return projects.filter(project => project.department === department)
+  return projects.filter((project) => project.department === department)
 }
 
 export function projectName(projectId: string | null) {
-  return projects.find(project => project.id === projectId)?.name
+  return projects.find((project) => project.id === projectId)?.name
 }

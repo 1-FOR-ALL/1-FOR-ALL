@@ -13,7 +13,9 @@ import { TaskReviewDialog } from './TaskReviewDialog'
 import { TaskSubmissionForm } from './TaskSubmissionForm'
 import { useTaskWriter } from './write'
 
-type Overlay = { kind: 'create' } | { kind: 'edit' | 'delete' | 'details' | 'submit' | 'review' | 'result'; task: Task }
+type Overlay =
+  | { kind: 'create' }
+  | { kind: 'edit' | 'delete' | 'details' | 'submit' | 'review' | 'result'; task: Task }
   | { kind: 'success'; title: string }
 
 export function TaskDispatchPage() {
@@ -22,17 +24,29 @@ export function TaskDispatchPage() {
   const { snapshot, error, readOnly } = useSyncExternalStore(store.subscribe, store.getState)
   return (
     <section className="max-w-[1208px] px-4 pt-8 pb-10 text-ink sm:px-8" aria-label="任務派發">
-      {error && <div className="mb-4 flex flex-wrap items-center gap-3 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
-        <p role="alert">{error}</p>
-        {readOnly && <TaskButton onClick={() => window.location.reload()}>重新讀取</TaskButton>}
-      </div>}
-      <TaskWorkspaceView key={currentUser.id} workspace={taskWorkspace(snapshot, currentUser.id)}
-        store={store} actorId={currentUser.id} readOnly={readOnly} />
+      {error && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
+          <p role="alert">{error}</p>
+          {readOnly && <TaskButton onClick={() => window.location.reload()}>重新讀取</TaskButton>}
+        </div>
+      )}
+      <TaskWorkspaceView
+        key={currentUser.id}
+        workspace={taskWorkspace(snapshot, currentUser.id)}
+        store={store}
+        actorId={currentUser.id}
+        readOnly={readOnly}
+      />
     </section>
   )
 }
 
-function TaskWorkspaceView({ workspace, store, actorId, readOnly }: {
+function TaskWorkspaceView({
+  workspace,
+  store,
+  actorId,
+  readOnly,
+}: {
   workspace: TaskWorkspace
   store: TaskStore
   actorId: number
@@ -44,78 +58,131 @@ function TaskWorkspaceView({ workspace, store, actorId, readOnly }: {
   const title = workspace.role === 'manager' ? '任務管理' : workspace.role === 'employee' ? '我的任務' : '任務派發'
   const manager = !readOnly && workspace.role === 'manager' ? workspace : undefined
   const canSubmit = !readOnly && workspace.role === 'employee'
-  const pendingReview = overlay?.kind === 'review'
-    ? overlay.task.submissions.find(submission => submission.id === overlay.task.pendingSubmissionId)
-    : undefined
+  const pendingReview =
+    overlay?.kind === 'review'
+      ? overlay.task.submissions.find((submission) => submission.id === overlay.task.pendingSubmissionId)
+      : undefined
   const completedResult = overlay?.kind === 'result' ? overlay.task.submissions.at(-1) : undefined
   const editing = overlay?.kind === 'edit' ? overlay.task : undefined
-  const resultMode = editing?.status === 'pendingReview' ? 'review'
-    : editing?.status === 'completed' && editing.submissions.length > 0 ? 'result' : undefined
-  const resultAction = editing && resultMode ? {
-    label: resultMode === 'review' ? '主管審核' : '檢視成果',
-    onOpen: () => setOverlay({ kind: resultMode, task: editing }),
-  } : undefined
+  const resultMode =
+    editing?.status === 'pendingReview'
+      ? 'review'
+      : editing?.status === 'completed' && editing.submissions.length > 0
+        ? 'result'
+        : undefined
+  const resultAction =
+    editing && resultMode
+      ? {
+          label: resultMode === 'review' ? '主管審核' : '檢視成果',
+          onOpen: () => setOverlay({ kind: resultMode, task: editing }),
+        }
+      : undefined
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[28px] leading-9 font-bold">{title}</h1>
-        {manager && <TaskButton tone="primary" onClick={() => setOverlay({ kind: 'create' })}>
-          <Plus size={16} aria-hidden="true" />新增任務
-        </TaskButton>}
+        {manager && (
+          <TaskButton tone="primary" onClick={() => setOverlay({ kind: 'create' })}>
+            <Plus size={16} aria-hidden="true" />
+            新增任務
+          </TaskButton>
+        )}
       </div>
-      {workspace.role === 'admin'
-        ? <p className="text-sm text-ink-2">目前沒有任務。</p>
-        : <TaskList tasks={workspace.tasks} onOpen={task => setOverlay({ kind: manager ? 'edit' : 'details', task })}
-            onDelete={manager ? task => setOverlay({ kind: 'delete', task }) : undefined} />}
+      {workspace.role === 'admin' ? (
+        <p className="text-sm text-ink-2">目前沒有任務。</p>
+      ) : (
+        <TaskList
+          tasks={workspace.tasks}
+          onOpen={(task) => setOverlay({ kind: manager ? 'edit' : 'details', task })}
+          onDelete={manager ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
+        />
+      )}
       {manager && overlay?.kind === 'create' && (
-        <TaskForm workspace={manager} onClose={close}
-          onSave={draft => writeTask(() => createTask(store, actorId, draft))}
-          onSaved={() => setOverlay({ kind: 'success', title: '任務已建立' })} />
+        <TaskForm
+          workspace={manager}
+          onClose={close}
+          onSave={(draft) => writeTask(() => createTask(store, actorId, draft))}
+          onSaved={() => setOverlay({ kind: 'success', title: '任務已建立' })}
+        />
       )}
       {manager && overlay?.kind === 'edit' && (
-        <TaskForm workspace={manager} task={overlay.task} onClose={close}
+        <TaskForm
+          workspace={manager}
+          task={overlay.task}
+          onClose={close}
           onSave={(draft, transition) => writeTask(() => updateTask(store, actorId, overlay.task, draft, transition))}
           onSaved={() => setOverlay({ kind: 'success', title: '儲存成功' })}
-          resultAction={resultAction} />
+          resultAction={resultAction}
+        />
       )}
       {manager && overlay?.kind === 'review' && pendingReview && (
-        <TaskReviewDialog task={overlay.task} submission={pendingReview}
+        <TaskReviewDialog
+          task={overlay.task}
+          submission={pendingReview}
           onClose={() => setOverlay({ kind: 'edit', task: overlay.task })}
-          onReview={(outcome, opinion) => writeTask(() =>
-            reviewTask(store, actorId, { ...overlay.task, submissionId: pendingReview.id }, outcome, opinion))}
-          onSuccess={outcome => setOverlay({ kind: 'success', title: outcome === 'returned' ? '已退回修改' : '審核已通過' })} />
+          onReview={(outcome, opinion) =>
+            writeTask(() => reviewTask(store, actorId, { ...overlay.task, submissionId: pendingReview.id }, outcome, opinion))
+          }
+          onSuccess={(outcome) => setOverlay({ kind: 'success', title: outcome === 'returned' ? '已退回修改' : '審核已通過' })}
+        />
       )}
       {manager && overlay?.kind === 'result' && completedResult && (
-        <CompletedTaskResult task={overlay.task} submission={completedResult}
-          onClose={() => setOverlay({ kind: 'edit', task: overlay.task })} />
+        <CompletedTaskResult
+          task={overlay.task}
+          submission={completedResult}
+          onClose={() => setOverlay({ kind: 'edit', task: overlay.task })}
+        />
       )}
       {manager && overlay?.kind === 'delete' && (
-        <TaskConfirmation title="刪除任務？" label="刪除" tone="danger"
-          onCancel={close} onConfirm={() => writeTask(() => deleteTask(store, actorId, overlay.task))}
-          onSuccess={() => setOverlay({ kind: 'success', title: '任務已刪除' })}>
+        <TaskConfirmation
+          title="刪除任務？"
+          label="刪除"
+          tone="danger"
+          onCancel={close}
+          onConfirm={() => writeTask(() => deleteTask(store, actorId, overlay.task))}
+          onSuccess={() => setOverlay({ kind: 'success', title: '任務已刪除' })}
+        >
           <p className="text-sm">確定刪除「{overlay.task.title}」任務？</p>
           <p className="mt-2 text-sm text-warning">刪除後無法復原。</p>
         </TaskConfirmation>
       )}
       {overlay?.kind === 'details' && (
-        <TaskDetails task={overlay.task} onClose={close}
-          onStart={canSubmit ? async () => {
-            const result = await writeTask(() => startTask(store, actorId, overlay.task))
-            if (result.ok) {
-              const task = taskForActor(store.getState().snapshot, actorId, result.taskId)
-              setOverlay(task ? { kind: 'details', task } : undefined)
-            }
-            return result
-          } : undefined}
-          onSubmit={canSubmit ? () => setOverlay({ kind: 'submit', task: overlay.task }) : undefined} />
+        <TaskDetails
+          task={overlay.task}
+          onClose={close}
+          onStart={
+            canSubmit
+              ? async () => {
+                  const result = await writeTask(() => startTask(store, actorId, overlay.task))
+                  if (result.ok) {
+                    const task = taskForActor(store.getState().snapshot, actorId, result.taskId)
+                    setOverlay(task ? { kind: 'details', task } : undefined)
+                  }
+                  return result
+                }
+              : undefined
+          }
+          onSubmit={canSubmit ? () => setOverlay({ kind: 'submit', task: overlay.task }) : undefined}
+        />
       )}
       {canSubmit && overlay?.kind === 'submit' && (
-        <TaskSubmissionForm task={overlay.task} onCancel={() => setOverlay({ kind: 'details', task: overlay.task })}
+        <TaskSubmissionForm
+          task={overlay.task}
+          onCancel={() => setOverlay({ kind: 'details', task: overlay.task })}
           onSubmit={(description, attachment) => writeTask(() => submitTask(store, actorId, overlay.task, description, attachment))}
-          onSuccess={() => setOverlay({ kind: 'success', title: overlay.task.status === 'returned' ? '已重新送審' : '成果已送審' })} />
+          onSuccess={() => setOverlay({ kind: 'success', title: overlay.task.status === 'returned' ? '已重新送審' : '成果已送審' })}
+        />
       )}
       {overlay?.kind === 'success' && (
-        <TaskDialog title={overlay.title} onClose={close} footer={<TaskButton tone="primary" onClick={close}>確定</TaskButton>}>
+        <TaskDialog
+          title={overlay.title}
+          onClose={close}
+          footer={
+            <TaskButton tone="primary" onClick={close}>
+              確定
+            </TaskButton>
+          }
+        >
           <p className="text-sm text-ink-2">任務清單已更新。</p>
         </TaskDialog>
       )}

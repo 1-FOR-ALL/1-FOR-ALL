@@ -23,13 +23,19 @@ export function TaskFacts({ task, review = false }: { task: Task; review?: boole
         <dt className="text-xs text-ink-2">截止日</dt>
         <dd className="mt-1 font-mono tabular-nums">{taskDeadline(task.deadline)}</dd>
       </div>
-      {review ? <div>
-        <dt className="text-xs text-ink-2">狀態</dt>
-        <dd className="mt-1"><TaskStatusTag status={task.status} /></dd>
-      </div> : <div>
-        <dt className="text-xs text-ink-2">任務類型</dt>
-        <dd className="mt-1">{TASK_KIND_LABELS[task.kind]}</dd>
-      </div>}
+      {review ? (
+        <div>
+          <dt className="text-xs text-ink-2">狀態</dt>
+          <dd className="mt-1">
+            <TaskStatusTag status={task.status} />
+          </dd>
+        </div>
+      ) : (
+        <div>
+          <dt className="text-xs text-ink-2">任務類型</dt>
+          <dd className="mt-1">{TASK_KIND_LABELS[task.kind]}</dd>
+        </div>
+      )}
       {!review && task.projectId && (
         <div>
           <dt className="text-xs text-ink-2">所屬專案</dt>
@@ -59,20 +65,13 @@ export function TaskResult({ submission }: { submission: TaskSubmission }) {
   )
 }
 
-export function CompletedTaskResult({ task, submission, onClose }: {
-  task: Task
-  submission: TaskSubmission
-  onClose: () => void
-}) {
+export function CompletedTaskResult({ task, submission, onClose }: { task: Task; submission: TaskSubmission; onClose: () => void }) {
   const review = submission.review
   return (
-    <TaskDialog title="任務成果" wide onClose={onClose}
-      footer={<TaskButton onClick={onClose}>關閉</TaskButton>}>
+    <TaskDialog title="任務成果" wide onClose={onClose} footer={<TaskButton onClick={onClose}>關閉</TaskButton>}>
       <div className="grid gap-4">
         <TaskFacts task={task} review />
-        {submission.assigneeId !== task.assigneeId && (
-          <p className="text-sm">提交者 {findTaskUser(submission.assigneeId)?.name}</p>
-        )}
+        {submission.assigneeId !== task.assigneeId && <p className="text-sm">提交者 {findTaskUser(submission.assigneeId)?.name}</p>}
         <TaskResult submission={submission} />
         <div className="text-sm">
           <h3 className="mb-1.5 font-semibold">審核結果</h3>
@@ -89,7 +88,12 @@ export function CompletedTaskResult({ task, submission, onClose }: {
   )
 }
 
-export function TaskDetails({ task, onClose, onStart, onSubmit }: {
+export function TaskDetails({
+  task,
+  onClose,
+  onStart,
+  onSubmit,
+}: {
   task: Task
   onClose: () => void
   onStart?: () => Promise<TaskActionResult>
@@ -99,17 +103,45 @@ export function TaskDetails({ task, onClose, onStart, onSubmit }: {
   const { pending, run } = usePendingTaskWrite()
   const submission = task.submissions.at(-1)
   return (
-    <TaskDialog title="任務詳情" onClose={() => { if (!pending) onClose() }} footer={<>
-      <TaskButton disabled={pending} onClick={onClose}>關閉</TaskButton>
-      {onStart && task.status === 'todo' && <TaskButton tone="primary" disabled={pending} onClick={async () => {
-        const result = await run(onStart)
-        if (result) setError(result.ok ? '' : result.message)
-      }}>開始執行</TaskButton>}
-      {onSubmit && task.status === 'inProgress' && <TaskButton tone="primary" onClick={onSubmit}>提交任務成果</TaskButton>}
-      {onSubmit && task.status === 'returned' && <TaskButton tone="primary" onClick={onSubmit}>重新提交成果</TaskButton>}
-    </>}>
+    <TaskDialog
+      title="任務詳情"
+      onClose={() => {
+        if (!pending) onClose()
+      }}
+      footer={
+        <>
+          <TaskButton disabled={pending} onClick={onClose}>
+            關閉
+          </TaskButton>
+          {onStart && task.status === 'todo' && (
+            <TaskButton
+              tone="primary"
+              disabled={pending}
+              onClick={async () => {
+                const result = await run(onStart)
+                if (result) setError(result.ok ? '' : result.message)
+              }}
+            >
+              開始執行
+            </TaskButton>
+          )}
+          {onSubmit && task.status === 'inProgress' && (
+            <TaskButton tone="primary" onClick={onSubmit}>
+              提交任務成果
+            </TaskButton>
+          )}
+          {onSubmit && task.status === 'returned' && (
+            <TaskButton tone="primary" onClick={onSubmit}>
+              重新提交成果
+            </TaskButton>
+          )}
+        </>
+      }
+    >
       <div className="grid gap-4">
-        <div><TaskStatusTag status={task.status} /></div>
+        <div>
+          <TaskStatusTag status={task.status} />
+        </div>
         <TaskFacts task={task} />
         {task.description && (
           <div className="text-sm">
@@ -130,7 +162,11 @@ export function TaskDetails({ task, onClose, onStart, onSubmit }: {
             <p className="whitespace-pre-wrap wrap-anywhere">{submission.review.opinion}</p>
           </div>
         )}
-        {error && <p role="alert" className="text-sm text-warning">{error}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-warning">
+            {error}
+          </p>
+        )}
       </div>
     </TaskDialog>
   )

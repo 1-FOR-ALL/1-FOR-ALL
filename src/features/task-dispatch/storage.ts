@@ -26,40 +26,66 @@ function isTimestamp(value: unknown) {
 }
 
 function isSubmission(value: unknown, department: Task['department']): value is TaskSubmission {
-  if (!isObject(value) || !isNonblank(value.id) || !isTimestamp(value.submittedAt)
-    || !isNonblank(value.description) || (value.attachment !== null && !isProof(value.attachment))) return false
+  if (
+    !isObject(value) ||
+    !isNonblank(value.id) ||
+    !isTimestamp(value.submittedAt) ||
+    !isNonblank(value.description) ||
+    (value.attachment !== null && !isProof(value.attachment))
+  )
+    return false
   const assignee = typeof value.assigneeId === 'number' ? findTaskUser(value.assigneeId) : undefined
   if (assignee?.role !== 'employee' || assignee.department !== department) return false
   const review = value.review
   if (review === null) return true
   if (!isObject(review) || !isTimestamp(review.reviewedAt) || typeof review.opinion !== 'string') return false
   const reviewer = typeof review.reviewerId === 'number' ? findTaskUser(review.reviewerId) : undefined
-  return reviewer?.role === 'manager' && reviewer.department === department
-    && (review.outcome === 'approved' || (review.outcome === 'returned' && isNonblank(review.opinion)))
+  return (
+    reviewer?.role === 'manager' &&
+    reviewer.department === department &&
+    (review.outcome === 'approved' || (review.outcome === 'returned' && isNonblank(review.opinion)))
+  )
 }
 
 function isTask(value: unknown): value is Task {
-  if (!isObject(value) || !isNonblank(value.id) || !isNonblank(value.title)
-    || !Number.isSafeInteger(value.revision) || Number(value.revision) < 0
-    || typeof value.description !== 'string' || (value.deadline !== null && !isDate(value.deadline))
-    || !TASK_STATUSES.includes(value.status as TaskStatus) || !Array.isArray(value.submissions)) return false
+  if (
+    !isObject(value) ||
+    !isNonblank(value.id) ||
+    !isNonblank(value.title) ||
+    !Number.isSafeInteger(value.revision) ||
+    Number(value.revision) < 0 ||
+    typeof value.description !== 'string' ||
+    (value.deadline !== null && !isDate(value.deadline)) ||
+    !TASK_STATUSES.includes(value.status as TaskStatus) ||
+    !Array.isArray(value.submissions)
+  )
+    return false
   const assignee = typeof value.assigneeId === 'number' ? findTaskUser(value.assigneeId) : undefined
   if (assignee?.role !== 'employee' || assignee.department === null || assignee.department !== value.department) return false
   const department = assignee.department
-  if (value.kind === 'general' ? value.projectId !== null
-    : value.kind !== 'project' || !departmentProjects(department).some(project => project.id === value.projectId)) return false
+  if (
+    value.kind === 'general'
+      ? value.projectId !== null
+      : value.kind !== 'project' || !departmentProjects(department).some((project) => project.id === value.projectId)
+  )
+    return false
   if (value.status === 'returned' ? !isNonblank(value.returnReason) : value.returnReason !== null) return false
-  if (!value.submissions.every(submission => isSubmission(submission, department))) return false
+  if (!value.submissions.every((submission) => isSubmission(submission, department))) return false
   const submissions = value.submissions as TaskSubmission[]
-  if (new Set(submissions.map(submission => submission.id)).size !== submissions.length) return false
+  if (new Set(submissions.map((submission) => submission.id)).size !== submissions.length) return false
   if (value.status !== 'pendingReview') return value.pendingSubmissionId === null
   const pending = submissions.at(-1)
   return pending?.id === value.pendingSubmissionId && pending?.review === null && pending.assigneeId === assignee.id
 }
 
 function isSnapshot(value: unknown): value is TaskSnapshot {
-  return isObject(value) && value.version === 1 && Array.isArray(value.tasks)
-    && value.tasks.every(isTask) && new Set(value.tasks.map(task => task.id)).size === value.tasks.length
+  return (
+    isObject(value) &&
+    value.version === 1 &&
+    Array.isArray(value.tasks) &&
+    value.tasks.every(isTask) &&
+    new Set(value.tasks.map((task) => task.id)).size === value.tasks.length
+  )
 }
 
 function snapshotFromStorage(stored: string | null): TaskSnapshot | undefined {
@@ -96,14 +122,16 @@ export function createTaskStore(getStorage: GetStorage) {
 
   function publish(next: TaskState) {
     state = next
-    listeners.forEach(listener => listener())
+    listeners.forEach((listener) => listener())
   }
 
   return {
     getState: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener)
-      return () => { listeners.delete(listener) }
+      return () => {
+        listeners.delete(listener)
+      }
     },
     commit(snapshot: TaskSnapshot) {
       if (state.readOnly) return false

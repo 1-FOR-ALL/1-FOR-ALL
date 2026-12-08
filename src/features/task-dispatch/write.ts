@@ -17,10 +17,9 @@ export function useTaskWriter() {
     try {
       const locks = navigator.locks
       if (!locks) return write()
-      return await locks.request(TASK_STORAGE_KEY, { signal }, () => signal.aborted ? cancelled : write())
+      return await locks.request(TASK_STORAGE_KEY, { signal }, () => (signal.aborted ? cancelled : write()))
     } catch {
-      return signal.aborted ? cancelled
-        : { ok: false, code: 'storage', message: '無法儲存任務資料，請重試。' }
+      return signal.aborted ? cancelled : { ok: false, code: 'storage', message: '無法儲存任務資料，請重試。' }
     }
   }
 }

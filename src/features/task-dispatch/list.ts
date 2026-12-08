@@ -10,11 +10,11 @@ export function taskDeadline(deadline: string | null) {
 }
 
 export function taskList(tasks: Task[], filter: TaskFilter, direction: SortDirection, requestedPage: number) {
-  const counts = Object.fromEntries(TASK_STATUSES.map(status => [status, 0])) as Record<TaskFilter, number>
+  const counts = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as Record<TaskFilter, number>
   counts.all = tasks.length
   for (const task of tasks) counts[task.status] += 1
 
-  const matching = filter === 'all' ? [...tasks] : tasks.filter(task => task.status === filter)
+  const matching = filter === 'all' ? [...tasks] : tasks.filter((task) => task.status === filter)
   matching.sort((left, right) => {
     if (left.deadline === right.deadline) return left.id.localeCompare(right.id)
     if (left.deadline === null) return 1
