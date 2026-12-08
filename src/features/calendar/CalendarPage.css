@@ -222,12 +222,17 @@
   border-color: var(--color-teal-300);
 }
 .filter-button.selected {
-  border-color: var(--calendar-ink);
-  background: var(--calendar-ink);
-  color: var(--calendar-surface);
+  border-color: transparent;
+  background: var(--calendar-filter-fill, var(--color-paper-soft));
 }
-.filter-button.selected .dot {
-  outline: 2px solid color-mix(in srgb, var(--color-paper) 50%, transparent);
+.filter-button[data-scope='personal'] {
+  --calendar-filter-fill: var(--color-yellow-100);
+}
+.filter-button[data-scope='department'] {
+  --calendar-filter-fill: var(--color-teal-100);
+}
+.filter-button[data-scope='company'] {
+  --calendar-filter-fill: var(--color-teal-200);
 }
 
 .view-label {
@@ -569,16 +574,13 @@
 .calendar-timeline:not(.is-week) .timeline-event:not(.timeline-event-stacked) strong {
   line-height: 20px;
 }
-.timeline-event.department,
-.calendar-scope-swatch.department {
+.timeline-event.department {
   background: var(--calendar-accent-soft);
 }
-.timeline-event.personal,
-.calendar-scope-swatch.personal {
+.timeline-event.personal {
   background: var(--color-yellow-100);
 }
-.timeline-event.company,
-.calendar-scope-swatch.company {
+.timeline-event.company {
   background: var(--calendar-accent);
 }
 .calendar-scope-legend {
@@ -593,12 +595,6 @@
   gap: 6px;
   padding-inline: 4px;
   font-size: 14px;
-}
-.calendar-scope-swatch {
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--calendar-line);
-  border-radius: 3px;
 }
 .dot.holiday {
   background: var(--color-warning-soft);
@@ -1214,6 +1210,7 @@ a:focus-visible {
     font-size: 12px;
   }
   .filter-button .dot,
+  .calendar-scope-legend .dot,
   .dot.holiday {
     width: 6px;
     height: 6px;

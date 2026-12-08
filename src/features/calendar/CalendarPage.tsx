@@ -279,7 +279,7 @@ export function CalendarPage() {
                       ({ id, label }) =>
                         id !== 'all' && (
                           <li key={id}>
-                            <span className={`calendar-scope-swatch ${id}`} aria-hidden="true" />
+                            <span className={`dot ${id}`} aria-hidden="true" />
                             {label}
                           </li>
                         ),
@@ -294,6 +294,7 @@ export function CalendarPage() {
                     {FILTERS.map((item) => (
                       <button
                         className={`filter-button${filter === item.id ? ' selected' : ''}`}
+                        data-scope={item.id}
                         type="button"
                         key={item.id}
                         aria-pressed={filter === item.id}
