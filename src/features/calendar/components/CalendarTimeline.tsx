@@ -1,4 +1,5 @@
 /** 週／日檢視共用時間軸，將同日重疊行程分欄顯示。 */
+import { CalendarHolidayLabel } from './CalendarHolidayLabel'
 import { useEffect, useRef, type CSSProperties } from 'react'
 import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calendar'
 import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
@@ -93,6 +94,7 @@ export function CalendarTimeline({
               aria-current={getDateKey(date) === todayKey ? 'date' : undefined}
             >
               星期{WEEKDAYS[date.getDay()]} {date.getMonth() + 1}/{date.getDate()}
+              <CalendarHolidayLabel date={getDateKey(date)} />
             </button>
           ))}
         </div>
@@ -100,6 +102,7 @@ export function CalendarTimeline({
         <h2 className="timeline-day-heading" ref={dayHeading} tabIndex={-1}>
           {day.getMonth() + 1} 月 {day.getDate()} 日 星期{WEEKDAYS[day.getDay()]}
           {getDateKey(day) === todayKey && <span>今天</span>}
+          <CalendarHolidayLabel date={getDateKey(day)} />
         </h2>
       )}
       {!isWeek && events.length === 0 && <p className="timeline-empty">當天沒有行程</p>}

@@ -1,4 +1,5 @@
 /** EIP 行事曆，提供月／週／日導覽、範圍篩選與示範行程。 */
+import { CalendarHolidayLabel } from './components/CalendarHolidayLabel'
 import { useMemo, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { CalendarDatePicker } from './components/CalendarDatePicker'
@@ -350,6 +351,7 @@ export function CalendarPage() {
                           </button>
                           {isToday && <span className="today-label">今天</span>}
                         </div>
+                        <CalendarHolidayLabel date={dateKey} />
                         <div className="event-list">
                           {dayEvents.slice(0, 3).map((event) => (
                             <button

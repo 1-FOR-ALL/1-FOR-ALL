@@ -457,9 +457,24 @@
   padding-inline: 20px;
   font-size: 16px;
 }
-.timeline-day-heading span {
+.timeline-day-heading > span:not(.calendar-holiday-label) {
   color: var(--color-warning);
   font-size: 13px;
+}
+.calendar-holiday-label {
+  display: block;
+  color: var(--color-warning-strong);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.calendar-holiday-label[data-workday='true'] {
+  color: var(--color-teal-600);
+}
+.timeline-day-heading:has(.calendar-holiday-label) {
+  flex-wrap: wrap;
+  column-gap: 16px;
+  row-gap: 4px;
 }
 .timeline-body {
   min-height: calc(var(--timeline-rows) * var(--timeline-row-height));
