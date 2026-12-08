@@ -215,5 +215,6 @@ export function EditPostPage() {
   const post = posts.find((item) => item.id === id)
   if (!post || !canSeePost(currentUser, post)) return <PostNotFound />
   if (!canEdit(currentUser, post)) return <Navigate to={`/message-board/${post.id}`} replace />
-  return <EditPostForm post={post} />
+  // 以留言 id 當 key：在兩則留言的編輯頁籤之間切換時重建表單，避免把 A 的內容存進 B
+  return <EditPostForm key={post.id} post={post} />
 }

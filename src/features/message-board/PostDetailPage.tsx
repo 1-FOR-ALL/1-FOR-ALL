@@ -267,5 +267,6 @@ export function PostDetailPage() {
   }, [visible, id, markRead])
 
   if (!post || !visible) return <PostNotFound />
-  return <PostDetail post={post} />
+  // 以留言 id 當 key：切換到另一則留言時重建元件，回覆草稿、編輯中的回覆與對話框不會帶到新留言
+  return <PostDetail key={post.id} post={post} />
 }
