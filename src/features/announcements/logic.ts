@@ -121,6 +121,13 @@ export function boardTabs(user: Viewer): Array<'company' | Department> {
   return user.department ? ['company', user.department] : ['company']
 }
 
+/** 公告區看得到的公告：已發布，且範圍在使用者的公告區頁籤內 */
+export function canSeeOnBoard(user: Viewer, announcement: Announcement, now: Date): boolean {
+  if (getAnnouncementStatus(announcement, now) !== 'published') return false
+  if (announcement.scope === 'company') return true
+  return announcement.department_id != null && boardTabs(user).includes(announcement.department_id)
+}
+
 export function regionLabel(region: RegionFilter): string {
   if (region === 'all') return '全部區域'
   if (region === 'company') return '全公司'
