@@ -270,7 +270,7 @@ export function CalendarPage() {
                         ),
                     )}
                     <li>
-                      <span className="calendar-scope-swatch holiday" aria-hidden="true" />
+                      <span className="dot holiday" aria-hidden="true" />
                       國定假日
                     </li>
                   </ul>
@@ -289,7 +289,7 @@ export function CalendarPage() {
                       </button>
                     ))}
                     <span className="calendar-holiday-legend">
-                      <span className="calendar-scope-swatch holiday" aria-hidden="true" />
+                      <span className="dot holiday" aria-hidden="true" />
                       國定假日
                     </span>
                   </div>

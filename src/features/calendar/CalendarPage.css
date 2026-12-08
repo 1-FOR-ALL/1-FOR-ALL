@@ -600,7 +600,7 @@
   border: 1px solid var(--calendar-line);
   border-radius: 3px;
 }
-.calendar-scope-swatch.holiday {
+.dot.holiday {
   background: var(--color-warning-soft);
 }
 .timeline-empty {
@@ -1207,7 +1207,8 @@ a:focus-visible {
     gap: 5px;
     font-size: 12px;
   }
-  .filter-button .dot {
+  .filter-button .dot,
+  .dot.holiday {
     width: 6px;
     height: 6px;
     flex-basis: 6px;
