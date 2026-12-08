@@ -99,7 +99,18 @@ export interface AccountStore {
 
 export function createAccountStore(storage: StorageLike | null): AccountStore {
   const listeners = new Set<() => void>()
-  let raw = storage?.getItem(ACCOUNT_STORAGE_KEY) ?? null
+
+  /** 讀取儲存內容；讀取失敗（例如瀏覽器封鎖本機儲存）時回傳 undefined */
+  function read(): string | null | undefined {
+    try {
+      return storage?.getItem(ACCOUNT_STORAGE_KEY) ?? null
+    } catch {
+      return undefined
+    }
+  }
+
+  // 一開始就讀不到：當作沒有存過資料，使用 mock
+  let raw = read() ?? null
   let stored = parseStoredAccounts(raw)
   let cache = new Map<number, AccountData>()
 
@@ -109,8 +120,9 @@ export function createAccountStore(storage: StorageLike | null): AccountStore {
 
   /** 重新讀取 localStorage（其他分頁可能改過）；內容有變時清掉快取並回傳 true */
   function refresh(): boolean {
-    const latest = storage?.getItem(ACCOUNT_STORAGE_KEY) ?? null
-    if (latest === raw) return false
+    const latest = read()
+    // 讀取失敗時保留記憶體中的資料，不當作「被清空」
+    if (latest === undefined || latest === raw) return false
     raw = latest
     stored = parseStoredAccounts(latest)
     cache = new Map()
@@ -171,8 +183,17 @@ export function pushPassword(history: string[], password: string): string[] {
 
 let singleton: AccountStore | null = null
 
+/** 安全取得瀏覽器的 localStorage；瀏覽器封鎖本機儲存時，連讀取 localStorage 都會拋出例外，此時回傳 null 改用記憶體資料 */
+export function getBrowserStorage(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
 export function getAccountStore(): AccountStore {
-  if (!singleton) singleton = createAccountStore(typeof localStorage === 'undefined' ? null : localStorage)
+  if (!singleton) singleton = createAccountStore(getBrowserStorage())
   return singleton
 }
 

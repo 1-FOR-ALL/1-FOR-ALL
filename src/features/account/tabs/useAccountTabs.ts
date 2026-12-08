@@ -33,7 +33,12 @@ export interface AccountTabsStore {
 /** 已開頁籤 store：讀不到或格式不對時以空狀態覆寫；寫入失敗時只留在記憶體 */
 export function createAccountTabsStore(storage: SessionStorageLike | null): AccountTabsStore {
   const listeners = new Set<() => void>()
-  const raw = storage?.getItem(ACCOUNT_TABS_STORAGE_KEY) ?? null
+  let raw: string | null = null
+  try {
+    raw = storage?.getItem(ACCOUNT_TABS_STORAGE_KEY) ?? null
+  } catch {
+    // 瀏覽器封鎖本機儲存：從空的頁籤開始
+  }
   const parsed = parseOpenTabs(raw)
   let snapshot: Snapshot = { state: parsed ?? EMPTY_TABS, closingKey: null }
 
@@ -64,8 +69,17 @@ export function createAccountTabsStore(storage: SessionStorageLike | null): Acco
 
 let singleton: AccountTabsStore | null = null
 
+/** 安全取得 sessionStorage；瀏覽器封鎖本機儲存時，連讀取 sessionStorage 都會拋出例外，此時回傳 null 只在記憶體保存頁籤 */
+export function getBrowserSessionStorage(): SessionStorageLike | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage
+  } catch {
+    return null
+  }
+}
+
 export function getAccountTabsStore(): AccountTabsStore {
-  if (!singleton) singleton = createAccountTabsStore(typeof sessionStorage === 'undefined' ? null : sessionStorage)
+  if (!singleton) singleton = createAccountTabsStore(getBrowserSessionStorage())
   return singleton
 }
 

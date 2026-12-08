@@ -1,7 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { memoryStorage } from '../test/memoryStorage'
 import { INITIAL_PASSWORD, loginRecordsOf, profileSeedOf, recentLoginRecords } from './accountMock'
-import { ACCOUNT_STORAGE_KEY, AccountStorageError, createAccountStore, parseStoredAccounts, pushPassword } from './accountStore'
+import {
+  ACCOUNT_STORAGE_KEY,
+  AccountStorageError,
+  createAccountStore,
+  getBrowserStorage,
+  parseStoredAccounts,
+  pushPassword,
+} from './accountStore'
+import { createAccountTabsStore, getBrowserSessionStorage } from '../tabs/useAccountTabs'
 
 describe('account data store', () => {
   it('falls back to the mock when nothing is stored', () => {
@@ -96,5 +104,42 @@ describe('account data store', () => {
     expect(recent).toHaveLength(7)
     expect(recent[0].time).toBe('2026-11-24T09:12')
     expect(recent.at(-1)!.time).toBe('2026-11-20T09:10')
+  })
+})
+
+describe('Blocked browser storage', () => {
+  const denied = () => {
+    throw new DOMException('The operation is insecure.', 'SecurityError')
+  }
+
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage
+    delete (globalThis as { sessionStorage?: unknown }).sessionStorage
+  })
+
+  it('returns null instead of throwing when reading localStorage or sessionStorage is denied', () => {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: denied })
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get: denied })
+    expect(getBrowserStorage()).toBeNull()
+    expect(getBrowserSessionStorage()).toBeNull()
+  })
+
+  it('works in memory with the mock data when there is no storage', () => {
+    const store = createAccountStore(null)
+    expect(store.get(9).email).toBe('xiaoming.wang@company.com')
+    store.update(9, { email: 'new@company.com' })
+    expect(store.get(9).email).toBe('new@company.com')
+  })
+
+  it('falls back to the mock when getItem throws, and keeps in-memory changes', () => {
+    const storage = { getItem: denied, setItem: () => {} }
+    const store = createAccountStore(storage)
+    expect(store.get(9).email).toBe('xiaoming.wang@company.com')
+    store.update(9, { phone: '0987-654-321' })
+    expect(store.get(9).phone).toBe('0987-654-321')
+  })
+
+  it('the tabs store starts empty when getItem throws', () => {
+    expect(() => createAccountTabsStore({ getItem: denied, setItem: () => {} })).not.toThrow()
   })
 })
