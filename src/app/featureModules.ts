@@ -4,6 +4,15 @@ import { navItems } from '../config/navItems'
 import { mockPendingCounts } from '../mocks/pendingCounts'
 import { PendingCountsContext } from './pendingCountsContext'
 
+/** 由功能模組提供、顯示在目前使用者通知鈴鐺的項目。 */
+export interface FeatureNotification {
+  id: string
+  title: string
+  time: string
+  detail?: string
+  message?: string
+}
+
 /**
  * 功能模組在 src/features/<模組>/module.tsx 以具名匯出 `featureModule` 註冊自己，
  * router、main、AppLayout 會自動載入，新增模組不必修改這些共用檔案。
@@ -22,6 +31,8 @@ export interface FeatureModule {
    * 沒回報的路徑沿用 mockPendingCounts；同一路徑兩邊都有值時以這裡為準，要隱藏 mock 的紅點須回報 0。
    */
   usePendingCount?: () => Record<string, number>
+  /** 選用：回傳目前使用者的通知。模組須依身分篩選，並讓同一通知的 id 保持一致。 */
+  useNotifications?: () => readonly FeatureNotification[]
 }
 
 export interface LoadedFeatureModule extends FeatureModule {
