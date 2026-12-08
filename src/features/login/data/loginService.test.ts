@@ -92,8 +92,12 @@ describe('expired password', () => {
     const { service } = setup()
     service.signIn('user016', 'Passw0rd!', at(10))
     expect(service.changeExpiredPassword('t1', 'Passw0rd!', at(14))).toEqual({ ok: false, reason: 'history' })
+    expect(service.changedTicketDueDate('t1')).toBeNull()
     expect(service.changeExpiredPassword('t1', 'Abcdef1!', at(14))).toEqual({ ok: true, dueDate: '2027-03-08T14:00' })
+    // 重新整理後可從臨時通行紀錄恢復完成畫面
+    expect(service.changedTicketDueDate('t1')).toBe('2027-03-08T14:00')
     expect(service.completeSignIn('t1')).toBe(16)
+    expect(service.changedTicketDueDate('t1')).toBeNull()
     expect(service.ticketUserId('t1')).toBeNull()
     expect(service.signedInUserId()).toBe(16)
     expect(service.signIn('user016', 'Abcdef1!', at(15))).toEqual({ status: 'ok', userId: 16 })

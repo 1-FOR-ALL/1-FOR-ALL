@@ -25,6 +25,8 @@ export interface LoginService {
   lockState(username: string, now: Date): { lockedUntil: string } | null
   /** 強制變更密碼用的臨時通行對應的使用者；無效時回傳 null */
   ticketUserId(ticket: string): number | null
+  /** 臨時通行已完成密碼變更（還沒按「進入系統」）時，回傳新密碼的下次須變更日期；否則回傳 null */
+  changedTicketDueDate(ticket: string): string | null
   changeExpiredPassword(
     ticket: string,
     next: string,
@@ -247,6 +249,12 @@ export function createLoginService({ storage, session, createToken = () => crypt
 
     ticketUserId(ticket) {
       return readTickets()[ticket]?.userId ?? null
+    },
+
+    changedTicketDueDate(ticket) {
+      const entry = readTickets()[ticket]
+      if (!entry?.changed) return null
+      return passwordDueDate(accountOf(read(), entry.userId).passwordChangedAt)
     },
 
     changeExpiredPassword(ticket, next, now) {

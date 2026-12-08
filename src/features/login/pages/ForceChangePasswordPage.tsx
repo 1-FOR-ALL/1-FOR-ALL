@@ -17,7 +17,8 @@ export function ForceChangePasswordPage() {
   const ticket = (useLocation().state as { ticket?: unknown } | null)?.ticket
   // 只在進入頁面時查一次：按「進入系統」後臨時通行會失效，頁面不能因此跳回登入頁
   const [userId] = useState(() => (typeof ticket === 'string' ? service.ticketUserId(ticket) : null))
-  const [dueDate, setDueDate] = useState<string | null>(null)
+  // 已變更密碼、還沒按「進入系統」就重新整理：從臨時通行紀錄恢復「密碼已更新」對話框，不再顯示改密碼表單
+  const [dueDate, setDueDate] = useState<string | null>(() => (typeof ticket === 'string' ? service.changedTicketDueDate(ticket) : null))
   const [saveError, setSaveError] = useState<string | null>(null)
 
   if (typeof ticket !== 'string' || userId === null) return <Navigate to={loginPaths.signIn} replace />
