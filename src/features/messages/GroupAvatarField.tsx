@@ -46,6 +46,10 @@ export function GroupAvatarField({
     try {
       await image.decode()
       if (selection !== input.current) return
+      if (!image.naturalWidth || !image.naturalHeight) {
+        setError('圖片的寬度與高度必須大於 0')
+        return
+      }
       setSource(file)
       onChange(file)
     } catch {
@@ -127,7 +131,9 @@ function AvatarCropper({ source, onCancel, onApply }: { source: File; onCancel: 
     image.src = url
     void image.decode().then(
       () => {
-        if (active) setImage(image)
+        if (!active) return
+        if (image.naturalWidth && image.naturalHeight) setImage(image)
+        else setError('圖片的寬度與高度必須大於 0')
       },
       () => {
         if (active) setError('無法讀取這張圖片')
@@ -152,7 +158,7 @@ function AvatarCropper({ source, onCancel, onApply }: { source: File; onCancel: 
 
   function apply() {
     const rendered = canvas.current
-    if (!rendered || !image || saving) return
+    if (!rendered || !side || saving) return
     setError('')
     setSaving(true)
     rendered.toBlob((blob) => {
@@ -225,7 +231,7 @@ function AvatarCropper({ source, onCancel, onApply }: { source: File; onCancel: 
         <Button variant="secondary" onClick={onCancel}>
           取消裁切
         </Button>
-        <Button onClick={apply} disabled={!image || saving}>
+        <Button onClick={apply} disabled={!side || saving}>
           套用裁切
         </Button>
       </div>

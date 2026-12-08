@@ -6,6 +6,7 @@ export interface MessagesContextValue {
   rooms: Room[]
   addRoom: (room: Room) => void
   updateRoom: (id: string, update: (room: Room) => Room) => void
+  leaveGroup: (id: string) => void
   setRoomSettings: (id: string, settings: RoomSettings) => void
 }
 
@@ -21,6 +22,6 @@ export function useMessagesPendingCount() {
   const context = useContext(MessagesContext)
   const { currentUser } = useCurrentUser()
   const id = currentUser.id
-  const total = context?.rooms.reduce((sum, room) => sum + unreadCount(room, id), 0)
+  const total = context?.rooms.reduce((sum, room) => (room.settings[id]?.muted ? sum : sum + unreadCount(room, id)), 0)
   return { '/messages': total ?? 0 }
 }

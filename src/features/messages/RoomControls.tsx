@@ -100,7 +100,7 @@ export function RoomActionDialog({
   onExit: () => void
   onMessageSelect: (id: string) => void
 }) {
-  const { updateRoom, setRoomSettings } = useMessages()
+  const { updateRoom, leaveGroup, setRoomSettings } = useMessages()
   const [query, setQuery] = useState('')
   const [muted, setMuted] = useState(room.settings[userId]?.muted ?? false)
   const [recipient, setRecipient] = useState<number>()
@@ -404,11 +404,7 @@ export function RoomActionDialog({
               variant="danger"
               disabled={mustTransfer}
               onClick={() => {
-                updateRoom(room.id, (current) =>
-                  current.managerId === userId && current.memberIds.length > 1
-                    ? current
-                    : { ...current, memberIds: current.memberIds.filter((id) => id !== userId) },
-                )
+                leaveGroup(room.id)
                 onExit()
               }}
             >
@@ -417,7 +413,13 @@ export function RoomActionDialog({
           </>
         }
       >
-        <p className="text-sm text-ink-2">{mustTransfer ? '請先交接群組管理權限，再離開群組。' : '離開後，聊天室列表會移除該群組。'}</p>
+        <p className="text-sm text-ink-2">
+          {mustTransfer
+            ? '請先交接群組管理權限，再離開群組。'
+            : room.memberIds.length === 1
+              ? '你是最後一位成員，離開後群組聊天室會刪除。'
+              : '離開後，聊天室列表會移除該群組。'}
+        </p>
       </Dialog>
     )
   }

@@ -5,13 +5,11 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextArea } from '../../components/ui/TextArea'
 import { AttachmentDialog, AttachmentPreview, ImagePreview } from './AttachmentDialog'
+import { messageDay, messageTime } from './messageDates'
 import { PersonAvatar } from './PersonAvatar'
 import { PinnedMessages } from './PinnedMessages'
 import { RoomMenu, type RoomAction } from './RoomControls'
 import { contactName, pinnedMessageIds, roomTitle, type Room } from './messagesData'
-
-const messageTime = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
-const messageDate = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeZone: 'Asia/Taipei' })
 
 export function ConversationPanel({
   room,
@@ -91,16 +89,24 @@ export function ConversationPanel({
         {settings?.muted && <BellOff size={16} aria-label="通知已靜音" />}
         <RoomMenu room={room} userId={userId} onAction={onAction} />
       </header>
-      {pins.length > 0 && <PinnedMessages messageIds={pins} messages={room.messages} onSelect={onMessageSelect} onUnpin={onPin} />}
-      <div ref={timeline} role="log" aria-label="聊天訊息" className="flex-1 overflow-y-auto px-4 py-6 @3xl:px-6">
+      {pins.length > 0 && (
+        <PinnedMessages
+          messageIds={pins}
+          messages={room.messages}
+          onSelect={onMessageSelect}
+          onUnpin={onPin}
+          onClearLast={() => timeline.current?.focus()}
+        />
+      )}
+      <div ref={timeline} role="log" aria-label="聊天訊息" tabIndex={0} className="flex-1 overflow-y-auto px-4 py-6 @3xl:px-6">
         {room.messages.length ? (
           <ul className="flex flex-col gap-4">
             {room.messages.map(({ id, authorId, text, sentAt, attachment, automated }, index) => {
               const isMine = authorId === userId
               const author = contactName(authorId)
-              const date = messageDate.format(new Date(sentAt))
+              const date = messageDay.format(new Date(sentAt))
               const previous = room.messages[index - 1]
-              const startsDay = !previous || messageDate.format(new Date(previous.sentAt)) !== date
+              const startsDay = !previous || messageDay.format(new Date(previous.sentAt)) !== date
               const showAvatar = !isMine && (startsDay || previous.authorId !== authorId)
               return (
                 <li key={id} id={`message-${id}`} tabIndex={-1} className="flex flex-col gap-1">
@@ -138,7 +144,8 @@ export function ConversationPanel({
                       {messageMenu === id && (
                         <Button
                           variant="secondary"
-                          onClick={() => {
+                          onClick={(event) => {
+                            event.currentTarget.parentElement?.querySelector('button')?.focus()
                             onPin(id)
                             setMessageMenu(undefined)
                           }}

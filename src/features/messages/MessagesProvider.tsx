@@ -27,5 +27,20 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
     [updateRoom, userId],
   )
 
-  return <MessagesContext.Provider value={{ rooms, addRoom, updateRoom, setRoomSettings }}>{children}</MessagesContext.Provider>
+  const leaveGroup = useCallback(
+    (id: string) => {
+      setAllRooms((rooms) =>
+        rooms.flatMap((room) => {
+          if (room.id !== id || room.kind !== 'group' || !room.memberIds.includes(userId)) return [room]
+          const memberIds = room.memberIds.filter((memberId) => memberId !== userId)
+          if (!memberIds.length) return []
+          if (room.managerId === userId) return [room]
+          return [{ ...room, memberIds }]
+        }),
+      )
+    },
+    [userId],
+  )
+
+  return <MessagesContext.Provider value={{ rooms, addRoom, updateRoom, leaveGroup, setRoomSettings }}>{children}</MessagesContext.Provider>
 }

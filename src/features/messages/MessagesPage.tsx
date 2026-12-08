@@ -4,10 +4,12 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/EmptyState'
 import type { User } from '../../types'
 import { ImagePreview } from './AttachmentDialog'
 import { ConversationPanel } from './ConversationPanel'
 import { DirectoryDialog } from './DirectoryDialog'
+import { messageDay, messageMonthDay, messageTime } from './messageDates'
 import { PersonAvatar } from './PersonAvatar'
 import { RoomActionDialog, type RoomAction } from './RoomControls'
 import { useMessages } from './messagesContext'
@@ -25,9 +27,6 @@ import {
 
 const roomIcons = { notes: NotebookPen, department: Building2, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
-const roomMessageDay = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeZone: 'Asia/Taipei' })
-const roomMessageDate = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Taipei' })
-const roomMessageTime = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Taipei' })
 
 export function MessagesPage() {
   const { currentUser } = useCurrentUser()
@@ -56,13 +55,13 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   const room = rooms.find(({ id }) => id === roomId)
   const openRoomId = room?.id
   const activeRoom = room ?? rooms[0]
-  const activeRoomId = activeRoom.id
-  const readCount = activeRoom.settings[user.id]?.readCount ?? 0
-  const latestCount = activeRoom.messages.length
+  const activeRoomId = activeRoom?.id
+  const readCount = room?.settings[user.id]?.readCount ?? 0
+  const latestCount = room?.messages.length ?? 0
   const actionRoom = typeof dialog === 'object' && dialog ? rooms.find(({ id }) => id === dialog.roomId) : undefined
   const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? entry.memberIds.filter((id) => id !== user.id) : [])))
   const contacts = directory.filter(({ id }) => id !== user.id)
-  const today = roomMessageDay.format(new Date())
+  const today = messageDay.format(new Date())
 
   const tabs = useMemo<TopBarTab[]>(
     () => [{ id: 'messages', label: '通訊管理', selected: true, onSelect: () => void navigate('/messages') }],
@@ -123,11 +122,13 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   }
 
   function sendMessage(text: string, attachment?: File) {
+    if (!activeRoomId) return
     const message: Message = { id: crypto.randomUUID(), authorId: user.id, text, sentAt: new Date().toISOString(), attachment }
     updateRoom(activeRoomId, (current) => ({ ...current, messages: [...current.messages, message] }))
   }
 
   function togglePin(id: string) {
+    if (!activeRoomId) return
     updateRoom(activeRoomId, (current) => {
       const pins = pinnedMessageIds(current)
       return { ...current, pinnedIds: pins.includes(id) ? pins.filter((pin) => pin !== id) : [id, ...pins] }
@@ -135,10 +136,12 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   }
 
   function roomAction(action: RoomAction) {
+    if (!activeRoomId) return
     openDialog({ action, roomId: activeRoomId })
   }
 
   function jumpToMessage(id: string) {
+    if (!activeRoomId) return
     setDialog(null)
     setMessageTarget({ roomId: activeRoomId, id })
   }
@@ -170,6 +173,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
             </div>
           </header>
           <nav aria-label="聊天室" className="flex-1 overflow-y-auto p-2">
+            {!rooms.length && <p className="px-3 py-2 text-sm text-ink-2">目前沒有聊天室</p>}
             <ul className="flex flex-col gap-1">
               {rooms.map((entry) => {
                 const Icon = entry.kind === 'direct' ? null : roomIcons[entry.kind]
@@ -179,8 +183,8 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
                 const hoverStyle = entry.kind === 'notes' ? 'hover:bg-yellow-50' : 'hover:bg-teal-50'
                 const latest = entry.messages.at(-1)
                 const lastSentAt = latest ? new Date(latest.sentAt) : undefined
-                const lastSentDay = lastSentAt ? roomMessageDay.format(lastSentAt) : undefined
-                const lastSentTime = lastSentAt ? roomMessageTime.format(lastSentAt) : undefined
+                const lastSentDay = lastSentAt ? messageDay.format(lastSentAt) : undefined
+                const lastSentTime = lastSentAt ? messageTime.format(lastSentAt) : undefined
                 const muted = entry.settings[user.id]?.muted
                 const unread = unreadCount(entry, user.id)
                 return (
@@ -212,7 +216,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
                               title={`${lastSentDay} ${lastSentTime}`}
                               className="shrink-0 font-mono text-xs text-ink-2"
                             >
-                              {lastSentDay !== today && `${roomMessageDate.format(lastSentAt)} `}
+                              {lastSentDay !== today && `${messageMonthDay.format(lastSentAt)} `}
                               {lastSentTime}
                             </time>
                           )}
@@ -238,17 +242,23 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
           </nav>
         </aside>
         <div className={`${roomId ? 'flex' : 'hidden @3xl:flex'} min-w-0 flex-1`}>
-          <ConversationPanel
-            key={activeRoomId}
-            room={activeRoom}
-            userId={user.id}
-            onBack={backToList}
-            onSend={sendMessage}
-            onPin={togglePin}
-            onAction={roomAction}
-            messageTarget={messageTarget?.roomId === activeRoomId ? messageTarget : undefined}
-            onMessageSelect={jumpToMessage}
-          />
+          {activeRoom ? (
+            <ConversationPanel
+              key={activeRoomId}
+              room={activeRoom}
+              userId={user.id}
+              onBack={backToList}
+              onSend={sendMessage}
+              onPin={togglePin}
+              onAction={roomAction}
+              messageTarget={messageTarget?.roomId === activeRoomId ? messageTarget : undefined}
+              onMessageSelect={jumpToMessage}
+            />
+          ) : (
+            <div className="mx-auto w-full px-4 [&>div]:max-w-full">
+              <EmptyState title="目前沒有聊天室" description="可以加入好友或建立群組開始對話。" />
+            </div>
+          )}
         </div>
       </div>
       {dialog === 'friend' && (

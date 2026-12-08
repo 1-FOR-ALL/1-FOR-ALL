@@ -8,11 +8,13 @@ export function PinnedMessages({
   messages,
   onSelect,
   onUnpin,
+  onClearLast,
 }: {
   messageIds: string[]
   messages: Message[]
   onSelect: (id: string) => void
   onUnpin: (id: string) => void
+  onClearLast: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const listId = useId()
@@ -28,7 +30,9 @@ export function PinnedMessages({
   }
 
   function unpin(id: string) {
-    if (older.length === 1) {
+    if (!older.length) {
+      onClearLast()
+    } else if (older.length === 1) {
       setExpanded(false)
       latestLink.current?.focus()
     } else if (expanded) {

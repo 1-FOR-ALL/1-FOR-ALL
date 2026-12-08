@@ -3,6 +3,11 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { FieldError } from '../../components/ui/FieldError'
 import { TextField } from '../../components/ui/TextField'
+import { isVideoFile, readVideoDuration } from './videoDuration'
+
+const attachmentLimitMb = 10
+const videoLimitMb = 20
+const bytesPerMb = 1024 * 1024
 
 function useFileUrl(file?: File) {
   const [preview, setPreview] = useState<{ file: File; url: string }>()
@@ -40,7 +45,7 @@ export function AttachmentPreview({ file, onClose }: { file: File; onClose: () =
     >
       <p className="text-sm font-bold wrap-anywhere">{file.name}</p>
       {url && file.type.startsWith('image/') && <img src={url} alt={file.name} className="max-h-80 w-full object-contain" />}
-      {url && file.type.startsWith('video/') && <video controls src={url} className="max-h-80 w-full" />}
+      {url && isVideoFile(file) && <video controls src={url} className="max-h-80 w-full" />}
       {url && file.type === 'application/pdf' && <object data={url} type="application/pdf" aria-label="PDF 預覽" className="h-72 w-full" />}
       {url && (
         <a href={url} download={file.name} className="w-fit text-sm text-teal-600 underline">
@@ -53,14 +58,31 @@ export function AttachmentPreview({ file, onClose }: { file: File; onClose: () =
 
 export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onSend: (file: File) => void }) {
   const [file, setFile] = useState<File>()
-  const [error, setError] = useState('')
   const [status, setStatus] = useState<'select' | 'reading' | 'failed'>('select')
-  const [validatedVideo, setValidatedVideo] = useState<File>()
+  const [videoCheck, setVideoCheck] = useState<{ file: File; error?: string }>()
   const [preview, setPreview] = useState(false)
-  const url = useFileUrl(file)
-  const video = file?.type.startsWith('video/') ?? false
-  const ready = file && !error && (!video || file === validatedVideo)
+  const video = file && isVideoFile(file)
+  const limitMb = video ? videoLimitMb : attachmentLimitMb
+  const oversized = !!file && file.size > limitMb * bytesPerMb
+  const check = videoCheck?.file === file ? videoCheck : undefined
+  const error = oversized ? `${video ? '影片' : '檔案'}超過 ${limitMb} MB` : check?.error
+  const checking = !!video && !oversized && !check
+  const ready = file && !error && !checking
   const reader = useRef<FileReader>(null)
+
+  useEffect(() => {
+    if (!file || !video || oversized) return
+    const controller = new AbortController()
+    void readVideoDuration(file, controller.signal).then(
+      (seconds) => {
+        if (!controller.signal.aborted) setVideoCheck({ file, error: seconds > 60 ? '影片超過 1 分鐘' : undefined })
+      },
+      (cause: unknown) => {
+        if (!controller.signal.aborted) setVideoCheck({ file, error: cause instanceof Error ? cause.message : '無法讀取這支影片' })
+      },
+    )
+    return () => controller.abort()
+  }, [file, video, oversized])
 
   useEffect(
     () => () => {
@@ -105,29 +127,15 @@ export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onS
           autoFocus
           label="選擇要上傳的檔案"
           type="file"
-          hint="檔案上限 10 MB，影片最長 1 分鐘。"
-          onChange={(event) => {
-            const selected = event.target.files?.[0]
-            setError(selected && selected.size > 10 * 1024 * 1024 ? '檔案超過 10 MB' : '')
-            setFile(selected)
-            setValidatedVideo(undefined)
-          }}
+          hint={`影片上限 ${videoLimitMb} MB、最長 1 分鐘，其他附件上限 ${attachmentLimitMb} MB。`}
+          onChange={(event) => setFile(event.target.files?.[0])}
         />
       )}
       {file && <p className="text-sm font-bold wrap-anywhere">{file.name}</p>}
-      {video && url && !validatedVideo && status === 'select' && !error && (
-        <video
-          key={url}
-          src={url}
-          preload="metadata"
-          className="hidden"
-          onLoadedMetadata={(event) => {
-            if (!Number.isFinite(event.currentTarget.duration)) setError('無法讀取影片長度')
-            else if (event.currentTarget.duration > 60) setError('影片超過 1 分鐘')
-            else setValidatedVideo(file)
-          }}
-          onError={() => setError('無法讀取這支影片')}
-        />
+      {checking && (
+        <p role="status" className="text-sm text-ink-2">
+          正在確認影片長度…
+        </p>
       )}
       {error && <FieldError>{error}</FieldError>}
       {status === 'reading' && (
