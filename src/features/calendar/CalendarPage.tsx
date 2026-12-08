@@ -81,7 +81,17 @@ export function CalendarPage() {
   )
   const unreadEvents = visibleEvents.filter((event) => isUnreadInvitation(event, currentUser, readInvitations))
   const unreadEventIds = new Set(unreadEvents.map(({ id }) => id))
-  const unreadDates = view === 'month' ? getCalendarOccurrences(unreadEvents, from, to) : {}
+  const hiddenUnreadScopes = new Set<EventScope>()
+  if (view !== 'day' && filter !== 'all') {
+    const hiddenUnreadByDate = getCalendarOccurrences(
+      unreadEvents.filter((event) => event.scope !== filter),
+      from,
+      to,
+    )
+    for (const dayEvents of Object.values(hiddenUnreadByDate)) {
+      for (const event of dayEvents) hiddenUnreadScopes.add(event.scope)
+    }
+  }
 
   // 打開行程詳情時，只清除目前使用者對該行程的紅點。
   function openEvent(event: CalendarEvent) {
@@ -302,6 +312,9 @@ export function CalendarPage() {
                       >
                         {item.color && <i className={`dot ${item.color}`} aria-hidden="true" />}
                         {item.label}
+                        {item.id !== 'all' && hiddenUnreadScopes.has(item.id) && (
+                          <span className="dot calendar-invitation-dot" role="img" aria-label="有未讀行程邀請" />
+                        )}
                       </button>
                     ))}
                     <span className="calendar-holiday-legend">
@@ -374,7 +387,7 @@ export function CalendarPage() {
                             {date.getDate()}
                           </button>
                           {isToday && <span className="today-label">今天</span>}
-                          {unreadDates[dateKey]?.length > 0 && (
+                          {dayEvents.some((event) => unreadEventIds.has(event.id)) && (
                             <span className="dot calendar-invitation-dot" role="img" aria-label="有未讀行程邀請" />
                           )}
                         </div>
