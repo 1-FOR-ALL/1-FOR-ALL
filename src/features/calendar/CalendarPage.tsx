@@ -36,7 +36,7 @@ const FILTERS: { id: CalendarFilter; label: string; color?: string }[] = [
 // 組合目前日期、檢視及篩選狀態。
 export function CalendarPage() {
   const { currentUser } = useCurrentUser()
-  const [visibleDate, setVisibleDate] = useState(() => new Date(2026, 10, 1))
+  const [visibleDate, setVisibleDate] = useState(() => new Date())
   const [view, setView] = useState<CalendarView>('month')
   const [events, setEvents] = useState(MOCK_CALENDAR_EVENTS)
   const [isCreateTabOpen, setIsCreateTabOpen] = useState(false)
