@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { OPEN_TABS_STORAGE_KEY } from './openTabs'
-import { createOpenTabsStore, type SessionStorageLike } from './useOpenTabs'
+import { createOpenTabsStore, getBrowserSessionStorage, type SessionStorageLike } from './useOpenTabs'
 
 class MemorySession implements SessionStorageLike {
   data = new Map<string, string>()
@@ -41,6 +41,28 @@ describe('Open tabs survive reload', () => {
 
   it('works without sessionStorage', () => {
     const store = createOpenTabsStore(null)
+    store.set(tabs)
+    expect(store.getSnapshot().tabs).toEqual(tabs)
+  })
+})
+
+describe('Blocked browser storage', () => {
+  const denied = () => {
+    throw new DOMException('The operation is insecure.', 'SecurityError')
+  }
+
+  afterEach(() => {
+    delete (globalThis as { sessionStorage?: unknown }).sessionStorage
+  })
+
+  it('returns null instead of throwing when reading sessionStorage is denied', () => {
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get: denied })
+    expect(getBrowserSessionStorage()).toBeNull()
+  })
+
+  it('starts with no tabs when getItem throws, and still records tabs in memory', () => {
+    const store = createOpenTabsStore({ getItem: denied, setItem: denied })
+    expect(store.getSnapshot().tabs).toEqual({})
     store.set(tabs)
     expect(store.getSnapshot().tabs).toEqual(tabs)
   })

@@ -36,7 +36,12 @@ export interface OpenTabsStore {
 /** 已開頁籤 store：讀不到或格式不對時以空狀態覆寫儲存值；寫入失敗時只留在記憶體 */
 export function createOpenTabsStore(storage: SessionStorageLike | null): OpenTabsStore {
   const listeners = new Set<() => void>()
-  const raw = storage?.getItem(OPEN_TABS_STORAGE_KEY) ?? null
+  let raw: string | null = null
+  try {
+    raw = storage?.getItem(OPEN_TABS_STORAGE_KEY) ?? null
+  } catch {
+    // 瀏覽器封鎖本機儲存：從空的頁籤開始
+  }
   let snapshot: OpenTabsSnapshot = { tabs: parseOpenTabs(raw) ?? {}, lastKey: null, closingKey: null }
 
   function write() {
@@ -65,11 +70,20 @@ export function createOpenTabsStore(storage: SessionStorageLike | null): OpenTab
   }
 }
 
+/** 安全取得 sessionStorage；瀏覽器封鎖本機儲存時，連讀取 sessionStorage 都會拋出例外，此時回傳 null 只在記憶體保存頁籤 */
+export function getBrowserSessionStorage(): SessionStorageLike | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage
+  } catch {
+    return null
+  }
+}
+
 let singleton: OpenTabsStore | null = null
 
 export function getOpenTabsStore(): OpenTabsStore {
   if (!singleton) {
-    singleton = createOpenTabsStore(typeof sessionStorage === 'undefined' ? null : sessionStorage)
+    singleton = createOpenTabsStore(getBrowserSessionStorage())
   }
   return singleton
 }
