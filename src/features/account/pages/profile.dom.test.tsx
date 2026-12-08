@@ -14,6 +14,7 @@ import {
   type,
   type Mounted,
 } from '../test/mountApp'
+import { createAccountStore } from '../data/accountStore'
 
 let app: Mounted
 afterEach(() => {
@@ -132,6 +133,18 @@ describe('Saving profile changes', () => {
     await app.setUser(10)
     expect(app.store.get(9).email).toBe('wang.new@company.com')
     expect(app.store.get(10).email).toBe('kuanyu.lin@company.com')
+  })
+
+  it('saving only Email keeps the phone another tab just saved', async () => {
+    const storage = memoryStorage()
+    app = await mountAccount('/account/profile/edit', 9, { storage })
+    // 另一個分頁（共用同一份儲存）先更新了電話；這個分頁的表單還是舊電話
+    createAccountStore(storage).update(9, { phone: '0987-654-321' })
+    await type(field('Email *'), 'wang.new@company.com')
+    await click(byText('儲存'))
+    const saved = createAccountStore(storage).get(9)
+    expect(saved.email).toBe('wang.new@company.com')
+    expect(saved.phone).toBe('0987-654-321')
   })
 
   it('a failed write shows a banner and keeps the input', async () => {

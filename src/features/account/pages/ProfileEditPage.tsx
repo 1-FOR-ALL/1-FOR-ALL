@@ -11,7 +11,7 @@ import { useAccount } from '../data/useAccount'
 import { departmentText } from '../profileText'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
-import { avatarFileError, formatMegabytes, normalizePhone, validateEmail } from '../validation'
+import { avatarFileError, formatMegabytes, normalizePhone, validateEmail, type FieldResult } from '../validation'
 
 /** 頭像在這次編輯中的狀態：沒動、已移除、選了新圖（按儲存才生效） */
 type PendingAvatar = { kind: 'unchanged' } | { kind: 'removed' } | { kind: 'selected'; dataUrl: string; fileName: string; size: number }
@@ -23,6 +23,9 @@ interface FieldErrors {
 
 type SavedDialog = 'avatar' | 'data' | null
 
+/** 開啟時的值用同樣規則整理後再比較（例如電話補上連字號），格式不合時直接用原值 */
+const normalized = (result: FieldResult<string>, raw: string) => (result.ok ? result.value : raw)
+
 /** 編輯資料：人資維護的四欄唯讀；Email、電話可改；頭像上傳、裁切、移除 */
 export function ProfileEditPage() {
   const navigate = useNavigate()
@@ -33,6 +36,8 @@ export function ProfileEditPage() {
 
   const [email, setEmail] = useState(account.email)
   const [phone, setPhone] = useState(account.phone)
+  // 開啟（或上次儲存）時的值：儲存時只送出和它不同的欄位，避免用表單上的舊值蓋掉其他分頁剛存的修改
+  const [baseline, setBaseline] = useState({ email: account.email, phone: account.phone })
   const [errors, setErrors] = useState<FieldErrors>({})
   const [pending, setPending] = useState<PendingAvatar>({ kind: 'unchanged' })
   const [fileError, setFileError] = useState<string | null>(null)
@@ -67,7 +72,9 @@ export function ProfileEditPage() {
     setErrors(nextErrors)
     if (!emailResult.ok || !phoneResult.ok) return
 
-    const patch: StoredAccount = { email: emailResult.value, phone: phoneResult.value }
+    const patch: StoredAccount = {}
+    if (emailResult.value !== normalized(validateEmail(baseline.email), baseline.email)) patch.email = emailResult.value
+    if (phoneResult.value !== normalized(normalizePhone(baseline.phone), baseline.phone)) patch.phone = phoneResult.value
     if (pending.kind === 'selected') patch.avatar = pending.dataUrl
     if (pending.kind === 'removed') patch.avatar = null
     try {
@@ -82,6 +89,7 @@ export function ProfileEditPage() {
     setSaveError(null)
     setEmail(emailResult.value)
     setPhone(phoneResult.value)
+    setBaseline({ email: emailResult.value, phone: phoneResult.value })
     setSaved(pending.kind === 'unchanged' ? 'data' : 'avatar')
   }
 
