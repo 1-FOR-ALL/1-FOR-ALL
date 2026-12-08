@@ -147,6 +147,10 @@ async function mainTextIncludes(text: string) {
   return evaluate(text => document.querySelector('main')?.textContent?.includes(text) ?? false, text)
 }
 
+async function dialogTextIncludes(text: string) {
+  return evaluate(text => document.querySelector('[role="dialog"]')?.textContent?.includes(text) ?? false, text)
+}
+
 async function reload(trigger?: string) {
   await evaluate(() => {
     Object.assign(window, { taskDispatchReloadMarker: true })
@@ -284,7 +288,7 @@ test('project creation validates the draft, preserves it on cancel, and saves ex
   await click('繼續編輯', '[role="dialog"]')
   await click('建立', '[role="dialog"]')
   await dialogTitle('新增任務')
-  assert.equal(await mainTextIncludes('請選擇所屬專案'), true)
+  assert.equal(await dialogTextIncludes('請選擇所屬專案'), true)
   assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('input[name="title"]')?.value), '瀏覽器專案任務')
   await field('projectId', 'website-refresh')
   await capture('manager-create-project')
@@ -353,7 +357,7 @@ test('employee starts work, corrects attachment validation, and submits a result
   await failTaskWrites()
   try {
     await click('開始執行', '[role="dialog"]')
-    await until(() => mainTextIncludes('無法儲存任務資料'), 'Start failure was not shown')
+    await until(() => dialogTextIncludes('無法儲存任務資料'), 'Start failure was not shown')
   } finally {
     await restoreTaskWrites()
   }
@@ -364,23 +368,23 @@ test('employee starts work, corrects attachment validation, and submits a result
   assert.equal(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent?.includes('進行中')), true)
   await click('提交任務成果', '[role="dialog"]')
   await click('送出審核', '[role="dialog"]')
-  await until(() => mainTextIncludes('請填寫成果說明'), 'Blank result was not reported')
+  await until(() => dialogTextIncludes('請填寫成果說明'), 'Blank result was not reported')
   await field('description', '已測試必填欄位及錯誤提示。')
   await attach('錯誤附件.pdf', 'application/pdf', 'QUJDRA==')
-  await until(() => mainTextIncludes('請選擇有效'), 'Invalid attachment was not reported')
+  await until(() => dialogTextIncludes('請選擇有效'), 'Invalid attachment was not reported')
   assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')?.value),
     '已測試必填欄位及錯誤提示。')
   await click('移除附件', '[role="dialog"]')
   await attach('表單驗收紀錄.png', 'image/png', screenshotPng)
-  await until(() => mainTextIncludes('表單驗收紀錄.png'), 'Attachment preview did not appear')
+  await until(() => dialogTextIncludes('表單驗收紀錄.png'), 'Attachment preview did not appear')
   await capture('employee-submit')
   await failTaskWrites()
   try {
     await click('送出審核', '[role="dialog"]')
-    await until(() => mainTextIncludes('無法儲存任務資料'), 'Submission write failure was not shown')
+    await until(() => dialogTextIncludes('無法儲存任務資料'), 'Submission write failure was not shown')
     assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')?.value),
       '已測試必填欄位及錯誤提示。')
-    assert.equal(await mainTextIncludes('表單驗收紀錄.png'), true)
+    assert.equal(await dialogTextIncludes('表單驗收紀錄.png'), true)
     assert.equal(await evaluate(() => {
       const row = Array.from(document.querySelectorAll('tbody tr')).find(item => item.textContent?.includes('驗證表單錯誤提示'))
       return row?.textContent?.includes('進行中')
@@ -423,7 +427,7 @@ test('a dispatched task survives reload and can be returned, resubmitted and app
   await click('提交任務成果', '[role="dialog"]')
   await field('description', '已完成桌面版驗收。')
   await attach('導覽驗收.png', 'image/png', screenshotPng)
-  await until(() => mainTextIncludes('導覽驗收.png'), 'Attachment was not selected')
+  await until(() => dialogTextIncludes('導覽驗收.png'), 'Attachment was not selected')
   await click('送出審核', '[role="dialog"]')
   await click('確定', '[role="dialog"]')
 
@@ -431,7 +435,7 @@ test('a dispatched task survives reload and can be returned, resubmitted and app
   await reload()
   await filterTasks('待審核')
   await openReview(taskName)
-  assert.equal(await mainTextIncludes('已完成桌面版驗收。'), true)
+  assert.equal(await dialogTextIncludes('已完成桌面版驗收。'), true)
   assert.equal(await evaluate(async () => {
     const button = document.querySelector<HTMLButtonElement>('[aria-label="預覽附件 導覽驗收.png"]')
     if (!button) return null
@@ -447,7 +451,7 @@ test('a dispatched task survives reload and can be returned, resubmitted and app
   }), 'image/png')
   await capture('manager-review')
   await click('退回修改', '[role="dialog"]')
-  assert.equal(await mainTextIncludes('請填寫退回原因'), true)
+  assert.equal(await dialogTextIncludes('請填寫退回原因'), true)
   await field('opinion', reason)
   await click('退回修改', '[role="dialog"]')
   await dialogTitle('確認退回修改？')
@@ -461,7 +465,7 @@ test('a dispatched task survives reload and can be returned, resubmitted and app
 
   await selectUser(9)
   await click(taskName)
-  assert.equal(await mainTextIncludes(reason), true)
+  assert.equal(await dialogTextIncludes(reason), true)
   await click('重新提交成果', '[role="dialog"]')
   await field('description', '已補上窄螢幕的驗收結果。')
   await click('送出審核', '[role="dialog"]')
@@ -470,7 +474,7 @@ test('a dispatched task survives reload and can be returned, resubmitted and app
   await selectUser(8)
   await filterTasks('待審核')
   await openReview(taskName)
-  assert.equal(await mainTextIncludes('已補上窄螢幕的驗收結果。'), true)
+  assert.equal(await dialogTextIncludes('已補上窄螢幕的驗收結果。'), true)
   await click('審核通過', '[role="dialog"]')
   await dialogTitle('確認審核通過？')
   await capture('manager-approve-confirmation')
@@ -497,9 +501,9 @@ test('a browser write error preserves the create draft and the task count', { sk
     await field('deadline', '2026-11-03')
     await openCreateConfirmation()
     await click('確定建立', '[role="dialog"]')
-    await until(() => mainTextIncludes('無法儲存任務資料'), 'Create write failure was not shown')
+    await until(() => dialogTextIncludes('無法儲存任務資料'), 'Create write failure was not shown')
     await dialogTitle('確定建立？')
-    assert.equal(await mainTextIncludes('寫入失敗重試'), true)
+    assert.equal(await dialogTextIncludes('寫入失敗重試'), true)
     assert.equal(await evaluate(() => document.querySelector('[aria-label="依任務狀態篩選"] button')?.textContent), originalCount)
   } finally {
     await restoreTaskWrites()
@@ -632,8 +636,8 @@ test('the department manager can view a completed result and its review after re
   await click(taskName)
   await click('檢視成果', '[role="dialog"]')
   await dialogTitle('任務成果')
-  assert.equal(await mainTextIncludes('已檢查手機版導覽選單'), true)
-  assert.equal(await mainTextIncludes('已核對手機版驗收紀錄。'), true)
+  assert.equal(await dialogTextIncludes('已檢查手機版導覽選單'), true)
+  assert.equal(await dialogTextIncludes('已核對手機版驗收紀錄。'), true)
   assert.deepEqual(await evaluate(() => {
     const dialog = document.querySelector('[role="dialog"]')
     return {
@@ -656,7 +660,7 @@ test('the department manager can view a completed result and its review after re
   await click('確定', '[role="dialog"]')
   await filterTasks('已完成')
   await click('彙整上線檢查清單')
-  assert.equal(await mainTextIncludes('檢視成果'), false)
+  assert.equal(await dialogTextIncludes('檢視成果'), false)
   await click('取消', '[role="dialog"]')
 })
 
@@ -737,15 +741,15 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
 
     socket = secondSocket
     await click('確定建立', '[role="dialog"]')
-    await until(() => mainTextIncludes('處理中…'), 'Second write did not wait for the task lock')
+    await until(() => dialogTextIncludes('處理中…'), 'Second write did not wait for the task lock')
     assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')?.includes('第二分頁保留草稿')), false)
     socket = firstSocket
     await releaseWriteLock()
 
     socket = secondSocket
-    await until(() => mainTextIncludes('其他分頁更新'), 'Stale-write conflict was not reported')
+    await until(() => dialogTextIncludes('其他分頁更新'), 'Stale-write conflict was not reported')
     await dialogTitle('確定建立？')
-    assert.equal(await mainTextIncludes(secondTitle), true)
+    assert.equal(await dialogTextIncludes(secondTitle), true)
     assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')?.includes('第一分頁完成儲存')), true)
     await click('確定建立', '[role="dialog"]')
     await dialogTitle('任務已建立')
