@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createDemoItems } from '../domain/demoData'
-import { STORAGE_KEY, createFileStore, parseStored, type StorageLike } from './fileStore'
+import { STORAGE_KEY, createFileStore, getBrowserStorage, parseStored, type StorageLike } from './fileStore'
 
 function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Map<string, string>; failWrites: boolean } {
   const data = new Map(Object.entries(initial))
@@ -60,5 +60,36 @@ describe('Data persistence in the browser', () => {
     store.subscribe(() => calls++)
     store.commit([...store.getSnapshot()])
     expect(calls).toBe(1)
+  })
+})
+
+describe('Blocked browser storage', () => {
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage
+  })
+
+  it('returns null instead of throwing when reading localStorage is denied', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      },
+    })
+    expect(getBrowserStorage()).toBeNull()
+  })
+
+  it('works in memory with the demo data when there is no storage', () => {
+    const store = createFileStore(null)
+    expect(store.getSnapshot()).toHaveLength(createDemoItems().length)
+    expect(store.commit(store.getSnapshot().slice(1))).toBe(true)
+    expect(store.getSnapshot()).toHaveLength(createDemoItems().length - 1)
+  })
+
+  it('falls back to the demo data when getItem throws', () => {
+    const storage = memoryStorage()
+    storage.getItem = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    }
+    expect(createFileStore(storage).getSnapshot()).toHaveLength(createDemoItems().length)
   })
 })

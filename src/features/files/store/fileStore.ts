@@ -65,8 +65,17 @@ export function createFileStore(storage: StorageLike | null): FileStore {
     }
   }
 
+  function read(): string | null {
+    if (!storage) return null
+    try {
+      return storage.getItem(STORAGE_KEY)
+    } catch {
+      return null
+    }
+  }
+
   function load() {
-    const stored = parseStored(storage?.getItem(STORAGE_KEY) ?? null)
+    const stored = parseStored(read())
     if (stored) {
       items = stored
     } else {
@@ -96,11 +105,20 @@ export function createFileStore(storage: StorageLike | null): FileStore {
   }
 }
 
+/** 安全取得瀏覽器的 localStorage；瀏覽器封鎖本機儲存時，連讀取 localStorage 都會拋出例外，此時回傳 null 改用記憶體資料 */
+export function getBrowserStorage(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
 let singleton: FileStore | null = null
 
 export function getFileStore(): FileStore {
   if (!singleton) {
-    singleton = createFileStore(typeof localStorage === 'undefined' ? null : localStorage)
+    singleton = createFileStore(getBrowserStorage())
     if (typeof window !== 'undefined') syncAcrossTabs(singleton, window)
   }
   return singleton
