@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { AnnouncementsContext, type AnnouncementsContextValue } from './announcementsContext'
+import { readStorage, writeStorage } from './safeStorage'
 import { createSeedAnnouncements } from './seed'
 import * as store from './store'
 import type { Announcement } from './types'
@@ -24,29 +25,62 @@ function isAnnouncementArray(value: unknown): value is Announcement[] {
   )
 }
 
-/** 讀取存檔；沒有存檔或內容無法解析時，改用以現在時間產生的範例資料 */
-function loadAnnouncements(now: Date): Announcement[] {
+/** 解析存檔；沒有存檔或內容無法解析時回傳 null */
+function parseAnnouncements(raw: string | null): Announcement[] | null {
+  if (!raw) return null
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw)
-      if (isAnnouncementArray(parsed)) return parsed
-    }
+    const parsed: unknown = JSON.parse(raw)
+    return isAnnouncementArray(parsed) ? parsed : null
   } catch {
-    // 存檔壞掉時忽略，改用範例資料
+    return null
   }
-  return createSeedAnnouncements(now)
 }
 
-/** 公告 mock 資料層：公告管理與公告區讀同一份，資料存在 localStorage */
+/** 讀取存檔；沒有存檔、無法解析或封鎖儲存時，改用以現在時間產生的範例資料 */
+function loadAnnouncements(now: Date): Announcement[] {
+  return parseAnnouncements(readStorage('localStorage', STORAGE_KEY)) ?? createSeedAnnouncements(now)
+}
+
+/** 公告 mock 資料層：公告管理與公告區讀同一份，資料存在 localStorage；封鎖儲存時只存在記憶體 */
 export function AnnouncementsProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
   const [now, setNow] = useState(() => new Date())
   const [announcements, setAnnouncements] = useState(() => loadAnnouncements(new Date()))
+  /** 記憶體中的最新清單：封鎖儲存時沒有存檔可讀，改用這份 */
+  const latest = useRef(announcements)
 
+  /**
+   * 套用一次變更並立即保存。先讀出 localStorage 的最新資料（其他分頁可能剛改過）再套用，
+   * 只把這一次的變更寫回，避免用本分頁的舊清單整份蓋掉其他分頁的修改。
+   */
+  const apply = useCallback((change: (list: Announcement[]) => Announcement[]) => {
+    const raw = readStorage('localStorage', STORAGE_KEY)
+    const next = change(parseAnnouncements(raw) ?? latest.current)
+    latest.current = next
+    setAnnouncements(next)
+    const serialized = JSON.stringify(next)
+    if (serialized !== raw) writeStorage('localStorage', STORAGE_KEY, serialized)
+  }, [])
+
+  // 第一次載入時保存範例資料
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(announcements))
-  }, [announcements])
+    apply((list) => list)
+  }, [apply])
+
+  // 其他分頁修改公告時，同步成最新資料
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY) return
+      const saved = parseAnnouncements(event.newValue)
+      if (!saved) return
+      latest.current = saved
+      setAnnouncements(saved)
+      // 一併更新現在時間，剛被下架或發布的公告才會立即反映
+      setNow(new Date())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), TICK_MS)
@@ -60,34 +94,35 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
       announcements,
       getAnnouncement: (id) => announcements.find((item) => item.id === id),
       createAnnouncement: (values) => {
-        const result = store.createAnnouncement(announcements, values, {
-          now: new Date(),
-          userId: currentUser.id,
+        let created: Announcement | undefined
+        apply((list) => {
+          const result = store.createAnnouncement(list, values, { now: new Date(), userId: currentUser.id })
+          created = result.created
+          return result.list
         })
-        setAnnouncements(result.list)
         touch()
-        return result.created
+        return created!
       },
       updateAnnouncement: (id, values) => {
-        setAnnouncements(store.updateAnnouncement(announcements, id, values, new Date()))
+        apply((list) => store.updateAnnouncement(list, id, values, new Date()))
         touch()
       },
       unpublishAnnouncement: (id) => {
-        setAnnouncements(store.unpublishAnnouncement(announcements, id, new Date()))
+        apply((list) => store.unpublishAnnouncement(list, id, new Date()))
         touch()
       },
       deleteAnnouncement: (id) => {
-        setAnnouncements(store.deleteAnnouncement(announcements, id))
+        apply((list) => store.deleteAnnouncement(list, id))
         touch()
       },
       // 目前資料來自 localStorage mock，不會載入失敗；載入失敗畫面保留給之後接 API 使用
       loadFailed: false,
       reload: () => {
-        setAnnouncements(loadAnnouncements(new Date()))
+        apply(() => loadAnnouncements(new Date()))
         touch()
       },
     }
-  }, [announcements, now, currentUser.id])
+  }, [announcements, now, currentUser.id, apply])
 
   return <AnnouncementsContext.Provider value={value}>{children}</AnnouncementsContext.Provider>
 }

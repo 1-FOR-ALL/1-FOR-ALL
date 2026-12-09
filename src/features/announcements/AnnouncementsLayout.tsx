@@ -6,6 +6,7 @@ import { AnnouncementTabsContext, type AnnouncementTabsContextValue } from './an
 import { useAnnouncements } from './announcementsContext'
 import { DiscardDialog } from './DiscardDialog'
 import { canSee } from './logic'
+import { readStorage, writeStorage } from './safeStorage'
 import * as tabsLib from './tabs'
 
 const STORAGE_KEY = 'eip.announcementTabs'
@@ -25,7 +26,7 @@ export function AnnouncementsLayout() {
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
   const { getAnnouncement, now } = useAnnouncements()
-  const [state, setState] = useState(() => tabsLib.parseTabsState(sessionStorage.getItem(STORAGE_KEY)))
+  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
   const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
   const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
 
@@ -38,7 +39,7 @@ export function AnnouncementsLayout() {
   }
 
   useEffect(() => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
   }, [state])
 
   const closeTab = useCallback(
