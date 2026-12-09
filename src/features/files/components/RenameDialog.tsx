@@ -5,6 +5,7 @@ import { TextField } from '../../../components/ui/TextField'
 import { fullName } from '../domain/format'
 import type { FileItem } from '../domain/types'
 import { renameItem } from '../store/actions'
+import { useSubmitting } from './useSubmitting'
 
 /** 重新命名（設計稿 5-3）：副檔名固定在欄位旁、不可修改 */
 export function RenameDialog({
@@ -22,12 +23,14 @@ export function RenameDialog({
   const [error, setError] = useState<string | null>(null)
   const isFolder = item.kind === 'folder'
 
-  function submit() {
-    const result = renameItem(item.id, name)
-    if (result.ok) return onRenamed(result.value)
-    if (result.saveFailed) return onSaveFailed(result.error)
-    setError(result.error)
-  }
+  const [submitting, run] = useSubmitting()
+  const submit = () =>
+    run(async () => {
+      const result = await renameItem(item.id, name)
+      if (result.ok) return onRenamed(result.value)
+      if (result.saveFailed) return onSaveFailed(result.error)
+      setError(result.error)
+    })
 
   return (
     <Dialog
@@ -39,7 +42,9 @@ export function RenameDialog({
           <Button variant="secondary" onClick={onClose}>
             取消
           </Button>
-          <Button onClick={submit}>確定</Button>
+          <Button disabled={submitting} onClick={submit}>
+            確定
+          </Button>
         </>
       }
     >
@@ -49,7 +54,7 @@ export function RenameDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          submit()
+          void submit()
         }}
         className="flex items-start gap-2"
       >

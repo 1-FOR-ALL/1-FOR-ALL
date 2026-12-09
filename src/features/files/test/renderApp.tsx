@@ -6,7 +6,7 @@ import { AppLayout } from '../../../layouts/AppLayout'
 import { mockUsers } from '../../../mocks/users'
 import { featureModule } from '../module'
 import { createFilesTabsStore, setFilesTabsStore } from '../tabs/useFilesTabs'
-import { createFileStore, setFileStore, type FileStore } from '../store/fileStore'
+import { createFileStore, createMemoryItemsBackend, setFileStore, type FileStore } from '../store/fileStore'
 import { withModuleProviders } from './moduleProviders'
 
 /** 測試環境沒有 localStorage：用記憶體版本代替（側欄收合狀態等共用元件也會讀寫它） */
@@ -20,7 +20,10 @@ vi.stubGlobal('localStorage', {
 /** 每個測試前呼叫：換一份全新的示範資料 store */
 export function freshStore(): FileStore {
   memory.clear()
-  const store = createFileStore({ getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => void memory.set(key, value) })
+  const store = createFileStore(
+    { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => void memory.set(key, value) },
+    createMemoryItemsBackend(),
+  )
   setFileStore(store)
   return store
 }

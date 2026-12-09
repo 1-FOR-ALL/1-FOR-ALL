@@ -1,65 +1,113 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createDemoItems } from '../domain/demoData'
-import { STORAGE_KEY, createFileStore, getBrowserStorage, parseStored, type StorageLike } from './fileStore'
+import type { FileItem } from '../domain/types'
+import { STORAGE_KEY, createFileStore, createMemoryItemsBackend, getBrowserStorage, parseStored, type StorageLike } from './fileStore'
 
-function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Map<string, string>; failWrites: boolean } {
+function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Map<string, string> } {
   const data = new Map(Object.entries(initial))
-  const storage = {
-    data,
-    failWrites: false,
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem(key: string, value: string) {
-      if (storage.failWrites) throw new Error('QuotaExceededError')
-      data.set(key, value)
-    },
-  }
-  return storage
+  return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value) }
 }
 
+const demoCount = createDemoItems().length
+const append = (item: FileItem) => (current: readonly FileItem[]) => ({ next: [...current, item], result: item.id })
+
 describe('Data persistence in the browser', () => {
-  it('first load writes the demo data', () => {
+  it('first load writes the demo data to IndexedDB and the localStorage copy', async () => {
     const storage = memoryStorage()
-    const store = createFileStore(storage)
-    expect(store.getSnapshot()).toHaveLength(createDemoItems().length)
-    expect(parseStored(storage.data.get(STORAGE_KEY)!)).toHaveLength(createDemoItems().length)
+    const backend = createMemoryItemsBackend()
+    const store = createFileStore(storage, backend)
+    await store.ready
+    expect(store.getSnapshot()).toHaveLength(demoCount)
+    expect(parseStored(storage.data.get(STORAGE_KEY)!)).toHaveLength(demoCount)
+    const reopened = createFileStore(null, backend)
+    await reopened.ready
+    expect(reopened.getSnapshot()).toHaveLength(demoCount)
   })
 
-  it('changes survive a reload', () => {
-    const storage = memoryStorage()
-    const store = createFileStore(storage)
+  it('changes survive a reload', async () => {
+    const backend = createMemoryItemsBackend()
+    const store = createFileStore(memoryStorage(), backend)
     const [first, ...rest] = store.getSnapshot()
-    expect(store.commit([{ ...first, name: '改名後' }, ...rest])).toBe(true)
-    const reloaded = createFileStore(storage)
+    expect(await store.commit([{ ...first, name: '改名後' }, ...rest])).toBe(true)
+    const reloaded = createFileStore(memoryStorage(), backend)
+    await reloaded.ready
     expect(reloaded.getSnapshot()[0].name).toBe('改名後')
   })
 
-  it('corrupted storage falls back to the demo data and is overwritten', () => {
-    const storage = memoryStorage({ [STORAGE_KEY]: 'not json' })
-    const store = createFileStore(storage)
-    expect(store.getSnapshot()).toHaveLength(createDemoItems().length)
-    expect(parseStored(storage.data.get(STORAGE_KEY)!)).not.toBeNull()
+  it('data saved by an earlier version in localStorage moves into IndexedDB', async () => {
+    const saved = createDemoItems().slice(0, 3)
+    const storage = memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: 1, items: saved }) })
+    const backend = createMemoryItemsBackend()
+    const store = createFileStore(storage, backend)
+    expect(store.getSnapshot()).toHaveLength(3)
+    await store.ready
+    const reopened = createFileStore(null, backend)
+    await reopened.ready
+    expect(reopened.getSnapshot().map((item) => item.id)).toEqual(saved.map((item) => item.id))
   })
 
-  it('a stored value of another version is replaced', () => {
-    const storage = memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: 2, items: [] }) })
-    expect(createFileStore(storage).getSnapshot().length).toBeGreaterThan(0)
+  it('IndexedDB wins over a stale localStorage copy', async () => {
+    const backend = createMemoryItemsBackend(createDemoItems().slice(0, 2))
+    const storage = memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: 1, items: createDemoItems().slice(0, 5) }) })
+    const store = createFileStore(storage, backend)
+    await store.ready
+    expect(store.getSnapshot()).toHaveLength(2)
+    expect(parseStored(storage.data.get(STORAGE_KEY)!)).toHaveLength(2)
   })
 
-  it('a failed write is not applied and reports false', () => {
-    const storage = memoryStorage()
-    const store = createFileStore(storage)
+  it('a corrupted copy or one of another version falls back to the demo data', () => {
+    expect(createFileStore(memoryStorage({ [STORAGE_KEY]: 'not json' }), createMemoryItemsBackend()).getSnapshot()).toHaveLength(demoCount)
+    const otherVersion = memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: 2, items: [] }) })
+    expect(createFileStore(otherVersion, createMemoryItemsBackend()).getSnapshot()).toHaveLength(demoCount)
+  })
+
+  it('a failed write is not applied and reports saved: false', async () => {
+    const backend = createMemoryItemsBackend()
+    const store = createFileStore(memoryStorage(), backend)
+    await store.ready
     const before = store.getSnapshot()
-    storage.failWrites = true
-    expect(store.commit([])).toBe(false)
+    backend.failWrites = true
+    expect(await store.transact(() => ({ next: [], result: undefined }))).toEqual({ saved: false })
     expect(store.getSnapshot()).toBe(before)
   })
 
-  it('notifies subscribers on commit', () => {
-    const store = createFileStore(memoryStorage())
+  it('notifies subscribers when a change is saved', async () => {
+    const store = createFileStore(memoryStorage(), createMemoryItemsBackend())
+    await store.ready
     let calls = 0
     store.subscribe(() => calls++)
-    store.commit([...store.getSnapshot()])
+    await store.transact(append({ ...store.getSnapshot()[0], id: 'new' }))
     expect(calls).toBe(1)
+  })
+})
+
+describe('Writes from several browser tabs', () => {
+  // 兩個分頁同時儲存：兩邊的交易都在讀到對方的寫入前開始。IndexedDB 讓交易排隊，後一筆讀到的是前一筆寫完的清單
+  it('two tabs saving at the same time both keep their file', async () => {
+    const backend = createMemoryItemsBackend()
+    const tabA = createFileStore(memoryStorage(), backend)
+    const tabB = createFileStore(memoryStorage(), backend)
+    const base = tabA.getSnapshot()[0]
+    const [a, b] = await Promise.all([
+      tabA.transact(append({ ...base, id: 'from-a', name: 'A 分頁的文件' })),
+      tabB.transact(append({ ...base, id: 'from-b', name: 'B 分頁的文件' })),
+    ])
+    expect(a.saved && b.saved).toBe(true)
+
+    const reopened = createFileStore(null, backend)
+    await reopened.ready
+    const ids = reopened.getSnapshot().map((item) => item.id)
+    expect(ids).toContain('from-a')
+    expect(ids).toContain('from-b')
+  })
+
+  it('a tab that saves second sees the first tab’s file in its own list', async () => {
+    const backend = createMemoryItemsBackend()
+    const tabA = createFileStore(memoryStorage(), backend)
+    const tabB = createFileStore(memoryStorage(), backend)
+    const base = tabA.getSnapshot()[0]
+    await Promise.all([tabA.transact(append({ ...base, id: 'from-a' })), tabB.transact(append({ ...base, id: 'from-b' }))])
+    expect(tabB.getSnapshot().some((item) => item.id === 'from-a')).toBe(true)
   })
 })
 
@@ -78,11 +126,11 @@ describe('Blocked browser storage', () => {
     expect(getBrowserStorage()).toBeNull()
   })
 
-  it('works in memory with the demo data when there is no storage', () => {
-    const store = createFileStore(null)
-    expect(store.getSnapshot()).toHaveLength(createDemoItems().length)
-    expect(store.commit(store.getSnapshot().slice(1))).toBe(true)
-    expect(store.getSnapshot()).toHaveLength(createDemoItems().length - 1)
+  it('works with the demo data when there is no localStorage', async () => {
+    const store = createFileStore(null, createMemoryItemsBackend())
+    expect(store.getSnapshot()).toHaveLength(demoCount)
+    await store.transact((current) => ({ next: current.slice(1), result: undefined }))
+    expect(store.getSnapshot()).toHaveLength(demoCount - 1)
   })
 
   it('falls back to the demo data when getItem throws', () => {
@@ -90,6 +138,6 @@ describe('Blocked browser storage', () => {
     storage.getItem = () => {
       throw new DOMException('The operation is insecure.', 'SecurityError')
     }
-    expect(createFileStore(storage).getSnapshot()).toHaveLength(createDemoItems().length)
+    expect(createFileStore(storage, createMemoryItemsBackend()).getSnapshot()).toHaveLength(demoCount)
   })
 })

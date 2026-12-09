@@ -104,12 +104,15 @@ function FilesHome({ search }: { search: string }) {
         return setDialog({ type: 'rename', item })
       case 'delete':
         return setDialog({ type: 'delete', item })
-      case 'copy': {
-        const result = copyItem(item.id, currentUser.id)
-        if (result.ok) return setNotice(`已建立副本「${fullName(result.value)}」。`)
-        return setDialog({ type: 'message', title: '儲存失敗', lines: [result.error] })
-      }
+      case 'copy':
+        return void runCopy(item)
     }
+  }
+
+  async function runCopy(item: FileItem) {
+    const result = await copyItem(item.id, currentUser.id)
+    if (result.ok) return setNotice(`已建立副本「${fullName(result.value)}」。`)
+    setDialog({ type: 'message', title: '儲存失敗', lines: [result.error] })
   }
 
   function applySearch() {

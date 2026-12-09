@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { byLabel, byText, click, dialog, mountFiles, pageText, type, visible, type Mounted } from '../test/mountApp'
+import { byLabel, byText, click, dialog, mountFiles, pageText, settle, type, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
 afterEach(() => {
@@ -44,12 +44,11 @@ describe('Create a document from a template', () => {
     await click(byText('下一步'))
     await type(titleInput(), '保留我')
     await type(bodyInput(), '內文保留')
-    const failing = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-      throw new Error('QuotaExceededError')
-    })
+    app.items.failWrites = true
     await click(byText('儲存'))
+    await settle()
     expect(dialog()?.getAttribute('aria-label')).toBe('儲存失敗')
-    failing.mockRestore()
+    app.items.failWrites = false
     await click(byText('重回填寫文件'))
     expect(titleInput().value).toBe('保留我')
     expect(bodyInput().value).toBe('內文保留')

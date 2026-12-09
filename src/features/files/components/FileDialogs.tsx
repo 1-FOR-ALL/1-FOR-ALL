@@ -10,6 +10,7 @@ import { DeleteDialog, MessageDialog } from './MessageDialogs'
 import { NewFolderDialog } from './NewFolderDialog'
 import { PreviewDialog } from './PreviewDialog'
 import { RenameDialog } from './RenameDialog'
+import { useSubmitting } from './useSubmitting'
 
 /** 首頁目前開著的對話框 */
 export type FileDialogState =
@@ -46,6 +47,7 @@ export function FileDialogs({
   onDownload: (item: FileItem, format: DownloadFormat) => void
   onPrint: (item: FileItem) => void
 }) {
+  const [, run] = useSubmitting()
   if (!dialog) return null
   const close = () => setDialog(null)
   const saveFailed = (message: string) => setDialog({ type: 'message', title: '儲存失敗', lines: [message] })
@@ -84,11 +86,13 @@ export function FileDialogs({
           item={item}
           childCount={childCount}
           onClose={close}
-          onConfirm={() => {
-            const result = deleteItem(item.id, user)
-            if (result.ok) done(`已刪除「${fullName(item)}」。`)
-            else saveFailed(result.error)
-          }}
+          onConfirm={() =>
+            run(async () => {
+              const result = await deleteItem(item.id, user)
+              if (result.ok) done(`已刪除「${fullName(item)}」。`)
+              else saveFailed(result.error)
+            })
+          }
         />
       )
     }

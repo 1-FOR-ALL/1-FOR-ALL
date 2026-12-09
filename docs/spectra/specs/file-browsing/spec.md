@@ -781,7 +781,7 @@ tests:
 ---
 ### Requirement: Data persistence in the browser
 
-File, folder and document metadata SHALL be stored in localStorage under `eip.files.v1` as `{ version: 1, items }` and SHALL survive a page reload. When the stored value is missing, unparsable or of another version, the demo data SHALL be loaded and written back without throwing. Every change SHALL re-read the stored value first and validate and write against that latest list, so a change in one browser tab SHALL NOT overwrite items another tab saved before this tab received the storage event.
+File, folder and document metadata SHALL be stored in IndexedDB (database `eip-files-meta`) as `{ version: 1, items }` and SHALL survive a page reload. A copy SHALL be kept in localStorage under `eip.files.v1` so the page can render before IndexedDB has loaded; when IndexedDB holds no data, the copy (including data saved by earlier versions) or else the demo data SHALL be written to it. When the stored value is missing, unparsable or of another version, the demo data SHALL be loaded without throwing. Every change SHALL read the latest list, validate and write it back within one IndexedDB readwrite transaction, so changes saved at the same time in different browser tabs SHALL all be kept; after a change, other tabs SHALL reload the list.
 
 #### Scenario: Corrupted storage
 

@@ -16,6 +16,7 @@ import { createDocument, validateDocument, type DocumentInput } from '../store/a
 import { useFileItems } from '../store/hooks'
 import { homeHref, locationHref, parseLocation, resolveArea } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
+import { useSubmitting } from '../components/useSubmitting'
 
 type Result = { type: 'saved'; title: string; location: StorageLocation } | { type: 'failed'; message: string }
 
@@ -55,15 +56,17 @@ export function NewDocumentPage() {
     setStep(2)
   }
 
-  function save() {
-    const validation = validateDocument(form)
-    setErrors(validation)
-    if (validation.title || validation.date) return
-    const saved = createDocument(location.area, location.parentId, form, currentUser.id)
-    if (saved.ok) return setResult({ type: 'saved', title: saved.value.name, location })
-    if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
-    setErrors({ title: saved.error })
-  }
+  const [saving, run] = useSubmitting()
+  const save = () =>
+    run(async () => {
+      const validation = validateDocument(form)
+      setErrors(validation)
+      if (validation.title || validation.date) return
+      const saved = await createDocument(location.area, location.parentId, form, currentUser.id)
+      if (saved.ok) return setResult({ type: 'saved', title: saved.value.name, location })
+      if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
+      setErrors({ title: saved.error })
+    })
 
   return (
     <section className="flex min-h-full flex-col gap-6 p-8">
@@ -102,7 +105,8 @@ export function NewDocumentPage() {
             setForm(value)
             setErrors({})
           }}
-          onSave={save}
+          onSave={() => void save()}
+          saving={saving}
         />
       )}
 

@@ -28,6 +28,7 @@ import { can } from '../domain/permissions'
 import type { FileItem } from '../domain/types'
 import { dispatchFiles } from '../store/actions'
 import { useFileItems } from '../store/hooks'
+import { useSubmitting } from '../components/useSubmitting'
 import { filePaths, homeHref, locationSearch, parseLocation, resolveArea, visibleLocation, type FilesLocation } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
 
@@ -101,15 +102,17 @@ export function DispatchPage() {
     setDialog(denied ? { type: 'denied', item: denied } : { type: 'people' })
   }
 
-  function confirm(recipients: User[], notify: boolean) {
-    const result = dispatchFiles(
-      selectedItems.map((item) => item.id),
-      recipients.map((user) => user.id),
-      currentUser.id,
-      { notify },
-    )
-    setDialog(result.ok ? { type: 'done', count: selectedItems.length, recipients, notify } : { type: 'failed', message: result.error })
-  }
+  const [, run] = useSubmitting()
+  const confirm = (recipients: User[], notify: boolean) =>
+    run(async () => {
+      const result = await dispatchFiles(
+        selectedItems.map((item) => item.id),
+        recipients.map((user) => user.id),
+        currentUser.id,
+        { notify },
+      )
+      setDialog(result.ok ? { type: 'done', count: selectedItems.length, recipients, notify } : { type: 'failed', message: result.error })
+    })
 
   const back = homeHref(location)
 

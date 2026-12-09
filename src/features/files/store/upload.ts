@@ -60,7 +60,7 @@ export async function uploadEntries(entries: readonly UploadEntry[], userId: num
   const writeFailed = results.filter((result) => !result.ok).map((result) => result.entry)
 
   if (saved.length === 0) return { succeeded: [], failed: writeFailed, conflicts: [] }
-  const committed = addItems(saved.map(({ item }) => item))
+  const committed = await addItems(saved.map(({ item }) => item))
   if (!committed.ok) {
     // 檔案資訊沒存起來：刪掉剛寫入的內容，全部視為失敗
     const remaining = getFileStore().getSnapshot()

@@ -56,8 +56,8 @@ describe('File table with pagination', () => {
     expect(page).toContain('共 15 筆')
   })
 
-  it('an empty folder shows the empty state', () => {
-    const result = createFolder({ type: 'personal', ownerId: 9 }, null, '空資料夾', 9)
+  it('an empty folder shows the empty state', async () => {
+    const result = await createFolder({ type: 'personal', ownerId: 9 }, null, '空資料夾', 9)
     if (!result.ok) throw new Error(result.error)
     expect(mainText(renderApp(`/files?folder=${result.value.id}`, 9))).toContain('這裡還沒有檔案')
   })
@@ -80,8 +80,8 @@ describe('Project cards', () => {
 })
 
 describe('Folders', () => {
-  it('a nested folder shows the breadcrumb from the area root', () => {
-    const parent = createFolder({ type: 'personal', ownerId: 9 }, null, '2026 專案資料', 9)
+  it('a nested folder shows the breadcrumb from the area root', async () => {
+    const parent = await createFolder({ type: 'personal', ownerId: 9 }, null, '2026 專案資料', 9)
     if (!parent.ok) throw new Error(parent.error)
     const page = mainText(renderApp(`/files?folder=${parent.value.id}`, 9))
     expect(page).toContain('個人檔案區 / 2026 專案資料')

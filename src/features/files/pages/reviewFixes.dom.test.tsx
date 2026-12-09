@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FileItem } from '../domain/types'
 import { setBlobBackend } from '../store/blobStore'
-import { STORAGE_KEY, createFileStore, syncAcrossTabs } from '../store/fileStore'
+import { STORAGE_KEY, createFileStore, createMemoryItemsBackend, syncAcrossTabs } from '../store/fileStore'
 import { byLabel, byText, click, dialog, mountFiles, pageText, press, settle, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
@@ -135,23 +135,24 @@ describe('Review fixes', () => {
 })
 
 describe('Data persistence in the browser', () => {
-  it('another browser tab’s save is picked up instead of being overwritten', () => {
+  it('another browser tab’s save is picked up instead of being overwritten', async () => {
     localStorage.clear()
-    const store = createFileStore(localStorage)
+    // 兩個分頁共用同一份 localStorage 與 IndexedDB（這裡以同一個記憶體持久層代表）
+    const shared = createMemoryItemsBackend()
+    const store = createFileStore(localStorage, shared)
     const stop = syncAcrossTabs(store, window)
-    const other = createFileStore(localStorage)
+    const other = createFileStore(localStorage, shared)
+    await Promise.all([store.ready, other.ready])
     const added: FileItem = { ...other.getSnapshot()[0], id: 'from-other-tab', name: '另一個分頁上傳的' }
-    other.commit([...other.getSnapshot(), added])
+    await other.commit([...other.getSnapshot(), added])
     window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY }))
-    expect(store.getSnapshot().some((item) => item.id === 'from-other-tab')).toBe(true)
+    await vi.waitFor(() => expect(store.getSnapshot().some((item) => item.id === 'from-other-tab')).toBe(true))
 
     // 之後這個分頁再存檔也不會蓋掉另一個分頁的資料
-    store.commit(store.getSnapshot().filter((item) => item.id !== store.getSnapshot()[0].id))
-    expect(
-      createFileStore(localStorage)
-        .getSnapshot()
-        .some((item) => item.id === 'from-other-tab'),
-    ).toBe(true)
+    await store.commit(store.getSnapshot().filter((item) => item.id !== store.getSnapshot()[0].id))
+    const reopened = createFileStore(localStorage, shared)
+    await reopened.ready
+    expect(reopened.getSnapshot().some((item) => item.id === 'from-other-tab')).toBe(true)
     stop()
   })
 })

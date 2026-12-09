@@ -29,20 +29,21 @@ type Plan<T> = { ok: false; error: string } | { ok: true; next: FileItem[] | nul
  * 在寫入交易裡執行動作：plan 拿到的是 localStorage 的最新清單（含其他分頁剛存的資料），
  * 驗證與產生新清單都用這份資料，不會用這個分頁的舊清單覆蓋其他分頁的變更。
  */
-function change<T>(plan: (items: readonly FileItem[]) => Plan<T>): ActionResult<T> {
-  const { saved, result } = getFileStore().transact((current) => {
+async function change<T>(plan: (items: readonly FileItem[]) => Plan<T>): Promise<ActionResult<T>> {
+  const outcome = await getFileStore().transact((current) => {
     const planned = plan(current)
     return { next: planned.ok ? planned.next : null, result: planned }
   })
-  if (!result.ok) return { ok: false, error: result.error }
-  return saved ? { ok: true, value: result.value } : { ok: false, error: SAVE_FAILED, saveFailed: true }
+  if (!outcome.saved) return { ok: false, error: SAVE_FAILED, saveFailed: true }
+  const planned = outcome.result
+  return planned.ok ? { ok: true, value: planned.value } : { ok: false, error: planned.error }
 }
 
 function save<T>(next: FileItem[], value: T): Plan<T> {
   return { ok: true, next, value }
 }
 
-export function createFolder(area: FileArea, parentId: string | null, rawName: string, userId: number): ActionResult<FileItem> {
+export function createFolder(area: FileArea, parentId: string | null, rawName: string, userId: number): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const name = rawName.trim()
     if (!name) return { ok: false, error: '請輸入資料夾名稱' }
@@ -67,7 +68,7 @@ export function createFolder(area: FileArea, parentId: string | null, rawName: s
   })
 }
 
-export function renameItem(id: string, rawName: string): ActionResult<FileItem> {
+export function renameItem(id: string, rawName: string): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target) return { ok: false, error: '找不到此項目' }
@@ -87,7 +88,7 @@ export function renameItem(id: string, rawName: string): ActionResult<FileItem> 
   })
 }
 
-export function copyItem(id: string, userId: number): ActionResult<FileItem> {
+export function copyItem(id: string, userId: number): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target || target.kind === 'folder') return { ok: false, error: '找不到此檔案' }
@@ -106,9 +107,9 @@ export function copyItem(id: string, userId: number): ActionResult<FileItem> {
 }
 
 /** 刪除項目（資料夾連同所有內容，裡面每個項目都要有刪除權限）；回傳刪除的項目數（含本身） */
-export function deleteItem(id: string, user: User): ActionResult<number> {
+export async function deleteItem(id: string, user: User): Promise<ActionResult<number>> {
   let blobKeys: string[] = []
-  const result = change((items) => {
+  const result = await change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target) return { ok: false, error: '找不到此項目' }
     const permission = target.kind === 'folder' ? canDeleteFolder(user, items, target) : can(user, 'delete', target.area, target)
@@ -138,7 +139,7 @@ export function deleteItem(id: string, user: User): ActionResult<number> {
  * 新增檔案：寫入前用當下資料再檢查一次同名（含同一批內），表單驗證後才出現的同名檔案（例如其他分頁剛上傳）不會被寫入，
  * 放在 conflicts 回傳。
  */
-export function addItems(newItems: FileItem[]): ActionResult<{ added: FileItem[]; conflicts: FileItem[] }> {
+export function addItems(newItems: FileItem[]): Promise<ActionResult<{ added: FileItem[]; conflicts: FileItem[] }>> {
   return change((current) => {
     if (newItems.some((item) => !folderExists(current, item.area, item.parentId))) return { ok: false, error: MISSING_FOLDER }
     const added: FileItem[] = []
@@ -153,7 +154,7 @@ export function addItems(newItems: FileItem[]): ActionResult<{ added: FileItem[]
   })
 }
 
-export function updateItem(updated: FileItem): ActionResult<FileItem> {
+export function updateItem(updated: FileItem): Promise<ActionResult<FileItem>> {
   return change((items) => {
     if (!items.some((item) => item.id === updated.id)) return { ok: false, error: '找不到此項目' }
     return save(
@@ -172,7 +173,7 @@ export function dispatchFiles(
   recipientIds: readonly number[],
   senderId: number,
   { notify = false, now = new Date() }: { notify?: boolean; now?: Date } = {},
-): ActionResult<FileItem[]> {
+): Promise<ActionResult<FileItem[]>> {
   return change((items) => {
     const sources = fileIds
       .map((id) => items.find((item) => item.id === id))
@@ -220,7 +221,12 @@ export function validateDocument(input: DocumentInput): { title?: string; date?:
 }
 
 /** 新增文件：建立 .docx 的 DOCS 項目，分類為模板名稱、版本 v1.0、大小為內文 UTF-8 位元組數 */
-export function createDocument(area: FileArea, parentId: string | null, input: DocumentInput, userId: number): ActionResult<FileItem> {
+export function createDocument(
+  area: FileArea,
+  parentId: string | null,
+  input: DocumentInput,
+  userId: number,
+): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const title = input.title.trim()
     if (!folderExists(items, area, parentId)) return { ok: false, error: MISSING_FOLDER }
@@ -245,7 +251,7 @@ export function createDocument(area: FileArea, parentId: string | null, input: D
 }
 
 /** 編輯文件：同一項目、版本次號 +1、日期改為今天 */
-export function saveDocumentEdit(id: string, input: DocumentInput): ActionResult<FileItem> {
+export function saveDocumentEdit(id: string, input: DocumentInput): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target || target.kind !== 'doc') return { ok: false, error: '找不到此文件' }

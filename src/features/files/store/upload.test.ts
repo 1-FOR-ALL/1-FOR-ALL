@@ -4,7 +4,7 @@ import { demoProjects } from '../domain/demoData'
 import { storageLocations } from '../domain/locations'
 import { initialForm } from '../domain/upload'
 import { loadBlob, setBlobBackend, type BlobBackend } from './blobStore'
-import { createFileStore, setFileStore, type FileStore } from './fileStore'
+import { createFileStore, createMemoryItemsBackend, setFileStore, type FileStore } from './fileStore'
 import { uploadEntries, type UploadEntry } from './upload'
 
 let store: FileStore
@@ -29,7 +29,10 @@ beforeEach(() => {
   failing.clear()
   data.clear()
   const memory = new Map<string, string>()
-  store = createFileStore({ getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => void memory.set(key, value) })
+  store = createFileStore(
+    { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => void memory.set(key, value) },
+    createMemoryItemsBackend(),
+  )
   setFileStore(store)
   setBlobBackend(backend)
 })

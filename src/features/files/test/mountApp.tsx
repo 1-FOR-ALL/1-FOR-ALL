@@ -7,7 +7,7 @@ import { mockUsers } from '../../../mocks/users'
 import { featureModule } from '../module'
 import { createFilesTabsStore, setFilesTabsStore } from '../tabs/useFilesTabs'
 import { createMemoryBackend, setBlobBackend } from '../store/blobStore'
-import { createFileStore, setFileStore, type FileStore } from '../store/fileStore'
+import { createFileStore, createMemoryItemsBackend, setFileStore, type FileStore } from '../store/fileStore'
 import { withModuleProviders } from './moduleProviders'
 
 /*
@@ -21,6 +21,8 @@ export interface Mounted {
   container: HTMLElement
   router: ReturnType<typeof createMemoryRouter>
   store: FileStore
+  /** 檔案清單的持久層（代表 IndexedDB）；failWrites 設為 true 可模擬儲存失敗 */
+  items: ReturnType<typeof createMemoryItemsBackend>
   blobs: ReturnType<typeof createMemoryBackend>
   setUser: (userId: number) => Promise<void>
   unmount: () => void
@@ -35,7 +37,9 @@ export async function mountFiles(path: string, userId: number, options: { failBl
   localStorage.clear()
   document.body.innerHTML = ''
 
-  const store = createFileStore(localStorage)
+  const items = createMemoryItemsBackend()
+  const store = createFileStore(localStorage, items)
+  await store.ready
   setFilesTabsStore(createFilesTabsStore(null))
   setFileStore(store)
   const blobs = createMemoryBackend(options.failBlobKeys)
@@ -60,6 +64,7 @@ export async function mountFiles(path: string, userId: number, options: { failBl
     container,
     router,
     store,
+    items,
     blobs,
     setUser: (id) => act(async () => render(id)),
     unmount: () => {

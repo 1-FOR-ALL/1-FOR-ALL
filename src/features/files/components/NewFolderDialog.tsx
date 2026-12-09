@@ -4,6 +4,7 @@ import { TabDialog as Dialog } from './TabDialog'
 import { TextField } from '../../../components/ui/TextField'
 import type { FileArea, FileItem } from '../domain/types'
 import { createFolder } from '../store/actions'
+import { useSubmitting } from './useSubmitting'
 
 /** 新增資料夾（設計稿 7、7-1） */
 export function NewFolderDialog({
@@ -27,12 +28,14 @@ export function NewFolderDialog({
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  function submit() {
-    const result = createFolder(area, parentId, name, userId)
-    if (result.ok) return onCreated(result.value)
-    if (result.saveFailed) return onSaveFailed(result.error)
-    setError(result.error)
-  }
+  const [submitting, run] = useSubmitting()
+  const submit = () =>
+    run(async () => {
+      const result = await createFolder(area, parentId, name, userId)
+      if (result.ok) return onCreated(result.value)
+      if (result.saveFailed) return onSaveFailed(result.error)
+      setError(result.error)
+    })
 
   return (
     <Dialog
@@ -44,7 +47,9 @@ export function NewFolderDialog({
           <Button variant="secondary" onClick={onClose}>
             取消
           </Button>
-          <Button onClick={submit}>建立</Button>
+          <Button disabled={submitting} onClick={submit}>
+            建立
+          </Button>
         </>
       }
     >
@@ -52,7 +57,7 @@ export function NewFolderDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          submit()
+          void submit()
         }}
       >
         <TextField

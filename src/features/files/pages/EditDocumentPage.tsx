@@ -15,6 +15,7 @@ import { saveDocumentEdit, validateDocument, type DocumentInput } from '../store
 import { useFileItems } from '../store/hooks'
 import { FILES_PATH, locationHref } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
+import { useSubmitting } from '../components/useSubmitting'
 
 /** 編輯文件（Edit a document）：只有 DOCS 且有編輯權限時才能進入 */
 export function EditDocumentPage() {
@@ -54,15 +55,17 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
   const [result, setResult] = useState<{ type: 'saved'; saved: FileItem } | { type: 'failed'; message: string } | null>(null)
   const back = locationHref(item, currentUser)
 
-  function save() {
-    const validation = validateDocument(form)
-    setErrors(validation)
-    if (validation.title || validation.date) return
-    const saved = saveDocumentEdit(item.id, form)
-    if (saved.ok) return setResult({ type: 'saved', saved: saved.value })
-    if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
-    setErrors({ title: saved.error })
-  }
+  const [saving, run] = useSubmitting()
+  const save = () =>
+    run(async () => {
+      const validation = validateDocument(form)
+      setErrors(validation)
+      if (validation.title || validation.date) return
+      const saved = await saveDocumentEdit(item.id, form)
+      if (saved.ok) return setResult({ type: 'saved', saved: saved.value })
+      if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
+      setErrors({ title: saved.error })
+    })
 
   return (
     <section className="flex min-h-full flex-col p-8">
@@ -77,7 +80,8 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
           setForm(value)
           setErrors({})
         }}
-        onSave={save}
+        onSave={() => void save()}
+        saving={saving}
       />
       {result?.type === 'saved' && (
         <MessageDialog title="文件已儲存" onClose={() => leave(back)} actions={<Button onClick={() => leave(back)}>返回檔案管理頁</Button>}>
