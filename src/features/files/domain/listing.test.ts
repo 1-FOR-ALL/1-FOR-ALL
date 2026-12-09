@@ -82,8 +82,14 @@ describe('Folders', () => {
     const child = make({ name: 'Q1', kind: 'folder', ext: '', parentId: root.id })
     const file = make({ name: 'x', parentId: child.id })
     const items = [root, child, file]
-    expect(folderPath(items, child.id).map((item) => item.name)).toEqual(['2026 專案資料', 'Q1'])
+    expect(folderPath(items, child.area, child.id).map((item) => item.name)).toEqual(['2026 專案資料', 'Q1'])
     expect(descendantsOf(items, root.id).map((item) => item.id)).toEqual([child.id, file.id])
+  })
+
+  it('a folder link from another file area resolves to the root of the current area', () => {
+    const theirs = make({ name: '前一個帳號的資料夾', kind: 'folder', ext: '', area: { type: 'personal', ownerId: 8 } })
+    expect(folderPath([theirs], { type: 'personal', ownerId: 9 }, theirs.id)).toEqual([])
+    expect(folderPath([theirs], null, theirs.id)).toEqual([])
   })
 })
 

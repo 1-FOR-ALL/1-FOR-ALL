@@ -18,7 +18,7 @@ export function locationKey(area: FileArea, parentId: string | null): string {
 
 /** 「專案檔案區／Q4 行銷活動」，在資料夾內再加「 / 資料夾」 */
 export function locationLabel(items: readonly FileItem[], projects: readonly Project[], area: FileArea, parentId: string | null): string {
-  const path = folderPath(items, parentId).map((folder) => folder.name)
+  const path = folderPath(items, area, parentId).map((folder) => folder.name)
   return [areaLabel(area, projects), ...path].join(' / ')
 }
 

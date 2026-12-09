@@ -57,13 +57,15 @@ export function pageSlice<T>(list: readonly T[], page: number, size = PAGE_SIZE)
 }
 
 /** 從根目錄到該資料夾（含）的資料夾路徑 */
-export function folderPath(items: readonly FileItem[], folderId: string | null): FileItem[] {
+export function folderPath(items: readonly FileItem[], area: FileArea | null, folderId: string | null): FileItem[] {
   const path: FileItem[] = []
+  if (!area) return path
   let id = folderId
   const seen = new Set<string>()
   while (id !== null && !seen.has(id)) {
     seen.add(id)
-    const folder = items.find((item) => item.id === id && item.kind === 'folder')
+    // 只認目前檔案區的資料夾：其他檔案區的資料夾連結（例如換帳號後的舊連結）視為根目錄
+    const folder = items.find((item) => item.id === id && item.kind === 'folder' && sameArea(item.area, area))
     if (!folder) break
     path.unshift(folder)
     id = folder.parentId

@@ -47,6 +47,13 @@ export interface FileStore {
    * 寫入失敗時不套用（畫面維持原狀），回傳 false，呼叫端顯示儲存失敗。
    */
   commit(next: FileItem[]): boolean
+  /**
+   * 寫入交易：先重新讀取 localStorage 的最新資料（其他分頁可能剛寫入、storage 事件還沒送到），
+   * 再把最新清單交給 change 驗證並產生新清單，最後寫入。整個過程是同步的，中間不會插入其他分頁的寫入事件，
+   * 所以不會用這個分頁記憶體裡的舊清單覆蓋其他分頁剛存的資料。
+   * change 回傳 next 為 null 時不寫入（例如驗證失敗）；寫入失敗時不套用，saved 為 false。
+   */
+  transact<T>(change: (current: readonly FileItem[]) => { next: FileItem[] | null; result: T }): { saved: boolean; result: T }
   /** 重新從 storage 讀取（測試與跨分頁同步用） */
   reload(): void
 }
@@ -86,6 +93,20 @@ export function createFileStore(storage: StorageLike | null): FileStore {
 
   load()
 
+  function notify() {
+    for (const listener of listeners) listener()
+  }
+
+  /** 讀取最新的儲存值；讀不到或格式不對時沿用記憶體資料（不在交易中改載示範資料）。回傳資料是否有變 */
+  function refresh(): boolean {
+    const raw = read()
+    if (raw === null) return false
+    const stored = parseStored(raw)
+    if (!stored || JSON.stringify(stored) === JSON.stringify(items)) return false
+    items = stored
+    return true
+  }
+
   return {
     getSnapshot: () => items,
     subscribe(listener) {
@@ -95,12 +116,20 @@ export function createFileStore(storage: StorageLike | null): FileStore {
     commit(next) {
       if (!write(next)) return false
       items = next
-      for (const listener of listeners) listener()
+      notify()
       return true
+    },
+    transact(change) {
+      const refreshed = refresh()
+      const { next, result } = change(items)
+      const saved = next === null || write(next)
+      if (next !== null && saved) items = next
+      if (refreshed || (next !== null && saved)) notify()
+      return { saved, result }
     },
     reload() {
       load()
-      for (const listener of listeners) listener()
+      notify()
     },
   }
 }

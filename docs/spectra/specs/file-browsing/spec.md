@@ -446,7 +446,7 @@ tests:
 ---
 ### Requirement: Folders
 
-Users with permission SHALL create a folder in the current location through the 「新增資料夾」 dialog showing 「建立在：<area> / <path>」. The name SHALL be required and SHALL NOT equal (case-insensitive, trimmed) another folder in the same location. On success the dialog closes, the table shows the folder, and a notice 「已建立資料夾「<name>」。」 appears. Clicking a folder SHALL open it (`folder` query parameter) and show a breadcrumb from the area root.
+Users with permission SHALL create a folder in the current location through the 「新增資料夾」 dialog showing 「建立在：<area> / <path>」. The name SHALL be required and SHALL NOT equal (case-insensitive, trimmed) another folder in the same location. On success the dialog closes, the table shows the folder, and a notice 「已建立資料夾「<name>」。」 appears. Clicking a folder SHALL open it (`folder` query parameter) and show a breadcrumb from the area root. A `folder` parameter naming a folder outside the current area (for example a link left from another account) SHALL be treated as the area root, and creating a folder SHALL be refused with 「存放位置的資料夾已不存在，請重新選擇存放位置」 when the parent folder is not in that area.
 
 #### Scenario: Duplicate folder name
 
@@ -781,7 +781,7 @@ tests:
 ---
 ### Requirement: Data persistence in the browser
 
-File, folder and document metadata SHALL be stored in localStorage under `eip.files.v1` as `{ version: 1, items }` and SHALL survive a page reload. When the stored value is missing, unparsable or of another version, the demo data SHALL be loaded and written back without throwing.
+File, folder and document metadata SHALL be stored in localStorage under `eip.files.v1` as `{ version: 1, items }` and SHALL survive a page reload. When the stored value is missing, unparsable or of another version, the demo data SHALL be loaded and written back without throwing. Every change SHALL re-read the stored value first and validate and write against that latest list, so a change in one browser tab SHALL NOT overwrite items another tab saved before this tab received the storage event.
 
 #### Scenario: Corrupted storage
 

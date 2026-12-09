@@ -70,7 +70,7 @@ function FilesHome({ search }: { search: string }) {
   const [notice, setNotice] = useState<string | null>(null)
   const [dialog, setDialog] = useState<FileDialogState | null>(null)
 
-  const path = folderPath(items, location.folderId)
+  const path = folderPath(items, area, location.folderId)
   const parentId = path.length > 0 ? path[path.length - 1].id : null
   const rows = area ? (applied ? searchItems(items, area, applied.keyword, applied.category) : itemsIn(items, area, parentId)) : []
   const currentPage = clampPage(page, rows.length)

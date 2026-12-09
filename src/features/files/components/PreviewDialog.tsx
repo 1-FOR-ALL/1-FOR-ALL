@@ -83,14 +83,16 @@ export function PreviewContent({ item }: { item: FileItem }) {
   let sheet: ReactNode
   if (kind === 'doc') {
     sheet = (
-      <article className="flex h-100 w-75 flex-col overflow-hidden border border-line bg-white px-8 py-7 text-ink">
+      // 高度至少一張紙（400px），內容較多時（第 1 頁含標題、日期與 20 行，或長行換行）往下延伸，不裁掉文字；
+      // 外層是 flex 直欄，要 shrink-0 才不會被壓回 400px
+      <article className="flex min-h-100 w-75 shrink-0 flex-col border border-line bg-white px-8 py-7 text-ink">
         {page === 1 && (
           <>
             <h3 className="text-[20px] leading-7 font-black">{item.doc!.title}</h3>
             <p className="mb-4 text-[13px] leading-5 text-ink-2">{formatDate(item.doc!.date)}</p>
           </>
         )}
-        <div className="text-[11px] leading-[17px] whitespace-pre-wrap">{pages[page - 1].join('\n')}</div>
+        <div className="text-[11px] leading-[17px] break-words whitespace-pre-wrap">{pages[page - 1].join('\n')}</div>
       </article>
     )
   } else if (kind === 'image' || kind === 'pdf') {

@@ -212,7 +212,7 @@ tests:
 ---
 ### Requirement: Preview dialog
 
-「預覽」 in the row menu SHALL open a 960px dialog titled with the full file name, showing 版本, 上傳日期, 上傳者, 大小, a preview area with 「第 i / n 頁」 paging, and 「列印」 and 「下載」 buttons. DOCS SHALL be split into pages of 20 lines with the title and date on page 1. Uploaded images and PDFs SHALL render from their stored content. Other uploaded formats SHALL show 「此格式無法預覽，請下載後開啟」. Demo items without content SHALL show a placeholder page and disable 下載 with the title 「示範資料，無實際檔案」.
+「預覽」 in the row menu SHALL open a 960px dialog titled with the full file name, showing 版本, 上傳日期, 上傳者, 大小, a preview area with 「第 i / n 頁」 paging, and 「列印」 and 「下載」 buttons. DOCS SHALL be split into pages of 20 lines with the title and date on page 1; a page SHALL grow to show all of its text (title, date and 20 lines on page 1, or wrapped long lines) and SHALL NOT clip it. Uploaded images and PDFs SHALL render from their stored content. Other uploaded formats SHALL show 「此格式無法預覽，請下載後開啟」. Demo items without content SHALL show a placeholder page and disable 下載 with the title 「示範資料，無實際檔案」.
 
 
 #### Scenario: DOCS paging

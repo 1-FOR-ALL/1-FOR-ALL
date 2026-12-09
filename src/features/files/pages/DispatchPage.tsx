@@ -62,7 +62,7 @@ export function DispatchPage() {
   if (view.search !== search) setView({ search, page: 1, keyword: '', category: ALL_CATEGORIES, applied: null })
   const [dialog, setDialog] = useState<DialogState | null>(null)
 
-  const path = folderPath(items, location.folderId)
+  const path = folderPath(items, area, location.folderId)
   const parentId = path.length > 0 ? path[path.length - 1].id : null
   const rows = area
     ? view.applied

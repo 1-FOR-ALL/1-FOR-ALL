@@ -20,10 +20,14 @@ const user = (id: number) => mockUsers.find((candidate) => candidate.id === id)!
 const owner = user(9)
 let store: FileStore
 let blobs: ReturnType<typeof createMemoryBackend>
+let memory: Map<string, string>
+
+/** 同一份 localStorage 的另一個分頁（storage 事件不會自動送到） */
+const otherTab = () => createFileStore({ getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => void memory.set(key, value) })
 
 beforeEach(() => {
-  const memory = new Map<string, string>()
-  store = createFileStore({ getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => void memory.set(key, value) })
+  memory = new Map<string, string>()
+  store = otherTab()
   setFileStore(store)
   blobs = createMemoryBackend()
   setBlobBackend(blobs)
@@ -157,5 +161,52 @@ describe('Review fixes', () => {
   it('saving into a deleted folder is refused', () => {
     expect(createDocument(area, 'gone-folder', input, 9)).toEqual({ ok: false, error: MISSING_FOLDER })
     expect(addItems([file({ id: 'orphan', name: '孤兒', parentId: 'gone-folder' })])).toEqual({ ok: false, error: MISSING_FOLDER })
+  })
+})
+
+describe('Writes from several browser tabs', () => {
+  // 兩個分頁都在對方寫入前載入資料，且都還沒收到 storage 事件
+  it('a second tab does not overwrite a file the first tab just saved', () => {
+    const tabA = store
+    const tabB = otherTab()
+    setFileStore(tabA)
+    expect(addItems([file({ id: 'from-a', name: 'A 分頁的文件' })]).ok).toBe(true)
+    setFileStore(tabB)
+    expect(addItems([file({ id: 'from-b', name: 'B 分頁的文件' })]).ok).toBe(true)
+
+    const saved = otherTab()
+      .getSnapshot()
+      .map((item) => item.id)
+    expect(saved).toContain('from-a')
+    expect(saved).toContain('from-b')
+    expect(tabB.getSnapshot().map((item) => item.id)).toContain('from-a')
+  })
+
+  it('the name check sees a file another tab just saved', () => {
+    const tabB = otherTab()
+    expect(addItems([file({ id: 'from-a', name: '同名' })]).ok).toBe(true)
+    setFileStore(tabB)
+    const result = addItems([file({ id: 'from-b', name: '同名' })])
+    expect(result.ok && result.value.conflicts.map((item) => item.id)).toEqual(['from-b'])
+  })
+
+  it('a rename in one tab is kept when another tab deletes a different file', () => {
+    addItems([file({ id: 'keep', name: '保留' }), file({ id: 'drop', name: '刪除' })])
+    const tabB = otherTab()
+    expect(renameItem('keep', '改名後').ok).toBe(true)
+    setFileStore(tabB)
+    expect(deleteItem('drop', owner).ok).toBe(true)
+    const saved = otherTab().getSnapshot()
+    expect(saved.find((item) => item.id === 'keep')?.name).toBe('改名後')
+    expect(saved.some((item) => item.id === 'drop')).toBe(false)
+  })
+})
+
+describe('Folder links from another file area', () => {
+  it("creating a folder under another user's personal folder is refused", () => {
+    const otherArea: FileArea = { type: 'personal', ownerId: 8 }
+    const theirs = createFolder(otherArea, null, '前一個帳號的資料夾', 8)
+    if (!theirs.ok) throw new Error(theirs.error)
+    expect(createFolder(area, theirs.value.id, '新資料夾', 9)).toEqual({ ok: false, error: MISSING_FOLDER })
   })
 })
