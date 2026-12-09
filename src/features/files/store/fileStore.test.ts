@@ -1,7 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDemoItems } from '../domain/demoData'
 import type { FileItem } from '../domain/types'
-import { STORAGE_KEY, createFileStore, createMemoryItemsBackend, getBrowserStorage, parseStored, type StorageLike } from './fileStore'
+import {
+  STORAGE_KEY,
+  createFileStore,
+  createMemoryItemsBackend,
+  getBrowserStorage,
+  parseStored,
+  syncAcrossTabs,
+  type StorageLike,
+} from './fileStore'
 
 function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Map<string, string> } {
   const data = new Map(Object.entries(initial))
@@ -139,5 +147,49 @@ describe('Blocked browser storage', () => {
       throw new DOMException('The operation is insecure.', 'SecurityError')
     }
     expect(createFileStore(storage, createMemoryItemsBackend()).getSnapshot()).toHaveLength(demoCount)
+  })
+})
+
+describe('Telling other tabs about a save', () => {
+  const noWindow = { addEventListener() {}, removeEventListener() {} }
+
+  // andy 的情境：localStorage 額度用完，副本寫不進去，也就沒有 storage 事件；已開啟的收件頁面仍要更新
+  it('an open tab picks up the save through BroadcastChannel even when localStorage is full', async () => {
+    const full = memoryStorage()
+    full.setItem = () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    }
+    const name = 'eip-files-test-' + Math.random()
+    const senderChannel = new BroadcastChannel(name)
+    const receiverChannel = new BroadcastChannel(name)
+    const backend = createMemoryItemsBackend()
+    const sender = createFileStore(full, backend, () => senderChannel.postMessage('saved'))
+    const receiver = createFileStore(full, backend)
+    const stop = syncAcrossTabs(receiver, noWindow, receiverChannel)
+    await Promise.all([sender.ready, receiver.ready])
+    try {
+      const result = await sender.transact(append({ ...sender.getSnapshot()[0], id: 'dispatched', name: '派發給你的檔案' }))
+      expect(result.saved).toBe(true)
+      await vi.waitFor(() => expect(receiver.getSnapshot().some((item) => item.id === 'dispatched')).toBe(true))
+    } finally {
+      stop()
+      senderChannel.close()
+      receiverChannel.close()
+    }
+  })
+
+  it('announces only saves that were written', async () => {
+    const backend = createMemoryItemsBackend()
+    const onSaved = vi.fn()
+    const store = createFileStore(memoryStorage(), backend, onSaved)
+    await store.ready
+    await store.transact(() => ({ next: null, result: undefined }))
+    expect(onSaved).not.toHaveBeenCalled()
+    backend.failWrites = true
+    await store.transact(append({ ...store.getSnapshot()[0], id: 'not-saved' }))
+    expect(onSaved).not.toHaveBeenCalled()
+    backend.failWrites = false
+    await store.transact(append({ ...store.getSnapshot()[0], id: 'saved' }))
+    expect(onSaved).toHaveBeenCalledTimes(1)
   })
 })

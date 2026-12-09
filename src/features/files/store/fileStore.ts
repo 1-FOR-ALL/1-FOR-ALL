@@ -5,8 +5,9 @@ import type { FileItem } from '../domain/types'
  * 檔案清單的儲存方式：
  * - IndexedDB（資料庫 eip-files-meta）是唯一的真實資料。每次寫入都在同一筆 readwrite 交易裡「讀最新清單 → 驗證 → 寫回」，
  *   瀏覽器會讓不同分頁的交易排隊執行，兩個分頁同時儲存也不會互相覆蓋。
- * - localStorage 的 eip.files.v1 只是副本：IndexedDB 只能非同步讀取，開頁時先用副本顯示畫面，讀到 IndexedDB 後再換成正確資料；
- *   每次寫入成功後更新副本，也藉此觸發其他分頁的 storage 事件，讓它們重新讀取 IndexedDB。
+ * - localStorage 的 eip.files.v1 只是副本：IndexedDB 只能非同步讀取，開頁時先用副本顯示畫面，讀到 IndexedDB 後再換成正確資料。
+ * - 每次寫入成功後，透過 BroadcastChannel（eip-files）通知其他分頁重新讀取 IndexedDB；副本更新觸發的 storage 事件是備援。
+ *   localStorage 額度用完、副本寫不進去時，BroadcastChannel 仍會送出通知，已開啟的分頁（例如收件人的頁面）照樣更新。
  */
 export const STORAGE_KEY = 'eip.files.v1'
 
@@ -158,7 +159,10 @@ export interface FileStore {
   reload(): Promise<void>
 }
 
-export function createFileStore(storage: StorageLike | null, backend: ItemsBackend): FileStore {
+/**
+ * onSaved：每次寫入 IndexedDB 成功後呼叫，用來通知其他分頁（見 getFileStore）。
+ */
+export function createFileStore(storage: StorageLike | null, backend: ItemsBackend, onSaved: () => void = () => {}): FileStore {
   const listeners = new Set<() => void>()
 
   function readMirror(): string | null {
@@ -220,7 +224,10 @@ export function createFileStore(storage: StorageLike | null, backend: ItemsBacke
           return { next: planned.next ?? (current === null ? seed(current) : null), result: planned }
         })
         apply(latest)
-        if (planned.next !== null) writeMirror(items)
+        if (planned.next !== null) {
+          writeMirror(items)
+          onSaved()
+        }
         return { saved: true as const, result: planned.result }
       } catch {
         return { saved: false as const }
@@ -232,6 +239,7 @@ export function createFileStore(storage: StorageLike | null, backend: ItemsBacke
       try {
         await backend.update(() => ({ next, result: undefined }))
         writeMirror(next)
+        onSaved()
         return true
       } catch {
         return false
@@ -267,23 +275,53 @@ export function getBrowserItemsBackend(): ItemsBackend {
   return createMemoryItemsBackend()
 }
 
+/** 跨分頁通知的頻道名稱 */
+export const CHANNEL_NAME = 'eip-files'
+
+/** BroadcastChannel 的最小介面，方便測試替換 */
+export type TabChannel = Pick<BroadcastChannel, 'postMessage' | 'addEventListener' | 'removeEventListener'>
+
+/** 安全建立 BroadcastChannel；瀏覽器不支援時回傳 null（仍有 storage 事件備援） */
+export function getBrowserChannel(): TabChannel | null {
+  try {
+    return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL_NAME)
+  } catch {
+    return null
+  }
+}
+
 let singleton: FileStore | null = null
 
 export function getFileStore(): FileStore {
   if (!singleton) {
-    singleton = createFileStore(getBrowserStorage(), getBrowserItemsBackend())
-    if (typeof window !== 'undefined') syncAcrossTabs(singleton, window)
+    const channel = typeof window === 'undefined' ? null : getBrowserChannel()
+    singleton = createFileStore(getBrowserStorage(), getBrowserItemsBackend(), () => channel?.postMessage('saved'))
+    if (typeof window !== 'undefined') syncAcrossTabs(singleton, window, channel)
   }
   return singleton
 }
 
-/** 其他瀏覽器分頁寫入後（副本更新會觸發 storage 事件，只發給其他分頁）重新讀取 IndexedDB。回傳取消監聽的函式。 */
-export function syncAcrossTabs(store: FileStore, target: Pick<Window, 'addEventListener' | 'removeEventListener'>): () => void {
+/**
+ * 其他瀏覽器分頁寫入後重新讀取 IndexedDB：
+ * - BroadcastChannel 的訊息（寫入成功就會送出，不受 localStorage 額度影響）
+ * - 副本更新觸發的 storage 事件（備援；只發給其他分頁）
+ * 回傳取消監聽的函式。
+ */
+export function syncAcrossTabs(
+  store: FileStore,
+  target: Pick<Window, 'addEventListener' | 'removeEventListener'>,
+  channel: TabChannel | null = null,
+): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === STORAGE_KEY || event.key === null) void store.reload()
   }
+  const onMessage = () => void store.reload()
   target.addEventListener('storage', onStorage)
-  return () => target.removeEventListener('storage', onStorage)
+  channel?.addEventListener('message', onMessage)
+  return () => {
+    target.removeEventListener('storage', onStorage)
+    channel?.removeEventListener('message', onMessage)
+  }
 }
 
 /** 測試用：換成指定的 store */
