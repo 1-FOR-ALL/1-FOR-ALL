@@ -24,15 +24,20 @@ export function CreateAnnouncementPage() {
   const [previewing, setPreviewing] = useState(false)
   const [created, setCreated] = useState<Announcement | null>(null)
 
+  // 部門以目前使用者可選的部門檢查：草稿的部門可能是切換身分前選的
+  const check = () => form.validate({ now: new Date(), mode: 'create', allowedDepartments: departmentOptions(currentUser) })
+
   const preview = () => {
-    if (form.validate({ now: new Date(), mode: 'create' })) setPreviewing(true)
+    if (check()) setPreviewing(true)
   }
 
   const confirm = () => {
-    // 預覽期間時間可能已過：再檢查一次，有錯就回到表單顯示
+    // 預覽期間時間或身分可能已變：再檢查一次，有錯就回到表單顯示並保留草稿
     setPreviewing(false)
-    if (!form.validate({ now: new Date(), mode: 'create' })) return
-    setCreated(createAnnouncement(form.values))
+    if (!check()) return
+    const result = createAnnouncement(form.values, 'create')
+    if (result.ok) setCreated(result.created)
+    else form.showErrors(result.errors)
   }
 
   const scheduled = created && getAnnouncementStatus(created, new Date()) === 'scheduled'

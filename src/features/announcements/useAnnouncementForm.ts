@@ -80,6 +80,8 @@ export function useAnnouncementForm({
     errors,
     setField,
     validate,
+    /** 顯示寫入時檢查出的錯誤（例如部門權限） */
+    showErrors: setErrors,
     dirty: !sameValues(values, initial),
   }
 }

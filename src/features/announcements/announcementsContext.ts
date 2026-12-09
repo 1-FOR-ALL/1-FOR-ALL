@@ -1,6 +1,19 @@
 import { createContext, useContext } from 'react'
 import type { Announcement } from './types'
-import type { AnnouncementFormValues } from './validation'
+import type { AnnouncementFormErrors, AnnouncementFormValues } from './validation'
+
+/** 寫入時欄位檢查沒通過（例如部門權限、時間已過） */
+export type InvalidResult = { ok: false; reason: 'invalid'; errors: AnnouncementFormErrors }
+
+export type CreateResult = { ok: true; created: Announcement } | InvalidResult
+
+export type UpdateResult =
+  | { ok: true }
+  | InvalidResult
+  /** 公告已發布，草稿改到標題、範圍、部門、發布時間或置頂 */
+  | { ok: false; reason: 'locked_fields_changed' }
+  /** 公告已不存在或目前使用者無法管理 */
+  | { ok: false; reason: 'unavailable' }
 
 export interface AnnouncementsContextValue {
   /** 目前時間，每 30 秒更新一次；畫面判斷狀態都用這個值 */
@@ -8,8 +21,13 @@ export interface AnnouncementsContextValue {
   /** 全部公告（含已下架）；畫面再依角色與篩選取用 */
   announcements: Announcement[]
   getAnnouncement: (id: string) => Announcement | undefined
-  createAnnouncement: (values: AnnouncementFormValues) => Announcement
-  updateAnnouncement: (id: string, values: AnnouncementFormValues) => void
+  /** 新增或重新發布：寫入前用當下時間與目前使用者的權限再檢查一次，成功才回傳新公告 */
+  createAnnouncement: (values: AnnouncementFormValues, mode: 'create' | 'republish') => CreateResult
+  /**
+   * 編輯：寫入前用最新公告與當下時間判斷狀態。
+   * 公告已發布、且草稿改到鎖定欄位時回傳 locked_fields_changed；onlyUnlocked 為 true 時只套用內文與下架時間。
+   */
+  updateAnnouncement: (id: string, values: AnnouncementFormValues, options?: { onlyUnlocked?: boolean }) => UpdateResult
   unpublishAnnouncement: (id: string) => void
   deleteAnnouncement: (id: string) => void
   /** 資料載入失敗（目前 mock 固定為 false） */

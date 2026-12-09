@@ -36,8 +36,10 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
 
   const cancel = () => (form.dirty ? setConfirmDiscard(true) : onClose())
   const submit = () => {
-    if (!form.validate({ now: new Date(), mode: 'republish' })) return
-    setCreated(createAnnouncement(form.values))
+    if (!form.validate({ now: new Date(), mode: 'republish', allowedDepartments: departmentOptions(currentUser) })) return
+    const result = createAnnouncement(form.values, 'republish')
+    if (result.ok) setCreated(result.created)
+    else form.showErrors(result.errors)
   }
 
   if (created) {

@@ -2,6 +2,7 @@ import { parseLocalDateTime } from './validation'
 import { getAnnouncementStatus } from './logic'
 import type { Announcement } from './types'
 import type { AnnouncementFormValues } from './validation'
+import { announcementToForm } from './useAnnouncementForm'
 
 interface WriteContext {
   now: Date
@@ -59,6 +60,29 @@ export function updateAnnouncement(list: Announcement[], id: string, values: Ann
       }
     }
     return { ...item, ...fields, updated_at: now.toISOString() }
+  })
+}
+
+/** 已發布後鎖定、不能再修改的欄位 */
+const LOCKED_FIELDS = ['title', 'scope', 'department_id', 'publish_at', 'is_pinned'] as const
+
+/**
+ * 草稿是否改動了已發布後鎖定的欄位（標題、範圍、部門、發布時間、置頂）。
+ * 與公告目前的值比較：發布時間以表單的分鐘精度比較；範圍為全公司時不比較部門。
+ */
+export function lockedFieldsChanged(item: Announcement, values: AnnouncementFormValues): boolean {
+  const current = announcementToForm(item)
+  return LOCKED_FIELDS.some((key) => {
+    switch (key) {
+      case 'title':
+        return values.title.trim() !== current.title
+      case 'department_id':
+        return values.scope === 'department' && values.department_id !== current.department_id
+      case 'publish_at':
+        return values.publish_mode !== 'scheduled' || values.publish_at !== current.publish_at
+      default:
+        return values[key] !== current[key]
+    }
   })
 }
 

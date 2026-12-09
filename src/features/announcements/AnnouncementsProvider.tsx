@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
-import { AnnouncementsContext, type AnnouncementsContextValue } from './announcementsContext'
+import { AnnouncementsContext, type AnnouncementsContextValue, type CreateResult, type UpdateResult } from './announcementsContext'
+import { canManage, departmentOptions, getAnnouncementStatus } from './logic'
 import { readStorage, writeStorage } from './safeStorage'
 import { createSeedAnnouncements } from './seed'
 import * as store from './store'
 import type { Announcement } from './types'
+import { validateAnnouncementForm, type AnnouncementFormErrors } from './validation'
+
+const hasErrors = (errors: AnnouncementFormErrors) => Object.keys(errors).length > 0
 
 const STORAGE_KEY = 'eip.announcements'
 /** 到期檢查間隔 */
@@ -107,19 +111,52 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
       now,
       announcements,
       getAnnouncement: (id) => announcements.find((item) => item.id === id),
-      createAnnouncement: (values) => {
-        let created: Announcement | undefined
+      createAnnouncement: (values, mode) => {
+        const at = new Date()
+        let result: CreateResult = { ok: false, reason: 'invalid', errors: {} }
         apply((list) => {
-          const result = store.createAnnouncement(list, values, { now: new Date(), userId: currentUser.id })
-          created = result.created
-          return result.list
+          // 寫入前用目前使用者的權限再檢查（部門需在 departmentOptions 內）
+          const errors = validateAnnouncementForm(values, { now: at, mode, allowedDepartments: departmentOptions(currentUser) })
+          if (hasErrors(errors)) {
+            result = { ok: false, reason: 'invalid', errors }
+            return list
+          }
+          const written = store.createAnnouncement(list, values, { now: at, userId: currentUser.id })
+          result = { ok: true, created: written.created }
+          return written.list
         })
         touch()
-        return created!
+        return result
       },
-      updateAnnouncement: (id, values) => {
-        apply((list) => store.updateAnnouncement(list, id, values, new Date()))
+      updateAnnouncement: (id, values, options) => {
+        const at = new Date()
+        let result: UpdateResult = { ok: false, reason: 'unavailable' }
+        apply((list) => {
+          // 用最新公告（含其他分頁的修改）與當下時間判斷狀態
+          const item = list.find((announcement) => announcement.id === id)
+          if (!item || !canManage(currentUser, item)) return list
+          const published = getAnnouncementStatus(item, at) === 'published'
+          if (published && !options?.onlyUnlocked && store.lockedFieldsChanged(item, values)) {
+            result = { ok: false, reason: 'locked_fields_changed' }
+            return list
+          }
+          const errors = validateAnnouncementForm(values, {
+            now: at,
+            mode: 'edit',
+            original: item,
+            originalIsPublished: published,
+            // 已發布時範圍鎖定，依原公告的管理權限判斷；排程中可改範圍，部門需在允許清單內
+            allowedDepartments: published ? undefined : departmentOptions(currentUser),
+          })
+          if (hasErrors(errors)) {
+            result = { ok: false, reason: 'invalid', errors }
+            return list
+          }
+          result = { ok: true }
+          return store.updateAnnouncement(list, id, values, at)
+        })
         touch()
+        return result
       },
       unpublishAnnouncement: (id) => {
         apply((list) => store.unpublishAnnouncement(list, id, new Date()))
@@ -136,7 +173,7 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
         touch()
       },
     }
-  }, [announcements, now, currentUser.id, apply])
+  }, [announcements, now, currentUser, apply])
 
   return <AnnouncementsContext.Provider value={value}>{children}</AnnouncementsContext.Provider>
 }

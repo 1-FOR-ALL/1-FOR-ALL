@@ -26,6 +26,11 @@ export interface ValidateOptions {
   original?: Announcement
   /** 編輯時原始公告是否為已發布：發布時間鎖定、下架時間需晚於現在 */
   originalIsPublished?: boolean
+  /**
+   * 目前使用者可發布的部門（與部門下拉相同，見 departmentOptions）。
+   * 有給時，範圍為部門的公告必須選在清單內；已發布公告的範圍鎖定，不必給。
+   */
+  allowedDepartments?: Department[]
 }
 
 export const TITLE_MAX = 50
@@ -43,7 +48,12 @@ export function validateAnnouncementForm(form: AnnouncementFormValues, options: 
   if (!title) errors.title = '請輸入標題'
   else if (countChars(title) > TITLE_MAX) errors.title = `標題最多 ${TITLE_MAX} 字`
 
-  if (form.scope === 'department' && !form.department_id) errors.department_id = '請選擇部門'
+  if (form.scope === 'department') {
+    if (!form.department_id) errors.department_id = '請選擇部門'
+    else if (options.allowedDepartments && !options.allowedDepartments.includes(form.department_id)) {
+      errors.department_id = '你沒有在此部門發布公告的權限，請改選其他部門'
+    }
+  }
 
   // 實際發布時間：已發布的公告鎖定原發布時間；立即發布為現在；排程為欄位值
   const publishLocked = options.mode === 'edit' && originalIsPublished && original
