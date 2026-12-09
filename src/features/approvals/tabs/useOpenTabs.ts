@@ -88,6 +88,12 @@ export function getOpenTabsStore(): OpenTabsStore {
   return singleton
 }
 
+/**
+ * 沒有頁籤時固定回傳同一個空陣列：每次 render 都給新的 [] 會讓頂部列頁籤（useTopBarTabs）每次都重設，
+ * 版面不停重新渲染，換頁一直被打斷（網址變了畫面卻停在原頁）。不可修改這個陣列。
+ */
+const NO_TABS: OpenTab[] = []
+
 export interface ModuleTabs {
   /** 目前路徑所屬的模組路徑（NavItem.path）；不屬於任何模組時為 null */
   modulePath: string | null
@@ -141,5 +147,5 @@ export function useOpenTabs({ track = true }: { track?: boolean } = {}): ModuleT
     [store, modulePath, activeKey, navigate],
   )
 
-  return { modulePath, tabs: modulePath === null ? [] : (visited[modulePath] ?? []), activeKey, close }
+  return { modulePath, tabs: modulePath === null ? NO_TABS : (visited[modulePath] ?? NO_TABS), activeKey, close }
 }
