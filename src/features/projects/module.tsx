@@ -1,7 +1,8 @@
 import type { FeatureModule } from '../../app/featureModules'
 import { HistoryPage } from './pages/HistoryPage'
 import { MembersTab } from './pages/MembersTab'
-import { PendingSection, ProjectIndexRedirect, ProjectPage } from './pages/ProjectPage'
+import { FilesTab } from './pages/FilesTab'
+import { ProjectIndexRedirect, ProjectPage } from './pages/ProjectPage'
 import { SettingsTab } from './pages/SettingsTab'
 import { TasksTab } from './pages/TasksTab'
 import { WorkspacePage } from './pages/WorkspacePage'
@@ -21,7 +22,7 @@ export const featureModule: FeatureModule = {
           children: [
             { index: true, element: <ProjectIndexRedirect /> },
             { path: 'tasks', element: <TasksTab /> },
-            { path: 'files', element: <PendingSection /> },
+            { path: 'files', element: <FilesTab /> },
             { path: 'settings', element: <SettingsTab /> },
             { path: 'members', element: <MembersTab /> },
           ],

@@ -1,0 +1,155 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router'
+import { useCurrentUser } from '../../../auth/currentUserContext'
+import { Button } from '../../../components/ui/Button'
+import { EmptyState } from '../../../components/ui/EmptyState'
+import { Pagination } from '../../../components/ui/Pagination'
+import { FileDialogs, type FileDialogState } from '../../files/components/FileDialogs'
+import { FileTable } from '../../files/components/FileTable'
+import { RowMenu } from '../../files/components/RowMenu'
+import { DoneNotice } from '../../files/components/ui'
+import { availability } from '../../files/domain/availability'
+import { fullName } from '../../files/domain/format'
+import { clampPage, itemsIn, pageCountOf, pageSlice } from '../../files/domain/listing'
+import { menuEntries, type MenuAction } from '../../files/domain/menu'
+import { canDeleteFolder, denialReason } from '../../files/domain/permissions'
+import type { FileItem } from '../../files/domain/types'
+import { copyItem } from '../../files/store/actions'
+import { downloadItem, type DownloadFormat } from '../../files/store/download'
+import { useFileItems } from '../../files/store/hooks'
+import { printItem } from '../../files/store/print'
+import { NewDocumentDialog } from '../components/NewDocumentDialog'
+import { UploadFilesDialog } from '../components/UploadFilesDialog'
+import { editDocumentHref, projectFileArea, projectFilesHref, projectFolderHref, projectStorageLocation } from '../fileLinks'
+import type { Project } from '../types'
+import { useProjectPage } from './projectPageContext'
+
+/**
+ * 專案頁的檔案分頁：這個專案在檔案管理「專案檔案區」最上層的檔案。
+ * 上傳、新增文件和單筆操作（預覽、下載、重新命名、複製、列印、刪除）在這裡完成，資料和檔案管理共用；
+ * 編輯文件、進入資料夾、搜尋、新增資料夾、派發到檔案管理做。
+ * 表格、選單、對話框、權限和寫入都用檔案管理的元件和函式，這裡只把它們組起來。
+ */
+export function FilesTab() {
+  const { project } = useProjectPage()
+  // key：切換專案時重新建立，避免上一個專案的頁碼、訊息和開著的對話框留下來
+  return <ProjectFiles key={project.id} project={project} />
+}
+
+function ProjectFiles({ project }: { project: Project }) {
+  const { currentUser } = useCurrentUser()
+  const navigate = useNavigate()
+  const items = useFileItems()
+  const [page, setPage] = useState(1)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<FileDialogState | null>(null)
+  const [creating, setCreating] = useState<'upload' | 'document' | null>(null)
+
+  const area = projectFileArea(project.id)
+  const rows = itemsIn(items, area, null)
+  const currentPage = clampPage(page, rows.length)
+
+  /** 選單動作的分派，對應檔案管理首頁（FilesHomePage）的 runAction */
+  function runAction(item: FileItem, action: MenuAction) {
+    switch (action) {
+      case 'preview':
+        return setDialog({ type: 'preview', item })
+      case 'download':
+        return void runDownload(item, 'original')
+      case 'downloadWord':
+        return void runDownload(item, 'word')
+      case 'downloadPdf':
+      case 'print':
+        return void runPrint(item)
+      case 'edit':
+        return navigate(editDocumentHref(item.id))
+      case 'rename':
+        return setDialog({ type: 'rename', item })
+      case 'delete':
+        return setDialog({ type: 'delete', item })
+      case 'copy': {
+        const result = copyItem(item.id, currentUser.id)
+        if (result.ok) return setNotice(`已建立副本「${fullName(result.value)}」。`)
+        return setDialog({ type: 'message', title: '儲存失敗', lines: [result.error] })
+      }
+      default: {
+        // 檔案管理新增選單動作時，這裡會編譯失敗，提醒補上對應的處理
+        const unhandled: never = action
+        return unhandled
+      }
+    }
+  }
+
+  async function runDownload(item: FileItem, format: DownloadFormat) {
+    const result = await downloadItem(item, format)
+    if (result.ok) setDialog({ type: 'downloadDone', name: result.name, size: result.size })
+    else setDialog({ type: 'downloadFailed', item, format, error: result.error })
+  }
+
+  /** 列印與文件的 PDF 下載：瀏覽器內建列印 */
+  async function runPrint(item: FileItem) {
+    const result = await printItem(item)
+    if (!result.ok) setDialog({ type: 'message', title: '列印失敗', lines: [result.error] })
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="text-[13px] leading-5 text-ink-2">這裡顯示專案檔案區最上層的檔案；搜尋、資料夾、派發請到檔案管理。</p>
+        <div className="flex items-center gap-3">
+          <Button variant="secondary" onClick={() => navigate(projectFilesHref(project.id))}>
+            在檔案管理開啟
+          </Button>
+          <Button variant="secondary" onClick={() => setCreating('document')}>
+            ＋ 新增文件
+          </Button>
+          <Button onClick={() => setCreating('upload')}>上傳檔案</Button>
+        </div>
+      </div>
+      {notice && <DoneNotice>{notice}</DoneNotice>}
+      {rows.length === 0 ? (
+        <EmptyState title="這個專案還沒有檔案" description="可以上傳檔案或新增文件。" />
+      ) : (
+        <>
+          <FileTable
+            rows={pageSlice(rows, currentPage)}
+            onOpenFolder={(folder) => navigate(projectFolderHref(project.id, folder.id))}
+            menu={(item) => (
+              <RowMenu
+                label={`${fullName(item)} 的操作`}
+                entries={menuEntries(currentUser, item.area, item, (action) =>
+                  item.kind === 'folder' && action === 'delete'
+                    ? denialReason(canDeleteFolder(currentUser, items, item))
+                    : availability(item, action),
+                )}
+                onSelect={(action) => runAction(item, action)}
+              />
+            )}
+          />
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center">
+            <p className="text-[13px] leading-5 text-ink-2">共 {rows.length} 筆</p>
+            <Pagination page={currentPage} pageCount={pageCountOf(rows.length)} onChange={setPage} />
+          </div>
+        </>
+      )}
+
+      <FileDialogs
+        dialog={dialog}
+        setDialog={setDialog}
+        onDone={setNotice}
+        area={area}
+        parentId={null}
+        locationLabel={`${projectStorageLocation(project).label} / 根目錄`}
+        user={currentUser}
+        onDownload={(item, format) => void runDownload(item, format)}
+        onPrint={(item) => void runPrint(item)}
+      />
+      {creating === 'upload' && (
+        <UploadFilesDialog project={project} user={currentUser} onClose={() => setCreating(null)} onDone={setNotice} />
+      )}
+      {creating === 'document' && (
+        <NewDocumentDialog project={project} user={currentUser} onClose={() => setCreating(null)} onDone={setNotice} />
+      )}
+    </div>
+  )
+}

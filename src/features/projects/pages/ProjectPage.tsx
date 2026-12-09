@@ -1,4 +1,4 @@
-import { FolderKanban, Link2 } from 'lucide-react'
+import { FolderKanban } from 'lucide-react'
 import { Navigate, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
@@ -74,9 +74,4 @@ export function ProjectPage() {
 /** /projects/:id → /projects/:id/tasks */
 export function ProjectIndexRedirect() {
   return <Navigate to="tasks" replace />
-}
-
-/** 檔案分頁：先顯示待連接的說明，之後由檔案管理串接（任務分頁已經接上，見 TasksTab） */
-export function PendingSection() {
-  return <EmptyState icon={Link2} title="檔案分頁待連接" description="之後更新會串接檔案管理；檔案管理完成後，這裡會顯示這個專案的檔案。" />
 }
