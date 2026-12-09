@@ -34,7 +34,7 @@ import { useFilesTabs } from '../tabs/useFilesTabs'
 type DialogState =
   | { type: 'people' }
   | { type: 'denied'; item: FileItem }
-  | { type: 'done'; count: number; recipients: User[] }
+  | { type: 'done'; count: number; recipients: User[]; notify: boolean }
   | { type: 'failed'; message: string }
 
 /** 派發檔案（設計稿 6、6-1、6-2、6-3）：勾選檔案 → 選取派發人員 → 複製到對方的個人檔案區 */
@@ -101,13 +101,14 @@ export function DispatchPage() {
     setDialog(denied ? { type: 'denied', item: denied } : { type: 'people' })
   }
 
-  function confirm(recipients: User[]) {
+  function confirm(recipients: User[], notify: boolean) {
     const result = dispatchFiles(
       selectedItems.map((item) => item.id),
       recipients.map((user) => user.id),
       currentUser.id,
+      { notify },
     )
-    setDialog(result.ok ? { type: 'done', count: selectedItems.length, recipients } : { type: 'failed', message: result.error })
+    setDialog(result.ok ? { type: 'done', count: selectedItems.length, recipients, notify } : { type: 'failed', message: result.error })
   }
 
   const back = homeHref(location)
@@ -185,7 +186,9 @@ export function DispatchPage() {
       {dialog?.type === 'done' && (
         <MessageDialog title="派發成功" onClose={() => leave(back)} actions={<Button onClick={() => leave(back)}>確定</Button>}>
           <p>{dispatchSummary(dialog.count, dialog.recipients)}</p>
-          <p className="text-ink-2">檔案已派發至對方的個人檔案區。</p>
+          <p className="text-ink-2">
+            {dialog.notify ? '對方會收到通知，檔案會出現在對方的個人檔案區。' : '檔案會出現在對方的個人檔案區。'}
+          </p>
         </MessageDialog>
       )}
       {dialog?.type === 'failed' && (

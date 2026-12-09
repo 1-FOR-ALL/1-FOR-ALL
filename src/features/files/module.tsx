@@ -1,6 +1,7 @@
 import type { FeatureModule } from '../../app/featureModules'
 import { FilesLayout } from './FilesLayout'
 import { FilesTabsOutlet } from './FilesTabsOutlet'
+import { useFilesNotifications } from './store/notifications'
 
 export const featureModule: FeatureModule = {
   routes: {
@@ -14,4 +15,5 @@ export const featureModule: FeatureModule = {
       ],
     },
   },
+  useNotifications: useFilesNotifications,
 }

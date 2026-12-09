@@ -13,7 +13,8 @@ import {
   saveDocumentEdit,
 } from './actions'
 import { createMemoryBackend, loadBlob, saveBlob, setBlobBackend } from './blobStore'
-import { createFileStore, setFileStore, type FileStore } from './fileStore'
+import { createFileStore, getFileStore, setFileStore, type FileStore } from './fileStore'
+import { dispatchNotifications } from './notifications'
 
 const area: FileArea = { type: 'personal', ownerId: 9 }
 const user = (id: number) => mockUsers.find((candidate) => candidate.id === id)!
@@ -208,5 +209,38 @@ describe('Folder links from another file area', () => {
     const theirs = createFolder(otherArea, null, '前一個帳號的資料夾', 8)
     if (!theirs.ok) throw new Error(theirs.error)
     expect(createFolder(area, theirs.value.id, '新資料夾', 9)).toEqual({ ok: false, error: MISSING_FOLDER })
+  })
+})
+
+describe('Dispatch notifications', () => {
+  it('a dispatch with notify gives each recipient one notification for the batch', () => {
+    const now = new Date('2026-12-09T10:00:00+08:00')
+    const result = dispatchFiles(['demo-u9-1', 'demo-u9-2'], [10, 8], 9, { notify: true, now })
+    if (!result.ok) throw new Error(result.error)
+    const items = getFileStore().getSnapshot()
+    const toLin = dispatchNotifications(items, 10)
+    expect(toLin).toHaveLength(1)
+    expect(toLin[0]).toMatchObject({ title: '王小明 派發了 2 個檔案給你', time: now.toISOString() })
+    expect(dispatchNotifications(items, 8)).toHaveLength(1)
+    expect(dispatchNotifications(items, 8)[0].id).not.toBe(toLin[0].id)
+    expect(dispatchNotifications(items, 9)).toEqual([])
+  })
+
+  it('without notify there is no notification, and copies of a dispatched file do not repeat it', () => {
+    const quiet = dispatchFiles(['demo-u9-1'], [10], 9)
+    if (!quiet.ok) throw new Error(quiet.error)
+    expect(dispatchNotifications(getFileStore().getSnapshot(), 10)).toEqual([])
+
+    const sent = dispatchFiles(['demo-u9-2'], [10], 9, { notify: true })
+    if (!sent.ok) throw new Error(sent.error)
+    expect(copyItem(sent.value[0].id, 10).ok).toBe(true)
+    expect(dispatchNotifications(getFileStore().getSnapshot(), 10)[0].title).toBe('王小明 派發了 1 個檔案給你')
+  })
+
+  it('the notification goes away when the recipient deletes the files', () => {
+    const sent = dispatchFiles(['demo-u9-1'], [10], 9, { notify: true })
+    if (!sent.ok) throw new Error(sent.error)
+    expect(deleteItem(sent.value[0].id, user(10)).ok).toBe(true)
+    expect(dispatchNotifications(getFileStore().getSnapshot(), 10)).toEqual([])
   })
 })

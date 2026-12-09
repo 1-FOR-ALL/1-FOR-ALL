@@ -46,6 +46,18 @@ export interface FileItem {
   /** 上傳檔案的 MIME type，預覽與下載時使用 */
   mimeType?: string
   doc?: DocContent
+  /**
+   * 派發時勾選「同時發送通知」才有：同一次派發給同一人的檔案共用 batchId，鈴鐺依 batchId 合成一則通知。
+   * 複製或再派發出去的檔案不帶這個欄位。
+   */
+  dispatchNotice?: DispatchNotice
+}
+
+export interface DispatchNotice {
+  batchId: string
+  senderId: number
+  /** ISO 8601 */
+  at: string
 }
 
 export interface Project {

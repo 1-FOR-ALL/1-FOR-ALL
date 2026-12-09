@@ -99,6 +99,7 @@ export function copyItem(id: string, userId: number): ActionResult<FileItem> {
       date: today(),
       uploaderId: userId,
       doc: target.doc ? { ...target.doc, title: name } : undefined,
+      dispatchNotice: undefined,
     }
     return save([...items, copy], copy)
   })
@@ -162,8 +163,16 @@ export function updateItem(updated: FileItem): ActionResult<FileItem> {
   })
 }
 
-/** 派發：把檔案複製到每位對象的個人檔案區根目錄，同名時套用副本規則；上傳者維持派發者 */
-export function dispatchFiles(fileIds: readonly string[], recipientIds: readonly number[], senderId: number): ActionResult<FileItem[]> {
+/**
+ * 派發：把檔案複製到每位對象的個人檔案區根目錄，同名時套用副本規則；上傳者維持派發者。
+ * notify 為 true 時，每位對象這次收到的檔案記下同一個 dispatchNotice，對方的通知鈴鐺會出現一則通知。
+ */
+export function dispatchFiles(
+  fileIds: readonly string[],
+  recipientIds: readonly number[],
+  senderId: number,
+  { notify = false, now = new Date() }: { notify?: boolean; now?: Date } = {},
+): ActionResult<FileItem[]> {
   return change((items) => {
     const sources = fileIds
       .map((id) => items.find((item) => item.id === id))
@@ -172,6 +181,7 @@ export function dispatchFiles(fileIds: readonly string[], recipientIds: readonly
     const created: FileItem[] = []
     for (const recipientId of recipientIds) {
       const area: FileArea = { type: 'personal', ownerId: recipientId }
+      const dispatchNotice = notify ? { batchId: newId('dispatch'), senderId, at: now.toISOString() } : undefined
       for (const source of sources) {
         const name = freeName(next, area, null, source.name, source.ext)
         const copy: FileItem = {
@@ -184,6 +194,7 @@ export function dispatchFiles(fileIds: readonly string[], recipientIds: readonly
           uploaderId: senderId,
           confidential: false,
           doc: source.doc ? { ...source.doc, title: name } : undefined,
+          dispatchNotice,
         }
         next.push(copy)
         created.push(copy)
