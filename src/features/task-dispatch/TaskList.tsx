@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { Pagination } from '../../components/ui/Pagination'
 import { findTaskUser, projectName } from './directory'
@@ -28,7 +28,18 @@ export function TaskStatusTag({ status }: { status: TaskStatus }) {
   )
 }
 
-export function TaskList({ tasks, onOpen, onDelete }: { tasks: Task[]; onOpen: (task: Task) => void; onDelete?: (task: Task) => void }) {
+export function TaskList({
+  tasks,
+  onOpen,
+  onDelete,
+  actions,
+}: {
+  tasks: Task[]
+  onOpen: (task: Task) => void
+  onDelete?: (task: Task) => void
+  /** 放在篩選鈕同一排右邊的按鈕（專案頁的任務分頁把「新增任務」放這裡） */
+  actions?: ReactNode
+}) {
   const [filter, setFilter] = useState<TaskFilter>('all')
   const [direction, setDirection] = useState<SortDirection>('asc')
   const [requestedPage, setPage] = useState(1)
@@ -38,23 +49,26 @@ export function TaskList({ tasks, onOpen, onDelete }: { tasks: Task[]; onOpen: (
 
   return (
     <>
-      <div role="group" aria-label="依任務狀態篩選" className="flex flex-wrap gap-2">
-        {filters.map((status) => (
-          <button
-            key={status}
-            type="button"
-            aria-pressed={filter === status}
-            onClick={() => {
-              setFilter(status)
-              setPage(1)
-            }}
-            className={`inline-flex h-8 items-center gap-2 rounded-sm border px-3 text-sm ${
-              filter === status ? 'border-ink bg-ink text-white' : 'border-line bg-white hover:bg-paper-soft'
-            }`}
-          >
-            {filterNames[status]} <span className="tabular-nums">{list.counts[status]}</span>
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="依任務狀態篩選" className="flex flex-wrap gap-2">
+          {filters.map((status) => (
+            <button
+              key={status}
+              type="button"
+              aria-pressed={filter === status}
+              onClick={() => {
+                setFilter(status)
+                setPage(1)
+              }}
+              className={`inline-flex h-8 items-center gap-2 rounded-sm border px-3 text-sm ${
+                filter === status ? 'border-ink bg-ink text-white' : 'border-line bg-white hover:bg-paper-soft'
+              }`}
+            >
+              {filterNames[status]} <span className="tabular-nums">{list.counts[status]}</span>
+            </button>
+          ))}
+        </div>
+        {actions}
       </div>
       <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label="任務清單">
         <table className="w-full min-w-[840px] table-fixed border-collapse text-left text-sm">

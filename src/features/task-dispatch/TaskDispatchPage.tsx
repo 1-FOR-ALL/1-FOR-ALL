@@ -107,18 +107,21 @@ function TaskWorkspaceView({
           onOpen: () => setOverlay({ kind: resultMode, task: editing }),
         }
       : undefined
+  const createButton = canManage && (
+    <TaskButton tone="primary" onClick={() => setOverlay({ kind: 'create' })}>
+      <Plus size={16} aria-hidden="true" />
+      新增任務
+    </TaskButton>
+  )
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <div className={`flex flex-wrap items-center gap-3 ${projectId ? 'justify-end' : 'justify-between'}`}>
-        {/* 放在專案頁時，專案頁已經有標題區，不重複顯示頁面標題 */}
-        {!projectId && <h1 className="text-[28px] leading-9 font-bold">{title}</h1>}
-        {canManage && (
-          <TaskButton tone="primary" onClick={() => setOverlay({ kind: 'create' })}>
-            <Plus size={16} aria-hidden="true" />
-            新增任務
-          </TaskButton>
-        )}
-      </div>
+      {/* 放在專案頁時，專案頁已經有標題區：不顯示這一列，「新增任務」改放到篩選鈕同一排 */}
+      {!projectId && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-[28px] leading-9 font-bold">{title}</h1>
+          {createButton}
+        </div>
+      )}
       {workspace.role === 'admin' ? (
         <p className="text-sm text-ink-2">目前沒有任務。</p>
       ) : (
@@ -126,6 +129,7 @@ function TaskWorkspaceView({
           tasks={workspace.tasks}
           onOpen={(task) => setOverlay({ kind: canManage ? 'edit' : 'details', task })}
           onDelete={canManage ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
+          actions={projectId ? createButton : undefined}
         />
       )}
       {manager && overlay?.kind === 'create' && (
