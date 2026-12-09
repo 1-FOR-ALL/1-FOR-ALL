@@ -8,7 +8,8 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { formatDateTime, scopeLabel, userName } from './format'
 import { DeletePostDialog, DeleteReplyDialog } from './ManageDialogs'
-import { MANAGE_PATH, manageTabPath, useManage } from './manageContext'
+import { manageTabPath, useManage } from './manageContext'
+import { MANAGE_BASE } from './tabs'
 import { useMessageBoard } from './messageBoardContext'
 import { MentionText } from './MentionText'
 import { useMentionField } from './useMentionField'
@@ -189,7 +190,7 @@ export function ManagePostDetailPage() {
           title={deleted ? '這則留言在已刪除區' : '找不到這則留言'}
           description={deleted ? '請到已刪除區還原後再查看。' : undefined}
           action={
-            <Button variant="secondary" onClick={() => navigate(deleted ? manageTabPath('deleted') : MANAGE_PATH)}>
+            <Button variant="secondary" onClick={() => navigate(deleted ? manageTabPath('deleted') : MANAGE_BASE)}>
               {deleted ? '前往已刪除區' : '返回留言板管理'}
             </Button>
           }

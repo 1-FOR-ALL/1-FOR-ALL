@@ -10,7 +10,8 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels, type Department } from '../../types'
 import { formatDateTime, scopeLabel, userName } from './format'
-import { MANAGE_PATH, manageTabPath, useManage } from './manageContext'
+import { manageTabPath, useManage } from './manageContext'
+import { MANAGE_BASE } from './tabs'
 import { useMessageBoard } from './messageBoardContext'
 import { ActionButton, Avatar, AuthorLine, PostStats } from './parts'
 import { DeletePostDialog } from './ManageDialogs'
@@ -68,7 +69,7 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
           {post.is_pinned && <Pin className="size-4 shrink-0" strokeWidth={1.5} aria-label="置頂" />}
           {openable ? (
             <Link
-              to={`${MANAGE_PATH}/${encodeURIComponent(post.id)}`}
+              to={`${MANAGE_BASE}/${encodeURIComponent(post.id)}`}
               className="truncate outline-offset-2 after:absolute after:inset-0 after:rounded-lg focus-visible:outline focus-visible:outline-ink"
             >
               {post.title}

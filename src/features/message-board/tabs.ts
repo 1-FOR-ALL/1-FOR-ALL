@@ -98,11 +98,16 @@ export const EMPTY_MANAGE_TABS: ManageTabsState = { postIds: [], lastList: MANAG
 
 const MANAGE_LISTS: ManageListPath[] = [MANAGE_BASE, `${MANAGE_BASE}/archived`, `${MANAGE_BASE}/deleted`]
 
-/** /message-board/manage/:id 回傳留言 id；列表頁與其他網址回傳 null */
+/** /message-board/manage/:id 回傳留言 id；列表頁與其他網址（含編碼錯誤的網址）回傳 null */
 export function managePostIdFromPath(pathname: string): string | null {
   const match = /^\/message-board\/manage\/([^/]+)\/?$/.exec(pathname)
   if (!match || match[1] === 'archived' || match[1] === 'deleted') return null
-  return decodeURIComponent(match[1])
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    // 編碼錯誤的網址（例如「%E0」）當成找不到留言
+    return null
+  }
 }
 
 /** 管理列表頁網址回傳對應的 ManageListPath，其他網址回傳 null */

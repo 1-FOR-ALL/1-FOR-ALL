@@ -53,7 +53,8 @@ export function MessageBoardLayout() {
     setSeen(seenKey)
     let next = listPath ? tabsLib.setLastList(state, listPath) : state
     if (postId && currentVisible) {
-      const result = tabsLib.openTab(next, postId, (id) => posts.some((post) => post.id === id && post.status === 'normal'))
+      // 目前使用者看不到的留言（已刪除、封存，或不在他的留言板）不保留頁籤，也不佔 6 個名額
+      const result = tabsLib.openTab(next, postId, (id) => visiblePost(id) !== undefined)
       next = result.state
       if (result.added) setViewRequest({ postId })
     }
