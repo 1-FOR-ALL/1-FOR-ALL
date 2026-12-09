@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react'
-import type { Department } from '../../types.ts'
+import { useMemo, useSyncExternalStore } from 'react'
+import type { Department, User } from '../../types.ts'
+import { canSeeProject } from './access.ts'
 import { getProjectStore } from './projectStore.ts'
 import type { Project } from './types.ts'
 
@@ -48,4 +49,15 @@ export function departmentProjects(department: Department): readonly Project[] {
 /** 專案頁的網址 */
 export function projectPath(id: string): string {
   return `/projects/${encodeURIComponent(id)}`
+}
+
+/** 使用者看得到的未封存專案：管理員看全部，其他人只看自己是成員（含擁有者）的；不需要 React */
+export function visibleProjects(user: User): readonly Project[] {
+  return getProjects().filter((project) => canSeeProject(user, project))
+}
+
+/** React hook：使用者看得到的未封存專案；專案有變動（包含其他分頁的修改）會重新渲染 */
+export function useVisibleProjects(user: User): readonly Project[] {
+  const projects = useProjects()
+  return useMemo(() => projects.filter((project) => canSeeProject(user, project)), [projects, user])
 }

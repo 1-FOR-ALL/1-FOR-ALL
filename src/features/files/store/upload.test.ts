@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
-import { demoProjects } from '../domain/demoData'
+import { fileProjects } from '../domain/projects'
 import { storageLocations } from '../domain/locations'
 import { initialForm } from '../domain/upload'
 import { loadBlob, setBlobBackend, type BlobBackend } from './blobStore'
@@ -38,9 +38,11 @@ beforeEach(() => {
 })
 
 const user = mockUsers.find((candidate) => candidate.id === 9)!
+// 存放位置的專案來自專案管理；用管理員看得到的全部專案，才包含王小明不是成員的「Q4 行銷活動」
+const admin = mockUsers.find((candidate) => candidate.role === 'admin')!
 
 function entries(names: string[]): UploadEntry[] {
-  const locations = storageLocations(user, store.getSnapshot(), demoProjects, null)
+  const locations = storageLocations(user, store.getSnapshot(), fileProjects(admin), null)
   const q4 = locations.find((location) => location.label === '專案檔案區／Q4 行銷活動')!
   return names.map((name, index) => ({
     id: `sel-${index}`,

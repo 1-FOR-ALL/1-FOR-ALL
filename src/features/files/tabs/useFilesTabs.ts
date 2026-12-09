@@ -97,7 +97,7 @@ export interface FilesTabs {
   /** 關閉頁籤；關閉目前頁籤時回到左邊的頁籤 */
   close(key: string): void
   /** 子頁流程結束（完成或取消）：關閉目前頁籤並前往指定網址 */
-  leave(to: string): void
+  leave(to: string, options?: { replace?: boolean }): void
 }
 
 /**
@@ -129,9 +129,9 @@ export function useFilesTabs({ track = false }: { track?: boolean } = {}): Files
   )
 
   const leave = useCallback(
-    (to: string) => {
+    (to: string, options?: { replace?: boolean }) => {
       if (activeKey !== null) store.set(closeTab(store.getSnapshot().state, activeKey, null).state, activeKey)
-      navigate(to)
+      navigate(to, options)
     },
     [store, activeKey, navigate],
   )

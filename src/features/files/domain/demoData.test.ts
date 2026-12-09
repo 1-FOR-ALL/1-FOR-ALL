@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
-import { createDemoItems, demoProjects } from './demoData'
+import { createDemoItems } from './demoData'
+import { fileProjects } from './projects'
+
+/** 檔案管理的 6 個示範專案（示範檔案掛在這些 id 底下）；清單和名稱來自專案管理，用管理員身分才看得到全部 */
+const DEMO_PROJECT_IDS = ['q4-campaign', 'eip-revamp', 'budget-2027', 'alpha-launch', 'cs-system', 'office-move']
+const demoProjects = fileProjects(mockUsers.find((candidate) => candidate.role === 'admin')!).filter((project) =>
+  DEMO_PROJECT_IDS.includes(project.id),
+)
 
 const items = createDemoItems()
 
@@ -21,7 +28,7 @@ describe('demo data', () => {
   })
 
   it('has six projects with files and unique ids', () => {
-    expect(demoProjects).toHaveLength(6)
+    expect(demoProjects.map((project) => project.id)).toEqual(DEMO_PROJECT_IDS)
     for (const project of demoProjects) {
       expect(items.some((item) => item.area.type === 'project' && item.area.projectId === project.id)).toBe(true)
     }

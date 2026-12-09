@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
-import { createDemoItems, demoProjects } from './demoData'
+import { createDemoItems } from './demoData'
+import { fileProjects } from './projects'
 import { storageLocations } from './locations'
 import {
   addSelected,
@@ -16,6 +17,12 @@ import {
 
 const MB = 1024 * 1024
 const files = (count: number, size = MB) => Array.from({ length: count }, (_, index) => ({ name: `f${index}.pdf`, size }))
+/** 檔案管理的 6 個示範專案（示範檔案掛在這些 id 底下）；清單和名稱來自專案管理，用管理員身分才看得到全部 */
+const DEMO_PROJECT_IDS = ['q4-campaign', 'eip-revamp', 'budget-2027', 'alpha-launch', 'cs-system', 'office-move']
+const demoProjects = fileProjects(mockUsers.find((candidate) => candidate.role === 'admin')!).filter((project) =>
+  DEMO_PROJECT_IDS.includes(project.id),
+)
+
 const user = (id: number) => mockUsers.find((candidate) => candidate.id === id)!
 
 describe('Choose files with size and count limits', () => {
@@ -113,6 +120,7 @@ describe('Fill in information per file', () => {
       ...demoProjects.map((project) => `專案檔案區／${project.name}`),
       '業務部檔案區',
     ])
+    expect(demoProjects.map((project) => project.id)).toEqual(DEMO_PROJECT_IDS)
     expect(storageLocations(user(1), items, demoProjects, null)).toHaveLength(12)
   })
 })

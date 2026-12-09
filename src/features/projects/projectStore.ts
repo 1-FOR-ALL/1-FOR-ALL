@@ -196,3 +196,8 @@ export function getProjectStore(): ProjectStore {
   }
   return singleton
 }
+
+/** 測試用：換掉全站共用的 store（傳 undefined 會在下次呼叫 getProjectStore 時重新建立） */
+export function setProjectStore(store: ProjectStore | undefined) {
+  singleton = store
+}

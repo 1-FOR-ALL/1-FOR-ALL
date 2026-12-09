@@ -65,14 +65,18 @@ describe('File table with pagination', () => {
 
 describe('Project cards', () => {
   it('lists the six projects with counts', () => {
-    const page = mainText(renderApp('/files?area=project', 9))
-    expect(page).toContain('Q4 行銷活動')
+    // 專案清單來自專案管理；管理員看得到全部未封存的專案，其中 6 個有示範檔案
+    const page = mainText(renderApp('/files?area=project', 1))
+    for (const name of ['Q4 行銷活動', 'EIP 入口網站改版', '2027 年度預算規劃', '新產品上市 Alpha', '客服系統導入', '辦公室搬遷']) {
+      expect(page).toContain(name)
+    }
     expect(page).toContain('24 個檔案・更新 11/24')
-    expect(page).toContain('共 6 個專案')
+    expect(page).toContain('共 13 個專案')
   })
 
   it('opening a project shows its files and a way back', () => {
-    const page = mainText(renderApp('/files?area=project&project=q4-campaign', 9))
+    // 林冠宇（10）是「Q4 行銷活動」的成員；專案檔案區只對看得到專案的人開放
+    const page = mainText(renderApp('/files?area=project&project=q4-campaign', 10))
     expect(page).toContain('Q4 行銷活動_專案計畫書.docx')
     expect(page).toContain('專案檔案區')
     expect(page).toContain('共 24 筆')

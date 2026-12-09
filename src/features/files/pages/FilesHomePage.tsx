@@ -12,7 +12,7 @@ import { FileDialogs, type FileDialogState } from '../components/FileDialogs'
 import { RowMenu } from '../components/RowMenu'
 import { DepartmentCards, ProjectCards } from '../components/ProjectCards'
 import { DisabledHint, DoneNotice, PageHeader } from '../components/ui'
-import { demoProjects } from '../domain/demoData'
+import { useFileProjects } from '../domain/projects'
 import {
   ALL_CATEGORIES,
   areaLabel,
@@ -33,6 +33,7 @@ import { downloadItem, type DownloadFormat } from '../store/download'
 import { printItem } from '../store/print'
 import type { FileItem } from '../domain/types'
 import { useFileItems } from '../store/hooks'
+import { projectPath } from '../../projects/api'
 import {
   filePaths,
   homeHref,
@@ -61,7 +62,8 @@ function FilesHome({ search }: { search: string }) {
   const area = resolveArea(location, currentUser)
   // 管理員在部門檔案區選了某個部門（一般使用者沒有部門清單這一層）
   const pickedDepartment = location.area === 'department' && !currentUser.department && area !== null
-  const project = location.projectId ? demoProjects.find((candidate) => candidate.id === location.projectId) : undefined
+  const projects = useFileProjects(currentUser)
+  const project = location.projectId ? projects.find((candidate) => candidate.id === location.projectId) : undefined
 
   const applied = parseSearch(search)
   const [page, setPage] = useState(1)
@@ -75,7 +77,7 @@ function FilesHome({ search }: { search: string }) {
   const rows = area ? (applied ? searchItems(items, area, applied.keyword, applied.category) : itemsIn(items, area, parentId)) : []
   const currentPage = clampPage(page, rows.length)
   const createFolderPermission = area ? can(currentUser, 'createFolder', area) : null
-  const label = area ? areaLabel(area, demoProjects) : location.area === 'department' ? '部門檔案區' : '專案檔案區'
+  const label = area ? areaLabel(area, projects) : location.area === 'department' ? '部門檔案區' : '專案檔案區'
   const locationText = `${label} / ${path.length > 0 ? path.map((folder) => folder.name).join(' / ') : '根目錄'}`
   const subpageSearch = locationSearch({ ...location, folderId: parentId })
 
@@ -152,7 +154,7 @@ function FilesHome({ search }: { search: string }) {
   if (!area && location.area === 'department') {
     content = <DepartmentCards items={items} hrefFor={(departmentId) => homeHref({ area: 'department', departmentId })} />
   } else if (!area) {
-    content = <ProjectCards projects={demoProjects} items={items} hrefFor={filePaths.project} />
+    content = <ProjectCards projects={projects} items={items} hrefFor={(projectId) => `${projectPath(projectId)}/files`} />
   } else if (location.area === 'project' && !project) {
     content = (
       <EmptyState title="找不到此專案" action={<Button onClick={() => navigate(homeHref({ area: 'project' }))}>回到專案清單</Button>} />

@@ -11,7 +11,7 @@ import { DispatchPeopleDialog } from '../components/DispatchPeopleDialog'
 import { FileTable } from '../components/FileTable'
 import { MessageDialog } from '../components/MessageDialogs'
 import { DepartmentCards, ProjectCards } from '../components/ProjectCards'
-import { demoProjects } from '../domain/demoData'
+import { useFileProjects } from '../domain/projects'
 import {
   ALL_CATEGORIES,
   areaLabel,
@@ -49,7 +49,8 @@ export function DispatchPage() {
   const location: FilesLocation = visibleLocation(parseLocation(search), currentUser)
   const area = resolveArea(location, currentUser)
   const pickedDepartment = location.area === 'department' && !currentUser.department && area !== null
-  const project = location.projectId ? demoProjects.find((candidate) => candidate.id === location.projectId) : undefined
+  const projects = useFileProjects(currentUser)
+  const project = location.projectId ? projects.find((candidate) => candidate.id === location.projectId) : undefined
   const here = (next: Partial<FilesLocation>) => filePaths.dispatch + locationSearch(next)
 
   // 換位置時保留勾選；搜尋與頁碼依位置重設
@@ -81,7 +82,7 @@ export function DispatchPage() {
   if (pickedDepartment) crumbs.push({ label: '部門檔案區', href: here({ area: 'department' }) })
   if (area && (path.length > 0 || project || pickedDepartment)) {
     crumbs.push({
-      label: project ? project.name : areaLabel(area, demoProjects),
+      label: project ? project.name : areaLabel(area, projects),
       href: here({ ...location, folderId: null }),
     })
     for (const folder of path) crumbs.push({ label: folder.name, href: here({ ...location, folderId: folder.id }) })
@@ -132,7 +133,10 @@ export function DispatchPage() {
   if (!area && location.area === 'department') {
     content = <DepartmentCards items={items} hrefFor={(departmentId) => here({ area: 'department', departmentId })} />
   } else if (!area) {
-    content = <ProjectCards projects={demoProjects} items={items} hrefFor={(projectId) => here({ area: 'project', projectId })} />
+    content = <ProjectCards projects={projects} items={items} hrefFor={(projectId) => here({ area: 'project', projectId })} />
+  } else if (location.area === 'project' && !project) {
+    // 專案看不到、已封存或不存在：不顯示它的檔案
+    content = <EmptyState title="找不到此專案" />
   } else if (rows.length === 0) {
     content = <EmptyState title={view.applied ? '查無符合的檔案' : '這裡還沒有檔案'} />
   } else {

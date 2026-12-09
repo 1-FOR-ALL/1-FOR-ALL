@@ -30,8 +30,8 @@ export const DEMO_MEETING_DOC: DocContent = {
  * 人名改用 src/mocks/users.ts。示範資料沒有 blobKey（沒有實際檔案內容）。
  */
 
-/** 專案檔案區的示範專案；之後改由專案管理模組同步 */
-export const demoProjects: Project[] = [
+/** 產生示範檔案用的專案 id；專案清單和名稱以專案管理為準（domain/projects.ts），這份不對外提供 */
+const demoProjects: Project[] = [
   { id: 'q4-campaign', name: 'Q4 行銷活動' },
   { id: 'eip-revamp', name: 'EIP 入口網站改版' },
   { id: 'budget-2027', name: '2027 年度預算規劃' },
