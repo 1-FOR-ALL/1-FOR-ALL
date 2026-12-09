@@ -74,9 +74,12 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
       if (event.key !== STORAGE_KEY) return
       const saved = parseBroadcasts(event.newValue)
       if (!saved) return
-      const next = recordExpired(saved, new Date())
+      const at = new Date()
+      const next = recordExpired(saved, at)
       latest.current = next
       setBroadcasts(next)
+      // 一併更新現在時間，剛結束或上線的廣播才會立即反映
+      setNow(at)
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
