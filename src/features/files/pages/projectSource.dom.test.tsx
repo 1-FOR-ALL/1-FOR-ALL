@@ -56,6 +56,7 @@ describe('Projects come from project management', () => {
     expect(fileRows()).toHaveLength(0)
   })
 
+  // spectra-scenario: project-files / 派發頁直接打開看不到的專案
   it('the dispatch page does not list the files of a project the user cannot see', async () => {
     app = await mountFiles('/files/dispatch?area=project&project=q4-campaign', 3)
     expect(pageText()).toContain('找不到此專案')

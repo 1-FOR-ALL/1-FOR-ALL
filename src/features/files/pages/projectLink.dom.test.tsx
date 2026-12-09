@@ -39,6 +39,7 @@ describe('Project cards', () => {
     expect(app.router.state.location.search).toBe('?area=project')
   })
 
+  // spectra-scenario: project-files / 留在背景的舊網址頁籤不轉址
   it('a not-found tab left in the background does not pull the user away later', async () => {
     // 黃怡君看不到這個專案：頁籤留著；換成看得到的人之後，在別的頁面不應該被轉走
     app = await mountFiles('/files/projects/q4-campaign', 3)
