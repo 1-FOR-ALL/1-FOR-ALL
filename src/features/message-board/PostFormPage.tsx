@@ -2,6 +2,7 @@ import { Bold, Image, Italic, List, ListOrdered, Underline, type LucideIcon } fr
 import { useId, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
+import { mockUsers } from '../../mocks/users'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
@@ -10,6 +11,7 @@ import { TextField } from '../../components/ui/TextField'
 import { departmentLabels, type Department } from '../../types'
 import { boardPath, scopeLabel } from './format'
 import { useMessageBoard } from './messageBoardContext'
+import { unreachableMentions } from './mentions'
 import { useMentionField } from './useMentionField'
 import { BackLink } from './parts'
 import { PostNotFound } from './PostDetailPage'
@@ -74,6 +76,13 @@ function PostForm({
     event.preventDefault()
     const found: Errors = validatePostForm(values)
     if (pickDepartment && !department) found.department = '請選擇要發布的部門'
+    // 先 @ 再選部門時，可能提及了看不到該部門留言的人：擋下並請使用者移除或改選部門
+    if (pickDepartment && department && !found.body) {
+      const unreachable = unreachableMentions(values.body, department, mockUsers)
+      if (unreachable.length > 0) {
+        found.body = `${unreachable.map((user) => `@${user.name}`).join('、')} 看不到${departmentLabels[department]}的留言，請移除提及或改選部門`
+      }
+    }
     setErrors(found)
     if (Object.keys(found).length === 0) onSubmit(values, department || undefined)
   }

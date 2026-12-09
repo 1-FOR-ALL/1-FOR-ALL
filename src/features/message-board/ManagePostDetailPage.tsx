@@ -112,16 +112,23 @@ function ManagePostDetail({ post }: { post: Post }) {
 
       <div className="flex flex-col gap-4">
         <h2 className="text-[16px] leading-6 font-bold text-ink">回覆（{visibleReplies(post).length}）</h2>
-        <form className="flex items-center gap-3" onSubmit={sendReply}>
-          <Avatar userId={currentUser.id} size="md" />
-          <div className="relative flex-1">
-            <TextField aria-label="回覆內容" placeholder="輸入回覆，可用 @ 提及同事" {...replyField.fieldProps} />
-            {replyField.menu}
-          </div>
-          <Button type="submit" disabled={!replyText.trim()}>
-            送出
-          </Button>
-        </form>
+        {archived ? (
+          // 封存的留言一般使用者看不到，回覆裡的提及也不會通知，所以不開放回覆
+          <p className="rounded border border-line bg-paper-soft px-4 py-3 text-[13px] leading-5 text-ink-2">
+            封存中的留言無法回覆，取消封存後才能回覆。
+          </p>
+        ) : (
+          <form className="flex items-center gap-3" onSubmit={sendReply}>
+            <Avatar userId={currentUser.id} size="md" />
+            <div className="relative flex-1">
+              <TextField aria-label="回覆內容" placeholder="輸入回覆，可用 @ 提及同事" {...replyField.fieldProps} />
+              {replyField.menu}
+            </div>
+            <Button type="submit" disabled={!replyText.trim()}>
+              送出
+            </Button>
+          </form>
+        )}
         <ul className="flex flex-col">
           {post.replies.map((reply) => (
             <ManageReplyItem
