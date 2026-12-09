@@ -5,6 +5,7 @@ import { TextField } from '../../components/ui/TextField'
 import type { TaskWorkspace } from './access'
 import { validateTaskDraft, type ActionField, type ManagerStatusChange, type TaskActionResult } from './actions'
 import { TASK_KIND_LABELS, TASK_STATUSES, TASK_STATUS_LABELS, type Task, type TaskDraft, type TaskKind, type TaskStatus } from './model'
+import { taskDraftFor } from './projectScope'
 import { TaskStorageRecovery } from './storageRecovery'
 import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
 import { TaskStatusTag } from './TaskList'
@@ -12,17 +13,6 @@ import { usePendingTaskWrite } from './write'
 
 type ManagerWorkspace = Extract<TaskWorkspace, { role: 'manager' }>
 export const taskInputClass = 'w-full min-w-0 rounded-sm border border-line bg-white px-3 py-1.5 text-sm text-ink'
-
-function draftFor(task?: Task): TaskDraft {
-  return {
-    title: task?.title ?? '',
-    description: task?.description ?? '',
-    assigneeId: task?.assigneeId ?? null,
-    deadline: task?.deadline ?? '',
-    kind: task?.kind ?? 'general',
-    projectId: task?.projectId ?? '',
-  }
-}
 
 export function TaskField({
   label,
@@ -58,9 +48,12 @@ export function TaskForm({
   onSaved,
   onSave,
   resultAction,
+  lockedProjectId,
 }: {
   workspace: ManagerWorkspace
   task?: Task
+  /** 新增任務時把任務類型固定為專案任務、所屬專案固定為這個專案（專案頁的任務分頁用） */
+  lockedProjectId?: string
   currentTask?: Task
   onRefresh?: (task: Task) => void
   onClose: () => void
@@ -70,7 +63,8 @@ export function TaskForm({
 }) {
   const id = useId()
   const recovery = useContext(TaskStorageRecovery)
-  const initial = draftFor(task)
+  const initial = taskDraftFor(task, lockedProjectId)
+  const projectLocked = !task && Boolean(lockedProjectId)
   const [draft, setDraft] = useState(() => initial)
   const [error, setError] = useState<Extract<TaskActionResult, { ok: false }>>()
   const [step, setStep] = useState<'form' | 'discard' | 'confirmCreate'>('form')
@@ -84,7 +78,7 @@ export function TaskForm({
 
   function refreshDraft(latest: Task) {
     if (!task) return
-    const latestDraft = draftFor(latest)
+    const latestDraft = taskDraftFor(latest)
     const projectChanged = draft.kind !== initial.kind || draft.projectId !== initial.projectId
     setDraft({
       title: draft.title === initial.title ? latestDraft.title : draft.title,
@@ -304,6 +298,7 @@ export function TaskForm({
             <select
               name="kind"
               value={draft.kind}
+              disabled={projectLocked}
               onChange={(event) => update('kind', event.target.value as TaskKind)}
               className={taskInputClass}
             >
@@ -320,6 +315,7 @@ export function TaskForm({
                 name="projectId"
                 required
                 value={draft.projectId}
+                disabled={projectLocked}
                 aria-invalid={Boolean(fieldError('projectId'))}
                 onChange={(event) => update('projectId', event.target.value)}
                 className={taskInputClass}

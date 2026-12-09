@@ -1,6 +1,6 @@
 import { isProof } from './proof.ts'
 import { demoTaskSnapshot } from './demo.ts'
-import { departmentProjects, findTaskUser } from './directory.ts'
+import { findTaskUser } from './directory.ts'
 import { isDate, TASK_STATUSES, type Task, type TaskSnapshot, type TaskStatus, type TaskSubmission } from './model.ts'
 
 export const TASK_STORAGE_KEY = 'eip.taskDispatch.v1'
@@ -74,7 +74,9 @@ function isTask(value: unknown): value is Task {
   if (
     value.kind === 'general'
       ? value.projectId !== null
-      : value.kind !== 'project' || !departmentProjects(department).some((project) => project.id === value.projectId)
+      : // 專案是否還存在不在載入時檢查：專案被封存或刪除後，引用它的任務仍要能載入（清單顯示「—」），
+        // 否則整份任務資料會變成唯讀。新增、編輯時由 validateTaskDraft 檢查專案。
+        value.kind !== 'project' || !isNonblank(value.projectId)
   )
     return false
   if (value.status === 'returned' ? !isNonblank(value.returnReason) : value.returnReason !== null) return false

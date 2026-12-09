@@ -14,11 +14,14 @@ import { ProjectCard } from '../components/ProjectCard'
 import { useAllProjects } from '../hooks'
 import { phaseFilters, sortOptions, workspaceView, type PhaseFilter, type ProjectSort } from '../listing'
 import { HISTORY_PATH } from '../paths'
+import { projectTaskStats } from '../taskStats'
+import { useTaskStats } from '../useTaskStats'
 
 /** 專案工作台（設計稿「2. 專案工作台」）：篩選、排序、搜尋，依「進行中」「已結束」分組顯示專案卡 */
 export function WorkspacePage() {
   const { currentUser } = useCurrentUser()
   const projects = useAllProjects()
+  const tasks = useTaskStats()
   const [filter, setFilter] = useState<PhaseFilter>('all')
   const [sort, setSort] = useState<ProjectSort>('updated')
   const [keyword, setKeyword] = useState('')
@@ -79,7 +82,7 @@ export function WorkspacePage() {
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-6">
                   {group.projects.map((project) => (
                     <li key={project.id}>
-                      <ProjectCard project={project} />
+                      <ProjectCard project={project} stats={projectTaskStats(tasks, project.id)} />
                     </li>
                   ))}
                 </ul>

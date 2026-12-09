@@ -1,10 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Plus } from 'lucide-react'
 import { useCurrentUser } from '../../auth/currentUserContext'
-import { taskForActor, taskWorkspace, type TaskWorkspace } from './access'
+import { useProjects } from '../projects/api'
+import { taskForActor, type TaskWorkspace } from './access'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
 import { indexedTaskStorage } from './indexedTaskStorage'
 import type { Task } from './model'
+import { projectWorkspace } from './projectScope'
 import { createTaskStore, type TaskStore } from './storage'
 import { TaskStorageRecovery } from './storageRecovery'
 import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
@@ -20,8 +22,14 @@ type Overlay =
   | { kind: 'edit' | 'delete' | 'details' | 'submit' | 'review' | 'result'; task: Task }
   | { kind: 'success'; title: string }
 
-export function TaskDispatchPage() {
+/**
+ * projectId：放進專案頁的任務分頁時傳入，只列出該專案的任務，不顯示頁面自己的標題和外層留白，
+ * 新增任務時類型和所屬專案固定為該專案。不傳時就是 /tasks 原本的頁面。
+ */
+export function TaskDispatchPage({ projectId }: { projectId?: string } = {}) {
   const { currentUser } = useCurrentUser()
+  // 訂閱專案變動：在專案管理（包含其他分頁）新增、改名、封存後，專案下拉和「所屬專案」欄不用重新整理就更新
+  useProjects()
   const [store] = useState(() => createTaskStore(indexedTaskStorage))
   const { snapshot, error, readOnly } = useSyncExternalStore(store.subscribe, store.getState)
   useEffect(() => {
@@ -29,13 +37,13 @@ export function TaskDispatchPage() {
   }, [store])
   if (readOnly && !error) {
     return (
-      <p className="px-4 pt-8 text-sm text-ink-2 sm:px-8" role="status">
+      <p className={projectId ? 'text-sm text-ink-2' : 'px-4 pt-8 text-sm text-ink-2 sm:px-8'} role="status">
         正在讀取任務資料。
       </p>
     )
   }
   return (
-    <section className="max-w-[1208px] px-4 pt-8 pb-10 text-ink sm:px-8" aria-label="任務派發">
+    <section className={projectId ? 'text-ink' : 'max-w-[1208px] px-4 pt-8 pb-10 text-ink sm:px-8'} aria-label="任務派發">
       {error && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
           <p role="alert">{error}</p>
@@ -45,10 +53,11 @@ export function TaskDispatchPage() {
       <TaskStorageRecovery.Provider value={readOnly ? { message: error, reload: store.reload } : null}>
         <TaskWorkspaceView
           key={currentUser.id}
-          workspace={taskWorkspace(snapshot, currentUser.id)}
+          workspace={projectWorkspace(snapshot, currentUser.id, projectId)}
           store={store}
           actorId={currentUser.id}
           readOnly={readOnly}
+          projectId={projectId}
         />
       </TaskStorageRecovery.Provider>
     </section>
@@ -60,11 +69,13 @@ function TaskWorkspaceView({
   store,
   actorId,
   readOnly,
+  projectId,
 }: {
   workspace: TaskWorkspace
   store: TaskStore
   actorId: number
   readOnly: boolean
+  projectId?: string
 }) {
   const [overlay, setOverlay] = useState<Overlay>()
   const writeTask = useTaskWriter()
@@ -98,8 +109,9 @@ function TaskWorkspaceView({
       : undefined
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[28px] leading-9 font-bold">{title}</h1>
+      <div className={`flex flex-wrap items-center gap-3 ${projectId ? 'justify-end' : 'justify-between'}`}>
+        {/* 放在專案頁時，專案頁已經有標題區，不重複顯示頁面標題 */}
+        {!projectId && <h1 className="text-[28px] leading-9 font-bold">{title}</h1>}
         {canManage && (
           <TaskButton tone="primary" onClick={() => setOverlay({ kind: 'create' })}>
             <Plus size={16} aria-hidden="true" />
@@ -119,6 +131,7 @@ function TaskWorkspaceView({
       {manager && overlay?.kind === 'create' && (
         <TaskForm
           workspace={manager}
+          lockedProjectId={projectId}
           onClose={close}
           onSave={(draft) => writeTask((signal) => createTask(store, actorId, draft, signal))}
           onSaved={() => setOverlay({ kind: 'success', title: '任務已建立' })}

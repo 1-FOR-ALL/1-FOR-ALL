@@ -3,6 +3,7 @@ import { HistoryPage } from './pages/HistoryPage'
 import { MembersTab } from './pages/MembersTab'
 import { PendingSection, ProjectIndexRedirect, ProjectPage } from './pages/ProjectPage'
 import { SettingsTab } from './pages/SettingsTab'
+import { TasksTab } from './pages/TasksTab'
 import { WorkspacePage } from './pages/WorkspacePage'
 import { ProjectsLayout } from './ProjectsLayout'
 
@@ -19,8 +20,8 @@ export const featureModule: FeatureModule = {
           element: <ProjectPage />,
           children: [
             { index: true, element: <ProjectIndexRedirect /> },
-            { path: 'tasks', element: <PendingSection kind="tasks" /> },
-            { path: 'files', element: <PendingSection kind="files" /> },
+            { path: 'tasks', element: <TasksTab /> },
+            { path: 'files', element: <PendingSection /> },
             { path: 'settings', element: <SettingsTab /> },
             { path: 'members', element: <MembersTab /> },
           ],

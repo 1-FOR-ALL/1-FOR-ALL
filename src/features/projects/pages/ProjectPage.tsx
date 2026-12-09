@@ -73,14 +73,7 @@ export function ProjectIndexRedirect() {
   return <Navigate to="tasks" replace />
 }
 
-/** 任務、檔案分頁：這次先顯示待連接的說明，之後由任務派發、檔案管理串接 */
-export function PendingSection({ kind }: { kind: 'tasks' | 'files' }) {
-  const source = kind === 'tasks' ? '任務派發' : '檔案管理'
-  return (
-    <EmptyState
-      icon={Link2}
-      title={`${sectionLabels[kind]}分頁待連接`}
-      description={`之後更新會串接任務派發和檔案管理；${source}完成後，這裡會顯示這個專案的${sectionLabels[kind]}。`}
-    />
-  )
+/** 檔案分頁：先顯示待連接的說明，之後由檔案管理串接（任務分頁已經接上，見 TasksTab） */
+export function PendingSection() {
+  return <EmptyState icon={Link2} title="檔案分頁待連接" description="之後更新會串接檔案管理；檔案管理完成後，這裡會顯示這個專案的檔案。" />
 }

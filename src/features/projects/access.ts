@@ -44,3 +44,11 @@ export function localToday(now: Date = new Date()): string {
 export function projectPhase(project: Pick<Project, 'endDate'>, today: string = localToday()): ProjectPhase {
   return project.endDate < today ? 'ended' : 'active'
 }
+
+/**
+ * 能不能在專案頁的任務分頁看到任務清單：照任務派發的規則，任務只開放專案所屬部門的主管和員工。
+ * 管理員、其他部門的專案成員看到說明文字（任務派發不會給他們任何任務）。
+ */
+export function canSeeProjectTasks(user: User, project: Pick<Project, 'department'>): boolean {
+  return user.role !== 'admin' && user.department === project.department
+}
