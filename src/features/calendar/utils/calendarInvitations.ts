@@ -3,7 +3,6 @@ import type { CalendarEvent } from '../calendar'
 import type { User } from '../../../types'
 
 export type ReadInvitations = Record<string, string[]>
-const LEGACY_KEY = 'eip.calendar.readInvitations'
 const ENTRY_PREFIX = 'eip.calendar.readInvitation:'
 
 // 全公司行程通知所有同事，部門行程只通知受邀者，建立者不會收到自己的通知。
@@ -13,21 +12,6 @@ export function isUnreadInvitation(event: CalendarEvent, user: User, read: ReadI
     event.creatorId !== user.id &&
     !(read[user.id]?.includes(event.id) ?? false)
   )
-}
-
-// 讀取舊版的整份紀錄，保留更新前的已讀狀態。
-function loadLegacyReadInvitations(): ReadInvitations {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? '{}')
-    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
-    return Object.fromEntries(
-      Object.entries(stored).filter(
-        ([id, events]) => /^\d+$/.test(id) && Array.isArray(events) && events.every((event) => typeof event === 'string'),
-      ),
-    )
-  } catch {
-    return {}
-  }
 }
 
 // 從儲存鍵讀出使用者與行程，其他功能的鍵不參與行事曆同步。
@@ -43,9 +27,9 @@ export function addReadInvitation(read: ReadInvitations, userId: string, eventId
   return entries.includes(eventId) ? read : { ...read, [userId]: [...entries, eventId] }
 }
 
-// 讀取單筆紀錄並與舊格式合併，舊格式損壞時仍可讀取新紀錄。
+// 逐筆載入使用者與行程的已讀紀錄。
 export function loadReadInvitations(): ReadInvitations {
-  let read = loadLegacyReadInvitations()
+  let read: ReadInvitations = {}
   try {
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index)

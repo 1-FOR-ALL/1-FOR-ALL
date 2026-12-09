@@ -8,3 +8,11 @@
 JSON 保留有名稱的假日與一般週末規則的例外。補假名稱依附表補全。2026 年 2 月 20 日是除夕前一日的補假，畫面顯示「小年夜補假」。兩年度 CSV 均無補班。
 
 請假模組可從 `src/features/calendar/holidays.ts` 匯入唯讀函式，傳入 `YYYY-MM-DD`。 `isHoliday` 含一般週末，補班優先。 `getHolidays` 包含起訖日期，只列有標記的放假與補班。無效或未覆蓋的日期回傳 `undefined`，已覆蓋且無標記的區間回傳空陣列。
+
+## 執行測試
+
+使用 Node.js 22.18.0 以上版本，從專案根目錄執行：
+
+```sh
+node --test src/features/calendar/holidays.test.mjs
+```
