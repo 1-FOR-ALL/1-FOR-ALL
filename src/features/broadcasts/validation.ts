@@ -84,7 +84,10 @@ export function validateBroadcastForm(form: BroadcastFormValues, options: Valida
 
   const end = parseLocalDateTime(form.end_at)
   if (!end) errors.end_at = '請選擇結束時間'
-  else if (start && !errors.start_at) {
+  else if (startLocked && end.getTime() <= now.getTime()) {
+    // 播放中的廣播開始時間已過，結束時間必須晚於現在，否則儲存後會立即下線
+    errors.end_at = '結束時間需晚於現在'
+  } else if (start && !errors.start_at) {
     if (end.getTime() <= start.getTime()) errors.end_at = '結束時間需晚於開始時間'
     else if (end.getTime() - start.getTime() > MAX_DURATION_DAYS * DAY) {
       errors.end_at = `結束時間最多為開始後 ${MAX_DURATION_DAYS} 天`
