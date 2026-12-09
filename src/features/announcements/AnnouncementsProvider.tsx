@@ -37,29 +37,42 @@ function parseAnnouncements(raw: string | null): Announcement[] | null {
 }
 
 /** 讀取存檔；沒有存檔、無法解析或封鎖儲存時，改用以現在時間產生的範例資料 */
-function loadAnnouncements(now: Date): Announcement[] {
-  return parseAnnouncements(readStorage('localStorage', STORAGE_KEY)) ?? createSeedAnnouncements(now)
+function loadAnnouncements(raw: string | null, now: Date): Announcement[] {
+  return parseAnnouncements(raw) ?? createSeedAnnouncements(now)
 }
 
 /** 公告 mock 資料層：公告管理與公告區讀同一份，資料存在 localStorage；封鎖儲存時只存在記憶體 */
 export function AnnouncementsProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
   const [now, setNow] = useState(() => new Date())
-  const [announcements, setAnnouncements] = useState(() => loadAnnouncements(new Date()))
-  /** 記憶體中的最新清單：封鎖儲存時沒有存檔可讀，改用這份 */
-  const latest = useRef(announcements)
+  const [initial] = useState(() => {
+    const raw = readStorage('localStorage', STORAGE_KEY)
+    return { raw, list: loadAnnouncements(raw, new Date()) }
+  })
+  const [announcements, setAnnouncements] = useState(initial.list)
+  /** 記憶體中的最新清單：封鎖儲存或寫入失敗時，存檔不是最新的，改用這份 */
+  const latest = useRef(initial.list)
+  /** latest 所根據的存檔內容；存檔和它不同，代表其他分頁改過 */
+  const synced = useRef(initial.raw)
 
   /**
-   * 套用一次變更並立即保存。先讀出 localStorage 的最新資料（其他分頁可能剛改過）再套用，
+   * 套用一次變更並立即保存。存檔被其他分頁改過時，先讀出最新資料再套用，
    * 只把這一次的變更寫回，避免用本分頁的舊清單整份蓋掉其他分頁的修改。
+   * 存檔沒被改過時沿用記憶體的清單，上一次寫入失敗（例如容量已滿）的變更才不會被舊存檔蓋回。
    */
   const apply = useCallback((change: (list: Announcement[]) => Announcement[]) => {
     const raw = readStorage('localStorage', STORAGE_KEY)
-    const next = change(parseAnnouncements(raw) ?? latest.current)
+    const base = raw !== synced.current ? (parseAnnouncements(raw) ?? latest.current) : latest.current
+    const next = change(base)
     latest.current = next
     setAnnouncements(next)
     const serialized = JSON.stringify(next)
-    if (serialized !== raw) writeStorage('localStorage', STORAGE_KEY, serialized)
+    if (serialized === raw) {
+      synced.current = raw
+      return
+    }
+    // 寫入失敗時維持原本的對照，下次操作仍會沿用記憶體的清單
+    synced.current = writeStorage('localStorage', STORAGE_KEY, serialized) ? serialized : raw
   }, [])
 
   // 第一次載入時保存範例資料
@@ -73,6 +86,7 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
       if (event.key !== STORAGE_KEY) return
       const saved = parseAnnouncements(event.newValue)
       if (!saved) return
+      synced.current = event.newValue
       latest.current = saved
       setAnnouncements(saved)
       // 一併更新現在時間，剛被下架或發布的公告才會立即反映
@@ -118,7 +132,7 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
       // 目前資料來自 localStorage mock，不會載入失敗；載入失敗畫面保留給之後接 API 使用
       loadFailed: false,
       reload: () => {
-        apply(() => loadAnnouncements(new Date()))
+        apply(() => loadAnnouncements(readStorage('localStorage', STORAGE_KEY), new Date()))
         touch()
       },
     }
