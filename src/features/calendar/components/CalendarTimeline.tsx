@@ -132,7 +132,7 @@ export function CalendarTimeline({
                 }}
               >
                 <strong>
-                  {unreadEventIds.has(event.id) && <span className="dot calendar-invitation-dot" role="img" aria-label="未讀行程邀請" />}
+                  {unreadEventIds.has(event.id) && <span className="dot calendar-invitation-dot" role="img" aria-label="未讀行程通知" />}
                   {event.title}
                 </strong>
                 <small>

@@ -1,6 +1,6 @@
 /** EIP 行事曆，提供月／週／日導覽、範圍篩選與示範行程。 */
 import { CalendarHolidayLabel } from './components/CalendarHolidayLabel'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { CalendarDatePicker } from './components/CalendarDatePicker'
 import { CalendarEventDetail } from './components/CalendarEventDetail'
@@ -11,7 +11,13 @@ import { WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventS
 import { MOCK_CALENDAR_EVENTS } from './data/mockEvents'
 import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes } from './utils/calendarOccurrences'
-import { isUnreadInvitation, loadReadInvitations, saveReadInvitations } from './utils/calendarInvitations'
+import {
+  addReadInvitation,
+  isUnreadInvitation,
+  loadReadInvitations,
+  saveReadInvitation,
+  subscribeToReadInvitations,
+} from './utils/calendarInvitations'
 import type { User } from '../../types'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import './CalendarPage.css'
@@ -41,6 +47,10 @@ export function CalendarPage() {
   const [view, setView] = useState<CalendarView>('month')
   const [events, setEvents] = useState(MOCK_CALENDAR_EVENTS)
   const [readInvitations, setReadInvitations] = useState(loadReadInvitations)
+  useEffect(
+    () => subscribeToReadInvitations((userId, eventId) => setReadInvitations((current) => addReadInvitation(current, userId, eventId))),
+    [],
+  )
   const [isCreateTabOpen, setIsCreateTabOpen] = useState(false)
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
@@ -96,9 +106,8 @@ export function CalendarPage() {
   // 打開行程詳情時，只清除目前使用者對該行程的紅點。
   function openEvent(event: CalendarEvent) {
     if (unreadEventIds.has(event.id)) {
-      const next = { ...readInvitations, [currentUser.id]: [...(readInvitations[currentUser.id] ?? []), event.id] }
-      setReadInvitations(next)
-      saveReadInvitations(next)
+      setReadInvitations((current) => addReadInvitation(current, String(currentUser.id), event.id))
+      saveReadInvitation(currentUser.id, event.id)
     }
     setOpenedEvent(event)
   }
@@ -313,7 +322,7 @@ export function CalendarPage() {
                         {item.color && <i className={`dot ${item.color}`} aria-hidden="true" />}
                         {item.label}
                         {item.id !== 'all' && hiddenUnreadScopes.has(item.id) && (
-                          <span className="dot calendar-invitation-dot" role="img" aria-label="有未讀行程邀請" />
+                          <span className="dot calendar-invitation-dot" role="img" aria-label="有未讀行程通知" />
                         )}
                       </button>
                     ))}
@@ -388,7 +397,7 @@ export function CalendarPage() {
                           </button>
                           {isToday && <span className="today-label">今天</span>}
                           {dayEvents.some((event) => unreadEventIds.has(event.id)) && (
-                            <span className="dot calendar-invitation-dot" role="img" aria-label="有未讀行程邀請" />
+                            <span className="dot calendar-invitation-dot" role="img" aria-label="有未讀行程通知" />
                           )}
                         </div>
                         <CalendarHolidayLabel date={dateKey} />
