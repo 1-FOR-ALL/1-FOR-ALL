@@ -6,6 +6,7 @@ import { EmptyState } from '../../../components/ui/EmptyState'
 import { projectPath } from '../../projects/api'
 import { useFileProjects } from '../domain/projects'
 import { homeHref } from '../routes'
+import { useIsActiveTab } from '../tabs/activeTab'
 import { useFilesTabs } from '../tabs/useFilesTabs'
 
 /**
@@ -17,10 +18,12 @@ export function ProjectLinkPage() {
   const { currentUser } = useCurrentUser()
   const { leave } = useFilesTabs()
   const found = useFileProjects(currentUser).some((candidate) => candidate.id === projectId)
+  // 子頁頁籤在背景會保持掛載：只有這個頁籤是目前顯示的頁面時才轉址，否則會把使用者從別的頁面拉走
+  const active = useIsActiveTab()
 
   useEffect(() => {
-    if (found) leave(`${projectPath(projectId)}/files`, { replace: true })
-  }, [found, projectId, leave])
+    if (found && active) leave(`${projectPath(projectId)}/files`, { replace: true })
+  }, [found, active, projectId, leave])
 
   if (found) return null
   return (

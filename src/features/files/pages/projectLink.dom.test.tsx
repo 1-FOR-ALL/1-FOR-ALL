@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { byText, click, mountFiles, pageText, settle, visible, type Mounted } from '../test/mountApp'
 
@@ -36,6 +37,18 @@ describe('Project cards', () => {
     await click(byText('回到專案清單'))
     expect(app.router.state.location.pathname).toBe('/files')
     expect(app.router.state.location.search).toBe('?area=project')
+  })
+
+  it('a not-found tab left in the background does not pull the user away later', async () => {
+    // 黃怡君看不到這個專案：頁籤留著；換成看得到的人之後，在別的頁面不應該被轉走
+    app = await mountFiles('/files/projects/q4-campaign', 3)
+    await act(async () => {
+      await app.router.navigate('/files?area=project')
+    })
+    await app.setUser(11)
+    await settle()
+    expect(app.router.state.location.pathname).toBe('/files')
+    expect(card('Q4 行銷活動')).toBeTruthy()
   })
 
   it('an unknown project shows not found', async () => {
