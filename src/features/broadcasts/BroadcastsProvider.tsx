@@ -37,8 +37,8 @@ function parseBroadcasts(raw: string | null): Broadcast[] | null {
 }
 
 /** 讀取存檔；沒有存檔、無法解析或封鎖儲存時，改用以現在時間產生的範例資料 */
-function loadBroadcasts(now: Date): Broadcast[] {
-  const saved = parseBroadcasts(readStorage('localStorage', STORAGE_KEY))
+function loadBroadcasts(raw: string | null, now: Date): Broadcast[] {
+  const saved = parseBroadcasts(raw)
   return saved ? recordExpired(saved, now) : createSeedBroadcasts(now)
 }
 
@@ -46,26 +46,39 @@ function loadBroadcasts(now: Date): Broadcast[] {
 export function BroadcastsProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
   const [now, setNow] = useState(() => new Date())
-  const [broadcasts, setBroadcasts] = useState(() => loadBroadcasts(new Date()))
-  /** 記憶體中的最新清單：封鎖儲存時沒有存檔可讀，改用這份 */
-  const latest = useRef(broadcasts)
+  const [initial] = useState(() => {
+    const raw = readStorage('localStorage', STORAGE_KEY)
+    return { raw, list: loadBroadcasts(raw, new Date()) }
+  })
+  const [broadcasts, setBroadcasts] = useState(initial.list)
+  /** 記憶體中的最新清單：封鎖儲存或寫入失敗時，存檔不是最新的，改用這份 */
+  const latest = useRef(initial.list)
+  /** latest 所根據的存檔內容；存檔和它不同，代表其他分頁改過 */
+  const synced = useRef(initial.raw)
 
   /**
-   * 套用一次變更並立即保存。先讀出 localStorage 的最新資料（其他分頁可能剛改過）再套用，
+   * 套用一次變更並立即保存。存檔被其他分頁改過時，先讀出最新資料再套用，
    * 只把這一次的變更寫回，避免用本分頁的舊清單整份蓋掉其他分頁的修改。
+   * 存檔沒被改過時沿用記憶體的清單，上一次寫入失敗（例如容量已滿）的變更才不會被舊存檔蓋回。
    */
   const apply = useCallback((change: (list: Broadcast[]) => Broadcast[]) => {
     const raw = readStorage('localStorage', STORAGE_KEY)
-    const next = change(parseBroadcasts(raw) ?? latest.current)
+    const base = raw !== synced.current ? (parseBroadcasts(raw) ?? latest.current) : latest.current
+    const next = change(base)
     latest.current = next
     setBroadcasts(next)
     const serialized = JSON.stringify(next)
-    if (serialized !== raw) writeStorage('localStorage', STORAGE_KEY, serialized)
+    if (serialized === raw) {
+      synced.current = raw
+      return
+    }
+    // 寫入失敗時維持原本的對照，下次操作仍會沿用記憶體的清單
+    synced.current = writeStorage('localStorage', STORAGE_KEY, serialized) ? serialized : raw
   }, [])
 
-  // 第一次載入時保存範例資料或到期狀態
+  // 第一次載入時保存範例資料，或補記已到期的廣播
   useEffect(() => {
-    apply((list) => list)
+    apply((list) => recordExpired(list, new Date()))
   }, [apply])
 
   // 其他分頁修改廣播時，同步成最新資料
@@ -76,6 +89,7 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
       if (!saved) return
       const at = new Date()
       const next = recordExpired(saved, at)
+      synced.current = event.newValue
       latest.current = next
       setBroadcasts(next)
       // 一併更新現在時間，剛結束或上線的廣播才會立即反映
