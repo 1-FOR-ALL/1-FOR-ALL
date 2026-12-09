@@ -30,6 +30,7 @@ import { approvalPaths } from '../routes'
 import { useApprovalActions, useApprovalRequest } from '../store/hooks'
 import { draftSaveFeedback, withSaveWarning } from '../store/saveFeedback'
 import { ApprovalNotFound } from './ApprovalNotFound'
+import { useSubmitting } from '../components/useSubmitting'
 
 type FieldErrors = Partial<Record<WorkflowErrorField, string>>
 
@@ -73,6 +74,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   const [submitPersisted, setSubmitPersisted] = useState(true)
   // 已送出或已建立草稿後不再 dispatch，避免連點或鍵盤重複觸發建立第二筆
   const locked = useRef(false)
+  const [submitting, submit] = useSubmitting()
 
   // 進入頁面時的狀態；送出後申請會變成簽核中，畫面仍維持原本的按鈕與確認對話框
   const [isReturned] = useState(request?.status === 'returned')
@@ -94,11 +96,16 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
     setAddingStage(false)
   }
 
-  function run(type: 'saveDraft' | 'submit' | 'resubmit') {
-    if (locked.current) return
-    setFormError(null)
-    setNotice(null)
-    const result = dispatch(request?.id ?? null, { type, fields })
+  const run = (type: 'saveDraft' | 'submit' | 'resubmit') =>
+    submit(async () => {
+      if (locked.current) return
+      setFormError(null)
+      setNotice(null)
+      await save(type)
+    })
+
+  async function save(type: 'saveDraft' | 'submit' | 'resubmit') {
+    const result = await dispatch(request?.id ?? null, { type, fields })
     if (!result.ok) {
       if (result.error.field) setErrors({ [result.error.field]: result.error.message })
       else setFormError(result.error.message)
@@ -212,14 +219,18 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
             <Button variant="secondary" onClick={() => navigate(approvalPaths.request(request!.id))}>
               取消
             </Button>
-            <Button onClick={() => run('resubmit')}>重新送出</Button>
+            <Button disabled={submitting} onClick={() => void run('resubmit')}>
+              重新送出
+            </Button>
           </>
         ) : (
           <>
-            <Button variant="secondary" onClick={() => run('saveDraft')}>
+            <Button variant="secondary" disabled={submitting} onClick={() => void run('saveDraft')}>
               存草稿
             </Button>
-            <Button onClick={() => run('submit')}>送出申請</Button>
+            <Button disabled={submitting} onClick={() => void run('submit')}>
+              送出申請
+            </Button>
           </>
         )}
       </div>

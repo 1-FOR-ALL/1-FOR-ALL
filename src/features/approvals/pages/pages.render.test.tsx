@@ -144,10 +144,10 @@ describe('approval pages render inside the shared layout', () => {
 })
 
 // 會改動資料的測試結束後，回到示範資料
-afterEach(() => {
+afterEach(async () => {
   getOpenTabsStore().set({}, null)
   memory.delete(STORAGE_KEY)
-  getApprovalStore().reload()
+  await getApprovalStore().reload()
 })
 
 /** 取出 HTML 中第一個文字為 label 的狀態標籤（含 class） */
@@ -164,12 +164,12 @@ describe('Approval routes: edit route for a non-editable request', () => {
 })
 
 describe('Request detail page: withdraw from detail', () => {
-  it('after withdrawing, the request shows 已撤銷 and no action buttons', () => {
+  it('after withdrawing, the request shows 已撤銷 and no action buttons', async () => {
     // demo-01：王小明的採購申請，簽核中
     const before = text(render('/approvals/requests/demo-01', 9))
     expect(before).toContain('撤銷申請')
 
-    const result = getApprovalStore().dispatch('demo-01', { type: 'withdraw' }, 9)
+    const result = await getApprovalStore().dispatch('demo-01', { type: 'withdraw' }, 9)
     expect(result.ok).toBe(true)
 
     const after = text(render('/approvals/requests/demo-01', 9))
@@ -216,10 +216,10 @@ describe('Live pending dot for approvals: count clears after last approval', () 
     return counts
   }
 
-  it('reports 陳志豪 pending count and drops to 0 once every pending request is approved, without reloading the store', () => {
+  it('reports 陳志豪 pending count and drops to 0 once every pending request is approved, without reloading the store', async () => {
     expect(reportedCounts(8)).toEqual({ '/approvals': 3 })
     for (const id of ['demo-01', 'demo-10', 'demo-11']) {
-      expect(getApprovalStore().dispatch(id, { type: 'approve', comment: '' }, 8).ok).toBe(true)
+      expect((await getApprovalStore().dispatch(id, { type: 'approve', comment: '' }, 8)).ok).toBe(true)
     }
     expect(reportedCounts(8)).toEqual({ '/approvals': 0 })
     expect(text(render('/approvals', 8))).toContain('0 件等待您簽核')

@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest } from '../domain/types'
 import { buildDemoRequests } from '../mocks/demoRequests'
-import { createApprovalStore, getBrowserStorage, STORAGE_KEY, type StorageLike } from './approvalStore'
+import {
+  createApprovalStore,
+  createMemoryRequestsBackend,
+  getBrowserRequestsBackend,
+  getBrowserStorage,
+  STORAGE_KEY,
+  type StorageLike,
+} from './approvalStore'
 
 class MemoryStorage implements StorageLike {
   data = new Map<string, string>()
@@ -20,17 +27,17 @@ class MemoryStorage implements StorageLike {
 const seed = () => buildDemoRequests()
 
 describe('Local persistence', () => {
-  it('loads demo requests when the key is absent and writes them', () => {
+  it('loads demo requests when the key is absent and writes them', async () => {
     const storage = new MemoryStorage()
-    const store = createApprovalStore(storage, seed)
+    const store = createApprovalStore(storage, seed, null)
     expect(store.getSnapshot()).toHaveLength(16)
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toHaveLength(16)
   })
 
-  it('corrupt storage falls back to demo data and overwrites the key', () => {
+  it('corrupt storage falls back to demo data and overwrites the key', async () => {
     const storage = new MemoryStorage()
     storage.setItem(STORAGE_KEY, '{not json')
-    const store = createApprovalStore(storage, seed)
+    const store = createApprovalStore(storage, seed, null)
     expect(store.getSnapshot()).toHaveLength(16)
     expect(() => JSON.parse(storage.getItem(STORAGE_KEY)!)).not.toThrow()
   })
@@ -43,46 +50,46 @@ describe('Local persistence', () => {
     ['a current stage that does not exist', [{ ...buildDemoRequests()[0], status: 'in_review', currentStageIndex: 99 }]],
     ['a broken history entry', [{ ...buildDemoRequests()[0], history: [null] }]],
     ['one bad item among valid ones', [...buildDemoRequests().slice(0, 3), null]],
-  ])('malformed storage (%s) falls back to demo data and overwrites the key', (_case, stored) => {
+  ])('malformed storage (%s) falls back to demo data and overwrites the key', async (_case, stored) => {
     const storage = new MemoryStorage()
     storage.setItem(STORAGE_KEY, JSON.stringify(stored))
-    const store = createApprovalStore(storage, seed)
+    const store = createApprovalStore(storage, seed, null)
     expect(store.getSnapshot()).toHaveLength(16)
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toHaveLength(16)
   })
 
-  it('the full demo data set passes the load check', () => {
+  it('the full demo data set passes the load check', async () => {
     const storage = new MemoryStorage()
     const stored = buildDemoRequests().map((request) => ({ ...request, subject: `${request.subject}（已儲存）` }))
     storage.setItem(STORAGE_KEY, JSON.stringify(stored))
-    expect(createApprovalStore(storage, seed).getSnapshot()).toEqual(stored)
+    expect(createApprovalStore(storage, seed, null).getSnapshot()).toEqual(stored)
   })
 
-  it('uses stored data when present', () => {
+  it('uses stored data when present', async () => {
     const storage = new MemoryStorage()
     const stored: ApprovalRequest[] = buildDemoRequests().slice(0, 2)
     storage.setItem(STORAGE_KEY, JSON.stringify(stored))
-    expect(createApprovalStore(storage, seed).getSnapshot()).toHaveLength(2)
+    expect(createApprovalStore(storage, seed, null).getSnapshot()).toHaveLength(2)
   })
 
-  it('data survives reload: dispatch writes back and a new store sees the change', () => {
+  it('data survives reload: dispatch writes back and a new store sees the change', async () => {
     const storage = new MemoryStorage()
-    const store = createApprovalStore(storage, seed)
+    const store = createApprovalStore(storage, seed, null)
     let notified = 0
     store.subscribe(() => notified++)
 
     // demo-10 等待陳志豪（8）在第 1 關簽核
-    const result = store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)
+    const result = await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)
     expect(result).toMatchObject({ ok: true, persisted: true })
     expect(notified).toBe(1)
 
-    const reloaded = createApprovalStore(storage, seed)
+    const reloaded = createApprovalStore(storage, seed, null)
     expect(reloaded.getSnapshot().find((request) => request.id === 'demo-10')?.currentStageIndex).toBe(1)
   })
 
-  it('new requests are added first and numbered from the store', () => {
-    const store = createApprovalStore(new MemoryStorage(), seed)
-    const result = store.dispatch(
+  it('new requests are added first and numbered from the store', async () => {
+    const store = createApprovalStore(new MemoryStorage(), seed, null)
+    const result = await store.dispatch(
       null,
       {
         type: 'submit',
@@ -101,28 +108,28 @@ describe('Local persistence', () => {
     expect(store.getSnapshot()[0].number).toMatch(/^SF-\d{8}-001$/)
   })
 
-  it('keeps the change in memory and reports persisted=false when writing fails', () => {
+  it('keeps the change in memory and reports persisted=false when writing fails', async () => {
     const storage = new MemoryStorage()
-    const store = createApprovalStore(storage, seed)
+    const store = createApprovalStore(storage, seed, null)
     storage.failWrites = true
-    const result = store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)
+    const result = await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)
     expect(result).toMatchObject({ ok: true, persisted: false })
     expect(store.getSnapshot().find((request) => request.id === 'demo-10')?.currentStageIndex).toBe(1)
   })
 
-  it('reports unknown ids and workflow errors without changing data', () => {
-    const store = createApprovalStore(new MemoryStorage(), seed)
+  it('reports unknown ids and workflow errors without changing data', async () => {
+    const store = createApprovalStore(new MemoryStorage(), seed, null)
     const before = store.getSnapshot()
-    expect(store.dispatch('nope', { type: 'withdraw' }, 9)).toEqual({ ok: false, error: { message: '找不到此申請' } })
-    expect(store.dispatch('demo-10', { type: 'approve', comment: '' }, 5).ok).toBe(false)
+    expect(await store.dispatch('nope', { type: 'withdraw' }, 9)).toEqual({ ok: false, error: { message: '找不到此申請' } })
+    expect((await store.dispatch('demo-10', { type: 'approve', comment: '' }, 5)).ok).toBe(false)
     expect(store.getSnapshot()).toBe(before)
   })
 
-  it('reload picks up changes written by another tab', () => {
+  it('reload picks up changes written by another tab', async () => {
     const storage = new MemoryStorage()
-    const store = createApprovalStore(storage, seed)
+    const store = createApprovalStore(storage, seed, null)
     storage.setItem(STORAGE_KEY, JSON.stringify(buildDemoRequests().slice(0, 3)))
-    store.reload()
+    await store.reload()
     expect(store.getSnapshot()).toHaveLength(3)
   })
 })
@@ -133,7 +140,7 @@ describe('design acceptance flow (data layer)', () => {
     const { mockUsers } = await import('../../../mocks/users')
     const { pendingFor } = await import('../domain/selectors')
     const wang = mockUsers.find((user) => user.id === 9)!
-    const store = createApprovalStore(new MemoryStorage(), seed)
+    const store = createApprovalStore(new MemoryStorage(), seed, null)
     const fields = {
       formType: 'purchase' as const,
       subject: '筆記型電腦 1 台',
@@ -142,16 +149,16 @@ describe('design acceptance flow (data layer)', () => {
       stages: buildDefaultStages(wang, 'purchase', mockUsers),
     }
 
-    const created = store.dispatch(null, { type: 'submit', fields }, 9)
+    const created = await store.dispatch(null, { type: 'submit', fields }, 9)
     if (!created.ok) throw new Error(created.error.message)
     const id = created.request.id
     expect(pendingFor(store.getSnapshot(), 8).some((request) => request.id === id)).toBe(true)
 
-    expect(store.dispatch(id, { type: 'approve', comment: '' }, 8).ok).toBe(true)
-    expect(store.dispatch(id, { type: 'return', comment: '請附報價單', notifyApplicant: true }, 5).ok).toBe(true)
-    expect(store.dispatch(id, { type: 'resubmit', fields: { ...fields, description: '已附報價單' } }, 9).ok).toBe(true)
-    expect(store.dispatch(id, { type: 'approve', comment: '' }, 8).ok).toBe(true)
-    const done = store.dispatch(id, { type: 'approve', comment: '' }, 5)
+    expect((await store.dispatch(id, { type: 'approve', comment: '' }, 8)).ok).toBe(true)
+    expect((await store.dispatch(id, { type: 'return', comment: '請附報價單', notifyApplicant: true }, 5)).ok).toBe(true)
+    expect((await store.dispatch(id, { type: 'resubmit', fields: { ...fields, description: '已附報價單' } }, 9)).ok).toBe(true)
+    expect((await store.dispatch(id, { type: 'approve', comment: '' }, 8)).ok).toBe(true)
+    const done = await store.dispatch(id, { type: 'approve', comment: '' }, 5)
 
     expect(done).toMatchObject({ ok: true, request: { status: 'approved', currentStageIndex: null } })
     const final = store.getSnapshot().find((request) => request.id === id)!
@@ -162,8 +169,8 @@ describe('design acceptance flow (data layer)', () => {
 describe('Create and edit request form: save draft', () => {
   it('stores a draft without a number and it appears under the 草稿 filter of my requests', async () => {
     const { filterRequests } = await import('../domain/listFilters')
-    const store = createApprovalStore(new MemoryStorage(), seed)
-    const result = store.dispatch(
+    const store = createApprovalStore(new MemoryStorage(), seed, null)
+    const result = await store.dispatch(
       null,
       {
         type: 'saveDraft',
@@ -183,7 +190,7 @@ describe('Blocked browser storage', () => {
     delete (globalThis as { localStorage?: unknown }).localStorage
   })
 
-  it('returns null instead of throwing when reading localStorage is denied', () => {
+  it('returns null instead of throwing when reading localStorage is denied', async () => {
     Object.defineProperty(globalThis, 'localStorage', {
       configurable: true,
       get() {
@@ -193,15 +200,138 @@ describe('Blocked browser storage', () => {
     expect(getBrowserStorage()).toBeNull()
   })
 
-  it('falls back to in-memory demo data when there is no storage', () => {
-    const store = createApprovalStore(null, seed)
+  it('falls back to in-memory demo data when there is no storage', async () => {
+    const store = createApprovalStore(null, seed, null)
     expect(store.getSnapshot()).toHaveLength(16)
-    expect(store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: false })
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: false })
   })
 
-  it('falls back to demo data when getItem throws', () => {
+  it('falls back to demo data when getItem throws', async () => {
     const storage = new MemoryStorage()
     storage.failReads = true
-    expect(createApprovalStore(storage, seed).getSnapshot()).toHaveLength(16)
+    expect(createApprovalStore(storage, seed, null).getSnapshot()).toHaveLength(16)
+  })
+})
+
+describe('IndexedDB storage', () => {
+  const stageOf = (store: { getSnapshot(): readonly ApprovalRequest[] }, id: string) =>
+    store.getSnapshot().find((request) => request.id === id)?.currentStageIndex
+
+  it('first load writes the demo data to IndexedDB, and a new store reads it back', async () => {
+    const backend = createMemoryRequestsBackend()
+    const store = createApprovalStore(new MemoryStorage(), seed, backend)
+    await store.ready
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: true })
+    const reopened = createApprovalStore(null, seed, backend)
+    await reopened.ready
+    expect(stageOf(reopened, 'demo-10')).toBe(1)
+  })
+
+  it('data an earlier version saved in localStorage moves into IndexedDB', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(STORAGE_KEY, JSON.stringify(buildDemoRequests().slice(0, 3)))
+    const backend = createMemoryRequestsBackend()
+    await createApprovalStore(storage, seed, backend).ready
+    const reopened = createApprovalStore(null, seed, backend)
+    await reopened.ready
+    expect(reopened.getSnapshot()).toHaveLength(3)
+  })
+
+  it('IndexedDB wins over a stale localStorage copy and refreshes it', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(STORAGE_KEY, JSON.stringify(buildDemoRequests().slice(0, 5)))
+    const store = createApprovalStore(storage, seed, createMemoryRequestsBackend(buildDemoRequests().slice(0, 2)))
+    expect(store.getSnapshot()).toHaveLength(5)
+    await store.ready
+    expect(store.getSnapshot()).toHaveLength(2)
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toHaveLength(2)
+  })
+
+  it('a failed IndexedDB write keeps the change in memory and reports persisted=false', async () => {
+    const backend = createMemoryRequestsBackend()
+    const store = createApprovalStore(new MemoryStorage(), seed, backend)
+    await store.ready
+    backend.failWrites = true
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: false })
+    expect(stageOf(store, 'demo-10')).toBe(1)
+  })
+
+  it('workflow errors write nothing', async () => {
+    const backend = createMemoryRequestsBackend()
+    const store = createApprovalStore(new MemoryStorage(), seed, backend)
+    await store.ready
+    const before = store.getSnapshot()
+    expect((await store.dispatch('demo-10', { type: 'approve', comment: '' }, 5)).ok).toBe(false)
+    expect(await store.dispatch('nope', { type: 'withdraw' }, 9)).toEqual({ ok: false, error: { message: '找不到此申請' } })
+    expect(store.getSnapshot()).toBe(before)
+  })
+
+  it('returns null instead of throwing when IndexedDB is denied', () => {
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      get() {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      },
+    })
+    try {
+      expect(getBrowserRequestsBackend()).toBeNull()
+    } finally {
+      delete (globalThis as { indexedDB?: unknown }).indexedDB
+    }
+  })
+})
+
+describe('Approvals from several browser tabs', () => {
+  // andy 的情境：兩個分頁共用同一份儲存，各核准一筆不同的申請，兩筆核准都要留下
+  it('two tabs approving different requests both keep their approval', async () => {
+    const backend = createMemoryRequestsBackend()
+    const tabA = createApprovalStore(new MemoryStorage(), seed, backend)
+    const tabB = createApprovalStore(new MemoryStorage(), seed, backend)
+    await Promise.all([tabA.ready, tabB.ready])
+
+    // B 還沒收到 A 的變更就核准
+    expect(await tabA.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: true })
+    expect(await tabB.dispatch('demo-11', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: true })
+
+    const reopened = createApprovalStore(null, seed, backend)
+    await reopened.ready
+    const approvals = (id: string) =>
+      reopened
+        .getSnapshot()
+        .find((request) => request.id === id)
+        ?.history.filter((entry) => entry.action === 'approve').length
+    expect(approvals('demo-10')).toBe(1)
+    expect(approvals('demo-11')).toBe(1)
+    expect(reopened.getSnapshot().find((request) => request.id === 'demo-11')?.status).toBe('approved')
+    // 後寫入的分頁畫面也看得到另一個分頁的核准
+    expect(tabB.getSnapshot().find((request) => request.id === 'demo-10')?.currentStageIndex).toBe(1)
+  })
+
+  it('two tabs approving at the same moment both keep their approval', async () => {
+    const backend = createMemoryRequestsBackend()
+    const tabA = createApprovalStore(new MemoryStorage(), seed, backend)
+    const tabB = createApprovalStore(new MemoryStorage(), seed, backend)
+    const [a, b] = await Promise.all([
+      tabA.dispatch('demo-10', { type: 'approve', comment: '' }, 8),
+      tabB.dispatch('demo-11', { type: 'approve', comment: '' }, 8),
+    ])
+    expect(a.ok && b.ok).toBe(true)
+    const reopened = createApprovalStore(null, seed, backend)
+    await reopened.ready
+    const approvals = (id: string) =>
+      reopened
+        .getSnapshot()
+        .find((request) => request.id === id)
+        ?.history.filter((entry) => entry.action === 'approve').length
+    expect([approvals('demo-10'), approvals('demo-11')]).toEqual([1, 1])
+  })
+
+  it('the second tab cannot approve a stage the first tab already approved', async () => {
+    const backend = createMemoryRequestsBackend()
+    const tabA = createApprovalStore(new MemoryStorage(), seed, backend)
+    const tabB = createApprovalStore(new MemoryStorage(), seed, backend)
+    await Promise.all([tabA.ready, tabB.ready])
+    expect((await tabA.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).ok).toBe(true)
+    expect((await tabB.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).ok).toBe(false)
   })
 })

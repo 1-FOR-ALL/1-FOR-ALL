@@ -14,6 +14,7 @@ import { approvalPaths } from '../routes'
 import { useApprovalActions, useApprovalRequest } from '../store/hooks'
 import { withSaveWarning } from '../store/saveFeedback'
 import { ApprovalNotFound } from './ApprovalNotFound'
+import { useSubmitting } from '../components/useSubmitting'
 
 type DetailTab = 'content' | 'history'
 
@@ -35,22 +36,21 @@ export function ReviewDetailPage() {
   const [reasonError, setReasonError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [submitting, submit] = useSubmitting()
 
   if (!request) return <ApprovalNotFound />
 
   const canAct = isAwaiting(request, currentUser.id)
   const applicant = userName(request.applicantId)
 
-  function approve() {
-    setActionError(null)
-    const result = dispatch(request!.id, { type: 'approve', comment })
-    if (!result.ok) {
-      setActionError(result.error.message)
-      return
-    }
-    // 申請已離開目前關卡，頁面上的操作區會消失；存檔失敗改在結果對話框顯示
-    setOutcome(withSaveWarning(approveOutcome(result.request, userName), result.persisted))
-  }
+  const approve = () =>
+    submit(async () => {
+      setActionError(null)
+      const result = await dispatch(request!.id, { type: 'approve', comment })
+      if (!result.ok) return setActionError(result.error.message)
+      // 申請已離開目前關卡，頁面上的操作區會消失；存檔失敗改在結果對話框顯示
+      setOutcome(withSaveWarning(approveOutcome(result.request, userName), result.persisted))
+    })
 
   function openDecision(type: Decision) {
     setDecision(type)
@@ -59,16 +59,14 @@ export function ReviewDetailPage() {
     setNotifyApplicant(true)
   }
 
-  function confirmDecision() {
-    if (!decision) return
-    const result = dispatch(request!.id, { type: decision, comment: reason, notifyApplicant })
-    if (!result.ok) {
-      setReasonError(result.error.message)
-      return
-    }
-    setDecision(null)
-    setOutcome(withSaveWarning(decisionOutcome(result.request, decision, notifyApplicant, userName), result.persisted))
-  }
+  const confirmDecision = () =>
+    submit(async () => {
+      if (!decision) return
+      const result = await dispatch(request!.id, { type: decision, comment: reason, notifyApplicant })
+      if (!result.ok) return setReasonError(result.error.message)
+      setDecision(null)
+      setOutcome(withSaveWarning(decisionOutcome(result.request, decision, notifyApplicant, userName), result.persisted))
+    })
 
   const dialog = decision ? decisionDialog(decision, comment, applicant) : null
 
@@ -111,7 +109,9 @@ export function ReviewDetailPage() {
                 <Button variant="secondary" onClick={() => openDecision('return')}>
                   退回
                 </Button>
-                <Button onClick={approve}>核准</Button>
+                <Button disabled={submitting} onClick={() => void approve()}>
+                  核准
+                </Button>
               </div>
             </div>
           )}
@@ -132,7 +132,7 @@ export function ReviewDetailPage() {
               <Button variant="secondary" onClick={() => setDecision(null)}>
                 取消
               </Button>
-              <Button variant={dialog.danger ? 'danger' : 'primary'} onClick={confirmDecision}>
+              <Button variant={dialog.danger ? 'danger' : 'primary'} disabled={submitting} onClick={() => void confirmDecision()}>
                 {dialog.confirm}
               </Button>
             </>

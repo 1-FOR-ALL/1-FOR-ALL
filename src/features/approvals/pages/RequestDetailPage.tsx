@@ -11,6 +11,7 @@ import { approvalPaths } from '../routes'
 import { SAVE_FAILED_MESSAGE } from '../store/approvalStore'
 import { useApprovalActions, useApprovalRequest } from '../store/hooks'
 import { ApprovalNotFound } from './ApprovalNotFound'
+import { useSubmitting } from '../components/useSubmitting'
 
 type DetailTab = 'content' | 'history'
 
@@ -25,6 +26,7 @@ export function RequestDetailPage() {
   const [tab, setTab] = useState<DetailTab>('content')
   const [confirmingWithdraw, setConfirmingWithdraw] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [submitting, submit] = useSubmitting()
 
   if (!request) return <ApprovalNotFound />
 
@@ -33,12 +35,13 @@ export function RequestDetailPage() {
   const canResubmit = isApplicant && request.status === 'returned'
   const canEditDraft = isApplicant && request.status === 'draft'
 
-  function withdraw() {
-    const result = dispatch(request!.id, { type: 'withdraw' })
-    setConfirmingWithdraw(false)
-    if (!result.ok) setError(result.error.message)
-    else if (!result.persisted) setError(SAVE_FAILED_MESSAGE)
-  }
+  const withdraw = () =>
+    submit(async () => {
+      const result = await dispatch(request!.id, { type: 'withdraw' })
+      setConfirmingWithdraw(false)
+      if (!result.ok) setError(result.error.message)
+      else if (!result.persisted) setError(SAVE_FAILED_MESSAGE)
+    })
 
   return (
     <section className="flex flex-col gap-8 p-8">
@@ -92,7 +95,7 @@ export function RequestDetailPage() {
               <Button variant="secondary" onClick={() => setConfirmingWithdraw(false)}>
                 取消
               </Button>
-              <Button variant="danger" onClick={withdraw}>
+              <Button variant="danger" disabled={submitting} onClick={() => void withdraw()}>
                 確認撤銷
               </Button>
             </>

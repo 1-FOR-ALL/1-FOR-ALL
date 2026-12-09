@@ -784,10 +784,17 @@ tests:
 
 All requests SHALL be stored in localStorage under the key `eip.approvals.v1`. When the key is absent, its content fails to parse, or any stored request is missing a required field or has a field of the wrong type (including a current stage index that points to no stage), the store SHALL load the bundled demo requests and write them to the key. Changes SHALL be visible to every page immediately and SHALL survive a page reload. Attachment file content SHALL NOT be persisted; only name, type and size SHALL be stored.
 
+When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (database `eip-approvals`) and `eip.approvals.v1` SHALL be kept as a copy that renders the page before IndexedDB has loaded; when IndexedDB holds no data, the current requests (including data saved by earlier versions under `eip.approvals.v1`) SHALL be written to it. Every action SHALL read the latest requests, apply the action and write them back within one IndexedDB readwrite transaction, so actions saved in different browser tabs SHALL all be kept; after a change, other tabs SHALL reload the requests. When a write fails, the change SHALL stay in memory and the page SHALL show the save warning. When neither storage is available, the requests SHALL live in memory only.
+
 #### Scenario: Data survives reload
 
 - **WHEN** a user approves a request and reloads the page
 - **THEN** the request still shows the approved stage
+
+#### Scenario: Two tabs approve different requests
+
+- **WHEN** two tabs that have not yet received each other's changes each approve a different request
+- **THEN** after a reload both approvals are kept
 
 #### Scenario: Corrupt storage falls back to demo data
 
