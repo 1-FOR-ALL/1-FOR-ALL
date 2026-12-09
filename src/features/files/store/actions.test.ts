@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { FileArea, FileItem } from '../domain/types'
 import {
   MISSING_FOLDER,
+  MISSING_SOURCE,
   addItems,
   copyItem,
   createDocument,
@@ -246,5 +247,14 @@ describe('Dispatch notifications', () => {
     if (!sent.ok) throw new Error(sent.error)
     expect((await deleteItem(sent.value[0].id, user(10))).ok).toBe(true)
     expect(dispatchNotifications(getFileStore().getSnapshot(), 10)).toEqual([])
+  })
+})
+
+describe('Dispatch after a source was deleted', () => {
+  it('refuses the whole dispatch and creates no copies', async () => {
+    expect((await deleteItem('demo-u9-2', owner)).ok).toBe(true)
+    const before = getFileStore().getSnapshot().length
+    expect(await dispatchFiles(['demo-u9-1', 'demo-u9-2'], [10], 9)).toEqual({ ok: false, error: MISSING_SOURCE })
+    expect(getFileStore().getSnapshot()).toHaveLength(before)
   })
 })

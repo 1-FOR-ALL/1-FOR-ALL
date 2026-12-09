@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { byLabel, byText, click, dialog, mountFiles, pageText, type, visible, type Mounted } from '../test/mountApp'
+import { byLabel, byText, click, dialog, mountFiles, pageText, settle, type, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
 afterEach(() => app?.unmount())
@@ -97,5 +97,32 @@ describe('Dispatch files to colleagues: people and result', () => {
     const bell = await openBell()
     expect(bell).toContain('王小明 派發了 1 個檔案給你')
     expect(bell).toContain('Q4_行銷企劃_v2 (副本).pptx')
+  })
+})
+
+describe('Dispatch after a source was deleted', () => {
+  it('says the file is gone, drops it from the selection and creates nothing', async () => {
+    app = await mountFiles('/files/dispatch', 9)
+    await click(byLabel('選取 Q4_行銷企劃_v2.pptx'))
+    await click(dispatchButton())
+    await type(dialog()!.querySelector<HTMLInputElement>('input[placeholder="搜尋姓名"]')!, '林')
+    await click(dialog()!.querySelector('[aria-label="人員"] input[type="checkbox"]')!)
+
+    // 確認前，另一個分頁刪掉了來源
+    const source = app.store
+      .getSnapshot()
+      .find((item) => item.name === 'Q4_行銷企劃_v2' && item.area.type === 'personal' && item.area.ownerId === 9)!
+    await act(async () => {
+      await app.store.commit(app.store.getSnapshot().filter((item) => item.id !== source.id))
+    })
+    const before = app.store.getSnapshot().length
+    await click(byText('確認派發'))
+    await settle()
+
+    expect(dialog()?.getAttribute('aria-label')).toBe('無法派發')
+    expect(pageText()).toContain('部分檔案已不存在，請重新選取要派發的檔案')
+    expect(app.store.getSnapshot()).toHaveLength(before)
+    await click(byText('確定'))
+    expect(pageText()).toContain('已選取 0 個檔案')
   })
 })

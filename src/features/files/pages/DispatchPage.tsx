@@ -26,7 +26,8 @@ import {
 import { dispatchDeniedLines, dispatchSummary } from '../domain/messages'
 import { can } from '../domain/permissions'
 import type { FileItem } from '../domain/types'
-import { dispatchFiles } from '../store/actions'
+import { dispatchFiles, MISSING_SOURCE } from '../store/actions'
+import { getFileStore } from '../store/fileStore'
 import { useFileItems } from '../store/hooks'
 import { useSubmitting } from '../components/useSubmitting'
 import { filePaths, homeHref, locationSearch, parseLocation, resolveArea, visibleLocation, type FilesLocation } from '../routes'
@@ -36,7 +37,7 @@ type DialogState =
   | { type: 'people' }
   | { type: 'denied'; item: FileItem }
   | { type: 'done'; count: number; recipients: User[]; notify: boolean }
-  | { type: 'failed'; message: string }
+  | { type: 'failed'; title: string; message: string }
 
 /** 派發檔案（設計稿 6、6-1、6-2、6-3）：勾選檔案 → 選取派發人員 → 複製到對方的個人檔案區 */
 export function DispatchPage() {
@@ -106,12 +107,23 @@ export function DispatchPage() {
   const confirm = (recipients: User[], notify: boolean) =>
     run(async () => {
       const result = await dispatchFiles(
-        selectedItems.map((item) => item.id),
+        selected,
         recipients.map((user) => user.id),
         currentUser.id,
         { notify },
       )
-      setDialog(result.ok ? { type: 'done', count: selectedItems.length, recipients, notify } : { type: 'failed', message: result.error })
+      if (result.ok) return setDialog({ type: 'done', count: selected.length, recipients, notify })
+      if (result.error === MISSING_SOURCE) {
+        // 來源在選好之後被刪除（例如其他分頁）：從勾選中拿掉已不存在的檔案，請使用者重新確認
+        const existing = new Set(
+          getFileStore()
+            .getSnapshot()
+            .map((item) => item.id),
+        )
+        setSelected((list) => list.filter((id) => existing.has(id)))
+        return setDialog({ type: 'failed', title: '無法派發', message: result.error })
+      }
+      setDialog({ type: 'failed', title: '儲存失敗', message: result.error })
     })
 
   const back = homeHref(location)
@@ -195,7 +207,7 @@ export function DispatchPage() {
         </MessageDialog>
       )}
       {dialog?.type === 'failed' && (
-        <MessageDialog title="儲存失敗" onClose={() => setDialog(null)}>
+        <MessageDialog title={dialog.title} onClose={() => setDialog(null)}>
           <p>{dialog.message}</p>
         </MessageDialog>
       )}

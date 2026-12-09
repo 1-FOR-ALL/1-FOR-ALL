@@ -8,6 +8,9 @@ import type { User } from '../../../types'
 import { can, canDeleteFolder } from '../domain/permissions'
 import { folderExists } from '../domain/listing'
 
+/** 派發的來源檔案已被刪除（例如其他分頁） */
+export const MISSING_SOURCE = '部分檔案已不存在，請重新選取要派發的檔案'
+
 /** 存放位置的資料夾已被刪除（例如保持開著的上傳頁籤） */
 export const MISSING_FOLDER = '存放位置的資料夾已不存在，請重新選擇存放位置'
 
@@ -175,15 +178,15 @@ export function dispatchFiles(
   { notify = false, now = new Date() }: { notify?: boolean; now?: Date } = {},
 ): Promise<ActionResult<FileItem[]>> {
   return change((items) => {
-    const sources = fileIds
-      .map((id) => items.find((item) => item.id === id))
-      .filter((item): item is FileItem => !!item && item.kind !== 'folder')
+    const sources = fileIds.map((id) => items.find((item) => item.id === id && item.kind !== 'folder'))
+    // 選好檔案後來源被刪除（例如其他分頁）：整批不派發，請使用者重新選取
+    if (sources.some((item) => !item)) return { ok: false, error: MISSING_SOURCE }
     const next = [...items]
     const created: FileItem[] = []
     for (const recipientId of recipientIds) {
       const area: FileArea = { type: 'personal', ownerId: recipientId }
       const dispatchNotice = notify ? { batchId: newId('dispatch'), senderId, at: now.toISOString() } : undefined
-      for (const source of sources) {
+      for (const source of sources as FileItem[]) {
         const name = freeName(next, area, null, source.name, source.ext)
         const copy: FileItem = {
           ...source,
