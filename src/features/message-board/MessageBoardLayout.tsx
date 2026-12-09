@@ -4,6 +4,7 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import type { ListSearch } from './listSearchContext'
 import { useMessageBoard } from './messageBoardContext'
+import { readStorage, writeStorage } from './safeStorage'
 import { canSeePost } from './selectors'
 import * as tabsLib from './tabs'
 
@@ -11,7 +12,7 @@ const STORAGE_KEY = 'eip.messageBoardTabs'
 
 /**
  * 留言板版面：
- * - 頂部列頁籤：固定的「留言板」＋每則打開的留言各一個可關閉頁籤（存在 sessionStorage）。
+ * - 頂部列頁籤：固定的「留言板」＋每則打開的留言各一個可關閉頁籤（存在 sessionStorage，封鎖儲存時只留在記憶體）。
  *   新開留言頁籤時點擊數 +1；切換到已開啟的頁籤或重新整理不加。
  * - 保留列表的搜尋文字，切換公司／部門頁籤時沿用。
  */
@@ -20,7 +21,7 @@ export function MessageBoardLayout() {
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
   const { posts, incrementView } = useMessageBoard()
-  const [state, setState] = useState(() => tabsLib.parseTabsState(sessionStorage.getItem(STORAGE_KEY)))
+  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
   const [query, setQuery] = useState('')
   const search: ListSearch = { query, setQuery }
 
@@ -36,7 +37,7 @@ export function MessageBoardLayout() {
   const currentVisible = postId !== null && visiblePost(postId) !== undefined
 
   useEffect(() => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
   }, [state])
 
   // 網址（或目前使用者）改變時：記錄最後顯示的列表頁，並為看得到的留言補上頁籤。
