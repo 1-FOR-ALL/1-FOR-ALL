@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest } from '../domain/types'
 import { buildDemoRequests } from '../mocks/demoRequests'
 import {
@@ -7,6 +7,7 @@ import {
   getBrowserRequestsBackend,
   getBrowserStorage,
   STORAGE_KEY,
+  syncAcrossTabs,
   type StorageLike,
 } from './approvalStore'
 
@@ -333,5 +334,46 @@ describe('Approvals from several browser tabs', () => {
     await Promise.all([tabA.ready, tabB.ready])
     expect((await tabA.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).ok).toBe(true)
     expect((await tabB.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).ok).toBe(false)
+  })
+})
+
+describe('Telling other tabs about a save', () => {
+  const noWindow = { addEventListener() {}, removeEventListener() {} }
+
+  // localStorage 額度用完，副本寫不進去，也就沒有 storage 事件；已開啟的分頁仍要更新
+  it('an open tab picks up an approval through BroadcastChannel even when localStorage is full', async () => {
+    const full = new MemoryStorage()
+    const backend = createMemoryRequestsBackend()
+    const name = 'eip-approvals-test-' + Math.random()
+    const senderChannel = new BroadcastChannel(name)
+    const receiverChannel = new BroadcastChannel(name)
+    const sender = createApprovalStore(full, seed, backend, () => senderChannel.postMessage('saved'))
+    const receiver = createApprovalStore(full, seed, backend)
+    const stop = syncAcrossTabs(receiver, noWindow, receiverChannel)
+    await Promise.all([sender.ready, receiver.ready])
+    full.failWrites = true
+    try {
+      expect(await sender.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: true })
+      await vi.waitFor(() => expect(receiver.getSnapshot().find((request) => request.id === 'demo-10')?.currentStageIndex).toBe(1))
+    } finally {
+      stop()
+      senderChannel.close()
+      receiverChannel.close()
+    }
+  })
+
+  it('announces only actions that were saved', async () => {
+    const backend = createMemoryRequestsBackend()
+    const onSaved = vi.fn()
+    const store = createApprovalStore(new MemoryStorage(), seed, backend, onSaved)
+    await store.ready
+    await store.dispatch('demo-10', { type: 'approve', comment: '' }, 5)
+    expect(onSaved).not.toHaveBeenCalled()
+    backend.failWrites = true
+    await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)
+    expect(onSaved).not.toHaveBeenCalled()
+    backend.failWrites = false
+    await store.dispatch('demo-11', { type: 'approve', comment: '' }, 8)
+    expect(onSaved).toHaveBeenCalledTimes(1)
   })
 })

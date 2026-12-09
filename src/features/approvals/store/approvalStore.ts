@@ -7,8 +7,9 @@ import { validateRequests } from './validateRequests'
  * 簽核資料的儲存方式：
  * - IndexedDB（資料庫 eip-approvals）是真實資料。每次簽核都在同一筆 readwrite 交易裡「讀最新清單 → 套用動作 → 寫回」，
  *   瀏覽器會讓不同分頁的交易排隊執行，兩個分頁各核准一筆申請也不會互相覆蓋。
- * - localStorage 的 eip.approvals.v1 是副本：IndexedDB 只能非同步讀取，開頁時先用副本顯示畫面，讀到 IndexedDB 後再換成正確資料；
- *   每次寫入成功後更新副本，也藉此觸發其他分頁的 storage 事件，讓它們重新讀取 IndexedDB。
+ * - localStorage 的 eip.approvals.v1 是副本：IndexedDB 只能非同步讀取，開頁時先用副本顯示畫面，讀到 IndexedDB 後再換成正確資料。
+ * - 每次寫入成功後，透過 BroadcastChannel（eip-approvals）通知其他分頁重新讀取；副本更新觸發的 storage 事件是備援。
+ *   localStorage 額度用完、副本寫不進去時，BroadcastChannel 仍會送出通知，已開啟的分頁（例如簽核人的待簽核列表）照樣更新。
  * - 瀏覽器沒有 IndexedDB（或封鎖本機儲存）時，只用 localStorage；兩者都不能用時，資料只留在記憶體。
  */
 export const STORAGE_KEY = 'eip.approvals.v1'
@@ -165,12 +166,14 @@ function apply(list: readonly ApprovalRequest[], requestId: string | null, actio
  * 建立簽核資料 store。開頁時先用 localStorage 副本（沒有或損毀時用 seed()），backend 讀取完成後換成 IndexedDB 的資料；
  * IndexedDB 還沒有資料時，把目前的資料寫進去（舊版只存在 localStorage 的資料會在這時搬過去）。
  * backend 為 null（瀏覽器沒有 IndexedDB）時只用 localStorage。
+ * onSaved：每次寫入成功後呼叫，用來通知其他分頁（見 getApprovalStore）。
  * 之後換成後端 API 時，只要替換這個模組，頁面透過 hooks 取得資料的方式不變。
  */
 export function createApprovalStore(
   storage: StorageLike | null,
   seed: () => ApprovalRequest[],
   backend: RequestsBackend | null,
+  onSaved: () => void = () => {},
 ): ApprovalStore {
   const listeners = new Set<() => void>()
   let requests: readonly ApprovalRequest[] = []
@@ -253,7 +256,9 @@ export function createApprovalStore(
             replace(latest)
             writeMirror(latest)
           }
-          return result.ok ? { ok: true, request: result.request, persisted: true } : result
+          if (!result.ok) return result
+          onSaved()
+          return { ok: true, request: result.request, persisted: true }
         } catch {
           // IndexedDB 寫入失敗：改套用在記憶體的資料，畫面提示沒有存檔
         }
@@ -263,6 +268,7 @@ export function createApprovalStore(
       requests = applied.next
       const persisted = !backend && writeMirror(requests)
       notify()
+      if (persisted) onSaved()
       return { ok: true, request: applied.request, persisted }
     },
     async reload() {
@@ -292,17 +298,54 @@ export function getBrowserRequestsBackend(): RequestsBackend | null {
   }
 }
 
+/** 跨分頁通知的頻道名稱 */
+export const CHANNEL_NAME = 'eip-approvals'
+
+/** BroadcastChannel 的最小介面，方便測試替換 */
+export type TabChannel = Pick<BroadcastChannel, 'postMessage' | 'addEventListener' | 'removeEventListener'>
+
+/** 安全建立 BroadcastChannel；瀏覽器不支援時回傳 null（仍有 storage 事件備援） */
+export function getBrowserChannel(): TabChannel | null {
+  try {
+    return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL_NAME)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 其他瀏覽器分頁寫入後重新讀取：
+ * - BroadcastChannel 的訊息（寫入成功就會送出，不受 localStorage 額度影響）
+ * - 副本更新觸發的 storage 事件（備援；只發給其他分頁）
+ * 回傳取消監聽的函式。
+ */
+export function syncAcrossTabs(
+  store: ApprovalStore,
+  target: Pick<Window, 'addEventListener' | 'removeEventListener'>,
+  channel: TabChannel | null = null,
+): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY || event.key === null) void store.reload()
+  }
+  const onMessage = () => void store.reload()
+  target.addEventListener('storage', onStorage)
+  channel?.addEventListener('message', onMessage)
+  return () => {
+    target.removeEventListener('storage', onStorage)
+    channel?.removeEventListener('message', onMessage)
+  }
+}
+
 let singleton: ApprovalStore | null = null
 
 /** 全站共用的 store；第一次使用時才讀取資料，並監聽其他分頁的修改 */
 export function getApprovalStore(): ApprovalStore {
   if (!singleton) {
-    const store = createApprovalStore(getBrowserStorage(), buildDemoRequests, getBrowserRequestsBackend())
-    if (typeof window !== 'undefined') {
-      window.addEventListener('storage', (event) => {
-        if (event.key === STORAGE_KEY) void store.reload()
-      })
-    }
+    const channel = typeof window === 'undefined' ? null : getBrowserChannel()
+    const store = createApprovalStore(getBrowserStorage(), buildDemoRequests, getBrowserRequestsBackend(), () =>
+      channel?.postMessage('saved'),
+    )
+    if (typeof window !== 'undefined') syncAcrossTabs(store, window, channel)
     singleton = store
   }
   return singleton
