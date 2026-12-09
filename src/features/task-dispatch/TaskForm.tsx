@@ -80,6 +80,7 @@ export function TaskForm({
   const fieldsChanged = (Object.keys(initial) as (keyof TaskDraft)[]).some((field) => initial[field] !== draft[field])
   const changedTask = task && currentTask && currentTask.revision !== task.revision ? currentTask : undefined
   const unavailable = Boolean(task && !currentTask && !recovery)
+  const reassigned = Boolean(task && draft.assigneeId !== task.assigneeId)
 
   function refreshDraft(latest: Task) {
     if (!task) return
@@ -269,7 +270,8 @@ export function TaskForm({
             <TaskField label="狀態" error={fieldError('status')}>
               <select
                 name="status"
-                value={status}
+                value={reassigned && task.status !== 'pendingReview' ? 'todo' : status}
+                disabled={reassigned && task.status !== 'pendingReview'}
                 aria-invalid={Boolean(fieldError('status'))}
                 onChange={(event) => {
                   setStatus(event.target.value as TaskStatus)
@@ -332,7 +334,8 @@ export function TaskForm({
             </TaskField>
           )}
         </div>
-        {task && status === 'returned' && (
+        {reassigned && <p className="text-sm text-ink-2">改派後，新負責人會從「待執行」開始。</p>}
+        {task && !reassigned && status === 'returned' && (
           <TextArea
             label={
               <>

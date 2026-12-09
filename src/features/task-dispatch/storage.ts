@@ -11,7 +11,15 @@ export interface TaskState {
   readOnly: boolean
 }
 
-type GetStorage = () => Pick<Storage, 'getItem' | 'setItem'>
+export interface StoredTasks {
+  revision: string
+  snapshot: TaskSnapshot
+}
+
+export interface TaskPersistence {
+  read: () => Promise<unknown>
+  write: (previousRevision: string | null, entry: StoredTasks, signal?: AbortSignal) => Promise<boolean>
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -88,23 +96,14 @@ function isSnapshot(value: unknown): value is TaskSnapshot {
   )
 }
 
-function snapshotFromStorage(stored: string | null): TaskSnapshot | undefined {
-  if (stored === null) return demoTaskSnapshot()
-  try {
-    const value: unknown = JSON.parse(stored)
-    return isSnapshot(value) ? value : undefined
-  } catch {
-    return undefined
-  }
+export function isStoredTasks(value: unknown): value is StoredTasks {
+  return isObject(value) && isNonblank(value.revision) && isSnapshot(value.snapshot)
 }
 
-function readStorage(getStorage: GetStorage) {
-  try {
-    const storage = getStorage()
-    return { storage, stored: storage.getItem(TASK_STORAGE_KEY) }
-  } catch {
-    return undefined
-  }
+export function parseLegacyTaskSnapshot(raw: string): TaskSnapshot {
+  const value: unknown = JSON.parse(raw)
+  if (!isSnapshot(value)) throw new Error('Invalid task snapshot')
+  return value
 }
 
 function readOnlyState(): TaskState {
@@ -115,11 +114,10 @@ function readOnlyState(): TaskState {
   }
 }
 
-export function createTaskStore(getStorage: GetStorage) {
-  const initial = readStorage(getStorage)
-  const initialSnapshot = initial && snapshotFromStorage(initial.stored)
-  let stored = initial?.stored ?? null
-  let state: TaskState = initialSnapshot ? { snapshot: initialSnapshot, error: '', readOnly: false } : readOnlyState()
+export function createTaskStore(persistence: TaskPersistence) {
+  let revision: string | null = null
+  let state: TaskState = { snapshot: demoTaskSnapshot(), error: '', readOnly: true }
+  let reloading: Promise<void> | undefined
   const listeners = new Set<() => void>()
 
   function publish(next: TaskState) {
@@ -127,17 +125,33 @@ export function createTaskStore(getStorage: GetStorage) {
     listeners.forEach((listener) => listener())
   }
 
+  async function read(message = '', retainCurrent = false) {
+    try {
+      const entry = await persistence.read()
+      if (entry === null || isStoredTasks(entry)) {
+        const nextRevision = entry?.revision ?? null
+        const snapshot = retainCurrent && !state.readOnly && nextRevision === revision ? state.snapshot : entry?.snapshot ?? demoTaskSnapshot()
+        revision = nextRevision
+        publish({
+          snapshot,
+          error: message,
+          readOnly: false,
+        })
+        return
+      }
+    } catch {
+      // Keep the unreadable record untouched.
+    }
+    publish(readOnlyState())
+  }
+
   return {
     getState: () => state,
     reload() {
-      const current = readStorage(getStorage)
-      const snapshot = current && snapshotFromStorage(current.stored)
-      if (!current || !snapshot) {
-        publish(readOnlyState())
-        return
-      }
-      stored = current.stored
-      publish({ snapshot, error: '', readOnly: false })
+      reloading ??= read().finally(() => {
+        reloading = undefined
+      })
+      return reloading
     },
     subscribe(listener: () => void) {
       listeners.add(listener)
@@ -145,33 +159,20 @@ export function createTaskStore(getStorage: GetStorage) {
         listeners.delete(listener)
       }
     },
-    commit(snapshot: TaskSnapshot) {
-      if (state.readOnly) return false
-      const current = readStorage(getStorage)
-      if (!current) {
-        publish(readOnlyState())
-        return false
-      }
-      if (current.stored !== stored) {
-        const latest = snapshotFromStorage(current.stored)
-        if (latest) {
-          stored = current.stored
-          publish({ snapshot: latest, error: '任務資料已由其他分頁更新，請確認後重試。', readOnly: false })
-        } else {
-          publish(readOnlyState())
-        }
-        return false
-      }
+    async commit(snapshot: TaskSnapshot, signal?: AbortSignal) {
+      if (state.readOnly || signal?.aborted) return false
+      const entry = { revision: crypto.randomUUID(), snapshot }
       try {
-        const serialized = JSON.stringify(snapshot)
-        current.storage.setItem(TASK_STORAGE_KEY, serialized)
-        stored = serialized
+        if (await persistence.write(revision, entry, signal)) {
+          revision = entry.revision
+          publish({ snapshot, error: '', readOnly: false })
+          return true
+        }
+        if (!signal?.aborted) await read('任務資料已由其他分頁更新，請確認後重試。')
       } catch {
-        publish({ ...state, error: '無法儲存任務資料，請重試。' })
-        return false
+        if (!signal?.aborted) await read('無法儲存任務資料，請重試。', true)
       }
-      publish({ snapshot, error: '', readOnly: false })
-      return true
+      return false
     },
   }
 }

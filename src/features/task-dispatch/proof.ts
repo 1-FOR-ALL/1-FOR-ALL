@@ -25,8 +25,10 @@ function isCompletePdf(bytes: Uint8Array) {
   const offset = Number(trailer[1])
   if (offset <= 0 || offset >= trailer.index) return false
   const xref = text.slice(offset, trailer.index)
-  return /^xref[\t\n\f\r ]+\d+[\t ]+\d+(?:[\t\n\f\r ]|$)/.test(xref)
-    || /^\d+[\t ]+\d+[\t ]+obj\s*<<[\s\S]*?\/Type\s*\/XRef\b/.test(xref)
+  return (
+    /^xref[\t\n\f\r ]+\d+[\t ]+\d+(?:[\t\n\f\r ]|$)/.test(xref) ||
+    /^\d+[\t ]+\d+[\t ]+obj\s*<<[\s\S]*?\/Type\s*\/XRef\b/.test(xref)
+  )
 }
 
 function isCompleteProof(bytes: Uint8Array, type: Proof['type']) {
@@ -43,6 +45,16 @@ function isCompleteProof(bytes: Uint8Array, type: Proof['type']) {
 
 function decodeProof(data: string) {
   return Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))
+}
+
+async function hasPdfPages(bytes: Uint8Array) {
+  try {
+    const { PDFDocument } = await import('pdf-lib')
+    const document = await PDFDocument.load(bytes, { ignoreEncryption: true, throwOnInvalidObject: true, updateMetadata: false })
+    return document.getPageCount() > 0
+  } catch {
+    return false
+  }
 }
 
 export function isProof(value: unknown): value is Proof {
@@ -62,8 +74,11 @@ export function isProof(value: unknown): value is Proof {
   return detectType(Uint8Array.from(atob(data.slice(0, 12)), (byte) => byte.charCodeAt(0))) === type
 }
 
-export function isSubmissionProof(value: unknown): value is Proof {
-  return isProof(value) && isCompleteProof(decodeProof(value.data), value.type)
+export async function isSubmissionProof(value: unknown): Promise<boolean> {
+  if (!isProof(value)) return false
+  const bytes = decodeProof(value.data)
+  if (!isCompleteProof(bytes, value.type)) return false
+  return value.type !== 'application/pdf' || hasPdfPages(bytes)
 }
 
 export async function readProof(file: File): Promise<Proof> {
@@ -72,7 +87,9 @@ export async function readProof(file: File): Promise<Proof> {
   const type = detectType(bytes)
   if (!type || (file.type && file.type !== type)) throw new Error('請選擇有效的 PDF、PNG 或 JPEG 檔案。')
   if (!isCompleteProof(bytes, type)) throw new Error('附件內容不完整，請選擇可正常開啟的檔案。')
-  if (type !== 'application/pdf' && typeof createImageBitmap === 'function') {
+  if (type === 'application/pdf') {
+    if (!(await hasPdfPages(bytes))) throw new Error('無法讀取 PDF 頁面，請選擇可正常開啟的 PDF。')
+  } else if (typeof createImageBitmap === 'function') {
     try {
       const image = await createImageBitmap(file)
       image.close()

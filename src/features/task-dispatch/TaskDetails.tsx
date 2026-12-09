@@ -74,12 +74,12 @@ export function CompletedTaskResult({ task, submission, onClose }: { task: Task;
         {submission.assigneeId !== task.assigneeId && <p className="text-sm">提交者 {findTaskUser(submission.assigneeId)?.name}</p>}
         <TaskResult submission={submission} />
         <div className="text-sm">
-          <h3 className="mb-1.5 font-semibold">審核結果</h3>
+          <h3 className="mb-1.5 font-semibold">最近一次成果的審核結果</h3>
           <p>{review ? (review.outcome === 'approved' ? '審核通過' : '退回修改') : '尚無審核紀錄。'}</p>
         </div>
         {review && (
           <div className="text-sm">
-            <h3 className="mb-1.5 font-semibold">審核意見</h3>
+            <h3 className="mb-1.5 font-semibold">該次審核意見</h3>
             <p className="whitespace-pre-wrap wrap-anywhere">{review.opinion || '未填寫審核意見。'}</p>
           </div>
         )}

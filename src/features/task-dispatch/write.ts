@@ -11,14 +11,14 @@ export function useTaskWriter() {
     return () => controller.abort()
   }, [])
 
-  return async (write: () => TaskActionResult): Promise<TaskActionResult> => {
+  return async (write: (signal: AbortSignal) => Promise<TaskActionResult>): Promise<TaskActionResult> => {
     const signal = lifetime.current?.signal
     const cancelled = { ok: false, code: 'stale', message: '操作已取消，請重新開啟後重試。' } as const
     if (!signal || signal.aborted) return cancelled
     try {
       const locks = navigator.locks
-      if (!locks) return write()
-      return await locks.request(TASK_STORAGE_KEY, { signal }, () => (signal.aborted ? cancelled : write()))
+      if (!locks) return await write(signal)
+      return await locks.request(TASK_STORAGE_KEY, { signal }, () => (signal.aborted ? cancelled : write(signal)))
     } catch {
       return signal.aborted ? cancelled : { ok: false, code: 'storage', message: '無法儲存任務資料，請重試。' }
     }

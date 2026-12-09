@@ -115,13 +115,33 @@ async function attach(name: string, mime: string, content: string) {
   }, name, mime, content)
 }
 
+function taskRecord(change?: { entry: unknown }) {
+  return evaluate(change => new Promise<unknown>((resolve, reject) => {
+    const request = indexedDB.open('eip-task-dispatch', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('tasks')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const database = request.result
+      const transaction = database.transaction('tasks', change ? 'readwrite' : 'readonly')
+      const store = transaction.objectStore('tasks')
+      const record = change
+        ? change.entry === null ? store.delete('snapshot') : store.put(change.entry, 'snapshot')
+        : store.get('snapshot')
+      transaction.oncomplete = () => { database.close(); resolve(change ? null : record.result ?? null) }
+      transaction.onabort = () => { database.close(); reject(transaction.error) }
+    }
+  }), change ?? null)
+}
+
 async function failTaskWrites() {
   await evaluate(() => {
-    const setItem = Storage.prototype.setItem
-    Object.assign(window, { restoreTaskDispatchStorage: () => { Storage.prototype.setItem = setItem } })
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'eip.taskDispatch.v1') throw new DOMException('Storage is full', 'QuotaExceededError')
-      setItem.call(this, key, value)
+    const put = IDBObjectStore.prototype.put
+    Object.assign(window, { restoreTaskDispatchStorage: () => { IDBObjectStore.prototype.put = put } })
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.transaction.db.name === 'eip-task-dispatch' && this.name === 'tasks') {
+        throw new DOMException('Storage is full', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
     }
   })
 }
@@ -212,11 +232,11 @@ before(async () => {
 // spectra-scenario: task-dispatch / Unreadable stored data is preserved
 test('unreadable task data leaves demo tasks read-only until a successful reload', { skip }, async () => {
   await selectUser(8)
-  const original = await evaluate(() => localStorage.getItem('eip.taskDispatch.v1'))
-  const valid = original ?? '{"version":1,"tasks":[]}'
+  const original = await taskRecord()
+  const valid = original ?? { revision: 'restored-tasks', snapshot: { version: 1, tasks: [] } }
   const corrupt = '{不可解析的原始資料'
   try {
-    await evaluate(corrupt => localStorage.setItem('eip.taskDispatch.v1', corrupt), corrupt)
+    await taskRecord({ entry: corrupt })
     await reload()
     assert.equal(await mainTextIncludes('唯讀'), true)
     assert.equal(await mainTextIncludes('新增任務'), false)
@@ -225,36 +245,33 @@ test('unreadable task data leaves demo tasks read-only until a successful reload
     await dialogTitle('任務詳情')
     assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[type="submit"]'))), false)
     await click('關閉', '[role="dialog"]')
-    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), corrupt)
-    await evaluate(valid => localStorage.setItem('eip.taskDispatch.v1', valid), valid)
+    assert.equal(await taskRecord(), corrupt)
+    await taskRecord({ entry: valid })
     await click('重新讀取')
     assert.equal(await mainTextIncludes('新增任務'), true)
     assert.equal(await mainTextIncludes('唯讀'), false)
-    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), valid)
+    assert.deepEqual(await taskRecord(), valid)
 
     await click('新增任務')
     await field('title', '重新讀取後保留的草稿')
     await field('assigneeId', '9')
     await openCreateConfirmation()
-    await evaluate(corrupt => localStorage.setItem('eip.taskDispatch.v1', corrupt), corrupt)
+    await taskRecord({ entry: corrupt })
     await click('確定建立', '[role="dialog"]')
     await until(() => dialogTextIncludes('唯讀'), 'Storage recovery was not offered in the dialog')
     assert.equal(await mainTextIncludes('新增任務'), false)
     assert.equal(await dialogTextIncludes('重新讀取後保留的草稿'), true)
-    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), corrupt)
-    await evaluate(valid => localStorage.setItem('eip.taskDispatch.v1', valid), valid)
+    assert.equal(await taskRecord(), corrupt)
+    await taskRecord({ entry: valid })
     await click('重新讀取', '[role="dialog"]')
     await until(async () => !await dialogTextIncludes('唯讀'), 'The dialog did not recover')
-    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), valid)
+    assert.deepEqual(await taskRecord(), valid)
     await click('確定建立', '[role="dialog"]')
     await dialogTitle('任務已建立')
     await click('確定', '[role="dialog"]')
     assert.equal(await mainTextIncludes('重新讀取後保留的草稿'), true)
   } finally {
-    await evaluate(original => {
-      if (original === null) localStorage.removeItem('eip.taskDispatch.v1')
-      else localStorage.setItem('eip.taskDispatch.v1', original)
-    }, original)
+    await taskRecord({ entry: original })
     await selectUser(1)
     await reload()
   }
@@ -293,7 +310,7 @@ test('role switching discards a manager draft and removes the create control', {
 // spectra-scenario: task-dispatch / Confirm a new task before saving
 test('project creation validates the draft, preserves it on cancel, and saves exactly once on confirmation', { skip }, async () => {
   await selectUser(8)
-  const savedDrafts = () => evaluate(() => localStorage.getItem('eip.taskDispatch.v1'))
+  const savedDrafts = async () => JSON.stringify((await taskRecord() as { snapshot: unknown } | null)?.snapshot ?? null)
   const before = await savedDrafts()
   await click('新增任務')
   await field('title', '瀏覽器專案任務')
@@ -692,6 +709,22 @@ test('the department manager can view a completed result and its review after re
   await click('彙整上線檢查清單')
   assert.equal(await dialogTextIncludes('檢視成果'), false)
   await click('取消', '[role="dialog"]')
+
+  await filterTasks('退回修改')
+  await click('表單串接 API')
+  await field('status', 'completed')
+  await click('儲存', '[role="dialog"]')
+  await dialogTitle('儲存成功')
+  await click('確定', '[role="dialog"]')
+  await filterTasks('已完成')
+  await click('表單串接 API')
+  await click('檢視成果', '[role="dialog"]')
+  await dialogTitle('任務成果')
+  assert.equal(await dialogTextIncludes('已完成'), true)
+  assert.equal(await dialogTextIncludes('最近一次成果的審核結果'), true)
+  assert.equal(await dialogTextIncludes('退回修改'), true)
+  await click('關閉', '[role="dialog"]')
+  await click('取消', '[role="dialog"]')
 })
 
 // spectra-scenario: task-dispatch / Open the task page when browser storage is blocked
@@ -772,7 +805,7 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
     socket = secondSocket
     await click('確定建立', '[role="dialog"]')
     await until(() => dialogTextIncludes('處理中…'), 'Second write did not wait for the task lock')
-    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')?.includes('第二分頁保留草稿')), false)
+    assert.equal(JSON.stringify(await taskRecord()).includes(secondTitle), false)
     socket = firstSocket
     await releaseWriteLock()
 
@@ -780,7 +813,7 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
     await until(() => dialogTextIncludes('其他分頁更新'), 'Stale-write conflict was not reported')
     await dialogTitle('確定建立？')
     assert.equal(await dialogTextIncludes(secondTitle), true)
-    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')?.includes('第一分頁完成儲存')), true)
+    assert.equal(JSON.stringify(await taskRecord()).includes(firstTitle), true)
     await click('確定建立', '[role="dialog"]')
     await dialogTitle('任務已建立')
     await click('確定', '[role="dialog"]')
@@ -810,14 +843,125 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
       editedDescription)
     await click('儲存', '[role="dialog"]')
     await dialogTitle('儲存成功')
-    assert.equal(await evaluate((title, description) => {
-      const saved = JSON.parse(localStorage.getItem('eip.taskDispatch.v1') ?? '{}')
-      return saved.tasks?.some((task: { title: string; description: string }) => task.title === title && task.description === description)
-    }, editedTitle, editedDescription), true)
+    const saved = await taskRecord() as { snapshot: { tasks: { title: string; description: string }[] } }
+    assert.ok(saved.snapshot.tasks.some(task => task.title === editedTitle && task.description === editedDescription))
   } finally {
     socket = firstSocket
     await releaseWriteLock()
     secondSocket?.close()
     await send('Target.closeTarget', { targetId })
+  }
+})
+
+test('legacy task snapshots migrate with their attachments and free the localStorage entry', { skip }, async () => {
+  const original = await taskRecord()
+  try {
+    await taskRecord({ entry: null })
+    const migrated = await evaluate(async () => {
+      const { demoTaskSnapshot } = await import('/src/features/task-dispatch/demo.ts')
+      const snapshot = demoTaskSnapshot()
+      const task = snapshot.tasks.find(task => task.id === 'demo-07')!
+      task.title = '搬移前已儲存的任務'
+      const legacy = JSON.stringify(snapshot)
+      localStorage.setItem('eip.taskDispatch.v1', legacy)
+      return legacy
+    })
+    await failTaskWrites()
+    try {
+      const failed = await evaluate(async () => {
+        const { indexedTaskStorage } = await import('/src/features/task-dispatch/indexedTaskStorage.ts')
+        return indexedTaskStorage.read().then(() => false, () => true)
+      })
+      assert.equal(failed, true)
+      assert.equal(await taskRecord(), null)
+      assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), migrated)
+    } finally {
+      await restoreTaskWrites()
+    }
+    await reload()
+    await selectUser(8)
+    assert.equal(await mainTextIncludes('搬移前已儲存的任務'), true)
+    const record = await taskRecord() as { snapshot: unknown }
+    assert.deepEqual(record.snapshot, JSON.parse(migrated))
+    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), null)
+    await openReview('搬移前已儲存的任務')
+    assert.equal(await evaluate(() => Boolean(document.querySelector('[aria-label="預覽附件 行動版導覽驗收紀錄.pdf"]'))), true)
+  } finally {
+    await taskRecord({ entry: original })
+    await reload()
+  }
+})
+
+test('the fourth 1 MiB submission survives a reload without using localStorage quota', { skip }, async () => {
+  const original = await taskRecord()
+  try {
+    await taskRecord({ entry: null })
+    const saved = await evaluate(async () => {
+      const { submitTask, reviewTask } = await import('/src/features/task-dispatch/actions.ts')
+      const { indexedTaskStorage } = await import('/src/features/task-dispatch/indexedTaskStorage.ts')
+      const { createTaskStore } = await import('/src/features/task-dispatch/storage.ts')
+      const { readProof } = await import('/src/features/task-dispatch/proof.ts')
+      const store = createTaskStore(indexedTaskStorage)
+      await store.reload()
+      const target = () => store.getState().snapshot.tasks.find(task => task.id === 'demo-04')!
+      const sample = store.getState().snapshot.tasks.find(task => task.id === 'demo-07')!.submissions[0].attachment!
+      const pdf = atob(sample.data)
+      const padding = 1024 * 1024 - pdf.length
+      const comments = ('%' + ' '.repeat(78) + '\n').repeat(Math.floor(padding / 80))
+      const remainder = padding % 80
+      const tail = remainder < 2 ? '\n'.repeat(remainder) : '%' + ' '.repeat(remainder - 2) + '\n'
+      const file = new File([pdf.replace('startxref', comments + tail + 'startxref')], '驗收附件.pdf', { type: 'application/pdf' })
+      const attachment = await readProof(file)
+      for (let index = 1; index <= 4; index += 1) {
+        const submitted = await submitTask(store, 9, target(), '驗收成果 ' + index, attachment)
+        if (!submitted.ok) throw new Error(submitted.message)
+        if (index === 4) break
+        const task = target()
+        const reviewed = await reviewTask(store, 8, { ...task, submissionId: task.pendingSubmissionId! }, 'returned', '請補件')
+        if (!reviewed.ok) throw new Error(reviewed.message)
+      }
+      return { attachmentBytes: file.size, legacy: localStorage.getItem('eip.taskDispatch.v1') }
+    })
+    assert.deepEqual(saved, { attachmentBytes: 1024 * 1024, legacy: null })
+    await reload()
+    await selectUser(8)
+    await openReview('響應式切版')
+    assert.equal(await dialogTextIncludes('驗收成果 4'), true)
+    assert.equal(await evaluate(() => Boolean(document.querySelector('[aria-label="預覽附件 驗收附件.pdf"]'))), true)
+  } finally {
+    await taskRecord({ entry: original })
+    await reload()
+  }
+})
+
+test('cancelling a stale submission after reassignment does not reopen task details', { skip }, async () => {
+  const original = await taskRecord()
+  try {
+    await taskRecord({ entry: null })
+    await reload()
+    await selectUser(9)
+    await click('響應式切版')
+    await click('提交任務成果', '[role="dialog"]')
+    await field('description', '尚未送出的成果')
+    await evaluate(async () => {
+      const { updateTask } = await import('/src/features/task-dispatch/actions.ts')
+      const { indexedTaskStorage } = await import('/src/features/task-dispatch/indexedTaskStorage.ts')
+      const { createTaskStore } = await import('/src/features/task-dispatch/storage.ts')
+      const otherTab = createTaskStore(indexedTaskStorage)
+      await otherTab.reload()
+      const task = otherTab.getState().snapshot.tasks.find(task => task.id === 'demo-04')!
+      const updated = await updateTask(otherTab, 8, task, {
+        ...task, assigneeId: 10, deadline: task.deadline ?? '', projectId: task.projectId ?? '',
+      })
+      if (!updated.ok) throw new Error(updated.message)
+    })
+    await click('送出審核', '[role="dialog"]')
+    await until(() => dialogTextIncludes('這筆任務已無法存取'), 'The lost assignment was not detected')
+    await click('取消', '[role="dialog"]')
+    assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"]'))), false)
+    assert.equal(await mainTextIncludes('響應式切版'), false)
+  } finally {
+    await taskRecord({ entry: original })
+    await reload()
   }
 })

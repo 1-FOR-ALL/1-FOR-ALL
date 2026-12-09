@@ -51,13 +51,14 @@ export function validateTaskDraft(draft: TaskDraft, department: Department) {
   }
 }
 
-function save(store: TaskStore, tasks: Task[], taskId: string): TaskActionResult {
-  if (store.commit({ version: 1, tasks })) return { ok: true, taskId }
+async function save(store: TaskStore, tasks: Task[], taskId: string, signal?: AbortSignal): Promise<TaskActionResult> {
+  if (await store.commit({ version: 1, tasks }, signal)) return { ok: true, taskId }
+  if (signal?.aborted) return stale
   const { error, readOnly } = store.getState()
   return { ok: false, code: readOnly ? 'unreadable' : 'storage', message: error }
 }
 
-export function createTask(store: TaskStore, actorId: number, draft: TaskDraft): TaskActionResult {
+export async function createTask(store: TaskStore, actorId: number, draft: TaskDraft, signal?: AbortSignal): Promise<TaskActionResult> {
   const department = managerDepartment(actorId)
   if (!department) return denied
   const input = validateTaskDraft(draft, department)
@@ -72,7 +73,7 @@ export function createTask(store: TaskStore, actorId: number, draft: TaskDraft):
     returnReason: null,
     submissions: [],
   }
-  return save(store, [...store.getState().snapshot.tasks, task], task.id)
+  return save(store, [...store.getState().snapshot.tasks, task], task.id, signal)
 }
 
 function managerTarget(store: TaskStore, actorId: number, target: TaskTarget) {
@@ -82,48 +83,51 @@ function managerTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   return { ok: true as const, task }
 }
 
-function saveTaskUpdate(store: TaskStore, task: Task, changes: Partial<Task>) {
+function saveTaskUpdate(store: TaskStore, task: Task, changes: Partial<Task>, signal?: AbortSignal) {
   const updated = { ...task, ...changes, revision: task.revision + 1 }
   const tasks = store.getState().snapshot.tasks.map((candidate) => (candidate.id === task.id ? updated : candidate))
-  return save(store, tasks, task.id)
+  return save(store, tasks, task.id, signal)
 }
 
-export function updateTask(
+export async function updateTask(
   store: TaskStore,
   actorId: number,
   target: TaskTarget,
   draft: TaskDraft,
   transition?: ManagerStatusChange,
-): TaskActionResult {
+  signal?: AbortSignal,
+): Promise<TaskActionResult> {
   const current = managerTarget(store, actorId, target)
   if (!current.ok) return current
   const { task } = current
   const input = validateTaskDraft(draft, task.department)
   if (!input.ok) return input
-  const status = transition?.status ?? task.status
-  if (!TASK_STATUSES.includes(status)) return invalid('status', '請選擇有效的狀態。')
-  if (status === 'pendingReview') {
+  const selectedStatus = transition?.status ?? task.status
+  const reassigned = input.details.assigneeId !== task.assigneeId
+  if (!TASK_STATUSES.includes(selectedStatus)) return invalid('status', '請選擇有效的狀態。')
+  if (selectedStatus === 'pendingReview') {
     if (!task.pendingSubmissionId) return invalid('status', '收到員工成果後才能進入待審核。')
-    if (input.details.assigneeId !== task.assigneeId) return invalid('assigneeId', '請先結束待審核，才能更換負責人。')
+    if (reassigned) return invalid('assigneeId', '請先結束待審核，才能更換負責人。')
   }
-  if (task.status === 'pendingReview' && (status === 'completed' || status === 'returned')) {
+  if (task.status === 'pendingReview' && (selectedStatus === 'completed' || selectedStatus === 'returned')) {
     return invalid('status', '請透過主管審核通過或退回成果。')
   }
+  const status = reassigned ? 'todo' : selectedStatus
   const returnReason = status === 'returned' ? (transition?.reason ?? task.returnReason ?? '').trim() : null
   if (status === 'returned' && !returnReason) return invalid('reason', '請填寫退回原因。')
-  return saveTaskUpdate(store, task, {
-    ...input.details,
-    status,
-    returnReason,
-    pendingSubmissionId: status === 'pendingReview' ? task.pendingSubmissionId : null,
-  })
+  return saveTaskUpdate(
+    store,
+    task,
+    { ...input.details, status, returnReason, pendingSubmissionId: status === 'pendingReview' ? task.pendingSubmissionId : null },
+    signal,
+  )
 }
 
-export function deleteTask(store: TaskStore, actorId: number, target: TaskTarget): TaskActionResult {
+export async function deleteTask(store: TaskStore, actorId: number, target: TaskTarget, signal?: AbortSignal): Promise<TaskActionResult> {
   const current = managerTarget(store, actorId, target)
   if (!current.ok) return current
   const remaining = store.getState().snapshot.tasks.filter((task) => task.id !== current.task.id)
-  return save(store, remaining, current.task.id)
+  return save(store, remaining, current.task.id, signal)
 }
 
 function assigneeTarget(store: TaskStore, actorId: number, target: TaskTarget) {
@@ -133,29 +137,32 @@ function assigneeTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   return { ok: true as const, task }
 }
 
-export function startTask(store: TaskStore, actorId: number, target: TaskTarget): TaskActionResult {
+export async function startTask(store: TaskStore, actorId: number, target: TaskTarget, signal?: AbortSignal): Promise<TaskActionResult> {
   const current = assigneeTarget(store, actorId, target)
   if (!current.ok) return current
   if (current.task.status !== 'todo') return invalid('status', '這項任務目前無法開始執行。')
-  return saveTaskUpdate(store, current.task, { status: 'inProgress' })
+  return saveTaskUpdate(store, current.task, { status: 'inProgress' }, signal)
 }
 
-export function submitTask(
+export async function submitTask(
   store: TaskStore,
   actorId: number,
   target: TaskTarget,
   description: string,
   attachment: Proof | null,
-): TaskActionResult {
+  signal?: AbortSignal,
+): Promise<TaskActionResult> {
   const current = assigneeTarget(store, actorId, target)
   if (!current.ok) return current
   const { task } = current
   if (task.status !== 'inProgress' && task.status !== 'returned') return invalid('status', '這項任務目前無法送審。')
   const resultDescription = description.trim()
   if (!resultDescription) return invalid('description', '請填寫成果說明。')
-  if (attachment !== null && !isSubmissionProof(attachment)) {
+  if (attachment !== null && !(await isSubmissionProof(attachment))) {
     return invalid('attachment', '請選擇有效且不超過 1 MiB 的 PDF、PNG 或 JPEG。')
   }
+  const latest = assigneeTarget(store, actorId, target)
+  if (!latest.ok) return latest
   const submission: TaskSubmission = {
     id: crypto.randomUUID(),
     assigneeId: actorId,
@@ -164,21 +171,22 @@ export function submitTask(
     attachment,
     review: null,
   }
-  return saveTaskUpdate(store, task, {
-    status: 'pendingReview',
-    pendingSubmissionId: submission.id,
-    returnReason: null,
-    submissions: [...task.submissions, submission],
-  })
+  return saveTaskUpdate(
+    store,
+    latest.task,
+    { status: 'pendingReview', pendingSubmissionId: submission.id, returnReason: null, submissions: [...latest.task.submissions, submission] },
+    signal,
+  )
 }
 
-export function reviewTask(
+export async function reviewTask(
   store: TaskStore,
   actorId: number,
   target: TaskTarget & { submissionId: string },
   outcome: ReviewOutcome,
   opinion: string,
-): TaskActionResult {
+  signal?: AbortSignal,
+): Promise<TaskActionResult> {
   const current = managerTarget(store, actorId, target)
   if (!current.ok) return current
   const { task } = current
@@ -197,10 +205,15 @@ export function reviewTask(
     ...submission,
     review: { reviewerId: actorId, reviewedAt: new Date().toISOString(), outcome, opinion: description },
   }
-  return saveTaskUpdate(store, task, {
-    status: outcome === 'approved' ? 'completed' : 'returned',
-    pendingSubmissionId: null,
-    returnReason: outcome === 'returned' ? description : null,
-    submissions: [...task.submissions.slice(0, -1), reviewed],
-  })
+  return saveTaskUpdate(
+    store,
+    task,
+    {
+      status: outcome === 'approved' ? 'completed' : 'returned',
+      pendingSubmissionId: null,
+      returnReason: outcome === 'returned' ? description : null,
+      submissions: [...task.submissions.slice(0, -1), reviewed],
+    },
+    signal,
+  )
 }

@@ -1,0 +1,92 @@
+import { isStoredTasks, parseLegacyTaskSnapshot, TASK_STORAGE_KEY, type TaskPersistence } from './storage'
+
+const databaseName = 'eip-task-dispatch'
+const storeName = 'tasks'
+const recordKey = 'snapshot'
+
+function openTaskDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore(storeName)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+async function withSnapshot<T>(
+  mode: IDBTransactionMode,
+  operation: (entry: unknown, store: IDBObjectStore) => T,
+  signal?: AbortSignal,
+): Promise<T> {
+  const database = await openTaskDatabase()
+  try {
+    signal?.throwIfAborted()
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = database.transaction(storeName, mode)
+      const store = transaction.objectStore(storeName)
+      const request = store.get(recordKey)
+      let result: T
+      let failure: unknown
+      function abort() {
+        try {
+          transaction.abort()
+        } catch {
+          // The transaction has already finished.
+        }
+      }
+      signal?.addEventListener('abort', abort, { once: true })
+      request.onsuccess = () => {
+        try {
+          if (request.result === null) throw new Error('Invalid task record')
+          result = operation(request.result === undefined ? null : request.result, store)
+        } catch (error) {
+          failure = error
+          abort()
+        }
+      }
+      transaction.oncomplete = () => {
+        signal?.removeEventListener('abort', abort)
+        resolve(result)
+      }
+      transaction.onabort = () => {
+        signal?.removeEventListener('abort', abort)
+        reject(failure ?? transaction.error ?? signal?.reason)
+      }
+    })
+  } finally {
+    database.close()
+  }
+}
+
+export const indexedTaskStorage: TaskPersistence = {
+  async read() {
+    const legacyStorage = window.localStorage
+    const legacy = legacyStorage.getItem(TASK_STORAGE_KEY)
+    const { entry, migrated } = await withSnapshot(legacy === null ? 'readonly' : 'readwrite', (entry, store) => {
+      if (entry !== null || legacy === null) return { entry, migrated: false }
+      const migratedEntry = { revision: crypto.randomUUID(), snapshot: parseLegacyTaskSnapshot(legacy) }
+      store.put(migratedEntry, recordKey)
+      return { entry: migratedEntry, migrated: true }
+    })
+    if (migrated) {
+      try {
+        if (legacyStorage.getItem(TASK_STORAGE_KEY) === legacy) legacyStorage.removeItem(TASK_STORAGE_KEY)
+      } catch {
+        // The IndexedDB transaction has committed. A denied or changed legacy copy is left untouched.
+      }
+    }
+    return entry
+  },
+
+  write(previousRevision, next, signal) {
+    return withSnapshot(
+      'readwrite',
+      (current, store) => {
+        if (current === null ? previousRevision !== null : !isStoredTasks(current) || current.revision !== previousRevision) return false
+        store.put(next, recordKey)
+        return true
+      },
+      signal,
+    )
+  },
+}
