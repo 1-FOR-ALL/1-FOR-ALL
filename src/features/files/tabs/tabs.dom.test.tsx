@@ -76,3 +76,13 @@ describe('Module registration and top-bar tabs', () => {
     expect(tabLabels()).toEqual(['檔案管理'])
   })
 })
+
+describe('Unknown addresses under /files', () => {
+  it('goes back to the home page without opening a blank tab', async () => {
+    app = await mountFiles('/files', 9)
+    await go('/files/foo')
+    expect(app.router.state.location.pathname).toBe('/files')
+    expect(tabLabels()).toEqual(['檔案管理'])
+    expect(pageText()).toContain('個人檔案區')
+  })
+})

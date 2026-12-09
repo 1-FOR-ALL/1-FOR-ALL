@@ -1,4 +1,4 @@
-import { FILES_PATH } from '../routes'
+import { FILES_PATH, isFilesSubpage } from '../routes'
 
 /** 一個已開的子頁頁籤：key 為路徑（不含查詢參數），path 為最後造訪的路徑（含查詢參數） */
 export interface OpenTab {
@@ -21,10 +21,10 @@ export function normalizePath(pathname: string): string {
   return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
 }
 
-/** 目前頁籤的 key；在首頁（或不在模組內）時為 null */
+/** 目前頁籤的 key；在首頁、不在模組內或網址不是存在的子頁時為 null */
 export function activeKeyOf(pathname: string): string | null {
   const path = normalizePath(pathname)
-  return path.startsWith(`${FILES_PATH}/`) ? path : null
+  return isFilesSubpage(path) ? path : null
 }
 
 /**
@@ -69,7 +69,8 @@ export function parseOpenTabs(raw: string | null): FilesTabsState | null {
     const value = JSON.parse(raw) as Partial<FilesTabsState>
     if (typeof value !== 'object' || value === null || typeof value.home !== 'string') return null
     if (!Array.isArray(value.tabs) || !value.tabs.every(isTab)) return null
-    return { home: value.home, tabs: value.tabs }
+    // 之前存下的不存在子頁（例如舊版開過的錯誤網址）直接略過
+    return { home: value.home, tabs: value.tabs.filter((tab) => isFilesSubpage(tab.key)) }
   } catch {
     return null
   }

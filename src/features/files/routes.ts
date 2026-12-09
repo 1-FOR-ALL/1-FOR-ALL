@@ -1,3 +1,4 @@
+import { matchPath } from 'react-router'
 import { departmentLabels, type Department, type User } from '../../types'
 import type { AreaType, FileArea } from './domain/types'
 import { ALL_CATEGORIES } from './domain/listing'
@@ -13,6 +14,14 @@ export const filePaths = {
   dispatch: `${FILES_PATH}/dispatch`,
   /** 專案管理等待頁（專案管理完成後改連過去） */
   project: (id: string) => `${FILES_PATH}/projects/${encodeURIComponent(id)}`,
+}
+
+/** /files 底下的子頁路徑（相對於 /files），childRoutes.tsx 依這份清單掛頁面 */
+export const FILES_SUBPAGE_PATTERNS = ['upload', 'new-document', 'documents/:id/edit', 'dispatch', 'projects/:projectId'] as const
+
+/** 是否為存在的子頁；不存在的網址（打錯或過期的連結）不開頁籤，改回首頁 */
+export function isFilesSubpage(pathname: string): boolean {
+  return FILES_SUBPAGE_PATTERNS.some((pattern) => matchPath(`${FILES_PATH}/${pattern}`, pathname) !== null)
 }
 
 /** 首頁目前的位置：檔案區、專案、資料夾，存在網址查詢參數 */

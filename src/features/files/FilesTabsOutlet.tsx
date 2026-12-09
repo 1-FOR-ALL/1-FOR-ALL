@@ -1,6 +1,7 @@
-import { useLocation, useRoutes, type Location } from 'react-router'
+import { Navigate, useLocation, useRoutes, type Location } from 'react-router'
 import { filesChildRoutes } from './childRoutes'
 import { FILES_PATH } from './routes'
+import { normalizePath } from './tabs/openTabs'
 import { ActiveTabContext } from './tabs/activeTab'
 import { useFilesTabs } from './tabs/useFilesTabs'
 
@@ -23,6 +24,8 @@ function locationOf(path: string, key: string): Location {
 export function FilesTabsOutlet() {
   const location = useLocation()
   const { home, tabs, activeKey } = useFilesTabs()
+  // 不存在的子頁（打錯或過期的連結）：不開頁籤，回到首頁上次的位置
+  if (activeKey === null && normalizePath(location.pathname) !== FILES_PATH) return <Navigate to={home} replace />
   const currentKey = activeKey ?? HOME_KEY
   const entries = [{ key: HOME_KEY, path: home }, ...tabs]
   // 剛關閉的目前頁籤在換頁完成前不在清單裡，仍顯示它，避免畫面閃成空白
