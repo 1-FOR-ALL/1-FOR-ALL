@@ -56,6 +56,7 @@ const bodyInput = () => dialog()!.querySelector<HTMLTextAreaElement>('textarea')
 
 describe('專案頁的檔案分頁列出這個專案的檔案', () => {
   // spectra-scenario: project-files / 有檔案的專案
+  // spectra-scenario: project-management / 檔案頁籤不再是提示
   it('有檔案的專案：10 筆、共 24 筆、3 頁，每列有選單', async () => {
     app = await mountProjects('/projects/q4-campaign/files', 11)
     expect(pageText()).toContain('這裡顯示專案檔案區最上層的檔案；搜尋、資料夾、派發請到檔案管理。')
