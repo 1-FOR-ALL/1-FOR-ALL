@@ -15,7 +15,7 @@ export function canSeePost(user: User, post: Post): boolean {
   return post.status === 'normal' && visibleScopes(user).includes(post.scope)
 }
 
-/** 沒被管理員刪除的回覆；一般留言板與回覆數都只算這些 */
+/** 未刪除的回覆（作者或管理員刪除的都排除）；一般留言板與回覆數都只算這些 */
 export function visibleReplies(post: Post): Post['replies'] {
   return post.replies.filter((reply) => !reply.deleted)
 }
@@ -92,7 +92,7 @@ export function mentionEvents(post: Post, user: User): MentionEvent[] {
   const tag = `@${user.name}`
   const events: MentionEvent[] = []
   if (post.author_id !== user.id && post.body.includes(tag)) events.push({ postId: post.id, by: post.author_id, at: post.updated_at })
-  // 管理員刪除的回覆不算提及
+  // 已刪除的回覆（作者或管理員刪除）不算提及
   for (const reply of visibleReplies(post)) {
     if (reply.author_id !== user.id && reply.body.includes(tag)) {
       events.push({ postId: post.id, replyId: reply.id, by: reply.author_id, at: reply.created_at })

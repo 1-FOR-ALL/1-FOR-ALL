@@ -10,6 +10,8 @@ import { formatDateTime, scopeLabel, userName } from './format'
 import { DeletePostDialog, DeleteReplyDialog } from './ManageDialogs'
 import { MANAGE_PATH, manageTabPath, useManage } from './manageContext'
 import { useMessageBoard } from './messageBoardContext'
+import { MentionText } from './MentionText'
+import { useMentionField } from './useMentionField'
 import { ActionButton, AuthorLine, Avatar, BackLink, PostStats } from './parts'
 import { visibleReplies } from './selectors'
 import type { Post, Reply } from './types'
@@ -33,7 +35,9 @@ function ManageReplyItem({ reply, onDelete, onRestore }: { reply: Reply; onDelet
             {reply.deleted_by === 'author' ? '此回覆已由作者刪除' : '此回覆已由管理員刪除'}
           </p>
         ) : (
-          <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">{reply.body}</p>
+          <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">
+            <MentionText text={reply.body} />
+          </p>
         )}
       </div>
     </li>
@@ -50,6 +54,7 @@ function ManagePostDetail({ post }: { post: Post }) {
   const [deletingReply, setDeletingReply] = useState<Reply | null>(null)
   const archived = post.status === 'archived'
   const tabPath = manageTabPath(post.status)
+  const replyField = useMentionField(replyText, setReplyText, post.scope)
 
   const sendReply = (event: FormEvent) => {
     event.preventDefault()
@@ -100,20 +105,19 @@ function ManagePostDetail({ post }: { post: Post }) {
       </div>
 
       <div className="rounded-lg border border-line bg-white px-6 py-5">
-        <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">{post.body}</p>
+        <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">
+          <MentionText text={post.body} />
+        </p>
       </div>
 
       <div className="flex flex-col gap-4">
         <h2 className="text-[16px] leading-6 font-bold text-ink">回覆（{visibleReplies(post).length}）</h2>
         <form className="flex items-center gap-3" onSubmit={sendReply}>
           <Avatar userId={currentUser.id} size="md" />
-          <TextField
-            className="flex-1"
-            aria-label="回覆內容"
-            placeholder="輸入回覆，可用 @ 提及同事"
-            value={replyText}
-            onChange={(event) => setReplyText(event.target.value)}
-          />
+          <div className="relative flex-1">
+            <TextField aria-label="回覆內容" placeholder="輸入回覆，可用 @ 提及同事" {...replyField.fieldProps} />
+            {replyField.menu}
+          </div>
           <Button type="submit" disabled={!replyText.trim()}>
             送出
           </Button>
