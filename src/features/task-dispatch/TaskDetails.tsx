@@ -116,10 +116,11 @@ export function TaskDetails({
           {onStart && task.status === 'todo' && (
             <TaskButton
               tone="primary"
+              requiresStorage
               disabled={pending}
               onClick={async () => {
                 const result = await run(onStart)
-                if (result) setError(result.ok ? '' : result.message)
+                if (result) setError(result.ok || result.code === 'unreadable' ? '' : result.message)
               }}
             >
               開始執行

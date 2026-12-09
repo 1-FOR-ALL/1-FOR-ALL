@@ -1,12 +1,17 @@
 import type { Department } from '../../types.ts'
-import { isProof, type Proof } from './proof.ts'
+import { isSubmissionProof, type Proof } from './proof.ts'
 import { employeeTask, managerDepartment } from './access.ts'
 import { departmentProjects, findTaskUser } from './directory.ts'
 import { isDate, TASK_STATUSES, type ReviewOutcome, type Task, type TaskDraft, type TaskStatus, type TaskSubmission } from './model.ts'
 import type { TaskStore } from './storage.ts'
 
 export type ActionField = keyof TaskDraft | 'status' | 'reason' | 'opinion' | 'attachment'
-type ActionError = { ok: false; code: 'permission' | 'validation' | 'stale' | 'storage'; message: string; field?: ActionField }
+type ActionError = {
+  ok: false
+  code: 'permission' | 'validation' | 'stale' | 'storage' | 'unreadable'
+  message: string
+  field?: ActionField
+}
 export type TaskActionResult = { ok: true; taskId: string } | ActionError
 export interface ManagerStatusChange {
   status: TaskStatus
@@ -48,7 +53,8 @@ export function validateTaskDraft(draft: TaskDraft, department: Department) {
 
 function save(store: TaskStore, tasks: Task[], taskId: string): TaskActionResult {
   if (store.commit({ version: 1, tasks })) return { ok: true, taskId }
-  return { ok: false, code: 'storage', message: store.getState().error }
+  const { error, readOnly } = store.getState()
+  return { ok: false, code: readOnly ? 'unreadable' : 'storage', message: error }
 }
 
 export function createTask(store: TaskStore, actorId: number, draft: TaskDraft): TaskActionResult {
@@ -147,7 +153,9 @@ export function submitTask(
   if (task.status !== 'inProgress' && task.status !== 'returned') return invalid('status', '這項任務目前無法送審。')
   const resultDescription = description.trim()
   if (!resultDescription) return invalid('description', '請填寫成果說明。')
-  if (attachment !== null && !isProof(attachment)) return invalid('attachment', '請選擇有效且不超過 1 MiB 的 PDF、PNG 或 JPEG。')
+  if (attachment !== null && !isSubmissionProof(attachment)) {
+    return invalid('attachment', '請選擇有效且不超過 1 MiB 的 PDF、PNG 或 JPEG。')
+  }
   const submission: TaskSubmission = {
     id: crypto.randomUUID(),
     assigneeId: actorId,

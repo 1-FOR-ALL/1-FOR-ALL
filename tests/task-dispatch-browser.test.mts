@@ -101,7 +101,7 @@ async function field(name: string, value: string) {
   }, name, value)
 }
 
-const screenshotPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLk0AAAAASUVORK5CYII='
+const screenshotPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg=='
 
 async function attach(name: string, mime: string, content: string) {
   await evaluate((name, mime, content) => {
@@ -151,12 +151,11 @@ async function dialogTextIncludes(text: string) {
   return evaluate(text => document.querySelector('[role="dialog"]')?.textContent?.includes(text) ?? false, text)
 }
 
-async function reload(trigger?: string) {
+async function reload() {
   await evaluate(() => {
     Object.assign(window, { taskDispatchReloadMarker: true })
   })
-  if (trigger) await click(trigger)
-  else await evaluate(() => location.reload())
+  await evaluate(() => location.reload())
   await until(() => evaluate(() => !('taskDispatchReloadMarker' in window) && Boolean(document.querySelector('main h1'))),
     'Task Dispatch did not reload')
 }
@@ -228,10 +227,29 @@ test('unreadable task data leaves demo tasks read-only until a successful reload
     await click('關閉', '[role="dialog"]')
     assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), corrupt)
     await evaluate(valid => localStorage.setItem('eip.taskDispatch.v1', valid), valid)
-    await reload('重新讀取')
+    await click('重新讀取')
     assert.equal(await mainTextIncludes('新增任務'), true)
     assert.equal(await mainTextIncludes('唯讀'), false)
     assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), valid)
+
+    await click('新增任務')
+    await field('title', '重新讀取後保留的草稿')
+    await field('assigneeId', '9')
+    await openCreateConfirmation()
+    await evaluate(corrupt => localStorage.setItem('eip.taskDispatch.v1', corrupt), corrupt)
+    await click('確定建立', '[role="dialog"]')
+    await until(() => dialogTextIncludes('唯讀'), 'Storage recovery was not offered in the dialog')
+    assert.equal(await mainTextIncludes('新增任務'), false)
+    assert.equal(await dialogTextIncludes('重新讀取後保留的草稿'), true)
+    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), corrupt)
+    await evaluate(valid => localStorage.setItem('eip.taskDispatch.v1', valid), valid)
+    await click('重新讀取', '[role="dialog"]')
+    await until(async () => !await dialogTextIncludes('唯讀'), 'The dialog did not recover')
+    assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), valid)
+    await click('確定建立', '[role="dialog"]')
+    await dialogTitle('任務已建立')
+    await click('確定', '[role="dialog"]')
+    assert.equal(await mainTextIncludes('重新讀取後保留的草稿'), true)
   } finally {
     await evaluate(original => {
       if (original === null) localStorage.removeItem('eip.taskDispatch.v1')
@@ -370,10 +388,14 @@ test('employee starts work, corrects attachment validation, and submits a result
   await click('送出審核', '[role="dialog"]')
   await until(() => dialogTextIncludes('請填寫成果說明'), 'Blank result was not reported')
   await field('description', '已測試必填欄位及錯誤提示。')
-  await attach('錯誤附件.pdf', 'application/pdf', 'QUJDRA==')
-  await until(() => dialogTextIncludes('請選擇有效'), 'Invalid attachment was not reported')
+  await attach('截斷的附件.pdf', 'application/pdf', 'JVBERi0xLjQK')
+  await until(() => dialogTextIncludes('附件內容不完整'), 'Truncated attachment was not reported')
   assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')?.value),
     '已測試必填欄位及錯誤提示。')
+  await click('移除附件', '[role="dialog"]')
+  const corruptPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLk0AAAAASUVORK5CYII='
+  await attach('損毀的附件.png', 'image/png', corruptPng)
+  await until(() => dialogTextIncludes('無法開啟圖片'), 'Image decoding did not reject the corrupted PNG')
   await click('移除附件', '[role="dialog"]')
   await attach('表單驗收紀錄.png', 'image/png', screenshotPng)
   await until(() => dialogTextIncludes('表單驗收紀錄.png'), 'Attachment preview did not appear')
@@ -765,6 +787,33 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
     await reload()
     assert.equal(await mainTextIncludes(firstTitle), true)
     assert.equal(await mainTextIncludes(secondTitle), true)
+
+    await click(firstTitle)
+    const editedTitle = '第二分頁修改任務名稱'
+    await field('title', editedTitle)
+
+    socket = firstSocket
+    await reload()
+    await click(firstTitle)
+    const editedDescription = '第一分頁更新說明'
+    await field('description', editedDescription)
+    await click('儲存', '[role="dialog"]')
+    await dialogTitle('儲存成功')
+    await click('確定', '[role="dialog"]')
+
+    socket = secondSocket
+    await click('儲存', '[role="dialog"]')
+    await until(() => dialogTextIncludes('載入新版並保留草稿'), 'Same-task conflict did not offer an in-place refresh')
+    await click('載入新版並保留草稿', '[role="dialog"]')
+    assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('[role="dialog"] [name="title"]')?.value), editedTitle)
+    assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] [name="description"]')?.value),
+      editedDescription)
+    await click('儲存', '[role="dialog"]')
+    await dialogTitle('儲存成功')
+    assert.equal(await evaluate((title, description) => {
+      const saved = JSON.parse(localStorage.getItem('eip.taskDispatch.v1') ?? '{}')
+      return saved.tasks?.some((task: { title: string; description: string }) => task.title === title && task.description === description)
+    }, editedTitle, editedDescription), true)
   } finally {
     socket = firstSocket
     await releaseWriteLock()

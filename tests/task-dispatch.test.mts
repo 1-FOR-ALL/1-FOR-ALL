@@ -102,13 +102,25 @@ test('an older task store adopts newer data before allowing a write to be retrie
 test('an open task store never replaces data that became unreadable after load', () => {
   const storage = memoryStorage()
   const store = createTaskStore(() => storage)
+  assert.equal(createTask(store, 8, salesDraft).ok, true)
   const before = store.getState().snapshot
+  const saved = storage.getItem(TASK_STORAGE_KEY)
+  assert.ok(saved)
   const invalid = '{資料暫時無法讀取'
   storage.setItem(TASK_STORAGE_KEY, invalid)
   const failed = createTask(store, 8, salesDraft)
-  assert.equal(failed.ok, false)
+  assert.equal(failed.ok ? undefined : failed.code, 'unreadable')
   assert.equal(storage.getItem(TASK_STORAGE_KEY), invalid)
-  assert.equal(store.getState().snapshot, before)
+  assert.equal(store.getState().readOnly, true)
+  assert.equal(store.getState().snapshot.tasks.some(task => task.title === salesDraft.title), false)
+  store.reload()
+  assert.equal(store.getState().readOnly, true)
+  assert.equal(storage.getItem(TASK_STORAGE_KEY), invalid)
+  storage.setItem(TASK_STORAGE_KEY, saved)
+  assert.equal(createTask(store, 8, salesDraft).ok, false)
+  store.reload()
+  assert.deepEqual(store.getState(), { snapshot: before, error: '', readOnly: false })
+  assert.equal(createTask(store, 8, salesDraft).ok, true)
 })
 
 // spectra-scenario: task-dispatch / Department and assignment boundaries
@@ -269,7 +281,9 @@ test('only the assignee can start and submit, and a repeated submission changes 
   const storage = memoryStorage()
   const store = createTaskStore(() => storage)
   const target = { id: 'demo-10', revision: 0 }
-  const attachment = await readProof(new File(['%PDF-1.4\n'], 'record.pdf', { type: 'application/pdf' }))
+  const sample = taskForActor(store.getState().snapshot, 8, 'demo-07')?.submissions[0]?.attachment
+  assert.ok(sample)
+  const attachment = await readProof(new File([Uint8Array.from(atob(sample.data), char => char.charCodeAt(0))], 'record.pdf', { type: 'application/pdf' }))
   assert.equal(startTask(store, 10, target).ok, false)
   assert.equal(startTask(store, 8, target).ok, false)
   assert.equal(startTask(store, 9, target).ok, true)
@@ -288,15 +302,19 @@ test('only the assignee can start and submit, and a repeated submission changes 
 })
 
 // spectra-scenario: task-dispatch / Reject an empty description or invalid attachment
-test('blank results and invalid attachments keep the task in progress', () => {
+test('blank results and invalid attachments keep the task in progress', async () => {
   const store = isolatedTaskStore()
   const target = { id: 'demo-04', revision: 0 }
   const before = store.getState().snapshot
   const invalid = { name: 'invalid.pdf', type: 'application/pdf' as const, data: 'QUJDRA==' }
   const blank = submitTask(store, 9, target, '  ', null)
   const badAttachment = submitTask(store, 9, target, '有效說明', invalid)
+  const truncated = { ...invalid, data: btoa('%PDF-1.4\n') }
+  const incomplete = submitTask(store, 9, target, '有效說明', truncated)
+  await assert.rejects(readProof(new File([atob(truncated.data)], truncated.name, { type: truncated.type })), /內容不完整/)
   assert.equal(blank.ok ? undefined : blank.field, 'description')
   assert.equal(badAttachment.ok ? undefined : badAttachment.field, 'attachment')
+  assert.equal(incomplete.ok ? undefined : incomplete.field, 'attachment')
   assert.equal(store.getState().snapshot, before)
   assert.equal(taskForActor(before, 9, target.id)?.status, 'inProgress')
 })

@@ -98,26 +98,28 @@ function snapshotFromStorage(stored: string | null): TaskSnapshot | undefined {
   }
 }
 
-function readState(getStorage: GetStorage): { state: TaskState; stored: string | null } {
+function readStorage(getStorage: GetStorage) {
   try {
-    const stored = getStorage().getItem(TASK_STORAGE_KEY)
-    const snapshot = snapshotFromStorage(stored)
-    if (snapshot) return { state: { snapshot, error: '', readOnly: false }, stored }
+    const storage = getStorage()
+    return { storage, stored: storage.getItem(TASK_STORAGE_KEY) }
   } catch {
-    // An unavailable store uses the same fallback as invalid persisted data.
+    return undefined
   }
+}
+
+function readOnlyState(): TaskState {
   return {
-    stored: null,
-    state: {
-      snapshot: demoTaskSnapshot(),
-      error: '無法讀取本機任務資料，目前顯示唯讀的示範任務。',
-      readOnly: true,
-    },
+    snapshot: demoTaskSnapshot(),
+    error: '無法讀取本機任務資料，目前顯示唯讀的示範任務。',
+    readOnly: true,
   }
 }
 
 export function createTaskStore(getStorage: GetStorage) {
-  let { state, stored } = readState(getStorage)
+  const initial = readStorage(getStorage)
+  const initialSnapshot = initial && snapshotFromStorage(initial.stored)
+  let stored = initial?.stored ?? null
+  let state: TaskState = initialSnapshot ? { snapshot: initialSnapshot, error: '', readOnly: false } : readOnlyState()
   const listeners = new Set<() => void>()
 
   function publish(next: TaskState) {
@@ -127,6 +129,16 @@ export function createTaskStore(getStorage: GetStorage) {
 
   return {
     getState: () => state,
+    reload() {
+      const current = readStorage(getStorage)
+      const snapshot = current && snapshotFromStorage(current.stored)
+      if (!current || !snapshot) {
+        publish(readOnlyState())
+        return
+      }
+      stored = current.stored
+      publish({ snapshot, error: '', readOnly: false })
+    },
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => {
@@ -135,21 +147,24 @@ export function createTaskStore(getStorage: GetStorage) {
     },
     commit(snapshot: TaskSnapshot) {
       if (state.readOnly) return false
-      try {
-        const storage = getStorage()
-        const current = storage.getItem(TASK_STORAGE_KEY)
-        if (current !== stored) {
-          const latest = snapshotFromStorage(current)
-          if (latest) {
-            stored = current
-            publish({ snapshot: latest, error: '任務資料已由其他分頁更新，請確認後重試。', readOnly: false })
-          } else {
-            publish({ ...state, error: '無法讀取最新任務資料，已保留原始資料，請稍後重試。' })
-          }
-          return false
+      const current = readStorage(getStorage)
+      if (!current) {
+        publish(readOnlyState())
+        return false
+      }
+      if (current.stored !== stored) {
+        const latest = snapshotFromStorage(current.stored)
+        if (latest) {
+          stored = current.stored
+          publish({ snapshot: latest, error: '任務資料已由其他分頁更新，請確認後重試。', readOnly: false })
+        } else {
+          publish(readOnlyState())
         }
+        return false
+      }
+      try {
         const serialized = JSON.stringify(snapshot)
-        storage.setItem(TASK_STORAGE_KEY, serialized)
+        current.storage.setItem(TASK_STORAGE_KEY, serialized)
         stored = serialized
       } catch {
         publish({ ...state, error: '無法儲存任務資料，請重試。' })

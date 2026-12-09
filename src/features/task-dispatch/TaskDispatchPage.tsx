@@ -5,6 +5,7 @@ import { taskForActor, taskWorkspace, type TaskWorkspace } from './access'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
 import type { Task } from './model'
 import { createTaskStore, type TaskStore } from './storage'
+import { TaskStorageRecovery } from './storageRecovery'
 import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
 import { CompletedTaskResult, TaskDetails } from './TaskDetails'
 import { TaskForm } from './TaskForm'
@@ -27,16 +28,18 @@ export function TaskDispatchPage() {
       {error && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
           <p role="alert">{error}</p>
-          {readOnly && <TaskButton onClick={() => window.location.reload()}>重新讀取</TaskButton>}
+          {readOnly && <TaskButton onClick={store.reload}>重新讀取</TaskButton>}
         </div>
       )}
-      <TaskWorkspaceView
-        key={currentUser.id}
-        workspace={taskWorkspace(snapshot, currentUser.id)}
-        store={store}
-        actorId={currentUser.id}
-        readOnly={readOnly}
-      />
+      <TaskStorageRecovery.Provider value={readOnly ? { message: error, reload: store.reload } : null}>
+        <TaskWorkspaceView
+          key={currentUser.id}
+          workspace={taskWorkspace(snapshot, currentUser.id)}
+          store={store}
+          actorId={currentUser.id}
+          readOnly={readOnly}
+        />
+      </TaskStorageRecovery.Provider>
     </section>
   )
 }
@@ -56,8 +59,12 @@ function TaskWorkspaceView({
   const writeTask = useTaskWriter()
   const close = () => setOverlay(undefined)
   const title = workspace.role === 'manager' ? '任務管理' : workspace.role === 'employee' ? '我的任務' : '任務派發'
-  const manager = !readOnly && workspace.role === 'manager' ? workspace : undefined
-  const canSubmit = !readOnly && workspace.role === 'employee'
+  const manager = workspace.role === 'manager' ? workspace : undefined
+  const canManage = Boolean(manager) && !readOnly
+  const isEmployee = workspace.role === 'employee'
+  const canSubmit = isEmployee && !readOnly
+  const selected = overlay && 'task' in overlay ? overlay.task : undefined
+  const currentTask = readOnly || !selected ? undefined : workspace.tasks.find((task) => task.id === selected.id)
   const pendingReview =
     overlay?.kind === 'review'
       ? overlay.task.submissions.find((submission) => submission.id === overlay.task.pendingSubmissionId)
@@ -81,7 +88,7 @@ function TaskWorkspaceView({
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[28px] leading-9 font-bold">{title}</h1>
-        {manager && (
+        {canManage && (
           <TaskButton tone="primary" onClick={() => setOverlay({ kind: 'create' })}>
             <Plus size={16} aria-hidden="true" />
             新增任務
@@ -93,8 +100,8 @@ function TaskWorkspaceView({
       ) : (
         <TaskList
           tasks={workspace.tasks}
-          onOpen={(task) => setOverlay({ kind: manager ? 'edit' : 'details', task })}
-          onDelete={manager ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
+          onOpen={(task) => setOverlay({ kind: canManage ? 'edit' : 'details', task })}
+          onDelete={canManage ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
         />
       )}
       {manager && overlay?.kind === 'create' && (
@@ -109,6 +116,8 @@ function TaskWorkspaceView({
         <TaskForm
           workspace={manager}
           task={overlay.task}
+          currentTask={currentTask}
+          onRefresh={(task) => setOverlay({ kind: 'edit', task })}
           onClose={close}
           onSave={(draft, transition) => writeTask(() => updateTask(store, actorId, overlay.task, draft, transition))}
           onSaved={() => setOverlay({ kind: 'success', title: '儲存成功' })}
@@ -165,9 +174,11 @@ function TaskWorkspaceView({
           onSubmit={canSubmit ? () => setOverlay({ kind: 'submit', task: overlay.task }) : undefined}
         />
       )}
-      {canSubmit && overlay?.kind === 'submit' && (
+      {isEmployee && overlay?.kind === 'submit' && (
         <TaskSubmissionForm
           task={overlay.task}
+          currentTask={currentTask}
+          onRefresh={(task) => setOverlay({ kind: 'submit', task })}
           onCancel={() => setOverlay({ kind: 'details', task: overlay.task })}
           onSubmit={(description, attachment) => writeTask(() => submitTask(store, actorId, overlay.task, description, attachment))}
           onSuccess={() => setOverlay({ kind: 'success', title: overlay.task.status === 'returned' ? '已重新送審' : '成果已送審' })}

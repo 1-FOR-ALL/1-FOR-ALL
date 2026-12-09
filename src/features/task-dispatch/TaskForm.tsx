@@ -1,10 +1,11 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useContext, useId, useState, type ReactNode } from 'react'
 import { FieldError } from '../../components/ui/FieldError'
 import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
 import type { TaskWorkspace } from './access'
 import { validateTaskDraft, type ActionField, type ManagerStatusChange, type TaskActionResult } from './actions'
 import { TASK_KIND_LABELS, TASK_STATUSES, TASK_STATUS_LABELS, type Task, type TaskDraft, type TaskKind, type TaskStatus } from './model'
+import { TaskStorageRecovery } from './storageRecovery'
 import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
 import { TaskStatusTag } from './TaskList'
 import { usePendingTaskWrite } from './write'
@@ -51,6 +52,8 @@ export function TaskField({
 export function TaskForm({
   workspace,
   task,
+  currentTask,
+  onRefresh,
   onClose,
   onSaved,
   onSave,
@@ -58,20 +61,43 @@ export function TaskForm({
 }: {
   workspace: ManagerWorkspace
   task?: Task
+  currentTask?: Task
+  onRefresh?: (task: Task) => void
   onClose: () => void
   onSaved: () => void
   onSave: (draft: TaskDraft, transition?: ManagerStatusChange) => Promise<TaskActionResult>
   resultAction?: { label: string; onOpen: () => void }
 }) {
   const id = useId()
-  const [initial] = useState(() => draftFor(task))
-  const [draft, setDraft] = useState(initial)
+  const recovery = useContext(TaskStorageRecovery)
+  const initial = draftFor(task)
+  const [draft, setDraft] = useState(() => initial)
   const [error, setError] = useState<Extract<TaskActionResult, { ok: false }>>()
   const [step, setStep] = useState<'form' | 'discard' | 'confirmCreate'>('form')
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'todo')
   const [reason, setReason] = useState(task?.returnReason ?? '')
   const { pending, run } = usePendingTaskWrite()
   const fieldsChanged = (Object.keys(initial) as (keyof TaskDraft)[]).some((field) => initial[field] !== draft[field])
+  const changedTask = task && currentTask && currentTask.revision !== task.revision ? currentTask : undefined
+  const unavailable = Boolean(task && !currentTask && !recovery)
+
+  function refreshDraft(latest: Task) {
+    if (!task) return
+    const latestDraft = draftFor(latest)
+    const projectChanged = draft.kind !== initial.kind || draft.projectId !== initial.projectId
+    setDraft({
+      title: draft.title === initial.title ? latestDraft.title : draft.title,
+      description: draft.description === initial.description ? latestDraft.description : draft.description,
+      assigneeId: draft.assigneeId === initial.assigneeId ? latestDraft.assigneeId : draft.assigneeId,
+      deadline: draft.deadline === initial.deadline ? latestDraft.deadline : draft.deadline,
+      kind: projectChanged ? draft.kind : latestDraft.kind,
+      projectId: projectChanged ? draft.projectId : latestDraft.projectId,
+    })
+    if (status === task.status) setStatus(latest.status)
+    if (reason === (task.returnReason ?? '')) setReason(latest.returnReason ?? '')
+    setError(undefined)
+    onRefresh?.(latest)
+  }
 
   function update<K extends keyof TaskDraft>(field: K, value: TaskDraft[K]) {
     setDraft((previous) => ({ ...previous, [field]: value }))
@@ -124,7 +150,7 @@ export function TaskForm({
   }
 
   const fieldError = (field: ActionField) => (error?.field === field ? error.message : undefined)
-  const resultDisabled = fieldsChanged || status !== task?.status
+  const resultDisabled = fieldsChanged || status !== task?.status || reason !== (task?.returnReason ?? '')
   return (
     <TaskDialog
       title={task ? '任務詳情' : '新增任務'}
@@ -135,7 +161,7 @@ export function TaskForm({
             <TaskButton
               className="mr-auto"
               onClick={resultAction.onOpen}
-              disabled={pending || resultDisabled}
+              disabled={pending || resultDisabled || Boolean(changedTask) || unavailable}
               title={resultDisabled ? '請先儲存或還原未儲存的變更，再開啟成果' : undefined}
             >
               {resultAction.label}
@@ -144,7 +170,14 @@ export function TaskForm({
           <TaskButton className="sm:min-w-[102px]" disabled={pending} onClick={closeForm}>
             取消
           </TaskButton>
-          <TaskButton className="sm:min-w-[102px]" tone="primary" type="submit" form={id} disabled={pending}>
+          <TaskButton
+            className="sm:min-w-[102px]"
+            tone="primary"
+            type="submit"
+            form={id}
+            requiresStorage
+            disabled={pending || Boolean(changedTask) || unavailable}
+          >
             {task ? '儲存' : '建立'}
           </TaskButton>
         </>
@@ -157,6 +190,7 @@ export function TaskForm({
         className="grid gap-3"
         onSubmit={async (event) => {
           event.preventDefault()
+          if (recovery || changedTask || unavailable) return
           if (!task) {
             const result = validateTaskDraft(draft, workspace.department)
             if (result.ok) {
@@ -170,9 +204,19 @@ export function TaskForm({
           const result = await run(() => onSave(draft, { status, reason }))
           if (!result) return
           if (result.ok) onSaved()
-          else setError(result)
+          else setError(result.code === 'unreadable' ? undefined : result)
         }}
       >
+        {changedTask && (
+          <div className="grid justify-items-start gap-2 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
+            <p role="alert">
+              其他分頁更新了這筆任務，目前狀態為「{TASK_STATUS_LABELS[changedTask.status]}」。
+              同一欄位有兩邊的變更時會保留草稿的值，請檢查合併後的內容再儲存。
+            </p>
+            <TaskButton onClick={() => refreshDraft(changedTask)}>載入新版並保留草稿</TaskButton>
+          </div>
+        )}
+        {unavailable && <p role="alert" className="text-sm text-warning">這筆任務已無法存取。你可以複製草稿內容。</p>}
         <TextField
           label={
             <>
@@ -306,7 +350,7 @@ export function TaskForm({
             }}
           />
         )}
-        {error && !error.field && (
+        {error && !error.field && !changedTask && !unavailable && (
           <p role="alert" className="text-sm text-warning">
             {error.message}
           </p>

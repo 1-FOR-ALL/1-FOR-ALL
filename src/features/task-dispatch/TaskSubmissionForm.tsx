@@ -1,25 +1,31 @@
-import { useId, useRef, useState } from 'react'
+import { useContext, useId, useRef, useState } from 'react'
 import { TextArea } from '../../components/ui/TextArea'
 import { ProofButton } from './ProofButton'
 import { PROOF_TYPES, readProof, type Proof } from './proof'
 import type { TaskActionResult } from './actions'
-import type { Task } from './model'
+import { TASK_STATUS_LABELS, type Task } from './model'
+import { TaskStorageRecovery } from './storageRecovery'
 import { TaskButton, TaskDialog } from './TaskDialog'
 import { TaskField, taskInputClass } from './TaskForm'
 import { usePendingTaskWrite } from './write'
 
 export function TaskSubmissionForm({
   task,
+  currentTask,
+  onRefresh,
   onCancel,
   onSubmit,
   onSuccess,
 }: {
   task: Task
+  currentTask?: Task
+  onRefresh: (task: Task) => void
   onCancel: () => void
   onSubmit: (description: string, attachment: Proof | null) => Promise<TaskActionResult>
   onSuccess: () => void
 }) {
   const id = useId()
+  const recovery = useContext(TaskStorageRecovery)
   const generation = useRef(0)
   const input = useRef<HTMLInputElement>(null)
   const [description, setDescription] = useState('')
@@ -28,6 +34,9 @@ export function TaskSubmissionForm({
   const [reading, setReading] = useState(false)
   const [error, setError] = useState<Extract<TaskActionResult, { ok: false }>>()
   const { pending, run } = usePendingTaskWrite()
+  const changedTask = currentTask && currentTask.revision !== task.revision ? currentTask : undefined
+  const unavailable = !currentTask && !recovery
+  const canRefresh = changedTask?.status === 'inProgress' || changedTask?.status === 'returned'
   const retry = task.status === 'returned'
 
   async function selectFile(file: File) {
@@ -67,7 +76,13 @@ export function TaskSubmissionForm({
           <TaskButton disabled={pending} onClick={onCancel}>
             取消
           </TaskButton>
-          <TaskButton tone="primary" type="submit" form={id} disabled={pending || reading || Boolean(attachmentError)}>
+          <TaskButton
+            tone="primary"
+            type="submit"
+            form={id}
+            requiresStorage
+            disabled={pending || reading || Boolean(attachmentError) || Boolean(changedTask) || unavailable}
+          >
             送出審核
           </TaskButton>
         </>
@@ -80,13 +95,32 @@ export function TaskSubmissionForm({
         className="grid gap-4"
         onSubmit={async (event) => {
           event.preventDefault()
-          if (reading || attachmentError) return
+          if (reading || attachmentError || recovery || changedTask || unavailable) return
           const result = await run(() => onSubmit(description, attachment))
           if (!result) return
           if (result.ok) onSuccess()
-          else setError(result)
+          else setError(result.code === 'unreadable' ? undefined : result)
         }}
       >
+        {changedTask && (
+          <div className="grid justify-items-start gap-2 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
+            <p role="alert">
+              其他分頁更新了這筆任務，目前狀態為「{TASK_STATUS_LABELS[changedTask.status]}」。
+              {canRefresh ? '請確認新版任務後再送審。' : '目前無法送審，你可以複製成果說明。'}
+            </p>
+            {canRefresh && (
+              <TaskButton
+                onClick={() => {
+                  onRefresh(changedTask)
+                  setError(undefined)
+                }}
+              >
+                載入新版並保留草稿
+              </TaskButton>
+            )}
+          </div>
+        )}
+        {unavailable && <p role="alert" className="text-sm text-warning">這筆任務已無法存取。你可以複製成果說明。</p>}
         <p className="text-sm font-semibold wrap-anywhere">{task.title}</p>
         {task.returnReason && <p className="rounded-sm bg-warning/5 p-2 text-sm text-warning">退回原因：{task.returnReason}</p>}
 
@@ -133,7 +167,7 @@ export function TaskSubmissionForm({
             <TaskButton onClick={removeAttachment}>移除附件</TaskButton>
           </div>
         )}
-        {error && error.field !== 'attachment' && error.field !== 'description' && (
+        {error && error.field !== 'attachment' && error.field !== 'description' && !changedTask && !unavailable && (
           <p role="alert" className="text-sm text-warning">
             {error.message}
           </p>

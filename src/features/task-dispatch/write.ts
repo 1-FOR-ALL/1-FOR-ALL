@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import type { TaskActionResult } from './actions'
 import { TASK_STORAGE_KEY } from './storage'
+import { TaskStorageRecovery } from './storageRecovery'
 
 export function useTaskWriter() {
   const lifetime = useRef<AbortController>(null)
@@ -25,11 +26,12 @@ export function useTaskWriter() {
 }
 
 export function usePendingTaskWrite() {
+  const recovery = useContext(TaskStorageRecovery)
   const active = useRef(false)
   const [pending, setPending] = useState(false)
 
   async function run(write: () => Promise<TaskActionResult>) {
-    if (active.current) return
+    if (recovery || active.current) return
     active.current = true
     setPending(true)
     try {

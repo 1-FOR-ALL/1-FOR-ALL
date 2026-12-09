@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import type { TaskActionResult } from './actions'
+import { TaskStorageRecovery } from './storageRecovery'
 import styles from './TaskDialog.module.css'
 import { usePendingTaskWrite } from './write'
 
@@ -18,6 +19,7 @@ export function TaskDialog({
   onClose: () => void
   wide?: boolean
 }) {
+  const recovery = useContext(TaskStorageRecovery)
   const content = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -68,6 +70,12 @@ export function TaskDialog({
       actions={<div className="flex w-full flex-wrap justify-end gap-2">{footer}</div>}
     >
       <div ref={content} className={contentClassName}>
+        {recovery && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
+            <p role="alert">{recovery.message}</p>
+            <TaskButton onClick={recovery.reload}>重新讀取</TaskButton>
+          </div>
+        )}
         {children}
       </div>
     </Dialog>
@@ -76,11 +84,15 @@ export function TaskDialog({
 
 export function TaskButton({
   tone = 'secondary',
+  requiresStorage,
+  disabled,
   ...props
 }: ComponentProps<'button'> & {
   tone?: 'primary' | 'secondary' | 'danger'
+  requiresStorage?: boolean
 }) {
-  return <Button variant={tone} {...props} />
+  const recovery = useContext(TaskStorageRecovery)
+  return <Button variant={tone} disabled={disabled || Boolean(requiresStorage && recovery)} {...props} />
 }
 
 export function TaskConfirmation({
@@ -116,6 +128,7 @@ export function TaskConfirmation({
           </TaskButton>
           <TaskButton
             tone={tone}
+            requiresStorage
             disabled={pending}
             onClick={async () => {
               if (confirmed.current) return
@@ -125,7 +138,7 @@ export function TaskConfirmation({
                 confirmed.current = true
                 onSuccess()
               } else {
-                setError(result.message)
+                setError(result.code === 'unreadable' ? '' : result.message)
               }
             }}
           >
