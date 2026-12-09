@@ -1,4 +1,6 @@
 /* EIP 行事曆分頁、日期導覽和匯出樣式。 */
+@reference '../../index.css';
+
 .calendar-page {
   --calendar-surface: var(--color-paper);
   --calendar-soft-surface: var(--color-paper-soft);
@@ -456,7 +458,7 @@
 :where(.calendar-page) .timeline-day-heading {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: --spacing(4);
   min-height: 52px;
   margin: 0;
   padding-inline: 20px;
@@ -474,17 +476,15 @@
   overflow-wrap: anywhere;
 }
 :where(.calendar-page) .calendar-holiday-label[data-workday='false'] {
-  background: var(--color-warning-soft);
-  border-radius: var(--radius-sm);
-  padding-inline: 6px;
+  color: var(--color-warning-strong);
+  padding-inline: --spacing(1.5);
 }
 :where(.calendar-page) .calendar-holiday-label[data-workday='true'] {
   color: var(--color-teal-600);
 }
 :where(.calendar-page) .timeline-day-heading:has(.calendar-holiday-label) {
   flex-wrap: wrap;
-  column-gap: 16px;
-  row-gap: 4px;
+  row-gap: --spacing(1);
 }
 :where(.calendar-page) .timeline-body {
   min-height: calc(var(--timeline-rows) * var(--timeline-row-height));
@@ -592,19 +592,19 @@
 :where(.calendar-page) .calendar-holiday-legend {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding-inline: 4px;
+  gap: --spacing(1.5);
+  padding-inline: --spacing(1);
   font-size: 14px;
 }
 :where(.calendar-page) .dot.holiday {
   border: 1px solid var(--color-line);
-  background: var(--color-warning-soft);
+  background: color-mix(in srgb, var(--color-warning) 65%, var(--color-warning-soft));
 }
 :where(.calendar-page) .dot.calendar-invitation-dot {
   background: var(--color-warning);
 }
 :where(.calendar-page) .timeline-event .calendar-invitation-dot {
-  margin-inline-end: 4px;
+  margin-inline-end: --spacing(1);
 }
 :where(.calendar-page) .timeline-empty {
   margin: 0;
@@ -1214,9 +1214,9 @@
   :where(.calendar-page) .filter-button .dot,
   :where(.calendar-page) .calendar-scope-legend .dot,
   :where(.calendar-page) .dot.holiday {
-    width: 6px;
-    height: 6px;
-    flex-basis: 6px;
+    width: --spacing(1.5);
+    height: --spacing(1.5);
+    flex-basis: --spacing(1.5);
   }
   :where(.calendar-page) .view-label {
     font-size: 12px;
