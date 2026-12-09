@@ -12,7 +12,7 @@ import { BoardDetailDialog } from './BoardDetailDialog'
 import { LoadFailed } from './LoadFailed'
 import { boardTabs, canSeeOnBoard, filterBoard, paginate } from './logic'
 import { SearchBox } from './SearchBox'
-import { PAGE_SIZE, type Announcement } from './types'
+import { PAGE_SIZE } from './types'
 
 type BoardTab = 'company' | Department
 
@@ -28,11 +28,14 @@ export function AnnouncementBoardPage() {
   const [selectedTab, setTab] = useState<BoardTab>('company')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
-  const [selectedAnnouncement, setOpened] = useState<Announcement | null>(null)
+  const [openedId, setOpenedId] = useState<string | null>(null)
 
-  // 切換角色後：原本的部門頁籤不可見就回到全公司；已開啟但超出可見範圍的詳情直接關閉
+  // 切換角色後：原本的部門頁籤不可見就回到全公司
   const tab = tabs.includes(selectedTab) ? selectedTab : 'company'
-  const opened = selectedAnnouncement && canSeeOnBoard(currentUser, selectedAnnouncement, now) ? selectedAnnouncement : null
+  // 詳情只記公告 ID，每次從最新清單取資料並重算可見性：
+  // 公告被下架、刪除（含其他分頁的操作）或超出目前使用者的可見範圍時，詳情直接關閉
+  const latest = openedId === null ? undefined : announcements.find((item) => item.id === openedId)
+  const opened = latest && canSeeOnBoard(currentUser, latest, now) ? latest : null
 
   const filtered = filterBoard(announcements, now, tab, search)
   const paged = paginate(filtered, page, PAGE_SIZE)
@@ -93,7 +96,7 @@ export function AnnouncementBoardPage() {
                     announcement={announcement}
                     now={now}
                     showStatus={false}
-                    onOpen={() => setOpened(announcement)}
+                    onOpen={() => setOpenedId(announcement.id)}
                   />
                 ))}
               </div>
@@ -104,7 +107,7 @@ export function AnnouncementBoardPage() {
           )}
         </>
       )}
-      {opened && <BoardDetailDialog announcement={opened} onClose={() => setOpened(null)} />}
+      {opened && <BoardDetailDialog announcement={opened} onClose={() => setOpenedId(null)} />}
     </section>
   )
 }
