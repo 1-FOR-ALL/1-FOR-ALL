@@ -55,7 +55,9 @@ export function CalendarPage() {
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
-  const canEditDraft = Boolean(editingEvent && (currentUser.role === 'admin' || editingEvent.creatorId === currentUser.id))
+  const canEditDraft = Boolean(
+    editingEvent && canViewEvent(editingEvent, currentUser) && (currentUser.role === 'admin' || editingEvent.creatorId === currentUser.id),
+  )
   const activeTab = selectedTab === 'edit' && !canEditDraft ? 'calendar' : selectedTab
   const [selectedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
   const visibleEvents = events.filter((event) => canViewEvent(event, currentUser))
