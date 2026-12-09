@@ -1,0 +1,37 @@
+import { useSyncExternalStore } from 'react'
+import type { Department } from '../../types.ts'
+import { getProjectStore } from './projectStore.ts'
+import type { Project } from './types.ts'
+
+/**
+ * 給其他模組（任務派發、檔案管理等）讀取專案的唯讀介面。
+ * 不需要 Provider，直接 import；全部只包含未封存的專案。
+ */
+
+export type { Project, ProjectMember } from './types.ts'
+
+/** React hook：未封存的專案；專案有變動（包含其他分頁的修改）會重新渲染 */
+export function useProjects(): readonly Project[] {
+  const store = getProjectStore()
+  return useSyncExternalStore(store.subscribe, store.getActive, store.getActive)
+}
+
+/** 未封存的專案；不需要 React */
+export function getProjects(): readonly Project[] {
+  return getProjectStore().getActive()
+}
+
+/** 專案名稱；id 是 null、不存在或已封存時回傳 null */
+export function projectName(id: string | null): string | null {
+  return getProjects().find((project) => project.id === id)?.name ?? null
+}
+
+/** 某個部門未封存的專案 */
+export function departmentProjects(department: Department): readonly Project[] {
+  return getProjects().filter((project) => project.department === department)
+}
+
+/** 專案頁的網址 */
+export function projectPath(id: string): string {
+  return `/projects/${encodeURIComponent(id)}`
+}

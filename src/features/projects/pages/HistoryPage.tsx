@@ -1,0 +1,168 @@
+import { Archive, Search } from 'lucide-react'
+import { useState } from 'react'
+import { Link, Navigate } from 'react-router'
+import { useCurrentUser } from '../../../auth/currentUserContext'
+import { Button } from '../../../components/ui/Button'
+import { EmptyState } from '../../../components/ui/EmptyState'
+import { TextField } from '../../../components/ui/TextField'
+import { departmentLabels } from '../../../types'
+import { canSeeHistory } from '../access'
+import { Dialog } from '../components/ModalDialog'
+import { ErrorNotice } from '../components/parts'
+import { userName } from '../directory'
+import { useAllProjects } from '../hooks'
+import { archivedProjects, formatLocalDate, formatPeriod } from '../listing'
+import { PROJECTS_PATH } from '../paths'
+import { getProjectStore } from '../projectStore'
+import type { Project } from '../types'
+
+type Overlay = { kind: 'restore' | 'delete'; project: Project } | { kind: 'done'; title: string } | null
+
+const columns = 'grid min-w-[920px] grid-cols-[minmax(160px,3fr)_96px_minmax(200px,3fr)_96px_112px_104px] items-center gap-6 px-4'
+
+/** 歷史專案（設計稿 4 系列）：只有管理員能進；列出已封存的專案，可以復原或永久刪除 */
+export function HistoryPage() {
+  const { currentUser } = useCurrentUser()
+  const projects = useAllProjects()
+  const [keyword, setKeyword] = useState('')
+  const [overlay, setOverlay] = useState<Overlay>(null)
+  const [failure, setFailure] = useState('')
+
+  if (!canSeeHistory(currentUser)) return <Navigate to={PROJECTS_PATH} replace />
+
+  const total = archivedProjects(projects, '').length
+  const rows = archivedProjects(projects, keyword)
+
+  function confirm(kind: 'restore' | 'delete', project: Project) {
+    const store = getProjectStore()
+    const result = kind === 'restore' ? store.restore(currentUser, project.id) : store.remove(currentUser, project.id)
+    if (result.ok) {
+      setFailure('')
+      return setOverlay({ kind: 'done', title: kind === 'restore' ? '✓ 專案已復原' : '✓ 專案已刪除' })
+    }
+    setOverlay(null)
+    setFailure(result.error)
+  }
+
+  const close = () => setOverlay(null)
+
+  return (
+    <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="歷史專案">
+      <header className="flex flex-col items-start gap-1">
+        <Link to={PROJECTS_PATH} className="text-[13px] leading-5 text-teal-600 hover:underline">
+          ‹ 專案工作台
+        </Link>
+        <h1 className="mt-1 text-[28px] leading-9 font-black text-ink">歷史專案</h1>
+        <p className="mt-1 text-[13px] leading-5 text-ink-2">
+          已封存的專案只有管理者看得到。復原後回到專案工作台；刪除後專案與其任務、檔案連結都無法復原。
+        </p>
+      </header>
+      {failure && <ErrorNotice>{failure}</ErrorNotice>}
+      {total === 0 ? (
+        <EmptyState icon={Archive} title="沒有已封存的專案" description="封存的專案會顯示在這裡" />
+      ) : (
+        <>
+          <div className="relative w-70">
+            <TextField
+              aria-label="搜尋專案名稱"
+              placeholder="搜尋專案名稱"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              inputClassName="pr-6"
+            />
+            <Search className="pointer-events-none absolute top-2.5 right-3 size-4 text-ink-3" strokeWidth={1.5} aria-hidden="true" />
+          </div>
+          {/* 視窗較窄時表格可以左右捲動，期間不會被截斷 */}
+          <div role="table" aria-label="已封存的專案" className="flex flex-col overflow-x-auto">
+            <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
+              <span role="columnheader">專案名稱</span>
+              <span role="columnheader">隸屬部門</span>
+              <span role="columnheader">期間</span>
+              <span role="columnheader">封存者</span>
+              <span role="columnheader">封存日期</span>
+              <span role="columnheader">操作</span>
+            </div>
+            {rows.map((project) => (
+              <div key={project.id} role="row" className={`${columns} h-12 border-b border-line text-[15px] leading-6 text-ink`}>
+                <span role="cell" className="truncate">
+                  {project.name}
+                </span>
+                <span role="cell">{departmentLabels[project.department]}</span>
+                <span role="cell" className="truncate font-mono text-[13px] leading-5 font-medium">
+                  {formatPeriod(project)}
+                </span>
+                <span role="cell" className="truncate">
+                  {userName(project.archivedBy)}
+                </span>
+                <span role="cell" className="font-mono text-[13px] leading-5 font-medium">
+                  {formatLocalDate(project.archivedAt ?? '')}
+                </span>
+                <span role="cell" className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="text-teal-600 hover:underline"
+                    aria-label={`復原「${project.name}」`}
+                    onClick={() => setOverlay({ kind: 'restore', project })}
+                  >
+                    復原
+                  </button>
+                  <span className="text-line" aria-hidden="true">
+                    ｜
+                  </span>
+                  <button
+                    type="button"
+                    className="text-warning hover:underline"
+                    aria-label={`刪除「${project.name}」`}
+                    onClick={() => setOverlay({ kind: 'delete', project })}
+                  >
+                    刪除
+                  </button>
+                </span>
+              </div>
+            ))}
+            {rows.length === 0 && (
+              <p className="border-b border-line py-8 text-center text-[15px] leading-6 text-ink-2">沒有符合條件的專案</p>
+            )}
+          </div>
+          <p className="text-[13px] leading-5 text-ink-2">共 {total} 個已封存專案</p>
+        </>
+      )}
+
+      {overlay?.kind === 'restore' && (
+        <Dialog
+          title="復原專案？"
+          onClose={close}
+          actions={
+            <>
+              <Button variant="secondary" onClick={close}>
+                取消
+              </Button>
+              <Button onClick={() => confirm('restore', overlay.project)}>復原</Button>
+            </>
+          }
+        >
+          <p className="text-[15px] leading-6 text-ink">「{overlay.project.name}」復原後會回到專案工作台，原本的成員可以再次存取。</p>
+        </Dialog>
+      )}
+      {overlay?.kind === 'delete' && (
+        <Dialog
+          title="永久刪除專案？"
+          onClose={close}
+          actions={
+            <>
+              <Button variant="secondary" onClick={close}>
+                取消
+              </Button>
+              <Button variant="danger" onClick={() => confirm('delete', overlay.project)}>
+                永久刪除
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[15px] leading-6 text-ink">「{overlay.project.name}」刪除後無法復原，專案與其任務、檔案的連結都會失效。</p>
+        </Dialog>
+      )}
+      {overlay?.kind === 'done' && <Dialog title={overlay.title} onClose={close} actions={<Button onClick={close}>確定</Button>} />}
+    </section>
+  )
+}
