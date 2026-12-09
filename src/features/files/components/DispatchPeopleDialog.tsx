@@ -15,7 +15,9 @@ const departments = Object.keys(departmentLabels) as Department[]
 
 /**
  * 選取派發人員（設計稿 6-1）：寬 560；部門（預設自己的部門）、姓名搜尋、
- * 已選人員標籤、該部門人員（不含自己）、同時發送通知（預設勾選）。
+ * 已選人員標籤、該部門人員（不含自己）。
+ * 設計稿的「同時發送通知給派發對象」先不提供：全站通知鈴鐺目前是固定的示範資料，模組送不出通知，
+ * 等通知功能完成後再加回來。
  */
 export function DispatchPeopleDialog({
   files,
@@ -26,12 +28,11 @@ export function DispatchPeopleDialog({
   files: readonly FileItem[]
   currentUser: User
   onClose: () => void
-  onConfirm: (recipients: User[], notify: boolean) => void
+  onConfirm: (recipients: User[]) => void
 }) {
   const [department, setDepartment] = useState<Department>(currentUser.department ?? departments[0])
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<User[]>([])
-  const [notify, setNotify] = useState(true)
 
   const people = mockUsers.filter(
     (user) => user.department === department && user.id !== currentUser.id && user.name.includes(query.trim()),
@@ -50,7 +51,7 @@ export function DispatchPeopleDialog({
           <Button variant="secondary" onClick={onClose}>
             取消
           </Button>
-          <Button disabled={selected.length === 0} onClick={() => onConfirm(selected, notify)}>
+          <Button disabled={selected.length === 0} onClick={() => onConfirm(selected)}>
             確認派發
           </Button>
         </>
@@ -99,9 +100,6 @@ export function DispatchPeopleDialog({
           </li>
         ))}
       </ul>
-      <Checkbox checked={notify} onChange={(event) => setNotify(event.target.checked)}>
-        同時發送通知給派發對象
-      </Checkbox>
     </Dialog>
   )
 }

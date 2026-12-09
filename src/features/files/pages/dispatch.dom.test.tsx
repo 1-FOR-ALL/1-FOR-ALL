@@ -51,16 +51,13 @@ describe('Dispatch files to colleagues: people and result', () => {
     await click(dialog()!.querySelector('[aria-label="人員"] input[type="checkbox"]')!)
     expect(pageText()).toContain('已選人員（1）')
     expect(pageText()).toContain('林冠宇（業務部）')
-    const notify = [...dialog()!.querySelectorAll('label')]
-      .find((label) => label.textContent?.includes('同時發送通知給派發對象'))!
-      .querySelector('input')!
-    expect(notify.checked).toBe(true)
-    await click(notify)
+    // 通知功能還沒完成：不提供「同時發送通知」，也不說對方會收到通知
+    expect(pageText()).not.toContain('同時發送通知給派發對象')
     await click(confirm())
 
     expect(dialog()?.getAttribute('aria-label')).toBe('派發成功')
     expect(pageText()).toContain('已將 2 個檔案派發給林冠宇（業務部）。')
-    expect(pageText()).toContain('檔案會出現在對方的個人檔案區。')
+    expect(pageText()).toContain('檔案已派發至對方的個人檔案區。')
     expect(pageText()).not.toContain('對方會收到通知')
 
     await click(byText('確定'))
@@ -71,17 +68,5 @@ describe('Dispatch files to colleagues: people and result', () => {
     // 林冠宇原本就有同名的示範檔，派發來的檔案套用副本命名
     expect(pageText()).toContain('Q4_行銷企劃_v2 (副本).pptx')
     expect(pageText()).toContain('客戶拜訪報告_A公司 (副本).pdf')
-  })
-
-  it('keeping 同時發送通知 checked says the recipient is notified', async () => {
-    app = await mountFiles('/files/dispatch', 9)
-    await click(byLabel('選取 Q4_行銷企劃_v2.pptx'))
-    await click(dispatchButton())
-    await type(dialog()!.querySelector<HTMLInputElement>('input[placeholder="搜尋姓名"]')!, '林')
-    await click(dialog()!.querySelector('[aria-label="人員"] input[type="checkbox"]')!)
-    await click(byText('確認派發'))
-    expect(dialog()?.getAttribute('aria-label')).toBe('派發成功')
-    expect(pageText()).toContain('已將 1 個檔案派發給林冠宇（業務部）。')
-    expect(pageText()).toContain('對方會收到通知，檔案會出現在對方的個人檔案區。')
   })
 })
