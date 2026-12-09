@@ -6,7 +6,8 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { once } from 'node:events'
 import { after, before, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { STORAGE_KEY, type Application, type AttendanceRequest } from '../src/features/attendance/model.ts'
+import { crc32 } from 'node:zlib'
+import { PROOF_LIMIT, STORAGE_KEY, type Application, type AttendanceRequest } from '../src/features/attendance/model.ts'
 import { createAttendanceStore } from '../src/features/attendance/storage.ts'
 
 const browserExecutable = process.env.ATTENDANCE_BROWSER
@@ -137,7 +138,37 @@ const skipSharedNotifications =
   (process.env.ATTENDANCE_SHARED_NOTIFICATIONS !== '1' &&
     'Set ATTENDANCE_SHARED_NOTIFICATIONS=1 with the shared notification branch applied')
 const proofName = '事假證明.png'
-const pngContent = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLk0AAAAASUVORK5CYII='
+const pngContent = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4+vXrfwAJoQPf1gvoUgAAAABJRU5ErkJggg=='
+
+function pngAtProofLimit() {
+  const png = Buffer.from(pngContent, 'base64')
+  const chunk = Buffer.alloc(PROOF_LIMIT - png.length, 'a')
+  chunk.writeUInt32BE(chunk.length - 12, 0)
+  chunk.write('tEXtproof\0', 4, 'ascii')
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4)
+  // Put the text chunk immediately before IEND so the image stays valid.
+  return Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]).toString('base64')
+}
+
+function proofPdfContent(middlePage: 'readable' | 'damaged') {
+  const page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Resources << >> >>'
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
+    page,
+    middlePage === 'damaged' ? '<< /Type /Pages /Count 1 /Kids [7 0 R] >>' : page,
+    page,
+  ]
+  let pdf = '%PDF-1.4\n'
+  const offsets = objects.map((object, index) => {
+    const offset = pdf.length
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
+    return String(offset).padStart(10, '0') + ' 00000 n \n'
+  })
+  const xref = pdf.length
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(pdf, 'ascii').toString('base64')
+}
 
 function pendingRequest(id: string, application: Application): AttendanceRequest {
   return { id, application, employeeId: 9, submittedAt: '2026-11-28T09:00:00.000Z', decision: null }
@@ -203,6 +234,7 @@ async function clickAttendanceButton(label: string) {
   })()`
   const response = await send('Runtime.evaluate', { expression })
   assert.equal(response.exceptionDetails, undefined, `Could not click "${label}"`)
+  await waitFor(async () => evaluate(() => !document.querySelector('[role="dialog"] [aria-busy="true"]')), 'Attendance save did not finish')
 }
 
 async function chooseLeaveType(label: string) {
@@ -425,6 +457,57 @@ test('leave validates its draft, supports optional proof and confirms before it 
   assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
   await chooseUser(9)
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /5 筆/)
+})
+
+test('leave rejects unreadable proof and preserves the draft when a file is replaced', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-27T13:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-27T18:00')
+
+  for (const [name, type, content] of [
+    ['截斷.png', 'image/png', 'iVBORw0KGgo='],
+    ['截斷.jpg', 'image/jpeg', '/9j/'],
+    ['截斷.pdf', 'application/pdf', 'JVBERi0xLjQK'],
+    ['第二頁損壞.pdf', 'application/pdf', proofPdfContent('damaged')],
+  ]) {
+    await selectProof(name, type, content)
+    await waitFor(
+      async () => evaluate(() => /無法開啟此證明文件/.test(document.querySelector('[role="dialog"] [role="alert"]')?.textContent ?? '')),
+      `Unreadable proof was not rejected: ${name}`,
+    )
+    assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已附檔/)
+  }
+  await clickAttendanceButton('送出申請')
+  assert.equal(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent), '請假申請')
+  assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('input[name="start"]')?.value), '2026-11-27T13:00')
+
+  const jpeg = await evaluate(() => {
+    const image = document.createElement('canvas')
+    image.width = image.height = 1
+    return image.toDataURL('image/jpeg').split(',')[1]
+  })
+  for (const [name, type, content] of [
+    ['事假證明.jpg', 'image/jpeg', jpeg],
+    [proofName, 'image/png', pngAtProofLimit()],
+    ['事假證明.pdf', 'application/pdf', proofPdfContent('readable')],
+  ]) {
+    await selectProof(name, type, content)
+    await waitFor(
+      async () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label^="預覽附件"]:not(:disabled)'))),
+      `Readable proof was not accepted: ${name}`,
+    )
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已附檔/)
+    if (type !== 'application/pdf') await clickAttendanceButton('移除附件')
+  }
+  await clickAttendanceButton('送出申請')
+  await clickAttendanceButton('確定送出')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+  await clickAttendanceButton('完成')
+  await clickAttendanceButton('待審核申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /事假證明\.pdf/)
 })
 
 // spectra-scenario: attendance-management / Review is limited to the manager's department

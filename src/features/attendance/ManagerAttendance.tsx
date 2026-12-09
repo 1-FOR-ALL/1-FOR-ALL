@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, useTransition, type ReactNode } from 'react'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { TextArea } from '../../components/ui/TextArea'
@@ -169,6 +169,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
   const [screen, setScreen] = useState<'detail' | 'approve' | 'reject' | 'confirmReject'>('detail')
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
+  const [saving, startSaving] = useTransition()
   const { application, decision } = request
   const summary = (
     <>
@@ -180,12 +181,15 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
   )
 
   function open(next: typeof screen) {
+    if (saving) return
     setError('')
     setScreen(next)
   }
 
   function decide(choice: ReviewChoice) {
-    setError(reviewRequest(store, currentUser, request.id, choice))
+    startSaving(async () => {
+      setError(await reviewRequest(store, currentUser, request.id, choice))
+    })
   }
 
   if (decision) {
@@ -229,11 +233,11 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
         onClose={back}
         footer={
           <>
-            <Button type="button" variant="secondary" onClick={back}>
+            <Button type="button" variant="secondary" disabled={saving} onClick={back}>
               取消
             </Button>
-            <Button type="button" className="min-w-28" onClick={() => decide({ status: 'approved' })}>
-              確認核准
+            <Button type="button" className="min-w-28" disabled={saving} aria-busy={saving} onClick={() => decide({ status: 'approved' })}>
+              {saving ? '儲存中…' : '確認核准'}
             </Button>
           </>
         }
@@ -299,11 +303,18 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
         onClose={back}
         footer={
           <>
-            <Button type="button" variant="secondary" onClick={back}>
+            <Button type="button" variant="secondary" disabled={saving} onClick={back}>
               取消
             </Button>
-            <Button type="button" variant="danger" className="min-w-28" onClick={() => decide({ status: 'rejected', reason })}>
-              確定駁回
+            <Button
+              type="button"
+              variant="danger"
+              className="min-w-28"
+              disabled={saving}
+              aria-busy={saving}
+              onClick={() => decide({ status: 'rejected', reason })}
+            >
+              {saving ? '儲存中…' : '確定駁回'}
             </Button>
           </>
         }

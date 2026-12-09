@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, useTransition } from 'react'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { TextField } from '../../components/ui/TextField'
@@ -16,8 +16,12 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
   const [time, setTime] = useState('')
   const [error, setError] = useState('')
   const [submitted, setSubmitted] = useState(false)
+  const [saving, startSaving] = useTransition()
   const formId = useId()
   const label = PUNCH_LABELS[punch]
+  const close = () => {
+    if (!saving) onClose()
+  }
 
   if (submitted) {
     return (
@@ -43,14 +47,14 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
   return (
     <AttendanceDialog
       title="申請補登"
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <Button variant="secondary" type="button" onClick={onClose}>
+          <Button variant="secondary" type="button" disabled={saving} onClick={close}>
             取消
           </Button>
-          <Button className="min-w-28" type="submit" form={formId}>
-            送出申請
+          <Button className="min-w-28" type="submit" form={formId} disabled={saving} aria-busy={saving}>
+            {saving ? '儲存中…' : '送出申請'}
           </Button>
         </>
       }
@@ -61,9 +65,12 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
-          const failure = submitCorrection(store, currentUser, { type: 'correction', date, punch, time })
-          setError(failure)
-          if (!failure) setSubmitted(true)
+          if (saving) return
+          startSaving(async () => {
+            const failure = await submitCorrection(store, currentUser, { type: 'correction', date, punch, time })
+            setError(failure)
+            if (!failure) setSubmitted(true)
+          })
         }}
       >
         <div>
@@ -75,6 +82,7 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
           inputClassName="font-mono tabular-nums"
           type="time"
           required
+          disabled={saving}
           value={time}
           onChange={(event) => setTime(event.target.value)}
         />

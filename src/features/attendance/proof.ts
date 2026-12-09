@@ -31,6 +31,20 @@ export async function readProof(file: File): Promise<Proof> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const type = detectType(bytes)
   if (!type || (file.type && file.type !== type)) throw new Error('請選擇有效的 PDF、PNG 或 JPEG 檔案。')
+
+  try {
+    if (type === 'application/pdf') {
+      const { validatePdfProof } = await import('./proofPdf.ts')
+      await validatePdfProof(bytes)
+    } else {
+      const image = await createImageBitmap(file)
+      image.close()
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === 'PasswordException') throw new Error('請選擇無密碼保護的 PDF。', { cause: error })
+    throw new Error('無法開啟此證明文件，請重新選擇可正常開啟的檔案。', { cause: error })
+  }
+
   let encoded = ''
   for (let offset = 0; offset < bytes.length; offset += 32768) {
     encoded += String.fromCharCode(...bytes.subarray(offset, offset + 32768))

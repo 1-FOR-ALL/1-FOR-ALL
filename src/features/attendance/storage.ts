@@ -114,21 +114,29 @@ function isSnapshot(value: unknown): value is AttendanceSnapshot {
   )
 }
 
-type GetStorage = () => Pick<Storage, 'getItem' | 'setItem'>
+type AttendanceStorage = Pick<Storage, 'getItem' | 'setItem'>
+type GetStorage = () => AttendanceStorage
+type WriteLock = (write: () => string) => Promise<string>
+
+const SAVE_ERROR = '無法儲存出缺勤資料，請重試。'
+
+function readSnapshot(storage: AttendanceStorage): AttendanceSnapshot {
+  const stored = storage.getItem(STORAGE_KEY)
+  if (stored === null) return demoSnapshot()
+  const data: unknown = JSON.parse(stored)
+  if (!isSnapshot(data)) throw new Error('無法讀取本機出缺勤資料。')
+  return data
+}
 
 function loadState(getStorage: GetStorage): AttendanceState {
   try {
-    const stored = getStorage().getItem(STORAGE_KEY)
-    if (stored === null) return { snapshot: demoSnapshot(), error: '' }
-    const data: unknown = JSON.parse(stored)
-    if (isSnapshot(data)) return { snapshot: data, error: '' }
+    return { snapshot: readSnapshot(getStorage()), error: '' }
   } catch {
-    // A blocked browser store or malformed JSON uses the same demo fallback.
+    return { snapshot: demoSnapshot(), error: '無法讀取本機出缺勤資料，已載入示範紀錄。' }
   }
-  return { snapshot: demoSnapshot(), error: '無法讀取本機出缺勤資料，已載入示範紀錄。' }
 }
 
-export function createAttendanceStore(getStorage: GetStorage) {
+export function createAttendanceStore(getStorage: GetStorage, withWriteLock: WriteLock = async (write) => write()) {
   let state = loadState(getStorage)
   const listeners = new Set<() => void>()
   function publish(next: AttendanceState) {
@@ -137,21 +145,31 @@ export function createAttendanceStore(getStorage: GetStorage) {
   }
   return {
     getState: () => state,
+    refresh: () => publish(loadState(getStorage)),
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => {
         listeners.delete(listener)
       }
     },
-    commit(snapshot: AttendanceSnapshot) {
+    async update(change: (snapshot: AttendanceSnapshot) => AttendanceSnapshot | string) {
       try {
-        getStorage().setItem(STORAGE_KEY, JSON.stringify(snapshot))
+        return await withWriteLock(() => {
+          const storage = getStorage()
+          const snapshot = readSnapshot(storage)
+          const next = change(snapshot)
+          if (typeof next === 'string') {
+            publish({ snapshot, error: '' })
+            return next
+          }
+          storage.setItem(STORAGE_KEY, JSON.stringify(next))
+          publish({ snapshot: next, error: '' })
+          return ''
+        })
       } catch {
-        publish({ ...state, error: '無法儲存出缺勤資料，請重試。' })
-        return false
+        publish({ ...state, error: SAVE_ERROR })
+        return SAVE_ERROR
       }
-      publish({ snapshot, error: '' })
-      return true
     },
   }
 }

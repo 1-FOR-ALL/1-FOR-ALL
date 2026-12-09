@@ -34,26 +34,26 @@ test('demo fixtures leave both missing punches available for submission', () => 
   assert.equal(requests[0].decision, null)
 })
 
-test('loads and preserves the most recently committed snapshot', () => {
+test('loads and preserves the most recently committed snapshot', async () => {
   const storage = memoryStorage()
   const store = createAttendanceStore(() => storage)
   const edited = { ...store.getState().snapshot, requests: [] }
   const observed: unknown[] = []
   const unsubscribe = store.subscribe(() => observed.push(store.getState().snapshot))
-  assert.equal(store.commit(edited), true)
+  assert.equal(await store.update(() => edited), '')
   unsubscribe()
   assert.deepEqual(observed, [edited])
   assert.deepEqual(createAttendanceStore(() => storage).getState(), { snapshot: edited, error: '' })
 })
 
 // spectra-scenario: attendance-management / Save failure leaves the request uncommitted
-test('a failed save retains the previous active and persisted state and reports failure', () => {
+test('a failed save retains the previous active and persisted state and reports failure', async () => {
   const storage = memoryStorage()
   const store = createAttendanceStore(() => storage)
   const previous = { ...store.getState().snapshot, requests: [] }
-  assert.equal(store.commit(previous), true)
+  assert.equal(await store.update(() => previous), '')
   storage.rejectWrites()
-  assert.equal(store.commit({ ...previous, records: [] }), false)
+  assert.match(await store.update(() => ({ ...previous, records: [] })), /無法儲存/)
   assert.deepEqual(store.getState().snapshot, previous)
   assert.ok(store.getState().error)
   assert.deepEqual(createAttendanceStore(() => storage).getState().snapshot, previous)
@@ -73,23 +73,53 @@ test('unreadable and unsupported snapshots fall back to fixtures with an error',
 })
 
 // spectra-scenario: attendance-management / Repeat the same review confirmation
-test('review commits one eligible final decision and rejects any repeated decision', () => {
+test('review commits one eligible final decision and rejects any repeated decision', async () => {
   const storage = memoryStorage()
   const store = createAttendanceStore(() => storage)
   const { id } = store.getState().snapshot.requests[0]
   const salesManager = mockUsers.find((user) => user.id === 8)!
   const financeManager = mockUsers.find((user) => user.id === 5)!
-  assert.ok(reviewRequest(store, financeManager, id, { status: 'approved' }))
+  assert.match(await reviewRequest(store, financeManager, id, { status: 'approved' }), /無法審核/)
   assert.equal(store.getState().snapshot.requests[0].decision, null)
-  assert.ok(reviewRequest(store, salesManager, id, { status: 'rejected', reason: '   ' }))
+  assert.match(await reviewRequest(store, salesManager, id, { status: 'rejected', reason: '   ' }), /駁回原因/)
   assert.equal(store.getState().snapshot.requests[0].decision, null)
-  assert.equal(reviewRequest(store, salesManager, id, { status: 'rejected', reason: ' 請補充資料。 ' }), '')
+  assert.equal(await reviewRequest(store, salesManager, id, { status: 'rejected', reason: ' 請補充資料。 ' }), '')
   const given = store.getState().snapshot.requests[0].decision
   assert.equal(given?.status, 'rejected')
   if (given?.status === 'rejected') assert.equal(given.reason, '請補充資料。')
-  assert.ok(reviewRequest(store, salesManager, id, { status: 'approved' }))
+  assert.match(await reviewRequest(store, salesManager, id, { status: 'approved' }), /已完成審核/)
   assert.deepEqual(store.getState().snapshot.requests[0].decision, given)
   assert.deepEqual(createAttendanceStore(() => storage).getState().snapshot.requests[0].decision, given)
+})
+
+test('a review from a stale tab preserves new requests and the first review decision', async () => {
+  const storage = memoryStorage()
+  const employeeTab = createAttendanceStore(() => storage)
+  const managerTab = createAttendanceStore(() => storage)
+  const secondManagerTab = createAttendanceStore(() => storage)
+  const original = managerTab.getState().snapshot.requests[0]
+  assert.equal(original.application.type, 'leave')
+  const employee = mockUsers.find((user) => user.id === original.employeeId)!
+  const manager = mockUsers.find((user) => user.id === 8)!
+  const application = { ...original.application, reason: '新申請' }
+
+  assert.equal(await submitLeave(employeeTab, employee, application), '')
+  const submitted = employeeTab.getState().snapshot.requests.at(-1)!
+  assert.equal(await reviewRequest(managerTab, manager, original.id, { status: 'approved' }), '')
+  assert.match(await reviewRequest(secondManagerTab, manager, original.id, { status: 'rejected', reason: '重複審核' }), /已完成審核/)
+
+  employeeTab.refresh()
+  const requests = employeeTab.getState().snapshot.requests
+  assert.equal(requests[0].decision?.status, 'approved')
+  assert.deepEqual(requests[1], submitted)
+})
+
+test('saving never replaces an unreadable stored snapshot with demo data', async () => {
+  const value = '{"version":2}'
+  const storage = memoryStorage(value)
+  const store = createAttendanceStore(() => storage)
+  assert.match(await store.update((snapshot) => snapshot), /無法儲存/)
+  assert.equal(storage.getItem(STORAGE_KEY), value)
 })
 
 test('approved leave displays each covered day, preserves punches, and excludes midnight at the end', () => {
@@ -127,29 +157,27 @@ test('approved leave displays each covered day, preserves punches, and excludes 
   assert.equal(anomalies, 2)
 })
 
-test('an approved correction cannot be resubmitted against the original missing record', () => {
-  const store = createAttendanceStore(() => memoryStorage())
+test('an approved correction cannot be resubmitted against the original missing record', async () => {
+  const storage = memoryStorage()
+  const store = createAttendanceStore(() => storage)
   const application = { type: 'correction', date: '2026-11-19', punch: 'clockIn', time: '09:00' } as const
   const employee = mockUsers.find((user) => user.id === 9)!
   const manager = mockUsers.find((user) => user.id === 8)!
-  assert.equal(submitCorrection(store, employee, application), '')
+  assert.equal(await submitCorrection(store, employee, application), '')
   const id = store.getState().snapshot.requests.at(-1)!.id
-  assert.equal(reviewRequest(store, manager, id, { status: 'approved' }), '')
-  assert.ok(submitCorrection(store, employee, application))
+  assert.equal(await reviewRequest(store, manager, id, { status: 'approved' }), '')
+  assert.match(await submitCorrection(store, employee, application), /已完成補登/)
   assert.equal(store.getState().snapshot.requests.length, 2)
 })
 
-test('local proofs accept exactly the size limit and reject an oversized or mismatched file', async () => {
+test('local proofs reject an oversized or mismatched file before decoding it', async () => {
   const bytes = new Uint8Array(PROOF_LIMIT)
   bytes.set([137, 80, 78, 71, 13, 10, 26, 10])
-  const proof = await readProof(new File([bytes], '證明.png', { type: 'image/png' }))
-  assert.equal(proof.type, 'image/png')
-  assert.equal(atob(proof.data).length, PROOF_LIMIT)
   await assert.rejects(readProof(new File([bytes, 'x'], '證明.png', { type: 'image/png' })), /256 KiB/)
   await assert.rejects(readProof(new File([bytes], '證明.pdf', { type: 'application/pdf' })), /PDF、PNG 或 JPEG/)
 })
 
-test('previously stored large proofs remain readable and cannot be submitted with new requests', () => {
+test('previously stored large proofs remain readable and cannot be submitted with new requests', async () => {
   const store = createAttendanceStore(() => memoryStorage())
   const { snapshot } = store.getState()
   const request = snapshot.requests[0]
@@ -166,18 +194,18 @@ test('previously stored large proofs remain readable and cannot be submitted wit
   assert.deepEqual(reloaded.getState().snapshot.requests[0].application, application)
 
   const employee = mockUsers.find((user) => user.id === request.employeeId)!
-  assert.match(submitLeave(reloaded, employee, application), /有效的證明文件/)
+  assert.match(await submitLeave(reloaded, employee, application), /有效的證明文件/)
   assert.equal(reloaded.getState().snapshot.requests.length, 1)
 })
 
 // spectra-scenario: attendance-management / Reject without changing attendance
-test('only the applicant receives the persisted decision and its rejection reason', () => {
+test('only the applicant receives the persisted decision and its rejection reason', async () => {
   const storage = memoryStorage()
   const store = createAttendanceStore(() => storage)
   const request = store.getState().snapshot.requests[0]
   const salesManager = mockUsers.find((user) => user.id === 8)!
   assert.deepEqual(attendanceNotificationsForUser(store.getState().snapshot, 9), [])
-  assert.equal(reviewRequest(store, salesManager, request.id, { status: 'rejected', reason: '請補充證明。' }), '')
+  assert.equal(await reviewRequest(store, salesManager, request.id, { status: 'rejected', reason: '請補充證明。' }), '')
 
   const snapshot = createAttendanceStore(() => storage).getState().snapshot
   const notices = attendanceNotificationsForUser(snapshot, 9)

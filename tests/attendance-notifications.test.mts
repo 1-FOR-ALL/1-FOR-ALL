@@ -50,7 +50,7 @@ test('attendance notifications support rendering the shared shell without the at
   const store = createStore(() => ({ getItem: () => null, setItem() {} }))
   const snapshot = store.getState().snapshot
   assert.equal(
-    store.commit({
+    await store.update(() => ({
       ...snapshot,
       requests: [
         {
@@ -61,8 +61,8 @@ test('attendance notifications support rendering the shared shell without the at
           decision: { status: 'rejected', reviewerId: 8, decidedAt: '2026-11-30T10:00:00.000Z', reason: '請核對時間' },
         },
       ],
-    }),
-    true,
+    })),
+    '',
   )
   assert.equal(renderNotifications(9, store)[0]?.message, '駁回原因：請核對時間')
   assert.deepEqual(renderNotifications(10, store), [])

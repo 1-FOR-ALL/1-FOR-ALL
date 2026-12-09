@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, useTransition } from 'react'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
@@ -30,6 +30,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const [readingFile, setReadingFile] = useState(false)
   const [proofError, setProofError] = useState('')
   const [formError, setFormError] = useState('')
+  const [saving, startSaving] = useTransition()
   const application: Extract<Application, { type: 'leave' }> | null = leaveType
     ? { type: 'leave', leaveType, start, end, reason, proof }
     : null
@@ -68,6 +69,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
 
   if (phase === 'confirm' && application) {
     const back = () => {
+      if (saving) return
       setFormError('')
       setPhase('form')
     }
@@ -77,19 +79,23 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         onClose={back}
         footer={
           <>
-            <Button variant="secondary" type="button" onClick={back}>
+            <Button variant="secondary" type="button" disabled={saving} onClick={back}>
               取消
             </Button>
             <Button
               className="min-w-28"
               type="button"
-              onClick={() => {
-                const error = submitLeave(store, currentUser, application)
-                setFormError(error)
-                if (!error) setPhase('success')
-              }}
+              disabled={saving}
+              aria-busy={saving}
+              onClick={() =>
+                startSaving(async () => {
+                  const error = await submitLeave(store, currentUser, application)
+                  setFormError(error)
+                  if (!error) setPhase('success')
+                })
+              }
             >
-              確定送出
+              {saving ? '儲存中…' : '確定送出'}
             </Button>
           </>
         }
@@ -223,8 +229,12 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
               </Button>
             )}
           </div>
-          <p className="text-xs text-ink-2">
-            {proof ? '按檔名可預覽已附的證明文件。' : `選填，支援 PDF、PNG 或 JPEG，上限 ${PROOF_LIMIT_KIB} KiB。`}
+          <p className="text-xs text-ink-2" aria-live="polite">
+            {readingFile
+              ? '正在驗證證明文件…'
+              : proof
+                ? '按檔名可預覽已附的證明文件。'
+                : `選填，支援 PDF、PNG 或 JPEG，上限 ${PROOF_LIMIT_KIB} KiB。`}
           </p>
           {proofError && <FieldError>{proofError}</FieldError>}
         </fieldset>
