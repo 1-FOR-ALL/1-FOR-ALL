@@ -6,6 +6,7 @@ import { TopBar } from '../components/TopBar'
 import { TopBarTabsContext, type TopBarTab } from '../components/topBar/topBarTabsContext'
 import { ExpandSidebarButton } from '../components/sidebar/ExpandSidebarButton'
 import { Sidebar } from '../components/sidebar/Sidebar'
+import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 
 const STORAGE_KEY = 'eip.sidebarCollapsed'
 
@@ -14,12 +15,12 @@ const STORAGE_KEY = 'eip.sidebarCollapsed'
  * 模組透過 useTopBarTabs 提供頂部列頁籤、透過 module.tsx 提供 Banner，不需要修改這個檔案。
  */
 export function AppLayout() {
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(STORAGE_KEY) === 'true')
+  const [collapsed, setCollapsed] = useState(() => readLocalPreference(STORAGE_KEY) === 'true')
   const [tabs, setTabs] = useState<TopBarTab[] | null>(null)
   const topBarTabs = useMemo(() => ({ tabs, setTabs }), [tabs])
 
   const setAndStore = (next: boolean) => {
-    localStorage.setItem(STORAGE_KEY, String(next))
+    writeLocalPreference(STORAGE_KEY, String(next))
     setCollapsed(next)
   }
 

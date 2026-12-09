@@ -1,0 +1,27 @@
+import { createContext, useContext } from 'react'
+import { useCurrentUser } from '../../auth/currentUserContext'
+import { unreadCount, type Room, type RoomSettings } from './messagesData'
+
+export interface MessagesContextValue {
+  rooms: Room[]
+  addRoom: (room: Room) => void
+  updateRoom: (id: string, update: (room: Room) => Room) => void
+  leaveGroup: (id: string) => void
+  setRoomSettings: (id: string, settings: RoomSettings) => void
+}
+
+export const MessagesContext = createContext<MessagesContextValue | null>(null)
+
+export function useMessages() {
+  const context = useContext(MessagesContext)
+  if (!context) throw new Error('useMessages 必須在 MessagesProvider 裡使用')
+  return context
+}
+
+export function useMessagesPendingCount() {
+  const context = useContext(MessagesContext)
+  const { currentUser } = useCurrentUser()
+  const id = currentUser.id
+  const total = context?.rooms.reduce((sum, room) => (room.settings[id]?.muted ? sum : sum + unreadCount(room, id)), 0)
+  return { '/messages': total ?? 0 }
+}

@@ -2,8 +2,14 @@ import { Link, useLocation } from 'react-router'
 import { usePendingCounts } from '../../app/featureModules'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { navItems } from '../../config/navItems'
-import { getActiveNavPath, getVisibleNavGroups } from '../../lib/navigation'
+import { getActiveNavPath, getGroupAccent, getVisibleNavGroups, type TabAccent } from '../../lib/navigation'
 import { dotClasses } from './dotClasses'
+
+/** 選中項目底色依群組色系；Tailwind 需要完整的 class 字串，不能用字串拼接 */
+const activeBgClasses: Record<TabAccent, string> = {
+  teal: 'bg-teal-200',
+  yellow: 'bg-yellow-200',
+}
 
 export function SidebarNav() {
   const { currentUser } = useCurrentUser()
@@ -28,7 +34,7 @@ export function SidebarNav() {
                 to={item.path}
                 aria-current={isActive ? 'page' : undefined}
                 className={`flex h-9 items-center gap-2 rounded-lg px-3 text-[15px] text-ink ${
-                  isActive ? 'bg-teal-200 font-bold' : 'hover:bg-black/5'
+                  isActive ? `${activeBgClasses[getGroupAccent(item.group)]} font-bold` : 'hover:bg-black/5'
                 }`}
               >
                 <span className={`size-2 shrink-0 rounded-full ${dotClasses[item.dot]}`} aria-hidden="true" />

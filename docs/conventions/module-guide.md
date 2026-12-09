@@ -74,6 +74,8 @@ export function FilesLayout() {
 
 選中頁籤的頂端色條由頂部列依網址所屬的側欄群組自動決定（個人作業：`yellow-400`；工作台、公司共用及其他：`teal-400`），模組不必、也不能在 `useTopBarTabs` 自己設定顏色。
 
+側欄選中項目底色（個人作業：`yellow-200`；其他：`teal-200`）與共用 `ContentTabs` 選中頁籤底線（個人作業：`yellow-400`；其他：`teal-400`）也依同一套群組規則自動換色，模組不必設定。特殊情況需要固定顏色時，`ContentTabs` 可傳 `accent="teal"` 或 `accent="yellow"`。
+
 ## 3. `src/features/files/FileListPage.tsx`
 
 ```tsx
@@ -112,6 +114,12 @@ export function UploadFilePage() {
 
 - **Provider**：在 `featureModule` 加 `Provider: FilesProvider`，它會包在整個路由外層，任何頁面都讀得到。不要依賴其他模組的 Provider。
 - **Banner**：加 `Banner: FilesBanner`，會顯示在整個版面最上方。根元素加 `data-app-banner`、高度用 `h-(--spacing-banner)`，不顯示時回傳 `null`，側欄會自動排在它下方。
+
+## 提供使用者通知
+
+模組可以在 `featureModule` 提供 `useNotifications`，由側欄鈴鐺將結果和既有通知合併，依時間排序。每筆通知需要固定且在模組內唯一的 `id`、`title` 與 ISO 8601 `time`，也可以提供 `detail` 與 `message`。
+
+通知 hook 在模組的 Provider 內執行。它應只回傳目前使用者有權查看的項目，沒有通知時回傳空陣列。鈴鐺會在切換身分時關閉清單，並為新身分重新取得通知。已讀狀態保存在當次頁面。
 
 ## 回報側欄紅點
 
