@@ -181,7 +181,7 @@ export function NewPostPage() {
     <PostForm
       scope={scope}
       heading="新增留言"
-      scopeTag={pickDepartment ? '發布到：所有部門' : `發布到：${scopeLabel(scope)}`}
+      scopeTag={pickDepartment ? '發布到：請選擇部門' : `發布到：${scopeLabel(scope)}`}
       backTo={back}
       backLabel={backLabel}
       submitLabel="發布"
