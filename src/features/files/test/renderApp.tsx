@@ -7,6 +7,7 @@ import { mockUsers } from '../../../mocks/users'
 import { featureModule } from '../module'
 import { createFilesTabsStore, setFilesTabsStore } from '../tabs/useFilesTabs'
 import { createFileStore, setFileStore, type FileStore } from '../store/fileStore'
+import { withModuleProviders } from './moduleProviders'
 
 /** 測試環境沒有 localStorage：用記憶體版本代替（側欄收合狀態等共用元件也會讀寫它） */
 const memory = new Map<string, string>()
@@ -37,7 +38,7 @@ export function renderApp(path: string, userId: number): string {
   const currentUser = mockUsers.find((user) => user.id === userId)!
   return renderToString(
     <CurrentUserContext.Provider value={{ currentUser, setCurrentUserId: () => {} }}>
-      <RouterProvider router={router} />
+      {withModuleProviders(<RouterProvider router={router} />)}
     </CurrentUserContext.Provider>,
   )
 }

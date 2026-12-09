@@ -8,6 +8,7 @@ import { featureModule } from '../module'
 import { createFilesTabsStore, setFilesTabsStore } from '../tabs/useFilesTabs'
 import { createMemoryBackend, setBlobBackend } from '../store/blobStore'
 import { createFileStore, setFileStore, type FileStore } from '../store/fileStore'
+import { withModuleProviders } from './moduleProviders'
 
 /*
  * 瀏覽器環境（happy-dom）的測試工具：檔案開頭加上 `// @vitest-environment happy-dom` 再使用。
@@ -50,7 +51,7 @@ export async function mountFiles(path: string, userId: number, options: { failBl
   const render = (id: number) =>
     root.render(
       <CurrentUserContext.Provider value={{ currentUser: mockUsers.find((user) => user.id === id)!, setCurrentUserId: () => {} }}>
-        <RouterProvider router={router} />
+        {withModuleProviders(<RouterProvider router={router} />)}
       </CurrentUserContext.Provider>,
     )
   await act(async () => render(userId))
