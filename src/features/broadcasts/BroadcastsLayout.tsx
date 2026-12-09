@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { BroadcastTabsContext, type BroadcastTabsContextValue } from './broadcastTabsContext'
 import { useBroadcasts } from './broadcastsContext'
+import { readStorage, writeStorage } from './safeStorage'
 import * as tabsLib from './tabs'
 
 const STORAGE_KEY = 'eip.broadcastTabs'
@@ -19,7 +20,7 @@ export function BroadcastsLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { getBroadcast, now } = useBroadcasts()
-  const [state, setState] = useState(() => tabsLib.parseTabsState(sessionStorage.getItem(STORAGE_KEY)))
+  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
   const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
   const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
 
@@ -32,7 +33,7 @@ export function BroadcastsLayout() {
   }
 
   useEffect(() => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
   }, [state])
 
   const closeTab = useCallback(

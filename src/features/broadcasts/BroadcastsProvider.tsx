@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { BroadcastsContext, type BroadcastsContextValue } from './broadcastsContext'
 import { createSeedBroadcasts } from './seed'
+import { readStorage, writeStorage } from './safeStorage'
 import { recordExpired } from './status'
 import * as store from './store'
 import type { Broadcast } from './types'
@@ -24,38 +25,71 @@ function isBroadcastArray(value: unknown): value is Broadcast[] {
   )
 }
 
-/** 讀取存檔；沒有存檔或內容無法解析時，改用以現在時間產生的範例資料 */
-function loadBroadcasts(now: Date): Broadcast[] {
+/** 解析存檔；沒有存檔或內容無法解析時回傳 null */
+function parseBroadcasts(raw: string | null): Broadcast[] | null {
+  if (!raw) return null
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw)
-      if (isBroadcastArray(parsed)) return recordExpired(parsed, now)
-    }
+    const parsed: unknown = JSON.parse(raw)
+    return isBroadcastArray(parsed) ? parsed : null
   } catch {
-    // 存檔壞掉時忽略，改用範例資料
+    return null
   }
-  return createSeedBroadcasts(now)
 }
 
-/** 廣播 mock 資料層：全站共用（廣播列與管理頁讀同一份），資料存在 localStorage */
+/** 讀取存檔；沒有存檔、無法解析或封鎖儲存時，改用以現在時間產生的範例資料 */
+function loadBroadcasts(now: Date): Broadcast[] {
+  const saved = parseBroadcasts(readStorage('localStorage', STORAGE_KEY))
+  return saved ? recordExpired(saved, now) : createSeedBroadcasts(now)
+}
+
+/** 廣播 mock 資料層：全站共用（廣播列與管理頁讀同一份），資料存在 localStorage；封鎖儲存時只存在記憶體 */
 export function BroadcastsProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
   const [now, setNow] = useState(() => new Date())
   const [broadcasts, setBroadcasts] = useState(() => loadBroadcasts(new Date()))
+  /** 記憶體中的最新清單：封鎖儲存時沒有存檔可讀，改用這份 */
+  const latest = useRef(broadcasts)
 
+  /**
+   * 套用一次變更並立即保存。先讀出 localStorage 的最新資料（其他分頁可能剛改過）再套用，
+   * 只把這一次的變更寫回，避免用本分頁的舊清單整份蓋掉其他分頁的修改。
+   */
+  const apply = useCallback((change: (list: Broadcast[]) => Broadcast[]) => {
+    const raw = readStorage('localStorage', STORAGE_KEY)
+    const next = change(parseBroadcasts(raw) ?? latest.current)
+    latest.current = next
+    setBroadcasts(next)
+    const serialized = JSON.stringify(next)
+    if (serialized !== raw) writeStorage('localStorage', STORAGE_KEY, serialized)
+  }, [])
+
+  // 第一次載入時保存範例資料或到期狀態
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(broadcasts))
-  }, [broadcasts])
+    apply((list) => list)
+  }, [apply])
+
+  // 其他分頁修改廣播時，同步成最新資料
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY) return
+      const saved = parseBroadcasts(event.newValue)
+      if (!saved) return
+      const next = recordExpired(saved, new Date())
+      latest.current = next
+      setBroadcasts(next)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   useEffect(() => {
     const timer = setInterval(() => {
       const next = new Date()
       setNow(next)
-      setBroadcasts((list) => recordExpired(list, next))
+      apply((list) => recordExpired(list, next))
     }, TICK_MS)
     return () => clearInterval(timer)
-  }, [])
+  }, [apply])
 
   const value = useMemo<BroadcastsContextValue>(() => {
     // 每次操作都用當下時間，避免與 30 秒更新一次的 now 相差太多
@@ -67,27 +101,35 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
       historyBroadcasts: store.selectHistory(broadcasts, now),
       getBroadcast: (id) => broadcasts.find((item) => item.id === id),
       createBroadcast: (values) => {
-        const result = store.createBroadcast(broadcasts, values, context())
-        setBroadcasts(result.list)
+        let created: Broadcast | undefined
+        apply((list) => {
+          const result = store.createBroadcast(list, values, context())
+          created = result.created
+          return result.list
+        })
         setNow(new Date())
-        return result.created
+        return created!
       },
       replaceAndCreate: (replaceId, values) => {
-        const result = store.replaceAndCreate(broadcasts, replaceId, values, context())
-        setBroadcasts(result.list)
+        let created: Broadcast | undefined
+        apply((list) => {
+          const result = store.replaceAndCreate(list, replaceId, values, context())
+          created = result.created
+          return result.list
+        })
         setNow(new Date())
-        return result.created
+        return created!
       },
       updateBroadcast: (id, values) => {
-        setBroadcasts(store.updateBroadcast(broadcasts, id, values, new Date()))
+        apply((list) => store.updateBroadcast(list, id, values, new Date()))
         setNow(new Date())
       },
       endBroadcast: (id) => {
-        setBroadcasts(store.endBroadcast(broadcasts, id, 'ended_early', new Date()))
+        apply((list) => store.endBroadcast(list, id, 'ended_early', new Date()))
         setNow(new Date())
       },
     }
-  }, [broadcasts, now, currentUser.id])
+  }, [broadcasts, now, currentUser.id, apply])
 
   return <BroadcastsContext.Provider value={value}>{children}</BroadcastsContext.Provider>
 }
