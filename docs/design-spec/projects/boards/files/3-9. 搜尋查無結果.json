@@ -1,0 +1,519 @@
+{
+  "name": "3-9. 搜尋查無結果",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "name": "部門標籤",
+      "type": "board",
+      "x": 388,
+      "y": 102,
+      "w": 52,
+      "h": 24,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "狀態標籤",
+      "variant": {
+        "類型": "範圍"
+      },
+      "texts": [
+        "業務部"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜專案工作台",
+          "type": "board",
+          "x": 232,
+          "y": 24,
+          "w": 107,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            }
+          ],
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "未選",
+            "可關閉": "否",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "專案工作台"
+          ]
+        },
+        {
+          "name": "資料夾頁籤｜官網改版",
+          "type": "board",
+          "x": 339,
+          "y": 22,
+          "w": 120,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "是",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "官網改版"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "專案名稱",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 112,
+      "h": 36,
+      "fill": "#111111",
+      "text": "官網改版",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.2857"
+    },
+    {
+      "name": "專案描述",
+      "type": "text",
+      "x": 264,
+      "y": 140,
+      "w": 210,
+      "h": 24,
+      "fill": "#555555",
+      "text": "重新設計公司官網首頁與產品頁",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "專案期間",
+      "type": "text",
+      "x": 264,
+      "y": 168,
+      "w": 180,
+      "h": 20,
+      "fill": "#555555",
+      "text": "2026/11/01 – 2026/12/31",
+      "font": "JetBrains Mono 500 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "整體進度",
+      "type": "text",
+      "x": 264,
+      "y": 196,
+      "w": 250,
+      "h": 22,
+      "text": "進行中任務總數：5｜已完成任務總數：1",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "進度條底",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 320,
+      "h": 8,
+      "fill": "#e4e4e0",
+      "radius": 4
+    },
+    {
+      "name": "進度條",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 53,
+      "h": 8,
+      "fill": "#ddbe52",
+      "radius": 4
+    },
+    {
+      "name": "按鈕｜新增任務",
+      "type": "board",
+      "x": 1305,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "3-1. 新增任務"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增任務"
+      ]
+    },
+    {
+      "name": "按鈕｜新增文件",
+      "type": "board",
+      "x": 1194,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "3-3. 新增文件"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增文件"
+      ]
+    },
+    {
+      "name": "按鈕｜上傳檔案",
+      "type": "board",
+      "x": 1082,
+      "y": 96,
+      "w": 104,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "3-4. 上傳檔案"
+        }
+      ],
+      "children": [
+        {
+          "name": "Icon｜upload",
+          "type": "board",
+          "x": 1094,
+          "y": 106,
+          "w": 16,
+          "h": 16,
+          "component": "upload",
+          "texts": []
+        },
+        {
+          "name": "文字",
+          "type": "text",
+          "x": 1114,
+          "y": 102,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "上傳檔案",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "內容頁籤",
+      "type": "group",
+      "x": 264,
+      "y": 232,
+      "w": 1144,
+      "h": 36,
+      "children": [
+        {
+          "name": "內容頁籤底線",
+          "type": "rectangle",
+          "x": 264,
+          "y": 267,
+          "w": 1144,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "內容頁籤｜任務",
+          "type": "board",
+          "x": 264,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            }
+          ],
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "任務"
+          ]
+        },
+        {
+          "name": "內容頁籤｜檔案",
+          "type": "board",
+          "x": 326,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            }
+          ],
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "選中",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "檔案"
+          ]
+        },
+        {
+          "name": "內容頁籤｜設定",
+          "type": "board",
+          "x": 388,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            }
+          ],
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "設定"
+          ]
+        },
+        {
+          "name": "內容頁籤｜成員",
+          "type": "board",
+          "x": 450,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ],
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "成員"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "輸入框｜搜尋",
+      "type": "board",
+      "x": 264,
+      "y": 288,
+      "w": 866,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "預算表"
+      ]
+    },
+    {
+      "name": "下拉｜分類",
+      "type": "board",
+      "x": 1142,
+      "y": 288,
+      "w": 200,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "下拉",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "全部分類"
+      ]
+    },
+    {
+      "name": "按鈕｜搜尋",
+      "type": "board",
+      "x": 1354,
+      "y": 288,
+      "w": 54,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "搜尋"
+      ]
+    },
+    {
+      "name": "列表資訊",
+      "type": "board",
+      "x": 264,
+      "y": 340,
+      "w": 1144,
+      "h": 20,
+      "children": [
+        {
+          "name": "Icon｜info",
+          "type": "board",
+          "x": 264,
+          "y": 342,
+          "w": 16,
+          "h": 16,
+          "component": "info",
+          "texts": []
+        },
+        {
+          "name": "同步說明",
+          "type": "text",
+          "x": 284,
+          "y": 340,
+          "w": 273,
+          "h": 20,
+          "fill": "#555555",
+          "text": "與檔案管理「專案檔案區／官網改版」同步更新",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5"
+        }
+      ]
+    },
+    {
+      "name": "空狀態",
+      "type": "board",
+      "x": 556,
+      "y": 400,
+      "w": 560,
+      "h": 224,
+      "component": "空狀態",
+      "texts": [
+        "查無「預算表」相關檔案",
+        "請換個關鍵字，或清除搜尋查看全部檔案",
+        "清除搜尋"
+      ]
+    },
+    {
+      "name": "Icon｜查無",
+      "type": "board",
+      "x": 824,
+      "y": 448,
+      "w": 24,
+      "h": 24,
+      "component": "search-x",
+      "texts": []
+    }
+  ]
+}

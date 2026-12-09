@@ -1,0 +1,1606 @@
+{
+  "name": "3-8f. 列印設定",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "name": "部門標籤",
+      "type": "board",
+      "x": 388,
+      "y": 102,
+      "w": 52,
+      "h": 24,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "狀態標籤",
+      "variant": {
+        "類型": "範圍"
+      },
+      "texts": [
+        "業務部"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜專案工作台",
+          "type": "board",
+          "x": 232,
+          "y": 24,
+          "w": 107,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "未選",
+            "可關閉": "否",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "專案工作台"
+          ]
+        },
+        {
+          "name": "資料夾頁籤｜官網改版",
+          "type": "board",
+          "x": 339,
+          "y": 22,
+          "w": 120,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "是",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "官網改版"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "專案名稱",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 112,
+      "h": 36,
+      "fill": "#111111",
+      "text": "官網改版",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.2857"
+    },
+    {
+      "name": "專案描述",
+      "type": "text",
+      "x": 264,
+      "y": 140,
+      "w": 210,
+      "h": 24,
+      "fill": "#555555",
+      "text": "重新設計公司官網首頁與產品頁",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "專案期間",
+      "type": "text",
+      "x": 264,
+      "y": 168,
+      "w": 180,
+      "h": 20,
+      "fill": "#555555",
+      "text": "2026/11/01 – 2026/12/31",
+      "font": "JetBrains Mono 500 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "整體進度",
+      "type": "text",
+      "x": 264,
+      "y": 196,
+      "w": 250,
+      "h": 22,
+      "text": "進行中任務總數：5｜已完成任務總數：1",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "進度條底",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 320,
+      "h": 8,
+      "fill": "#e4e4e0",
+      "radius": 4
+    },
+    {
+      "name": "進度條",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 53,
+      "h": 8,
+      "fill": "#ddbe52",
+      "radius": 4
+    },
+    {
+      "name": "按鈕｜新增任務",
+      "type": "board",
+      "x": 1305,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增任務"
+      ]
+    },
+    {
+      "name": "按鈕｜新增文件",
+      "type": "board",
+      "x": 1194,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增文件"
+      ]
+    },
+    {
+      "name": "按鈕｜上傳檔案",
+      "type": "board",
+      "x": 1082,
+      "y": 96,
+      "w": 104,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "children": [
+        {
+          "name": "Icon｜upload",
+          "type": "board",
+          "x": 1094,
+          "y": 106,
+          "w": 16,
+          "h": 16,
+          "component": "upload",
+          "texts": []
+        },
+        {
+          "name": "文字",
+          "type": "text",
+          "x": 1114,
+          "y": 102,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "上傳檔案",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "內容頁籤",
+      "type": "group",
+      "x": 264,
+      "y": 232,
+      "w": 1144,
+      "h": 36,
+      "children": [
+        {
+          "name": "內容頁籤底線",
+          "type": "rectangle",
+          "x": 264,
+          "y": 267,
+          "w": 1144,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "內容頁籤｜任務",
+          "type": "board",
+          "x": 264,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "任務"
+          ]
+        },
+        {
+          "name": "內容頁籤｜檔案",
+          "type": "board",
+          "x": 326,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "選中",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "檔案"
+          ]
+        },
+        {
+          "name": "內容頁籤｜設定",
+          "type": "board",
+          "x": 388,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "設定"
+          ]
+        },
+        {
+          "name": "內容頁籤｜成員",
+          "type": "board",
+          "x": 450,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "成員"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "輸入框｜搜尋",
+      "type": "board",
+      "x": 264,
+      "y": 288,
+      "w": 866,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "搜尋檔名或關鍵字"
+      ]
+    },
+    {
+      "name": "下拉｜分類",
+      "type": "board",
+      "x": 1142,
+      "y": 288,
+      "w": 200,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "下拉",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "全部分類"
+      ]
+    },
+    {
+      "name": "按鈕｜搜尋",
+      "type": "board",
+      "x": 1354,
+      "y": 288,
+      "w": 54,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "搜尋"
+      ]
+    },
+    {
+      "name": "列表資訊",
+      "type": "board",
+      "x": 264,
+      "y": 340,
+      "w": 1144,
+      "h": 20,
+      "children": [
+        {
+          "name": "Icon｜info",
+          "type": "board",
+          "x": 264,
+          "y": 342,
+          "w": 16,
+          "h": 16,
+          "component": "info",
+          "texts": []
+        },
+        {
+          "name": "同步說明",
+          "type": "text",
+          "x": 284,
+          "y": 340,
+          "w": 273,
+          "h": 20,
+          "fill": "#555555",
+          "text": "與檔案管理「專案檔案區／官網改版」同步更新",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5"
+        }
+      ]
+    },
+    {
+      "name": "檔案清單",
+      "type": "board",
+      "x": 264,
+      "y": 384,
+      "w": 1144,
+      "h": 280,
+      "children": [
+        {
+          "name": "檔案表頭",
+          "type": "board",
+          "x": 264,
+          "y": 384,
+          "w": 1144,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "children": [
+            {
+              "name": "欄｜檔案名稱",
+              "type": "text",
+              "x": 280,
+              "y": 395,
+              "w": 48,
+              "h": 18,
+              "fill": "#555555",
+              "text": "檔案名稱",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "欄｜分類",
+              "type": "text",
+              "x": 824,
+              "y": 395,
+              "w": 24,
+              "h": 18,
+              "fill": "#555555",
+              "text": "分類",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "欄｜版本",
+              "type": "text",
+              "x": 944,
+              "y": 395,
+              "w": 24,
+              "h": 18,
+              "fill": "#555555",
+              "text": "版本",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "欄｜上傳者",
+              "type": "text",
+              "x": 1044,
+              "y": 395,
+              "w": 36,
+              "h": 18,
+              "fill": "#555555",
+              "text": "上傳者",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "欄｜日期",
+              "type": "text",
+              "x": 1164,
+              "y": 395,
+              "w": 24,
+              "h": 18,
+              "fill": "#555555",
+              "text": "日期",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "欄｜大小",
+              "type": "text",
+              "x": 1294,
+              "y": 395,
+              "w": 24,
+              "h": 18,
+              "fill": "#555555",
+              "text": "大小",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "欄｜操作",
+              "type": "text",
+              "x": 1376,
+              "y": 395,
+              "w": 24,
+              "h": 18,
+              "fill": "#555555",
+              "text": "操作",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.5"
+            }
+          ]
+        },
+        {
+          "name": "檔案表格列｜首頁設計稿.pdf",
+          "type": "board",
+          "x": 264,
+          "y": 424,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "name": "底線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 471,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "Icon｜file-text",
+              "type": "board",
+              "x": 280,
+              "y": 440,
+              "w": 16,
+              "h": 16,
+              "component": "file-text",
+              "texts": []
+            },
+            {
+              "name": "檔案名稱",
+              "type": "text",
+              "x": 304,
+              "y": 436,
+              "w": 105,
+              "h": 24,
+              "fill": "#111111",
+              "text": "首頁設計稿.pdf",
+              "font": "Noto Sans TC 700 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "分類",
+              "type": "text",
+              "x": 824,
+              "y": 436,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "設計稿",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "版本",
+              "type": "text",
+              "x": 944,
+              "y": 438,
+              "w": 32,
+              "h": 20,
+              "fill": "#111111",
+              "text": "v1.0",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "上傳者",
+              "type": "text",
+              "x": 1044,
+              "y": 436,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "王小明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "日期",
+              "type": "text",
+              "x": 1164,
+              "y": 438,
+              "w": 78,
+              "h": 20,
+              "fill": "#111111",
+              "text": "2026/11/30",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "大小",
+              "type": "text",
+              "x": 1294,
+              "y": 438,
+              "w": 47,
+              "h": 20,
+              "fill": "#111111",
+              "text": "2.4 MB",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "更多",
+              "type": "board",
+              "x": 1376,
+              "y": 436,
+              "w": 24,
+              "h": 24,
+              "children": [
+                {
+                  "name": "Icon｜more-horizontal",
+                  "type": "board",
+                  "x": 1380,
+                  "y": 440,
+                  "w": 16,
+                  "h": 16,
+                  "component": "more-horizontal",
+                  "texts": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "檔案表格列｜產品規格.docx",
+          "type": "board",
+          "x": 264,
+          "y": 472,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "name": "底線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 519,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "Icon｜file-text",
+              "type": "board",
+              "x": 280,
+              "y": 488,
+              "w": 16,
+              "h": 16,
+              "component": "file-text",
+              "texts": []
+            },
+            {
+              "name": "檔案名稱",
+              "type": "text",
+              "x": 304,
+              "y": 484,
+              "w": 101,
+              "h": 24,
+              "fill": "#111111",
+              "text": "產品規格.docx",
+              "font": "Noto Sans TC 700 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "分類",
+              "type": "text",
+              "x": 824,
+              "y": 484,
+              "w": 60,
+              "h": 24,
+              "fill": "#111111",
+              "text": "規格文件",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "版本",
+              "type": "text",
+              "x": 944,
+              "y": 486,
+              "w": 32,
+              "h": 20,
+              "fill": "#111111",
+              "text": "v2.1",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "上傳者",
+              "type": "text",
+              "x": 1044,
+              "y": 484,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "陳小華",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "日期",
+              "type": "text",
+              "x": 1164,
+              "y": 486,
+              "w": 78,
+              "h": 20,
+              "fill": "#111111",
+              "text": "2026/11/28",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "大小",
+              "type": "text",
+              "x": 1294,
+              "y": 486,
+              "w": 47,
+              "h": 20,
+              "fill": "#111111",
+              "text": "860 KB",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "更多",
+              "type": "board",
+              "x": 1376,
+              "y": 484,
+              "w": 24,
+              "h": 24,
+              "children": [
+                {
+                  "name": "Icon｜more-horizontal",
+                  "type": "board",
+                  "x": 1380,
+                  "y": 488,
+                  "w": 16,
+                  "h": 16,
+                  "component": "more-horizontal",
+                  "texts": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "檔案表格列｜官網改版企劃.pptx",
+          "type": "board",
+          "x": 264,
+          "y": 520,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "name": "底線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 567,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "Icon｜file-text",
+              "type": "board",
+              "x": 280,
+              "y": 536,
+              "w": 16,
+              "h": 16,
+              "component": "file-text",
+              "texts": []
+            },
+            {
+              "name": "檔案名稱",
+              "type": "text",
+              "x": 304,
+              "y": 532,
+              "w": 129,
+              "h": 24,
+              "fill": "#111111",
+              "text": "官網改版企劃.pptx",
+              "font": "Noto Sans TC 700 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "分類",
+              "type": "text",
+              "x": 824,
+              "y": 532,
+              "w": 30,
+              "h": 24,
+              "fill": "#111111",
+              "text": "企劃",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "版本",
+              "type": "text",
+              "x": 944,
+              "y": 534,
+              "w": 32,
+              "h": 20,
+              "fill": "#111111",
+              "text": "v1.0",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "上傳者",
+              "type": "text",
+              "x": 1044,
+              "y": 532,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "王大明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "日期",
+              "type": "text",
+              "x": 1164,
+              "y": 534,
+              "w": 78,
+              "h": 20,
+              "fill": "#111111",
+              "text": "2026/11/20",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "大小",
+              "type": "text",
+              "x": 1294,
+              "y": 534,
+              "w": 55,
+              "h": 20,
+              "fill": "#111111",
+              "text": "12.4 MB",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "更多",
+              "type": "board",
+              "x": 1376,
+              "y": 532,
+              "w": 24,
+              "h": 24,
+              "children": [
+                {
+                  "name": "Icon｜more-horizontal",
+                  "type": "board",
+                  "x": 1380,
+                  "y": 536,
+                  "w": 16,
+                  "h": 16,
+                  "component": "more-horizontal",
+                  "texts": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "檔案表格列｜首頁線框圖.png",
+          "type": "board",
+          "x": 264,
+          "y": 568,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "name": "底線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 615,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "Icon｜file-text",
+              "type": "board",
+              "x": 280,
+              "y": 584,
+              "w": 16,
+              "h": 16,
+              "component": "file-text",
+              "texts": []
+            },
+            {
+              "name": "檔案名稱",
+              "type": "text",
+              "x": 304,
+              "y": 580,
+              "w": 109,
+              "h": 24,
+              "fill": "#111111",
+              "text": "首頁線框圖.png",
+              "font": "Noto Sans TC 700 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "分類",
+              "type": "text",
+              "x": 824,
+              "y": 580,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "設計稿",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "版本",
+              "type": "text",
+              "x": 944,
+              "y": 582,
+              "w": 32,
+              "h": 20,
+              "fill": "#111111",
+              "text": "v1.2",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "上傳者",
+              "type": "text",
+              "x": 1044,
+              "y": 580,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "林志明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "日期",
+              "type": "text",
+              "x": 1164,
+              "y": 582,
+              "w": 78,
+              "h": 20,
+              "fill": "#111111",
+              "text": "2026/11/18",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "大小",
+              "type": "text",
+              "x": 1294,
+              "y": 582,
+              "w": 47,
+              "h": 20,
+              "fill": "#111111",
+              "text": "3.1 MB",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "更多",
+              "type": "board",
+              "x": 1376,
+              "y": 580,
+              "w": 24,
+              "h": 24,
+              "children": [
+                {
+                  "name": "Icon｜more-horizontal",
+                  "type": "board",
+                  "x": 1380,
+                  "y": 584,
+                  "w": 16,
+                  "h": 16,
+                  "component": "more-horizontal",
+                  "texts": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "檔案表格列｜會議紀錄_1105.docx",
+          "type": "board",
+          "x": 264,
+          "y": 616,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "children": [
+            {
+              "name": "底線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 663,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "Icon｜file-text",
+              "type": "board",
+              "x": 280,
+              "y": 632,
+              "w": 16,
+              "h": 16,
+              "component": "file-text",
+              "texts": []
+            },
+            {
+              "name": "檔案名稱",
+              "type": "text",
+              "x": 304,
+              "y": 628,
+              "w": 145,
+              "h": 24,
+              "fill": "#111111",
+              "text": "會議紀錄_1105.docx",
+              "font": "Noto Sans TC 700 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "分類",
+              "type": "text",
+              "x": 824,
+              "y": 628,
+              "w": 60,
+              "h": 24,
+              "fill": "#111111",
+              "text": "會議紀錄",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "版本",
+              "type": "text",
+              "x": 944,
+              "y": 630,
+              "w": 32,
+              "h": 20,
+              "fill": "#111111",
+              "text": "v1.0",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "上傳者",
+              "type": "text",
+              "x": 1044,
+              "y": 628,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "陳小華",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "日期",
+              "type": "text",
+              "x": 1164,
+              "y": 630,
+              "w": 78,
+              "h": 20,
+              "fill": "#111111",
+              "text": "2026/11/05",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "大小",
+              "type": "text",
+              "x": 1294,
+              "y": 630,
+              "w": 47,
+              "h": 20,
+              "fill": "#111111",
+              "text": "120 KB",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "更多",
+              "type": "board",
+              "x": 1376,
+              "y": 628,
+              "w": 24,
+              "h": 24,
+              "children": [
+                {
+                  "name": "Icon｜more-horizontal",
+                  "type": "board",
+                  "x": 1380,
+                  "y": 632,
+                  "w": 16,
+                  "h": 16,
+                  "component": "more-horizontal",
+                  "texts": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "筆數",
+      "type": "text",
+      "x": 264,
+      "y": 688,
+      "w": 66,
+      "h": 20,
+      "fill": "#555555",
+      "text": "共 5 個檔案",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.5"
+    },
+    {
+      "name": "遮罩",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1024,
+      "fill": "#111111"
+    },
+    {
+      "name": "對話框",
+      "type": "board",
+      "x": 440,
+      "y": 267,
+      "w": 560,
+      "h": 490,
+      "fill": "#ffffff",
+      "radius": 8,
+      "children": [
+        {
+          "name": "標題列",
+          "type": "board",
+          "x": 464,
+          "y": 291,
+          "w": 512,
+          "h": 66,
+          "children": [
+            {
+              "name": "標題",
+              "type": "text",
+              "x": 464,
+              "y": 291,
+              "w": 80,
+              "h": 28,
+              "fill": "#111111",
+              "text": "列印設定",
+              "font": "Noto Sans TC 700 20",
+              "lineHeight": "1.4"
+            },
+            {
+              "name": "副標",
+              "type": "text",
+              "x": 464,
+              "y": 327,
+              "w": 150,
+              "h": 20,
+              "fill": "#555555",
+              "text": "產品規格.docx（共 3 頁）",
+              "font": "Noto Sans TC 400 13",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "粗底線",
+              "type": "board",
+              "x": 464,
+              "y": 355,
+              "w": 512,
+              "h": 2,
+              "fill": "#111111"
+            }
+          ]
+        },
+        {
+          "name": "表單內容",
+          "type": "board",
+          "x": 464,
+          "y": 373,
+          "w": 512,
+          "h": 308,
+          "children": [
+            {
+              "name": "欄位｜印表機",
+              "type": "board",
+              "x": 464,
+              "y": 373,
+              "w": 512,
+              "h": 56,
+              "children": [
+                {
+                  "name": "欄位標題",
+                  "type": "text",
+                  "x": 464,
+                  "y": 373,
+                  "w": 36,
+                  "h": 16,
+                  "fill": "#111111",
+                  "text": "印表機",
+                  "font": "Noto Sans TC 700 12",
+                  "lineHeight": "1.333"
+                },
+                {
+                  "name": "下拉｜印表機",
+                  "type": "board",
+                  "x": 464,
+                  "y": 393,
+                  "w": 512,
+                  "h": 36,
+                  "fill": "#ffffff",
+                  "radius": 4,
+                  "stroke": "1px #8a8a8a inner",
+                  "component": "下拉",
+                  "variant": {
+                    "狀態": "已選擇"
+                  },
+                  "texts": [
+                    "3F-彩色印表機（業務部）"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "輸入框｜份數",
+              "type": "board",
+              "x": 464,
+              "y": 445,
+              "w": 160,
+              "h": 56,
+              "component": "輸入框",
+              "variant": {
+                "狀態": "已填寫"
+              },
+              "texts": [
+                "份數",
+                "1"
+              ]
+            },
+            {
+              "name": "欄位｜頁面範圍",
+              "type": "board",
+              "x": 464,
+              "y": 517,
+              "w": 512,
+              "h": 44,
+              "children": [
+                {
+                  "name": "欄位標題",
+                  "type": "text",
+                  "x": 464,
+                  "y": 517,
+                  "w": 48,
+                  "h": 16,
+                  "fill": "#111111",
+                  "text": "頁面範圍",
+                  "font": "Noto Sans TC 700 12",
+                  "lineHeight": "1.333"
+                },
+                {
+                  "name": "單選｜選中",
+                  "type": "ellipse",
+                  "x": 464,
+                  "y": 541,
+                  "w": 16,
+                  "h": 16,
+                  "fill": "#ffffff",
+                  "stroke": "1.5px #111111 inner"
+                },
+                {
+                  "name": "選中點",
+                  "type": "ellipse",
+                  "x": 468,
+                  "y": 545,
+                  "w": 8,
+                  "h": 8,
+                  "fill": "#111111"
+                },
+                {
+                  "name": "選項文字",
+                  "type": "text",
+                  "x": 488,
+                  "y": 537,
+                  "w": 60,
+                  "h": 24,
+                  "fill": "#111111",
+                  "text": "全部頁面",
+                  "font": "Noto Sans TC 400 15",
+                  "lineHeight": "1.6"
+                },
+                {
+                  "name": "單選｜未選",
+                  "type": "ellipse",
+                  "x": 572,
+                  "y": 541,
+                  "w": 16,
+                  "h": 16,
+                  "fill": "#ffffff",
+                  "stroke": "1.5px #8a8a8a inner"
+                },
+                {
+                  "name": "選項文字",
+                  "type": "text",
+                  "x": 596,
+                  "y": 537,
+                  "w": 60,
+                  "h": 24,
+                  "fill": "#111111",
+                  "text": "指定頁數",
+                  "font": "Noto Sans TC 400 15",
+                  "lineHeight": "1.6"
+                }
+              ]
+            },
+            {
+              "name": "欄位｜色彩",
+              "type": "board",
+              "x": 464,
+              "y": 577,
+              "w": 512,
+              "h": 44,
+              "children": [
+                {
+                  "name": "欄位標題",
+                  "type": "text",
+                  "x": 464,
+                  "y": 577,
+                  "w": 24,
+                  "h": 16,
+                  "fill": "#111111",
+                  "text": "色彩",
+                  "font": "Noto Sans TC 700 12",
+                  "lineHeight": "1.333"
+                },
+                {
+                  "name": "單選｜選中",
+                  "type": "ellipse",
+                  "x": 464,
+                  "y": 601,
+                  "w": 16,
+                  "h": 16,
+                  "fill": "#ffffff",
+                  "stroke": "1.5px #111111 inner"
+                },
+                {
+                  "name": "選中點",
+                  "type": "ellipse",
+                  "x": 468,
+                  "y": 605,
+                  "w": 8,
+                  "h": 8,
+                  "fill": "#111111"
+                },
+                {
+                  "name": "選項文字",
+                  "type": "text",
+                  "x": 488,
+                  "y": 597,
+                  "w": 30,
+                  "h": 24,
+                  "fill": "#111111",
+                  "text": "彩色",
+                  "font": "Noto Sans TC 400 15",
+                  "lineHeight": "1.6"
+                },
+                {
+                  "name": "單選｜未選",
+                  "type": "ellipse",
+                  "x": 542,
+                  "y": 601,
+                  "w": 16,
+                  "h": 16,
+                  "fill": "#ffffff",
+                  "stroke": "1.5px #8a8a8a inner"
+                },
+                {
+                  "name": "選項文字",
+                  "type": "text",
+                  "x": 566,
+                  "y": 597,
+                  "w": 30,
+                  "h": 24,
+                  "fill": "#111111",
+                  "text": "黑白",
+                  "font": "Noto Sans TC 400 15",
+                  "lineHeight": "1.6"
+                }
+              ]
+            },
+            {
+              "name": "欄位｜方向",
+              "type": "board",
+              "x": 464,
+              "y": 637,
+              "w": 512,
+              "h": 44,
+              "children": [
+                {
+                  "name": "欄位標題",
+                  "type": "text",
+                  "x": 464,
+                  "y": 637,
+                  "w": 24,
+                  "h": 16,
+                  "fill": "#111111",
+                  "text": "方向",
+                  "font": "Noto Sans TC 700 12",
+                  "lineHeight": "1.333"
+                },
+                {
+                  "name": "單選｜選中",
+                  "type": "ellipse",
+                  "x": 464,
+                  "y": 661,
+                  "w": 16,
+                  "h": 16,
+                  "fill": "#ffffff",
+                  "stroke": "1.5px #111111 inner"
+                },
+                {
+                  "name": "選中點",
+                  "type": "ellipse",
+                  "x": 468,
+                  "y": 665,
+                  "w": 8,
+                  "h": 8,
+                  "fill": "#111111"
+                },
+                {
+                  "name": "選項文字",
+                  "type": "text",
+                  "x": 488,
+                  "y": 657,
+                  "w": 30,
+                  "h": 24,
+                  "fill": "#111111",
+                  "text": "直向",
+                  "font": "Noto Sans TC 400 15",
+                  "lineHeight": "1.6"
+                },
+                {
+                  "name": "單選｜未選",
+                  "type": "ellipse",
+                  "x": 542,
+                  "y": 661,
+                  "w": 16,
+                  "h": 16,
+                  "fill": "#ffffff",
+                  "stroke": "1.5px #8a8a8a inner"
+                },
+                {
+                  "name": "選項文字",
+                  "type": "text",
+                  "x": 566,
+                  "y": 657,
+                  "w": 30,
+                  "h": 24,
+                  "fill": "#111111",
+                  "text": "橫向",
+                  "font": "Noto Sans TC 400 15",
+                  "lineHeight": "1.6"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "按鈕列",
+          "type": "board",
+          "x": 464,
+          "y": 697,
+          "w": 512,
+          "h": 36,
+          "children": [
+            {
+              "name": "按鈕｜取消",
+              "type": "board",
+              "x": 830,
+              "y": 697,
+              "w": 54,
+              "h": 36,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #111111 inner",
+              "interactions": [
+                {
+                  "trigger": "click",
+                  "action": "navigate-to",
+                  "to": "3. 特定專案頁面（檔案分頁）"
+                }
+              ],
+              "component": "按鈕",
+              "variant": {
+                "層級": "secondary",
+                "尺寸": "36",
+                "狀態": "預設"
+              },
+              "texts": [
+                "取消"
+              ]
+            },
+            {
+              "name": "按鈕｜確定列印",
+              "type": "board",
+              "x": 892,
+              "y": 697,
+              "w": 84,
+              "h": 36,
+              "fill": "#111111",
+              "radius": 4,
+              "interactions": [
+                {
+                  "trigger": "click",
+                  "action": "navigate-to",
+                  "to": "3-8g. 列印完成"
+                }
+              ],
+              "component": "按鈕",
+              "variant": {
+                "層級": "primary",
+                "尺寸": "36",
+                "狀態": "預設"
+              },
+              "texts": [
+                "確定列印"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "註記底",
+      "type": "rectangle",
+      "x": 256,
+      "y": 952,
+      "w": 1160,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4
+    },
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 264,
+      "y": 960,
+      "w": 1144,
+      "h": 20,
+      "fill": "#555555",
+      "text": "※ 點選單「列印」後直接開啟列印設定（專案頁不經預覽視窗）；取消 → 回檔案列表；確定列印 → 3-8g",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.5"
+    }
+  ]
+}

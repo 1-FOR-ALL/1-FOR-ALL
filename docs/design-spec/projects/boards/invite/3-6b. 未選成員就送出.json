@@ -1,0 +1,1541 @@
+{
+  "name": "3-6b. 未選成員就送出",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "name": "部門標籤",
+      "type": "board",
+      "x": 388,
+      "y": 102,
+      "w": 52,
+      "h": 24,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "狀態標籤",
+      "variant": {
+        "類型": "範圍"
+      },
+      "texts": [
+        "業務部"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜專案工作台",
+          "type": "board",
+          "x": 232,
+          "y": 24,
+          "w": 107,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "未選",
+            "可關閉": "否",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "專案工作台"
+          ]
+        },
+        {
+          "name": "資料夾頁籤｜官網改版",
+          "type": "board",
+          "x": 339,
+          "y": 22,
+          "w": 120,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "是",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "官網改版"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "專案名稱",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 112,
+      "h": 36,
+      "fill": "#111111",
+      "text": "官網改版",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.2857"
+    },
+    {
+      "name": "專案描述",
+      "type": "text",
+      "x": 264,
+      "y": 140,
+      "w": 210,
+      "h": 24,
+      "fill": "#555555",
+      "text": "重新設計公司官網首頁與產品頁",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "專案期間",
+      "type": "text",
+      "x": 264,
+      "y": 168,
+      "w": 180,
+      "h": 20,
+      "fill": "#555555",
+      "text": "2026/11/01 – 2026/12/31",
+      "font": "JetBrains Mono 500 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "整體進度",
+      "type": "text",
+      "x": 264,
+      "y": 196,
+      "w": 250,
+      "h": 22,
+      "text": "進行中任務總數：5｜已完成任務總數：1",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "進度條底",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 320,
+      "h": 8,
+      "fill": "#e4e4e0",
+      "radius": 4
+    },
+    {
+      "name": "進度條",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 53,
+      "h": 8,
+      "fill": "#ddbe52",
+      "radius": 4
+    },
+    {
+      "name": "按鈕｜新增任務",
+      "type": "board",
+      "x": 1305,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增任務"
+      ]
+    },
+    {
+      "name": "按鈕｜新增文件",
+      "type": "board",
+      "x": 1194,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增文件"
+      ]
+    },
+    {
+      "name": "按鈕｜上傳檔案",
+      "type": "board",
+      "x": 1082,
+      "y": 96,
+      "w": 104,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "children": [
+        {
+          "name": "Icon｜upload",
+          "type": "board",
+          "x": 1094,
+          "y": 106,
+          "w": 16,
+          "h": 16,
+          "component": "upload",
+          "texts": []
+        },
+        {
+          "name": "文字",
+          "type": "text",
+          "x": 1114,
+          "y": 102,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "上傳檔案",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "內容頁籤",
+      "type": "group",
+      "x": 264,
+      "y": 232,
+      "w": 1144,
+      "h": 36,
+      "children": [
+        {
+          "name": "內容頁籤底線",
+          "type": "rectangle",
+          "x": 264,
+          "y": 267,
+          "w": 1144,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "內容頁籤｜任務",
+          "type": "board",
+          "x": 264,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "任務"
+          ]
+        },
+        {
+          "name": "內容頁籤｜檔案",
+          "type": "board",
+          "x": 326,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "檔案"
+          ]
+        },
+        {
+          "name": "內容頁籤｜設定",
+          "type": "board",
+          "x": 388,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "設定"
+          ]
+        },
+        {
+          "name": "內容頁籤｜成員",
+          "type": "board",
+          "x": 450,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "選中",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "成員"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "按鈕｜邀請成員",
+      "type": "board",
+      "x": 264,
+      "y": 292,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 邀請成員"
+      ]
+    },
+    {
+      "name": "成員列表",
+      "type": "board",
+      "x": 264,
+      "y": 348,
+      "w": 1144,
+      "h": 280,
+      "children": [
+        {
+          "name": "表頭底",
+          "type": "rectangle",
+          "x": 264,
+          "y": 348,
+          "w": 1144,
+          "h": 40,
+          "fill": "#f6f6f4"
+        },
+        {
+          "name": "表頭｜成員",
+          "type": "text",
+          "x": 280,
+          "y": 359,
+          "w": 24,
+          "h": 18,
+          "fill": "#555555",
+          "text": "成員",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "表頭｜Email",
+          "type": "text",
+          "x": 520,
+          "y": 359,
+          "w": 34,
+          "h": 18,
+          "fill": "#555555",
+          "text": "Email",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "表頭｜角色",
+          "type": "text",
+          "x": 860,
+          "y": 359,
+          "w": 24,
+          "h": 18,
+          "fill": "#555555",
+          "text": "角色",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "表頭｜操作",
+          "type": "text",
+          "x": 1352,
+          "y": 359,
+          "w": 24,
+          "h": 18,
+          "fill": "#555555",
+          "text": "操作",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "成員列：陳志豪",
+          "type": "group",
+          "x": 264,
+          "y": 400,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 435,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 400,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "陳志豪",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 400,
+              "w": 178,
+              "h": 24,
+              "fill": "#555555",
+              "text": "zhihao.chen@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 400,
+              "w": 52,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "擁有者"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 400,
+              "w": 30,
+              "h": 24,
+              "fill": "#b8b8b4",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "成員列：王小明",
+          "type": "group",
+          "x": 264,
+          "y": 448,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 483,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 448,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "王小明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 448,
+              "w": 200,
+              "h": 24,
+              "fill": "#555555",
+              "text": "xiaoming.wang@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 448,
+              "w": 40,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "成員"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 448,
+              "w": 30,
+              "h": 24,
+              "fill": "#c23a28",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "成員列：王大明",
+          "type": "group",
+          "x": 264,
+          "y": 496,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 531,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 496,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "王大明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 496,
+              "w": 188,
+              "h": 24,
+              "fill": "#555555",
+              "text": "daming.wang@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 496,
+              "w": 40,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "成員"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 496,
+              "w": 30,
+              "h": 24,
+              "fill": "#c23a28",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "成員列：陳小華",
+          "type": "group",
+          "x": 264,
+          "y": 544,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 579,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 544,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "陳小華",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 544,
+              "w": 187,
+              "h": 24,
+              "fill": "#555555",
+              "text": "xiaohua.chen@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 544,
+              "w": 40,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "成員"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 544,
+              "w": 30,
+              "h": 24,
+              "fill": "#c23a28",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "成員列：林志明",
+          "type": "group",
+          "x": 264,
+          "y": 592,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 627,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 592,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "林志明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 592,
+              "w": 171,
+              "h": 24,
+              "fill": "#555555",
+              "text": "zhiming.lin@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 592,
+              "w": 40,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "成員"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 592,
+              "w": 30,
+              "h": 24,
+              "fill": "#c23a28",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "權限說明",
+      "type": "text",
+      "x": 383,
+      "y": 299.5,
+      "w": 143,
+      "h": 21,
+      "fill": "#8a8a8a",
+      "text": "僅擁有者／管理者可操作",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "規則說明",
+      "type": "text",
+      "x": 264,
+      "y": 644,
+      "w": 156,
+      "h": 21,
+      "fill": "#8a8a8a",
+      "text": "＊最後一位擁有者無法移除",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "陳",
+        "陳志豪",
+        "業務部・主管"
+      ]
+    },
+    {
+      "name": "遮罩",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1024,
+      "fill": "#111111"
+    },
+    {
+      "name": "對話框",
+      "type": "board",
+      "x": 400,
+      "y": 195,
+      "w": 640,
+      "h": 634,
+      "fill": "#ffffff",
+      "radius": 8,
+      "children": [
+        {
+          "name": "標題列",
+          "type": "board",
+          "x": 424,
+          "y": 219,
+          "w": 592,
+          "h": 38,
+          "children": [
+            {
+              "name": "標題",
+              "type": "text",
+              "x": 424,
+              "y": 219,
+              "w": 80,
+              "h": 28,
+              "fill": "#111111",
+              "text": "邀請成員",
+              "font": "Noto Sans TC 700 20",
+              "lineHeight": "1.4"
+            },
+            {
+              "name": "粗底線",
+              "type": "board",
+              "x": 424,
+              "y": 255,
+              "w": 592,
+              "h": 2,
+              "fill": "#111111"
+            }
+          ]
+        },
+        {
+          "name": "邀請內容",
+          "type": "board",
+          "x": 424,
+          "y": 273,
+          "w": 592,
+          "h": 480,
+          "children": [
+            {
+              "name": "輸入框｜直接輸入",
+              "type": "board",
+              "x": 424,
+              "y": 273,
+              "w": 592,
+              "h": 56,
+              "interactions": [
+                {
+                  "trigger": "click",
+                  "action": "navigate-to",
+                  "to": "3-6. 邀請成員（直接輸入・人選下拉）"
+                }
+              ],
+              "component": "輸入框",
+              "variant": {
+                "狀態": "預設"
+              },
+              "texts": [
+                "直接輸入",
+                "輸入姓名、員工編號或 Email"
+              ]
+            },
+            {
+              "name": "分隔：或依部門挑選",
+              "type": "group",
+              "x": 424,
+              "y": 345,
+              "w": 592,
+              "h": 16,
+              "children": [
+                {
+                  "name": "分隔線左",
+                  "type": "rectangle",
+                  "x": 424,
+                  "y": 353,
+                  "w": 248,
+                  "h": 1,
+                  "fill": "#e4e4e0"
+                },
+                {
+                  "name": "分隔文字",
+                  "type": "text",
+                  "x": 684,
+                  "y": 345,
+                  "w": 72,
+                  "h": 16,
+                  "fill": "#8a8a8a",
+                  "text": "或依部門挑選",
+                  "font": "Noto Sans TC 400 12",
+                  "lineHeight": "1.333"
+                },
+                {
+                  "name": "分隔線右",
+                  "type": "rectangle",
+                  "x": 768,
+                  "y": 353,
+                  "w": 248,
+                  "h": 1,
+                  "fill": "#e4e4e0"
+                }
+              ]
+            },
+            {
+              "name": "欄位：依部門挑選",
+              "type": "group",
+              "x": 424,
+              "y": 377,
+              "w": 248,
+              "h": 56,
+              "children": [
+                {
+                  "name": "欄位標題｜依部門挑選",
+                  "type": "text",
+                  "x": 424,
+                  "y": 377,
+                  "w": 60,
+                  "h": 16,
+                  "fill": "#111111",
+                  "text": "依部門挑選",
+                  "font": "Noto Sans TC 700 12",
+                  "lineHeight": "1.333"
+                },
+                {
+                  "name": "下拉｜依部門挑選",
+                  "type": "board",
+                  "x": 424,
+                  "y": 397,
+                  "w": 248,
+                  "h": 36,
+                  "fill": "#ffffff",
+                  "radius": 4,
+                  "stroke": "1px #e4e4e0 inner",
+                  "interactions": [
+                    {
+                      "trigger": "click",
+                      "action": "navigate-to",
+                      "to": "3-6. 邀請成員（部門下拉展開）"
+                    }
+                  ],
+                  "component": "下拉",
+                  "variant": {
+                    "狀態": "預設"
+                  },
+                  "texts": [
+                    "業務部"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "全選本部門",
+              "type": "group",
+              "x": 917,
+              "y": 401,
+              "w": 99,
+              "h": 24,
+              "children": [
+                {
+                  "name": "勾選框",
+                  "type": "group",
+                  "x": 917,
+                  "y": 407,
+                  "w": 16,
+                  "h": 16,
+                  "children": [
+                    {
+                      "name": "勾選框",
+                      "type": "rectangle",
+                      "x": 917,
+                      "y": 407,
+                      "w": 16,
+                      "h": 16,
+                      "fill": "#ffffff",
+                      "radius": 3,
+                      "stroke": "1px #555555 inner"
+                    }
+                  ]
+                },
+                {
+                  "name": "全選文字",
+                  "type": "text",
+                  "x": 941,
+                  "y": 401,
+                  "w": 75,
+                  "h": 24,
+                  "fill": "#111111",
+                  "text": "全選本部門",
+                  "font": "Noto Sans TC 400 15",
+                  "lineHeight": "1.6"
+                }
+              ]
+            },
+            {
+              "name": "部門成員清單",
+              "type": "board",
+              "x": 424,
+              "y": 445,
+              "w": 592,
+              "h": 220,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "children": [
+                {
+                  "name": "成員列：張美玲",
+                  "type": "group",
+                  "x": 440,
+                  "y": 455,
+                  "w": 275,
+                  "h": 24,
+                  "interactions": [
+                    {
+                      "trigger": "click",
+                      "action": "navigate-to",
+                      "to": "3-6. 邀請成員（依部門挑選）"
+                    }
+                  ],
+                  "children": [
+                    {
+                      "name": "勾選框",
+                      "type": "group",
+                      "x": 440,
+                      "y": 459,
+                      "w": 16,
+                      "h": 16,
+                      "children": [
+                        {
+                          "name": "勾選框",
+                          "type": "rectangle",
+                          "x": 440,
+                          "y": 459,
+                          "w": 16,
+                          "h": 16,
+                          "fill": "#ffffff",
+                          "radius": 3,
+                          "stroke": "1px #555555 inner"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "姓名",
+                      "type": "text",
+                      "x": 468,
+                      "y": 455,
+                      "w": 45,
+                      "h": 24,
+                      "fill": "#111111",
+                      "text": "張美玲",
+                      "font": "Noto Sans TC 400 15",
+                      "lineHeight": "1.6"
+                    },
+                    {
+                      "name": "Email",
+                      "type": "text",
+                      "x": 548,
+                      "y": 457,
+                      "w": 167,
+                      "h": 21,
+                      "fill": "#555555",
+                      "text": "meiling.zhang@1forall.com",
+                      "font": "Noto Sans TC 400 13",
+                      "lineHeight": "1.6"
+                    }
+                  ]
+                },
+                {
+                  "name": "成員列：李建國",
+                  "type": "group",
+                  "x": 424,
+                  "y": 489,
+                  "w": 592,
+                  "h": 34,
+                  "interactions": [
+                    {
+                      "trigger": "click",
+                      "action": "navigate-to",
+                      "to": "3-6. 邀請成員（依部門挑選）"
+                    }
+                  ],
+                  "children": [
+                    {
+                      "name": "列分隔",
+                      "type": "rectangle",
+                      "x": 424,
+                      "y": 489,
+                      "w": 592,
+                      "h": 1,
+                      "fill": "#e4e4e0"
+                    },
+                    {
+                      "name": "勾選框",
+                      "type": "group",
+                      "x": 440,
+                      "y": 503,
+                      "w": 16,
+                      "h": 16,
+                      "children": [
+                        {
+                          "name": "勾選框",
+                          "type": "rectangle",
+                          "x": 440,
+                          "y": 503,
+                          "w": 16,
+                          "h": 16,
+                          "fill": "#ffffff",
+                          "radius": 3,
+                          "stroke": "1px #555555 inner"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "姓名",
+                      "type": "text",
+                      "x": 468,
+                      "y": 499,
+                      "w": 45,
+                      "h": 24,
+                      "fill": "#111111",
+                      "text": "李建國",
+                      "font": "Noto Sans TC 400 15",
+                      "lineHeight": "1.6"
+                    },
+                    {
+                      "name": "Email",
+                      "type": "text",
+                      "x": 548,
+                      "y": 501,
+                      "w": 137,
+                      "h": 21,
+                      "fill": "#555555",
+                      "text": "jianguo.li@1forall.com",
+                      "font": "Noto Sans TC 400 13",
+                      "lineHeight": "1.6"
+                    }
+                  ]
+                },
+                {
+                  "name": "成員列：王怡婷",
+                  "type": "group",
+                  "x": 424,
+                  "y": 533,
+                  "w": 592,
+                  "h": 34,
+                  "interactions": [
+                    {
+                      "trigger": "click",
+                      "action": "navigate-to",
+                      "to": "3-6. 邀請成員（依部門挑選）"
+                    }
+                  ],
+                  "children": [
+                    {
+                      "name": "列分隔",
+                      "type": "rectangle",
+                      "x": 424,
+                      "y": 533,
+                      "w": 592,
+                      "h": 1,
+                      "fill": "#e4e4e0"
+                    },
+                    {
+                      "name": "勾選框",
+                      "type": "group",
+                      "x": 440,
+                      "y": 547,
+                      "w": 16,
+                      "h": 16,
+                      "children": [
+                        {
+                          "name": "勾選框",
+                          "type": "rectangle",
+                          "x": 440,
+                          "y": 547,
+                          "w": 16,
+                          "h": 16,
+                          "fill": "#ffffff",
+                          "radius": 3,
+                          "stroke": "1px #555555 inner"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "姓名",
+                      "type": "text",
+                      "x": 468,
+                      "y": 543,
+                      "w": 45,
+                      "h": 24,
+                      "fill": "#111111",
+                      "text": "王怡婷",
+                      "font": "Noto Sans TC 400 15",
+                      "lineHeight": "1.6"
+                    },
+                    {
+                      "name": "Email",
+                      "type": "text",
+                      "x": 548,
+                      "y": 545,
+                      "w": 151,
+                      "h": 21,
+                      "fill": "#555555",
+                      "text": "yiting.wang@1forall.com",
+                      "font": "Noto Sans TC 400 13",
+                      "lineHeight": "1.6"
+                    }
+                  ]
+                },
+                {
+                  "name": "成員列：林志明",
+                  "type": "group",
+                  "x": 424,
+                  "y": 577,
+                  "w": 592,
+                  "h": 34,
+                  "children": [
+                    {
+                      "name": "列分隔",
+                      "type": "rectangle",
+                      "x": 424,
+                      "y": 577,
+                      "w": 592,
+                      "h": 1,
+                      "fill": "#e4e4e0"
+                    },
+                    {
+                      "name": "勾選框",
+                      "type": "group",
+                      "x": 440,
+                      "y": 591,
+                      "w": 16,
+                      "h": 16,
+                      "children": [
+                        {
+                          "name": "勾選框",
+                          "type": "rectangle",
+                          "x": 440,
+                          "y": 591,
+                          "w": 16,
+                          "h": 16,
+                          "fill": "#f6f6f4",
+                          "radius": 3,
+                          "stroke": "1px #e4e4e0 inner"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "姓名",
+                      "type": "text",
+                      "x": 468,
+                      "y": 587,
+                      "w": 45,
+                      "h": 24,
+                      "fill": "#8a8a8a",
+                      "text": "林志明",
+                      "font": "Noto Sans TC 400 15",
+                      "lineHeight": "1.6"
+                    },
+                    {
+                      "name": "Email",
+                      "type": "text",
+                      "x": 548,
+                      "y": 589,
+                      "w": 148,
+                      "h": 21,
+                      "fill": "#b8b8b4",
+                      "text": "zhiming.lin@1forall.com",
+                      "font": "Noto Sans TC 400 13",
+                      "lineHeight": "1.6"
+                    },
+                    {
+                      "name": "已加入標籤",
+                      "type": "board",
+                      "x": 944,
+                      "y": 587,
+                      "w": 52,
+                      "h": 24,
+                      "fill": "#f6f6f4",
+                      "radius": 4,
+                      "stroke": "1px #e4e4e0 inner",
+                      "component": "狀態標籤",
+                      "variant": {
+                        "類型": "暫停取消"
+                      },
+                      "texts": [
+                        "已加入"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "成員列：吳佩珊",
+                  "type": "group",
+                  "x": 424,
+                  "y": 621,
+                  "w": 592,
+                  "h": 34,
+                  "interactions": [
+                    {
+                      "trigger": "click",
+                      "action": "navigate-to",
+                      "to": "3-6. 邀請成員（依部門挑選）"
+                    }
+                  ],
+                  "children": [
+                    {
+                      "name": "列分隔",
+                      "type": "rectangle",
+                      "x": 424,
+                      "y": 621,
+                      "w": 592,
+                      "h": 1,
+                      "fill": "#e4e4e0"
+                    },
+                    {
+                      "name": "勾選框",
+                      "type": "group",
+                      "x": 440,
+                      "y": 635,
+                      "w": 16,
+                      "h": 16,
+                      "children": [
+                        {
+                          "name": "勾選框",
+                          "type": "rectangle",
+                          "x": 440,
+                          "y": 635,
+                          "w": 16,
+                          "h": 16,
+                          "fill": "#ffffff",
+                          "radius": 3,
+                          "stroke": "1px #555555 inner"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "姓名",
+                      "type": "text",
+                      "x": 468,
+                      "y": 631,
+                      "w": 45,
+                      "h": 24,
+                      "fill": "#111111",
+                      "text": "吳佩珊",
+                      "font": "Noto Sans TC 400 15",
+                      "lineHeight": "1.6"
+                    },
+                    {
+                      "name": "Email",
+                      "type": "text",
+                      "x": 548,
+                      "y": 633,
+                      "w": 151,
+                      "h": 21,
+                      "fill": "#555555",
+                      "text": "peishan.wu@1forall.com",
+                      "font": "Noto Sans TC 400 13",
+                      "lineHeight": "1.6"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "已選成員標題",
+              "type": "text",
+              "x": 424,
+              "y": 681,
+              "w": 80,
+              "h": 16,
+              "fill": "#111111",
+              "text": "已選成員（0）",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.333"
+            },
+            {
+              "name": "已選成員框",
+              "type": "board",
+              "x": 424,
+              "y": 701,
+              "w": 592,
+              "h": 52,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #c23a28 inner",
+              "children": [
+                {
+                  "name": "空提示",
+                  "type": "text",
+                  "x": 436,
+                  "y": 715,
+                  "w": 90,
+                  "h": 24,
+                  "fill": "#8a8a8a",
+                  "text": "尚未選擇成員",
+                  "font": "Noto Sans TC 400 15",
+                  "lineHeight": "1.6"
+                }
+              ]
+            },
+            {
+              "name": "錯誤訊息",
+              "type": "text",
+              "x": 520,
+              "y": 681,
+              "w": 123,
+              "h": 16,
+              "fill": "#c23a28",
+              "text": "⚠ 請至少選擇一位成員",
+              "font": "Noto Sans TC 400 12",
+              "lineHeight": "1.333"
+            }
+          ]
+        },
+        {
+          "name": "按鈕列",
+          "type": "board",
+          "x": 424,
+          "y": 769,
+          "w": 592,
+          "h": 36,
+          "children": [
+            {
+              "name": "按鈕｜取消",
+              "type": "board",
+              "x": 870,
+              "y": 769,
+              "w": 54,
+              "h": 36,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #111111 inner",
+              "interactions": [
+                {
+                  "trigger": "click",
+                  "action": "navigate-to",
+                  "to": "3-6. 成員與權限管理"
+                }
+              ],
+              "component": "按鈕",
+              "variant": {
+                "層級": "secondary",
+                "尺寸": "36",
+                "狀態": "預設"
+              },
+              "texts": [
+                "取消"
+              ]
+            },
+            {
+              "name": "按鈕｜送出邀請",
+              "type": "board",
+              "x": 932,
+              "y": 769,
+              "w": 84,
+              "h": 36,
+              "fill": "#111111",
+              "radius": 4,
+              "component": "按鈕",
+              "variant": {
+                "層級": "primary",
+                "尺寸": "36",
+                "狀態": "預設"
+              },
+              "texts": [
+                "送出邀請"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "註記底",
+      "type": "rectangle",
+      "x": 1056,
+      "y": 143,
+      "w": 368,
+      "h": 79,
+      "fill": "#ffffff"
+    },
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 1064,
+      "y": 151,
+      "w": 352,
+      "h": 63,
+      "fill": "#bd0808",
+      "text": "・沒選任何人就按「送出邀請」→ 已選成員框變紅框\n・標籤右側紅字「⚠ 請至少選擇一位成員」\n・加入任一位成員後錯誤自動消失",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.6"
+    }
+  ]
+}

@@ -1,0 +1,1966 @@
+{
+  "source": {
+    "tool": "Penpot",
+    "file": "專案管理Wireframe_V2",
+    "page": "專案管理",
+    "exported": "2026-12-09"
+  },
+  "groups": [
+    {
+      "group": "專案工作台",
+      "folder": "boards/workspace/",
+      "row": 1,
+      "change": "01",
+      "boards": [
+        {
+          "code": "2",
+          "name": "2. 專案工作台（有專案）",
+          "file": "boards/workspace/2. 專案工作台（有專案）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增專案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案"
+            },
+            {
+              "from": "專案卡：官網改版",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "name": "2. 專案工作台（空狀態）",
+          "file": "boards/workspace/2. 專案工作台（空狀態）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增專案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案"
+            }
+          ]
+        },
+        {
+          "code": "2-1",
+          "name": "2-1. 新增專案",
+          "file": "boards/workspace/2-1. 新增專案.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "輸入框｜邀請初始成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（邀請成員下拉）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1b. 取消建立"
+            },
+            {
+              "from": "按鈕｜建立",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（欄位驗證錯誤）"
+            }
+          ]
+        },
+        {
+          "code": "2-1",
+          "name": "2-1. 新增專案（建立中 loading）",
+          "file": "boards/workspace/2-1. 新增專案（建立中 loading）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 1500,
+              "to": "2-1a. 建立專案成功"
+            }
+          ]
+        },
+        {
+          "code": "2-1",
+          "name": "2-1. 新增專案（建立失敗）",
+          "file": "boards/workspace/2-1. 新增專案（建立失敗）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1b. 取消建立"
+            },
+            {
+              "from": "按鈕｜建立",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（建立中 loading）"
+            }
+          ]
+        },
+        {
+          "code": "2-1a",
+          "name": "2-1a. 建立專案成功",
+          "file": "boards/workspace/2-1a. 建立專案成功.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "2-1b",
+          "name": "2-1b. 取消建立",
+          "file": "boards/workspace/2-1b. 取消建立.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "2-1",
+          "name": "2-1. 新增專案（欄位驗證錯誤）",
+          "file": "boards/workspace/2-1. 新增專案（欄位驗證錯誤）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1b. 取消建立"
+            },
+            {
+              "from": "按鈕｜建立",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（建立失敗）"
+            }
+          ]
+        },
+        {
+          "code": "2-1",
+          "name": "2-1. 新增專案（邀請成員下拉）",
+          "file": "boards/workspace/2-1. 新增專案（邀請成員下拉）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1b. 取消建立"
+            },
+            {
+              "from": "人選｜王大明",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（已選邀請成員）"
+            },
+            {
+              "from": "人選｜王建宏",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（已選邀請成員）"
+            },
+            {
+              "from": "人選｜王雅琪",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（已選邀請成員）"
+            }
+          ]
+        },
+        {
+          "code": "2-1",
+          "name": "2-1. 新增專案（已選邀請成員）",
+          "file": "boards/workspace/2-1. 新增專案（已選邀請成員）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "輸入框｜邀請初始成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（邀請成員下拉）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1b. 取消建立"
+            },
+            {
+              "from": "按鈕｜建立",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案（欄位驗證錯誤）"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "name": "2. 專案工作台（一般員工）",
+          "file": "boards/workspace/2. 專案工作台（一般員工）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "專案卡：官網改版",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "name": "2. 專案工作台（管理員）",
+          "file": "boards/workspace/2. 專案工作台（管理員）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增專案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 新增專案"
+            },
+            {
+              "from": "專案卡：官網改版",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "按鈕｜歷史專案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "任務分頁",
+      "folder": "boards/tasks/",
+      "row": 2,
+      "change": "02",
+      "boards": [
+        {
+          "code": "3",
+          "name": "3. 特定專案頁面（任務分頁）",
+          "file": "boards/tasks/3. 特定專案頁面（任務分頁）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "刪除｜x（首頁視覺設計）",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-7. 刪除任務確認"
+            },
+            {
+              "from": "刪除｜x（產品頁文案撰寫）",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-7. 刪除任務確認"
+            },
+            {
+              "from": "刪除｜x（響應式切版）",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-7. 刪除任務確認"
+            },
+            {
+              "from": "刪除｜x（表單串接 API）",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-7. 刪除任務確認"
+            },
+            {
+              "from": "刪除｜x（多語系切換）",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-7. 刪除任務確認"
+            },
+            {
+              "from": "刪除｜x（上線前測試）",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-7. 刪除任務確認"
+            },
+            {
+              "from": "刪除｜x（舊版頁面備份）",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-7. 刪除任務確認"
+            }
+          ]
+        },
+        {
+          "code": "3-1",
+          "name": "3-1. 新增任務",
+          "file": "boards/tasks/3-1. 新增任務.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1b. 取消新增任務"
+            },
+            {
+              "from": "按鈕｜建立",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務（建立中 loading）"
+            }
+          ]
+        },
+        {
+          "code": "3-1",
+          "name": "3-1. 新增任務（建立中 loading）",
+          "file": "boards/tasks/3-1. 新增任務（建立中 loading）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 1500,
+              "to": "3-1a. 建立任務成功"
+            }
+          ]
+        },
+        {
+          "code": "3-1a",
+          "name": "3-1a. 建立任務成功",
+          "file": "boards/tasks/3-1a. 建立任務成功.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-1b",
+          "name": "3-1b. 取消新增任務",
+          "file": "boards/tasks/3-1b. 取消新增任務.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-2",
+          "name": "3-2. 任務修改",
+          "file": "boards/tasks/3-2. 任務修改.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "下拉｜狀態",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2. 任務修改（狀態選單展開）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "按鈕｜儲存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            }
+          ]
+        },
+        {
+          "code": "3-2",
+          "name": "3-2. 任務修改（狀態選單展開）",
+          "file": "boards/tasks/3-2. 任務修改（狀態選單展開）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "按鈕｜儲存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "選項：待執行",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2. 任務修改"
+            },
+            {
+              "from": "選項：進行中",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2. 任務修改"
+            },
+            {
+              "from": "選項：待審核",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2. 任務修改"
+            },
+            {
+              "from": "選項：退回修改",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2. 任務修改"
+            },
+            {
+              "from": "選項：已完成",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2. 任務修改"
+            },
+            {
+              "from": "選項：暫停",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2. 任務修改"
+            },
+            {
+              "from": "選項：已取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2. 任務修改"
+            }
+          ]
+        },
+        {
+          "code": "3-7",
+          "name": "3-7. 刪除任務確認",
+          "file": "boards/tasks/3-7. 刪除任務確認.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-7a",
+          "name": "3-7a. 刪除任務成功",
+          "file": "boards/tasks/3-7a. 刪除任務成功.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-7b",
+          "name": "3-7b. 任務列表（一般員工）",
+          "file": "boards/tasks/3-7b. 任務列表（一般員工）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ]
+        },
+        {
+          "code": "3-10",
+          "name": "3-10. 任務詳情（員工）",
+          "file": "boards/tasks/3-10. 任務詳情（員工）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "按鈕｜關閉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1b. 取消新增任務"
+            },
+            {
+              "from": "按鈕｜提交任務成果",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務（建立中 loading）"
+            }
+          ]
+        },
+        {
+          "code": "3-10a",
+          "name": "3-10a. 提交任務成果",
+          "file": "boards/tasks/3-10a. 提交任務成果.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "按鈕｜選擇檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1b. 取消新增任務"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1b. 取消新增任務"
+            },
+            {
+              "from": "按鈕｜送出審核",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務（建立中 loading）"
+            }
+          ]
+        },
+        {
+          "code": "3-10b",
+          "name": "3-10b. 成果已送審",
+          "file": "boards/tasks/3-10b. 成果已送審.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ]
+        },
+        {
+          "code": "3-11",
+          "name": "3-11. 任務成果審核（主管）",
+          "file": "boards/tasks/3-11. 任務成果審核（主管）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜關閉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1b. 取消新增任務"
+            },
+            {
+              "from": "按鈕｜退回修改",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1b. 取消新增任務"
+            },
+            {
+              "from": "按鈕｜審核通過",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務（建立中 loading）"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "檔案分頁",
+      "folder": "boards/files/",
+      "row": 3,
+      "change": "03",
+      "boards": [
+        {
+          "code": "3-3",
+          "name": "3-3. 新增文件",
+          "file": "boards/files/3-3. 新增文件.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "按鈕｜下一步",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3-1. 填寫文件"
+            }
+          ]
+        },
+        {
+          "code": "3-4",
+          "name": "3-4. 上傳檔案",
+          "file": "boards/files/3-4. 上傳檔案.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜選擇檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4c. 檔案過大"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "按鈕｜下一步",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4-1. 填寫文件資訊"
+            }
+          ]
+        },
+        {
+          "code": "3-4a",
+          "name": "3-4a. 上傳完成",
+          "file": "boards/files/3-4a. 上傳完成.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-4b",
+          "name": "3-4b. 上傳失敗",
+          "file": "boards/files/3-4b. 上傳失敗.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-4-1",
+          "name": "3-4-1. 填寫文件資訊",
+          "file": "boards/files/3-4-1. 填寫文件資訊.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜上一步",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "按鈕｜上傳",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4b. 上傳失敗"
+            }
+          ]
+        },
+        {
+          "code": "3-4c",
+          "name": "3-4c. 檔案過大",
+          "file": "boards/files/3-4c. 檔案過大.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "移除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "name": "3. 特定專案頁面（檔案分頁）",
+          "file": "boards/files/3. 特定專案頁面（檔案分頁）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "按鈕｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-9. 搜尋查無結果"
+            },
+            {
+              "from": "更多",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-8. 檔案更多選單（展開）"
+            }
+          ]
+        },
+        {
+          "code": "3-8",
+          "name": "3-8. 檔案更多選單（展開）",
+          "file": "boards/files/3-8. 檔案更多選單（展開）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "更多",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "重新命名",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-8c. 重新命名"
+            },
+            {
+              "from": "複製",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-8e. 複製成功"
+            },
+            {
+              "from": "列印",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-8f. 列印設定"
+            },
+            {
+              "from": "刪除檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-8a. 刪除檔案確認"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "name": "3. 特定專案頁面（檔案分頁・空狀態）",
+          "file": "boards/files/3. 特定專案頁面（檔案分頁・空狀態）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ]
+        },
+        {
+          "code": "3-3-1",
+          "name": "3-3-1. 填寫文件",
+          "file": "boards/files/3-3-1. 填寫文件.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "按鈕｜儲存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3a. 文件已儲存"
+            }
+          ]
+        },
+        {
+          "code": "3-3a",
+          "name": "3-3a. 文件已儲存",
+          "file": "boards/files/3-3a. 文件已儲存.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-3b",
+          "name": "3-3b. 儲存失敗",
+          "file": "boards/files/3-3b. 儲存失敗.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-8a",
+          "name": "3-8a. 刪除檔案確認",
+          "file": "boards/files/3-8a. 刪除檔案確認.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-8b",
+          "name": "3-8b. 刪除檔案成功",
+          "file": "boards/files/3-8b. 刪除檔案成功.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-9",
+          "name": "3-9. 搜尋查無結果",
+          "file": "boards/files/3-9. 搜尋查無結果.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ]
+        },
+        {
+          "code": "3-8c",
+          "name": "3-8c. 重新命名",
+          "file": "boards/files/3-8c. 重新命名.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "按鈕｜確定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-8d. 重新命名成功"
+            }
+          ]
+        },
+        {
+          "code": "3-8d",
+          "name": "3-8d. 重新命名成功",
+          "file": "boards/files/3-8d. 重新命名成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 2000,
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ]
+        },
+        {
+          "code": "3-8e",
+          "name": "3-8e. 複製成功",
+          "file": "boards/files/3-8e. 複製成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 2000,
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ]
+        },
+        {
+          "code": "3-8f",
+          "name": "3-8f. 列印設定",
+          "file": "boards/files/3-8f. 列印設定.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "按鈕｜確定列印",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-8g. 列印完成"
+            }
+          ]
+        },
+        {
+          "code": "3-8g",
+          "name": "3-8g. 列印完成",
+          "file": "boards/files/3-8g. 列印完成.json",
+          "size": [
+            1440,
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "group": "設定與成員",
+      "folder": "boards/settings/",
+      "row": 4,
+      "change": "01",
+      "boards": [
+        {
+          "code": "3-5",
+          "name": "3-5. 專案設定",
+          "file": "boards/settings/3-5. 專案設定.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5b. 取消變更"
+            },
+            {
+              "from": "按鈕｜儲存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定（儲存中 loading）"
+            }
+          ]
+        },
+        {
+          "code": "3-5",
+          "name": "3-5. 專案設定（儲存中 loading）",
+          "file": "boards/settings/3-5. 專案設定（儲存中 loading）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 1500,
+              "to": "3-5a. 儲存變更成功"
+            }
+          ]
+        },
+        {
+          "code": "3-5a",
+          "name": "3-5a. 儲存變更成功",
+          "file": "boards/settings/3-5a. 儲存變更成功.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-5b",
+          "name": "3-5b. 取消變更",
+          "file": "boards/settings/3-5b. 取消變更.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-6",
+          "name": "3-6. 成員與權限管理",
+          "file": "boards/settings/3-6. 成員與權限管理.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜設定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定"
+            },
+            {
+              "from": "按鈕｜邀請成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（直接輸入・人選下拉）"
+            }
+          ]
+        },
+        {
+          "code": "3-6",
+          "name": "3-6. 移除成員確認",
+          "file": "boards/settings/3-6. 移除成員確認.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-5c",
+          "name": "3-5c. 封存專案確認",
+          "file": "boards/settings/3-5c. 封存專案確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜專案工作台",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            },
+            {
+              "from": "按鈕｜新增任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 新增任務"
+            },
+            {
+              "from": "按鈕｜新增文件",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-3. 新增文件"
+            },
+            {
+              "from": "按鈕｜上傳檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-4. 上傳檔案"
+            },
+            {
+              "from": "內容頁籤｜任務",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            },
+            {
+              "from": "內容頁籤｜檔案",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            },
+            {
+              "from": "內容頁籤｜成員",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5b. 取消變更"
+            },
+            {
+              "from": "按鈕｜儲存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-5. 專案設定（儲存中 loading）"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "邀請成員",
+      "folder": "boards/invite/",
+      "row": 5,
+      "change": "01",
+      "boards": [
+        {
+          "code": "3-6",
+          "name": "3-6. 邀請成員（直接輸入・人選下拉）",
+          "file": "boards/invite/3-6. 邀請成員（直接輸入・人選下拉）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "下拉｜依部門挑選",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（部門下拉展開）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "按鈕｜送出邀請",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6a. 邀請成功"
+            },
+            {
+              "from": "人選｜王建宏",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "人選｜王怡婷",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            }
+          ]
+        },
+        {
+          "code": "3-6",
+          "name": "3-6. 邀請成員（依部門挑選）",
+          "file": "boards/invite/3-6. 邀請成員（依部門挑選）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "輸入框｜直接輸入",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（直接輸入・人選下拉）"
+            },
+            {
+              "from": "下拉｜依部門挑選",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（部門下拉展開）"
+            },
+            {
+              "from": "已選成員框",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6b. 未選成員就送出"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "按鈕｜送出邀請",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6a. 邀請成功"
+            }
+          ]
+        },
+        {
+          "code": "3-6",
+          "name": "3-6. 邀請成員（部門下拉展開）",
+          "file": "boards/invite/3-6. 邀請成員（部門下拉展開）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            },
+            {
+              "from": "選項：全部部門",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "選項：業務部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "選項：研發部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "選項：人資部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "選項：財務部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "選項：行政部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            }
+          ]
+        },
+        {
+          "code": "3-6a",
+          "name": "3-6a. 邀請成功",
+          "file": "boards/invite/3-6a. 邀請成功.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "3-6b",
+          "name": "3-6b. 未選成員就送出",
+          "file": "boards/invite/3-6b. 未選成員就送出.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "輸入框｜直接輸入",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（直接輸入・人選下拉）"
+            },
+            {
+              "from": "下拉｜依部門挑選",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（部門下拉展開）"
+            },
+            {
+              "from": "成員列：張美玲",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "成員列：李建國",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "成員列：王怡婷",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "成員列：吳佩珊",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 邀請成員（依部門挑選）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "歷史專案",
+      "folder": "boards/history/",
+      "row": 6,
+      "change": "01",
+      "boards": [
+        {
+          "code": "4",
+          "name": "4. 歷史專案（管理員）",
+          "file": "boards/history/4. 歷史專案（管理員）.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "4-1",
+          "name": "4-1. 復原專案確認",
+          "file": "boards/history/4-1. 復原專案確認.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "4-1a",
+          "name": "4-1a. 復原專案成功",
+          "file": "boards/history/4-1a. 復原專案成功.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "4-2",
+          "name": "4-2. 刪除專案確認",
+          "file": "boards/history/4-2. 刪除專案確認.json",
+          "size": [
+            1440,
+            1024
+          ]
+        },
+        {
+          "code": "4-2a",
+          "name": "4-2a. 刪除專案成功",
+          "file": "boards/history/4-2a. 刪除專案成功.json",
+          "size": [
+            1440,
+            1024
+          ]
+        }
+      ]
+    }
+  ]
+}
