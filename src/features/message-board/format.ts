@@ -10,6 +10,9 @@ export function formatDateTime(iso: string): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** 所有 mock 使用者的姓名，用來辨認文字裡的「@姓名」 */
+export const userNames: string[] = mockUsers.map((user) => user.name)
+
 /** 使用者姓名；找不到 mock 使用者時顯示「未知使用者」 */
 export function userName(userId: number): string {
   return mockUsers.find((user) => user.id === userId)?.name ?? '未知使用者'

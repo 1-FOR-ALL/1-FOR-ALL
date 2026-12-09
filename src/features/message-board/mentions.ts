@@ -38,6 +38,11 @@ export function insertMention(text: string, start: number, caret: number, name: 
   return { text: text.slice(0, start) + inserted + text.slice(caret), caret: start + inserted.length }
 }
 
+/** 文字裡是否提及這個姓名；判斷方式和畫面上的醒目標示（splitMentions）相同，「@王小明華」不算提及「王小明」 */
+export function mentionsName(text: string, name: string, names: string[]): boolean {
+  return splitMentions(text, names).some((part) => part.type === 'mention' && part.name === name)
+}
+
 export type MentionPart = { type: 'text'; text: string } | { type: 'mention'; text: string; name: string }
 
 /** 把文字切成一般片段與提及片段；只認 names 裡的姓名，同一位置符合多個時取最長的 */

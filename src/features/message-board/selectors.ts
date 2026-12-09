@@ -1,4 +1,6 @@
 import type { User } from '../../types'
+import { userNames } from './format'
+import { mentionsName } from './mentions'
 import type { BoardScope, Post, ReadMarks } from './types'
 
 /** 使用者看得到的留言板：公司留言板，加上自己的部門（管理員沒有部門） */
@@ -75,13 +77,16 @@ export interface MentionEvent {
   at: string
 }
 
-/** 別人在這則留言的內文或回覆中提及使用者的紀錄（自己寫的不算），由舊到新 */
-export function mentionEvents(post: Post, user: User): MentionEvent[] {
-  const tag = `@${user.name}`
+/**
+ * 別人在這則留言的內文或回覆中提及使用者的紀錄（自己寫的不算），由舊到新。
+ * names 是所有可被提及的姓名，判斷方式和畫面上的醒目標示一致（見 mentionsName）。
+ */
+export function mentionEvents(post: Post, user: User, names: string[] = userNames): MentionEvent[] {
+  const mentioned = (text: string) => mentionsName(text, user.name, names)
   const events: MentionEvent[] = []
-  if (post.author_id !== user.id && post.body.includes(tag)) events.push({ postId: post.id, by: post.author_id, at: post.updated_at })
+  if (post.author_id !== user.id && mentioned(post.body)) events.push({ postId: post.id, by: post.author_id, at: post.updated_at })
   for (const reply of post.replies) {
-    if (reply.author_id !== user.id && reply.body.includes(tag)) {
+    if (reply.author_id !== user.id && mentioned(reply.body)) {
       events.push({ postId: post.id, replyId: reply.id, by: reply.author_id, at: reply.created_at })
     }
   }

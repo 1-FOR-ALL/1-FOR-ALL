@@ -228,10 +228,13 @@ export function PostDetailPage() {
   const { posts, markRead } = useMessageBoard()
   const post = posts.find((item) => item.id === id)
   const visible = post !== undefined && canSeePost(currentUser, post)
-  // 顯示時標為目前使用者已讀；點擊數由 MessageBoardLayout 在新開頁籤時計算
+  // 顯示時標為目前使用者已讀；點擊數由 MessageBoardLayout 在新開頁籤時計算。
+  // 停在這一頁時有新回覆或內文被編輯（可能提及自己）也算看過，所以把這兩個值當成重新標記的條件。
+  const replyCount = post?.replies.length
+  const updatedAt = post?.updated_at
   useEffect(() => {
     if (visible) markRead(id)
-  }, [visible, id, markRead])
+  }, [visible, id, markRead, replyCount, updatedAt])
 
   if (!post || !visible) return <PostNotFound />
   // 以留言 id 當 key：切換到另一則留言時重建元件，回覆草稿、編輯中的回覆與對話框不會帶到新留言
