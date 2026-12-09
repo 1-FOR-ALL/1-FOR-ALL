@@ -248,6 +248,36 @@ describe('Approval history', () => {
     expect(timeline.map((item) => item.state)).toEqual(['done', 'returned'])
     expect(timeline[1].comment).toBe('請補件')
   })
+
+  it('earlier entries keep the stage name of their time after stages change on resubmit', () => {
+    let r = ok(applyAction(submitted(), { type: 'approve', comment: '' }, STAGE1, ctx()))
+    r = ok(applyAction(r, { type: 'return', comment: '請補件', notifyApplicant: true }, STAGE2, ctx()))
+    const stages = [{ id: 's0', name: '行政覆核', approverId: OTHER }, ...fields().stages]
+    r = ok(applyAction(r, { type: 'resubmit', fields: fields({ stages }) }, APPLICANT, ctx()))
+    expect(buildTimeline(r).map((item) => [item.title, item.statusText])).toEqual([
+      ['申請送出', ''],
+      ['第 1 關・部門主管', '已核准'],
+      ['第 2 關・財務審核', '已退回'],
+      ['修改後重送', ''],
+      ['第 1 關・行政覆核', '待簽核'],
+      ['第 2 關・部門主管', '未開始（尚未通知）'],
+      ['第 3 關・財務審核', '未開始（尚未通知）'],
+      ['第 4 關・法務審核', '未開始（尚未通知）'],
+    ])
+  })
+
+  it('entries saved before stage names were recorded fall back to the current stage list', () => {
+    const r = ok(applyAction(submitted(), { type: 'approve', comment: '' }, STAGE1, ctx()))
+    const legacy = {
+      ...r,
+      history: r.history.map((entry) => {
+        const copy = { ...entry }
+        delete copy.stageName
+        return copy
+      }),
+    }
+    expect(buildTimeline(legacy)[1].title).toBe('第 1 關・部門主管')
+  })
 })
 
 describe('Submit requires at least one stage', () => {

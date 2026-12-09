@@ -617,12 +617,17 @@ tests:
 ---
 ### Requirement: Approval history
 
-Each submit, approve, return, reject, resubmit and withdraw SHALL append a history entry with actor, action, timestamp, stage index (when applicable) and comment. History entries SHALL never be edited or removed. The history view SHALL list completed entries followed by the remaining stages marked 未開始（尚未通知）, with the current stage marked 待簽核.
+Each submit, approve, return, reject, resubmit and withdraw SHALL append a history entry with actor, action, timestamp, stage index and stage name (when applicable) and comment. The stage name SHALL be the name of the stage at the time of the action, and the history view SHALL show that name for completed entries even after a resubmit changes the stages; entries stored without a stage name SHALL fall back to the current stage list. History entries SHALL never be edited or removed. The history view SHALL list completed entries followed by the remaining stages marked 未開始（尚未通知）, with the current stage marked 待簽核.
 
 #### Scenario: History after one approval
 
 - **WHEN** a three-stage request is submitted and stage 1 approves
 - **THEN** the history shows 申請送出, 第 1 關 已核准, 第 2 關 待簽核, 第 3 關 未開始（尚未通知）
+
+#### Scenario: Earlier entries keep their stage name after resubmit
+
+- **WHEN** 部門主管 approves stage 1, stage 2 returns the request, and the applicant inserts 行政覆核 before the first stage and resubmits
+- **THEN** the earlier approval still shows 第 1 關・部門主管 and the new current stage shows 第 1 關・行政覆核
 
 
 <!-- @trace
@@ -777,7 +782,7 @@ tests:
 ---
 ### Requirement: Local persistence
 
-All requests SHALL be stored in localStorage under the key `eip.approvals.v1`. When the key is absent or its content fails to parse, the store SHALL load the bundled demo requests and write them to the key. Changes SHALL be visible to every page immediately and SHALL survive a page reload. Attachment file content SHALL NOT be persisted; only name, type and size SHALL be stored.
+All requests SHALL be stored in localStorage under the key `eip.approvals.v1`. When the key is absent, its content fails to parse, or any stored request is missing a required field or has a field of the wrong type (including a current stage index that points to no stage), the store SHALL load the bundled demo requests and write them to the key. Changes SHALL be visible to every page immediately and SHALL survive a page reload. Attachment file content SHALL NOT be persisted; only name, type and size SHALL be stored.
 
 #### Scenario: Data survives reload
 
@@ -788,6 +793,11 @@ All requests SHALL be stored in localStorage under the key `eip.approvals.v1`. W
 
 - **WHEN** `eip.approvals.v1` contains invalid JSON at startup
 - **THEN** the store loads the demo requests and overwrites the key
+
+#### Scenario: Malformed requests fall back to demo data
+
+- **WHEN** `eip.approvals.v1` is a JSON array containing an invalid item such as `null` at startup
+- **THEN** the store loads the demo requests and overwrites the key, and the sidebar pending dot does not throw
 
 <!-- @trace
 source: document-approval

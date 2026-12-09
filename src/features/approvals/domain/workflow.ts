@@ -89,10 +89,11 @@ function entry(
   ctx: WorkflowContext,
   action: HistoryEntry['action'],
   actorId: number,
-  extra: Partial<Pick<HistoryEntry, 'stageIndex' | 'comment' | 'notifyApplicant'>> = {},
+  extra: Partial<Pick<HistoryEntry, 'stageIndex' | 'stageName' | 'comment' | 'notifyApplicant'>> = {},
 ): HistoryEntry {
   const result: HistoryEntry = { id: ctx.makeId(), action, actorId, at: ctx.now.toISOString() }
   if (extra.stageIndex !== undefined) result.stageIndex = extra.stageIndex
+  if (extra.stageName !== undefined) result.stageName = extra.stageName
   if (extra.comment) result.comment = extra.comment
   if (extra.notifyApplicant !== undefined) result.notifyApplicant = extra.notifyApplicant
   return result
@@ -150,7 +151,10 @@ export function applyAction(
           status: isLast ? 'approved' : 'in_review',
           currentStageIndex: isLast ? null : stageIndex + 1,
           updatedAt: at,
-          history: [...current.history, entry(ctx, 'approve', actorId, { stageIndex, comment: action.comment.trim() })],
+          history: [
+            ...current.history,
+            entry(ctx, 'approve', actorId, { stageIndex, stageName: current.stages[stageIndex].name, comment: action.comment.trim() }),
+          ],
         },
       }
     }
@@ -173,6 +177,7 @@ export function applyAction(
             ...current.history,
             entry(ctx, action.type, actorId, {
               stageIndex: current.currentStageIndex!,
+              stageName: current.stages[current.currentStageIndex!].name,
               comment,
               notifyApplicant: action.notifyApplicant,
             }),

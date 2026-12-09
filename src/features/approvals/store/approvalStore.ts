@@ -1,6 +1,7 @@
 import type { ApprovalRequest, WorkflowAction, WorkflowError } from '../domain/types'
 import { applyAction } from '../domain/workflow'
 import { buildDemoRequests } from '../mocks/demoRequests'
+import { validateRequests } from './validateRequests'
 
 export const STORAGE_KEY = 'eip.approvals.v1'
 
@@ -28,8 +29,7 @@ export interface ApprovalStore {
 function parse(raw: string | null): ApprovalRequest[] | null {
   if (raw === null) return null
   try {
-    const value: unknown = JSON.parse(raw)
-    return Array.isArray(value) ? (value as ApprovalRequest[]) : null
+    return validateRequests(JSON.parse(raw))
   } catch {
     return null
   }

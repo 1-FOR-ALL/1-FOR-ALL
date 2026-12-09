@@ -41,6 +41,8 @@ export interface HistoryEntry {
   at: string
   /** 從 0 起算的關卡索引；核准、退回、駁回時才有 */
   stageIndex?: number
+  /** 當時的關卡名稱；重送時關卡可能被修改，歷程以這個名稱顯示。舊資料沒有這個欄位時改用目前的關卡名稱 */
+  stageName?: string
   comment?: string
   notifyApplicant?: boolean
 }

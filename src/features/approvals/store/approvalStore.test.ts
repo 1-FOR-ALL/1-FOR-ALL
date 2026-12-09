@@ -35,6 +35,29 @@ describe('Local persistence', () => {
     expect(() => JSON.parse(storage.getItem(STORAGE_KEY)!)).not.toThrow()
   })
 
+  it.each([
+    ['a null item', [null]],
+    ['an item missing required fields', [{ id: 'x' }]],
+    ['an unknown status', [{ ...buildDemoRequests()[0], status: 'pending' }]],
+    ['stages that are not an array', [{ ...buildDemoRequests()[0], stages: null }]],
+    ['a current stage that does not exist', [{ ...buildDemoRequests()[0], status: 'in_review', currentStageIndex: 99 }]],
+    ['a broken history entry', [{ ...buildDemoRequests()[0], history: [null] }]],
+    ['one bad item among valid ones', [...buildDemoRequests().slice(0, 3), null]],
+  ])('malformed storage (%s) falls back to demo data and overwrites the key', (_case, stored) => {
+    const storage = new MemoryStorage()
+    storage.setItem(STORAGE_KEY, JSON.stringify(stored))
+    const store = createApprovalStore(storage, seed)
+    expect(store.getSnapshot()).toHaveLength(16)
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toHaveLength(16)
+  })
+
+  it('the full demo data set passes the load check', () => {
+    const storage = new MemoryStorage()
+    const stored = buildDemoRequests().map((request) => ({ ...request, subject: `${request.subject}（已儲存）` }))
+    storage.setItem(STORAGE_KEY, JSON.stringify(stored))
+    expect(createApprovalStore(storage, seed).getSnapshot()).toEqual(stored)
+  })
+
   it('uses stored data when present', () => {
     const storage = new MemoryStorage()
     const stored: ApprovalRequest[] = buildDemoRequests().slice(0, 2)
