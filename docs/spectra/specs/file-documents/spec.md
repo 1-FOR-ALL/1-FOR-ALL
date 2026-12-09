@@ -22,7 +22,7 @@ File documents covers documents written inside the app from templates (DOCS), th
 
 #### Scenario: Save failure keeps the content
 
-- **WHEN** writing localStorage fails on 儲存
+- **WHEN** writing the file list fails on 儲存
 - **THEN** the 「儲存失敗」 dialog says the content is kept, and 「重回填寫文件」 returns to the form with all fields unchanged
 
 
@@ -115,12 +115,17 @@ tests:
 ---
 ### Requirement: Edit a document
 
-The 「編輯」 menu item SHALL exist only for `doc` items and open `/files/documents/<id>/edit`, the step 2 form prefilled with the saved values. Saving SHALL update the same item, bump the minor version (v1.0 → v1.1) and set 日期 to today. Opening the edit route for a non-document or an item the user may not edit SHALL show 「找不到此文件」 with a link back to `/files`.
+The 「編輯」 menu item SHALL exist only for `doc` items and open `/files/documents/<id>/edit`, the step 2 form prefilled with the saved values. Saving SHALL update the same item, bump the minor version (v1.0 → v1.1) and set 日期 to today. Saving SHALL first check, in the same write, that the document still has the version it had when editing started; if it was saved elsewhere in the meantime (for example another tab), nothing SHALL be written and a 「文件已被更新」 dialog SHALL offer 「繼續編輯」 (keep the form as is) and 「重新載入」 (replace the form with the latest saved values and continue from that version). Renaming does not change the version and SHALL NOT count as a conflict. Opening the edit route for a non-document or an item the user may not edit SHALL show 「找不到此文件」 with a link back to `/files`.
 
 #### Scenario: Version bump
 
 - **WHEN** a document at v1.4 is edited and saved
 - **THEN** its version becomes v1.5
+
+#### Scenario: Saved elsewhere while editing
+
+- **WHEN** tabs A and B open the same document, A changes the body and saves, then B changes only the title and saves
+- **THEN** B sees 「文件已被更新」, nothing is written, and A's body is kept
 
 
 <!-- @trace

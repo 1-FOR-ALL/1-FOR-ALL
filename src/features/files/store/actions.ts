@@ -11,6 +11,9 @@ import { folderExists } from '../domain/listing'
 /** 派發的來源檔案已被刪除（例如其他分頁） */
 export const MISSING_SOURCE = '部分檔案已不存在，請重新選取要派發的檔案'
 
+/** 編輯中的文件已在其他地方存了新版本 */
+export const DOC_CONFLICT = '這份文件已在其他地方儲存了新版本'
+
 /** 存放位置的資料夾已被刪除（例如保持開著的上傳頁籤） */
 export const MISSING_FOLDER = '存放位置的資料夾已不存在，請重新選擇存放位置'
 
@@ -253,11 +256,16 @@ export function createDocument(
   })
 }
 
-/** 編輯文件：同一項目、版本次號 +1、日期改為今天 */
-export function saveDocumentEdit(id: string, input: DocumentInput): Promise<ActionResult<FileItem>> {
+/**
+ * 編輯文件：同一項目、版本次號 +1、日期改為今天。
+ * baseVersion 為開始編輯時的版本：文件已被存成其他版本（例如另一個分頁）時不儲存，回傳 DOC_CONFLICT，
+ * 避免用舊表單的內容蓋掉別人剛存的新內容。重新命名不改版本，不算衝突。
+ */
+export function saveDocumentEdit(id: string, input: DocumentInput, baseVersion: string): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target || target.kind !== 'doc') return { ok: false, error: '找不到此文件' }
+    if (target.version !== baseVersion) return { ok: false, error: DOC_CONFLICT }
     const title = input.title.trim()
     if (fileNameTaken(items, target.area, target.parentId, title, '.docx', id)) return { ok: false, error: '檔名已存在，請改用其他名稱' }
     const updated: FileItem = {

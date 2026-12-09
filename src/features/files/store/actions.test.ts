@@ -2,6 +2,7 @@ import { mockUsers } from '../../../mocks/users'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { FileArea, FileItem } from '../domain/types'
 import {
+  DOC_CONFLICT,
   MISSING_FOLDER,
   MISSING_SOURCE,
   addItems,
@@ -148,7 +149,7 @@ describe('Review fixes', () => {
     const renamed = await renameItem(created.value.id, '1206 週會')
     expect(renamed.ok && renamed.value.doc?.title).toBe('1206 週會')
     const doc = store.getSnapshot().find((item) => item.id === created.value.id)!.doc!
-    const saved = await saveDocumentEdit(created.value.id, { ...doc, body: '改內文' })
+    const saved = await saveDocumentEdit(created.value.id, { ...doc, body: '改內文' }, created.value.version)
     expect(saved.ok && saved.value.name).toBe('1206 週會')
   })
 
@@ -158,7 +159,7 @@ describe('Review fixes', () => {
     const copy = await copyItem(created.value.id, 9)
     expect(copy.ok && copy.value.doc?.title).toBe('週會紀錄 (副本)')
     if (!copy.ok) return
-    const edited = await saveDocumentEdit(copy.value.id, { ...copy.value.doc!, body: '只改內文' })
+    const edited = await saveDocumentEdit(copy.value.id, { ...copy.value.doc!, body: '只改內文' }, copy.value.version)
     expect(edited.ok).toBe(true)
     const sent = await dispatchFiles([created.value.id], [9], 9)
     expect(sent.ok && sent.value[0].doc?.title).toBe(sent.ok ? sent.value[0].name : '')
@@ -256,5 +257,30 @@ describe('Dispatch after a source was deleted', () => {
     const before = getFileStore().getSnapshot().length
     expect(await dispatchFiles(['demo-u9-1', 'demo-u9-2'], [10], 9)).toEqual({ ok: false, error: MISSING_SOURCE })
     expect(getFileStore().getSnapshot()).toHaveLength(before)
+  })
+})
+
+describe('Editing a document that another tab already saved', () => {
+  const input = { template: 'blank' as const, title: '週會紀錄', date: '2026-12-01', body: '內文' }
+
+  it('refuses to save over the newer version and keeps it', async () => {
+    const created = await createDocument(area, null, input, 9)
+    if (!created.ok) throw new Error(created.error)
+    const opened = created.value.version
+    // 分頁 A 先改內文並儲存
+    const fromA = await saveDocumentEdit(created.value.id, { ...input, body: 'A 的新內文' }, opened)
+    expect(fromA.ok && fromA.value.version).toBe('v1.1')
+    // 分頁 B 用開啟時的舊表單只改標題
+    const fromB = await saveDocumentEdit(created.value.id, { ...input, title: 'B 改的標題' }, opened)
+    expect(fromB).toEqual({ ok: false, error: DOC_CONFLICT })
+    expect(store.getSnapshot().find((item) => item.id === created.value.id)?.doc?.body).toBe('A 的新內文')
+  })
+
+  it('a rename elsewhere is not a conflict', async () => {
+    const created = await createDocument(area, null, input, 9)
+    if (!created.ok) throw new Error(created.error)
+    expect((await renameItem(created.value.id, '改名後')).ok).toBe(true)
+    const saved = await saveDocumentEdit(created.value.id, { ...input, title: '改名後', body: '改內文' }, created.value.version)
+    expect(saved.ok).toBe(true)
   })
 })

@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { saveDocumentEdit } from '../store/actions'
 import { byLabel, byText, click, dialog, mountFiles, pageText, settle, type, visible, type Mounted } from '../test/mountApp'
 
 let app: Mounted
@@ -77,5 +79,38 @@ describe('Edit a document', () => {
     expect(pageText()).toContain('版本更新為 v1.1')
     const saved = app.store.getSnapshot().find((item) => item.id === 'demo-u9-2')!
     expect(saved.doc?.body).toBe('改過的內文')
+  })
+})
+
+describe('Changes made in another tab while the form is open', () => {
+  it('the document was saved elsewhere: an old form does not overwrite the newer body', async () => {
+    app = await mountFiles('/files/documents/demo-u9-2/edit', 9)
+    const opened = app.store.getSnapshot().find((item) => item.id === 'demo-u9-2')!
+    // 分頁 A 改了內文並儲存
+    await act(async () => {
+      const saved = await saveDocumentEdit('demo-u9-2', { ...opened.doc!, body: 'A 分頁的新內文' }, opened.version)
+      expect(saved.ok).toBe(true)
+    })
+    // 這個分頁（B）只改標題
+    await type(titleInput(), 'B 改的標題')
+    await click(byText('儲存'))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('文件已被更新')
+    const current = app.store.getSnapshot().find((item) => item.id === 'demo-u9-2')!
+    expect(current.doc?.body).toBe('A 分頁的新內文')
+    expect(current.name).not.toBe('B 改的標題')
+
+    await click(byText('繼續編輯'))
+    expect(titleInput().value).toBe('B 改的標題')
+    await click(byText('儲存'))
+    await settle()
+    await click(byText('重新載入'))
+    expect(bodyInput().value).toBe('A 分頁的新內文')
+    await type(titleInput(), 'B 改的標題')
+    await click(byText('儲存'))
+    await settle()
+    expect(pageText()).toContain('版本更新為 v1.2')
+    const saved = app.store.getSnapshot().find((item) => item.id === 'demo-u9-2')!
+    expect(saved.doc).toMatchObject({ title: 'B 改的標題', body: 'A 分頁的新內文' })
   })
 })

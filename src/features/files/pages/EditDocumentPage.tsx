@@ -11,7 +11,7 @@ import { templateInfo } from '../domain/docs'
 import { locationLabel } from '../domain/locations'
 import { can } from '../domain/permissions'
 import type { FileItem } from '../domain/types'
-import { saveDocumentEdit, validateDocument, type DocumentInput } from '../store/actions'
+import { DOC_CONFLICT, saveDocumentEdit, validateDocument, type DocumentInput } from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { FILES_PATH, locationHref } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
@@ -52,7 +52,11 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
     if (form.title === savedTitle) setForm({ ...form, title: doc.title })
   }
   const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
-  const [result, setResult] = useState<{ type: 'saved'; saved: FileItem } | { type: 'failed'; message: string } | null>(null)
+  // 開始編輯時的版本：儲存時用來確認文件沒有在別處（例如另一個分頁）存成新版本
+  const [baseVersion, setBaseVersion] = useState(item.version)
+  const [result, setResult] = useState<
+    { type: 'saved'; saved: FileItem } | { type: 'failed'; message: string } | { type: 'conflict' } | null
+  >(null)
   const back = locationHref(item, currentUser)
 
   const [saving, run] = useSubmitting()
@@ -61,11 +65,21 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
       const validation = validateDocument(form)
       setErrors(validation)
       if (validation.title || validation.date) return
-      const saved = await saveDocumentEdit(item.id, form)
+      const saved = await saveDocumentEdit(item.id, form, baseVersion)
       if (saved.ok) return setResult({ type: 'saved', saved: saved.value })
       if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
+      if (saved.error === DOC_CONFLICT) return setResult({ type: 'conflict' })
       setErrors({ title: saved.error })
     })
+
+  /** 放棄目前的修改，改用別處存好的最新內容 */
+  function reloadLatest() {
+    setForm({ template: doc.template, title: doc.title, date: doc.date, body: doc.body })
+    setSavedTitle(doc.title)
+    setBaseVersion(item.version)
+    setErrors({})
+    setResult(null)
+  }
 
   return (
     <section className="flex min-h-full flex-col p-8">
@@ -98,6 +112,25 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
         >
           <p>{result.message}</p>
           <p className="text-ink-2">您填寫的內容已保留，可以重回填寫文件後再試一次。</p>
+        </MessageDialog>
+      )}
+      {result?.type === 'conflict' && (
+        <MessageDialog
+          title="文件已被更新"
+          onClose={() => setResult(null)}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setResult(null)}>
+                繼續編輯
+              </Button>
+              <Button onClick={reloadLatest}>重新載入</Button>
+            </>
+          }
+        >
+          <p>
+            「{item.name}」已在其他地方儲存為 {item.version}，這次的修改尚未儲存。
+          </p>
+          <p className="text-ink-2">重新載入會改用最新內容並捨棄這次的修改；選「繼續編輯」會保留目前的內容，可以先複製需要的部分。</p>
         </MessageDialog>
       )}
     </section>
