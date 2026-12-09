@@ -67,6 +67,8 @@ export function RepublishDialog({ original, onClose }: { original: Broadcast; on
           onCancel={() => setReplacing(false)}
           onConfirm={(replaceId) => {
             setReplacing(false)
+            // 取代視窗可能開了一段時間：用按下確認的當下時間重新檢查，時間已過就回到表單顯示錯誤，保留原廣播
+            if (!form.validate({ now: new Date(), mode: 'republish' })) return
             setCreated(replaceAndCreate(replaceId, form.values))
           }}
         />
