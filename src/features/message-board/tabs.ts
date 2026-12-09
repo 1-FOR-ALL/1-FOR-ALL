@@ -1,0 +1,82 @@
+/**
+ * 留言板頂部列頁籤的純函式：固定的「留言板」頁籤之後，每則打開的留言各有一個可關閉的頁籤。
+ * 狀態存在 sessionStorage，重新整理與離開留言板再回來都保留。
+ */
+
+export const BASE_PATH = '/message-board'
+
+export type ListPath = '/message-board' | '/message-board/dept'
+
+export interface TabsState {
+  /** 打開中的留言 id，依開啟順序 */
+  postIds: string[]
+  /** 最後顯示的列表頁，「留言板」頁籤與關閉頁籤時回到這裡 */
+  lastList: ListPath
+}
+
+export const EMPTY_TABS: TabsState = { postIds: [], lastList: BASE_PATH }
+
+/** 子路徑中不是留言 id 的固定段落 */
+const RESERVED = new Set(['dept', 'new', 'manage'])
+
+/** /message-board/:id 與 /message-board/:id/edit 回傳留言 id，其他網址回傳 null */
+export function postIdFromPath(pathname: string): string | null {
+  const match = /^\/message-board\/([^/]+)(?:\/edit)?\/?$/.exec(pathname)
+  if (!match || RESERVED.has(match[1])) return null
+  return decodeURIComponent(match[1])
+}
+
+/** 列表頁網址回傳對應的 ListPath，其他網址回傳 null */
+export function listPathFromPath(pathname: string): ListPath | null {
+  const path = pathname.replace(/\/+$/, '')
+  if (path === BASE_PATH) return BASE_PATH
+  if (path === `${BASE_PATH}/dept`) return `${BASE_PATH}/dept`
+  return null
+}
+
+/** 頁籤文字：標題前 6 個字，較長時加「…」 */
+export function postTabLabel(title: string): string {
+  const chars = [...title]
+  return chars.length > 6 ? `${chars.slice(0, 6).join('')}…` : title
+}
+
+/** 同時最多開幾個留言頁籤（不含固定的「留言板」）；共用頂部列沒有處理溢出，超過約 8 個會超出版面 */
+export const MAX_POST_TABS = 6
+
+/**
+ * 加入留言頁籤；已存在時不重複加入，added 表示是否為新開的頁籤。
+ * 新增時先移除已刪除留言（exists 回傳 false）的頁籤，超過上限再從最早開啟的開始關閉。
+ */
+export function openTab(
+  state: TabsState,
+  postId: string,
+  exists: (postId: string) => boolean = () => true,
+): { state: TabsState; added: boolean } {
+  if (state.postIds.includes(postId)) return { state, added: false }
+  const kept = state.postIds.filter(exists)
+  const postIds = [...kept, postId].slice(-MAX_POST_TABS)
+  return { state: { ...state, postIds }, added: true }
+}
+
+export function closeTab(state: TabsState, postId: string): TabsState {
+  return { ...state, postIds: state.postIds.filter((id) => id !== postId) }
+}
+
+export function setLastList(state: TabsState, lastList: ListPath): TabsState {
+  return state.lastList === lastList ? state : { ...state, lastList }
+}
+
+/** 讀取 sessionStorage 的存檔；沒有或格式不符時回傳沒有留言頁籤的狀態 */
+export function parseTabsState(raw: string | null): TabsState {
+  if (!raw) return EMPTY_TABS
+  try {
+    const parsed = JSON.parse(raw) as Partial<TabsState> | null
+    if (parsed && Array.isArray(parsed.postIds) && parsed.postIds.every((id) => typeof id === 'string')) {
+      const lastList = parsed.lastList === `${BASE_PATH}/dept` ? `${BASE_PATH}/dept` : BASE_PATH
+      return { postIds: parsed.postIds, lastList }
+    }
+  } catch {
+    // 存檔壞掉時忽略
+  }
+  return EMPTY_TABS
+}
