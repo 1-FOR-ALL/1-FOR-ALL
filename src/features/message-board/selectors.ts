@@ -55,24 +55,77 @@ export function latestRepliersText(post: Post, nameOf: (userId: number) => strin
   return `${nameOf(ids[0])}、${nameOf(ids[1])}等 ${ids.length} 人已回覆`
 }
 
-export function mentionsUser(post: Post, user: User): boolean {
-  const tag = `@${user.name}`
-  return post.body.includes(tag) || visibleReplies(post).some((reply) => reply.body.includes(tag))
+/** 把存檔轉成 ReadMarks；舊格式（使用者 id → 留言 id 陣列）視為在 now 讀過，格式不符的部分略過 */
+export function parseReadMarks(raw: unknown, now: Date): ReadMarks {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const marks: ReadMarks = {}
+  for (const [userId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(value)) {
+      marks[Number(userId)] = Object.fromEntries(value.filter((id) => typeof id === 'string').map((id) => [id, now.toISOString()]))
+    } else if (value && typeof value === 'object') {
+      marks[Number(userId)] = Object.fromEntries(Object.entries(value).filter(([, time]) => typeof time === 'string')) as Record<
+        string,
+        string
+      >
+    }
+  }
+  return marks
 }
 
-/** 對使用者未讀：看得到、作者不是自己、且從沒打開過 */
+/** 使用者最後一次打開這則留言的時間；沒打開過回傳 undefined */
+export function readAt(post: Post, user: User, readMarks: ReadMarks): string | undefined {
+  return readMarks[user.id]?.[post.id]
+}
+
+/** 一次提及：誰在什麼時間、在內文或哪則回覆裡寫了「@姓名」 */
+export interface MentionEvent {
+  postId: string
+  /** 回覆裡的提及才有 */
+  replyId?: string
+  by: number
+  /** ISO 8601；內文用 updated_at（編輯後重新提醒），回覆用 created_at */
+  at: string
+}
+
+/** 別人在這則留言的內文或回覆中提及使用者的紀錄（自己寫的不算），由舊到新 */
+export function mentionEvents(post: Post, user: User): MentionEvent[] {
+  const tag = `@${user.name}`
+  const events: MentionEvent[] = []
+  if (post.author_id !== user.id && post.body.includes(tag)) events.push({ postId: post.id, by: post.author_id, at: post.updated_at })
+  // 管理員刪除的回覆不算提及
+  for (const reply of visibleReplies(post)) {
+    if (reply.author_id !== user.id && reply.body.includes(tag)) {
+      events.push({ postId: post.id, replyId: reply.id, by: reply.author_id, at: reply.created_at })
+    }
+  }
+  return events.sort((a, b) => a.at.localeCompare(b.at))
+}
+
+/** 被提及且還沒看過：看得到這則留言，且有提及晚於最後一次打開（沒打開過就是全部） */
+export function hasNewMention(post: Post, user: User, readMarks: ReadMarks): boolean {
+  if (!canSeePost(user, post)) return false
+  const lastRead = readAt(post, user, readMarks)
+  return mentionEvents(post, user).some((event) => !lastRead || event.at > lastRead)
+}
+
+/**
+ * 對使用者未讀：看得到，且符合其一——
+ * 作者不是自己且從沒打開過；或打開之後又有人提及自己（自己發的留言也算）。
+ */
 export function isUnread(post: Post, user: User, readMarks: ReadMarks): boolean {
-  return canSeePost(user, post) && post.author_id !== user.id && !(readMarks[user.id] ?? []).includes(post.id)
+  if (!canSeePost(user, post)) return false
+  if (post.author_id !== user.id && !readAt(post, user, readMarks)) return true
+  return hasNewMention(post, user, readMarks)
 }
 
 function unreadPostsOf(posts: Post[], user: User, readMarks: ReadMarks): Post[] {
   return posts.filter((post) => isUnread(post, user, readMarks))
 }
 
-/** 未讀＝作者不是自己且從沒打開過；被提及＝未讀之中內文或回覆含「@姓名」 */
+/** 未讀留言數（見 isUnread）；被提及＝其中有還沒看過的提及 */
 export function unreadStats(posts: Post[], user: User, readMarks: ReadMarks): { unread: number; mentioned: number } {
   const unreadPosts = unreadPostsOf(posts, user, readMarks)
-  return { unread: unreadPosts.length, mentioned: unreadPosts.filter((post) => mentionsUser(post, user)).length }
+  return { unread: unreadPosts.length, mentioned: unreadPosts.filter((post) => hasNewMention(post, user, readMarks)).length }
 }
 
 /** 內容頁籤紅點：公司留言板、自己部門的留言板各自是否還有未讀（不受搜尋影響） */

@@ -75,9 +75,15 @@ export function useMentionField(value: string, onChange: (value: string) => void
         event.preventDefault()
         setActive((activeIndex - 1 + options.length) % options.length)
       } else if (event.key === 'Enter') {
-        // 選單開著時 Enter 只用來選人，不送出表單、不換行
-        event.preventDefault()
-        if (options.length > 0) pick(options[activeIndex])
+        if (options.length > 0) {
+          // 有候選人時 Enter 只用來選人，不送出表單、不換行
+          event.preventDefault()
+          pick(options[activeIndex])
+        } else {
+          // 沒有符合的同事：關掉選單，Enter 照常送出或換行
+          dismissedRef.current = mention.start
+          setMention(null)
+        }
       }
     },
   }

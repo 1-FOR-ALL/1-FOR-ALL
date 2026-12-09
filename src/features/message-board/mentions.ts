@@ -1,15 +1,16 @@
 import type { User } from '../../types'
+import { visibleScopes } from './selectors'
 import type { BoardScope } from './types'
 
 /** 選單最多顯示幾位同事 */
 export const MENTION_LIMIT = 6
 
 /**
- * 可提及的同事：公司留言板＝所有使用者；部門留言板＝該部門成員與管理員。
- * 兩者都排除目前使用者，依 users 原順序。
+ * 可提及的同事：看得到這個留言板的使用者（見 visibleScopes），排除目前使用者，依 users 原順序。
+ * 公司留言板＝所有人；部門留言板＝該部門成員。被提及的人一定打得開這則留言。
  */
 export function mentionCandidates(scope: BoardScope, currentUser: User, users: User[]): User[] {
-  return users.filter((user) => user.id !== currentUser.id && (scope === 'company' || user.department === scope || user.role === 'admin'))
+  return users.filter((user) => user.id !== currentUser.id && visibleScopes(user).includes(scope))
 }
 
 /** 依「@」後面已輸入的文字篩選姓名，最多 MENTION_LIMIT 位 */

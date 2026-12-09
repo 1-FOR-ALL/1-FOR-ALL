@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
+import { readStorage, writeStorage } from './safeStorage'
 import type { ManageContextValue } from './manageContext'
 import { useMessageBoard } from './messageBoardContext'
 import * as tabsLib from './tabs'
@@ -22,7 +23,7 @@ export function ManageLayout() {
   const [scope, setScope] = useState<ScopeFilter>('all')
   const [query, setQuery] = useState('')
   const { toast, showToast } = useToast()
-  const [state, setState] = useState(() => tabsLib.parseManageTabsState(sessionStorage.getItem(STORAGE_KEY)))
+  const [state, setState] = useState(() => tabsLib.parseManageTabsState(readStorage('sessionStorage', STORAGE_KEY)))
 
   const postId = tabsLib.managePostIdFromPath(pathname)
   const listPath = tabsLib.manageListPathFromPath(pathname)
@@ -31,7 +32,7 @@ export function ManageLayout() {
   const currentOpenable = postId !== null && openablePost(postId) !== undefined
 
   useEffect(() => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
   }, [state])
 
   // 網址改變時：記錄最後顯示的管理列表頁，並為打開的留言補上頁籤（渲染期間比對上一次的網址更新 state）

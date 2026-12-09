@@ -43,8 +43,8 @@ export interface Post {
   replies: Reply[]
 }
 
-/** 已讀紀錄：使用者 id → 已打開過的留言 id */
-export type ReadMarks = Record<number, string[]>
+/** 已讀紀錄：使用者 id → 留言 id → 最後一次打開的時間（ISO 8601） */
+export type ReadMarks = Record<number, Record<string, string>>
 
 /** 新增／編輯留言表單的值 */
 export interface PostFormValues {

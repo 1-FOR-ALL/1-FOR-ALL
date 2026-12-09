@@ -15,6 +15,7 @@ import { useMessageBoard } from './messageBoardContext'
 import { Avatar, AuthorLine, PostStats } from './parts'
 import {
   ALL_DEPARTMENTS,
+  hasNewMention,
   isUnread,
   latestRepliers,
   latestRepliersText,
@@ -29,14 +30,24 @@ const PAGE_SIZE = 3
 
 type Board = 'company' | 'dept'
 
-/** showScope：所有部門頁籤在標題旁顯示部門標籤；unread：標題旁顯示紅色「未讀」 */
-function PostCard({ post, unread, showScope = false }: { post: Post; unread: boolean; showScope?: boolean }) {
+/** showScope：所有部門頁籤在標題旁顯示部門標籤；unread：標題旁顯示紅色「未讀」；mentioned：有新提及時顯示「@ 提及你」 */
+function PostCard({
+  post,
+  unread,
+  mentioned,
+  showScope = false,
+}: {
+  post: Post
+  unread: boolean
+  mentioned: boolean
+  showScope?: boolean
+}) {
   const repliersText = latestRepliersText(post, userName)
   return (
     <Link
       to={`/message-board/${post.id}`}
       className="flex flex-col gap-2 rounded-lg border border-line bg-white p-6 text-ink outline-offset-2 hover:border-ink-3 focus-visible:outline focus-visible:outline-ink"
-      aria-label={unread ? `${post.title}（未讀）` : post.title}
+      aria-label={[post.title, unread && '未讀', mentioned && '有人提及你'].filter(Boolean).join('，')}
     >
       <div className="flex items-center gap-2">
         <h2 className="flex items-center gap-2 text-[16px] leading-6 font-bold">
@@ -45,6 +56,7 @@ function PostCard({ post, unread, showScope = false }: { post: Post; unread: boo
           {showScope && <StatusTag type="範圍">{scopeLabel(post.scope)}</StatusTag>}
         </h2>
         {unread && <StatusTag type="退回錯誤">未讀</StatusTag>}
+        {mentioned && <StatusTag type="需我處理">@ 提及你</StatusTag>}
       </div>
       <AuthorLine userId={post.author_id} time={formatDateTime(post.created_at)} />
       <p className="line-clamp-2 text-[15px] leading-6 whitespace-pre-line">{post.body}</p>
@@ -163,6 +175,7 @@ export function BoardListPage({ board }: { board: Board }) {
                 post={post}
                 unread={isUnread(post, currentUser, readMarks)}
                 showScope={board === 'dept' && allDepartments}
+                mentioned={hasNewMention(post, currentUser, readMarks)}
               />
             ))}
           </div>

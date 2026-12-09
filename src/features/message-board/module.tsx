@@ -7,10 +7,11 @@ import { ManageLayout } from './ManageLayout'
 import { ManageListPage } from './ManageListPage'
 import { ManagePostDetailPage } from './ManagePostDetailPage'
 import { EditPostPage, NewPostPage } from './PostFormPage'
+import { useMessageBoardNotifications } from './useNotifications'
 import { useMessageBoardPendingCount } from './usePendingCount'
 
 /**
- * 留言板：/message-board 的公司／部門留言列表、留言詳情與新增、編輯；未讀數回報給側欄紅點。
+ * 留言板：/message-board 的公司／部門留言列表、留言詳情與新增、編輯；未讀數回報給側欄紅點；被 @ 提及時送到通知鈴鐺。
  * 留言板管理：/message-board/manage 的一般／封存／已刪除列表與管理員留言詳情（角色守衛沿用選單項目，只有管理員）。
  */
 export const featureModule: FeatureModule = {
@@ -39,4 +40,5 @@ export const featureModule: FeatureModule = {
   },
   Provider: MessageBoardProvider,
   usePendingCount: useMessageBoardPendingCount,
+  useNotifications: useMessageBoardNotifications,
 }
