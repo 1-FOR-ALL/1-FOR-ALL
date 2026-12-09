@@ -124,7 +124,11 @@ export function CalendarParticipantPicker({
             {groupMembers.map((member) => (
               <tr key={member.id}>
                 <td>
-                  <Checkbox checked={picked.includes(member.name)} onChange={() => toggle(member.name)}>
+                  <Checkbox
+                    className="whitespace-nowrap [&>input]:shrink-0"
+                    checked={picked.includes(member.name)}
+                    onChange={() => toggle(member.name)}
+                  >
                     {member.name}
                   </Checkbox>
                 </td>

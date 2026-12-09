@@ -1,4 +1,6 @@
 /* EIP 行事曆分頁、日期導覽和匯出樣式。 */
+@reference '../../index.css';
+
 .calendar-page {
   --calendar-surface: var(--color-paper);
   --calendar-soft-surface: var(--color-paper-soft);
@@ -222,12 +224,17 @@
   border-color: var(--color-teal-300);
 }
 :where(.calendar-page) .filter-button.selected {
-  border-color: var(--calendar-ink);
-  background: var(--calendar-ink);
-  color: var(--calendar-surface);
+  border-color: transparent;
+  background: var(--calendar-filter-fill, var(--color-paper-soft));
 }
-:where(.calendar-page) .filter-button.selected .dot {
-  outline: 2px solid color-mix(in srgb, var(--color-paper) 50%, transparent);
+:where(.calendar-page) .filter-button[data-scope='personal'] {
+  --calendar-filter-fill: var(--color-yellow-100);
+}
+:where(.calendar-page) .filter-button[data-scope='department'] {
+  --calendar-filter-fill: var(--color-teal-100);
+}
+:where(.calendar-page) .filter-button[data-scope='company'] {
+  --calendar-filter-fill: var(--color-teal-200);
 }
 
 :where(.calendar-page) .view-label {
@@ -451,15 +458,33 @@
 :where(.calendar-page) .timeline-day-heading {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: --spacing(4);
   min-height: 52px;
   margin: 0;
   padding-inline: 20px;
   font-size: 16px;
 }
-:where(.calendar-page) .timeline-day-heading span {
+:where(.calendar-page) .timeline-day-heading > span:not(.calendar-holiday-label) {
   color: var(--color-warning);
   font-size: 13px;
+}
+:where(.calendar-page) .calendar-holiday-label {
+  display: block;
+  color: var(--color-ink);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:where(.calendar-page) .calendar-holiday-label[data-workday='false'] {
+  color: var(--color-warning-strong);
+  padding-inline: --spacing(1.5);
+}
+:where(.calendar-page) .calendar-holiday-label[data-workday='true'] {
+  color: var(--color-teal-600);
+}
+:where(.calendar-page) .timeline-day-heading:has(.calendar-holiday-label) {
+  flex-wrap: wrap;
+  row-gap: --spacing(1);
 }
 :where(.calendar-page) .timeline-body {
   min-height: calc(var(--timeline-rows) * var(--timeline-row-height));
@@ -549,16 +574,13 @@
 :where(.calendar-page) .calendar-timeline:not(.is-week) .timeline-event:not(.timeline-event-stacked) strong {
   line-height: 20px;
 }
-:where(.calendar-page) .timeline-event.department,
-:where(.calendar-page) .calendar-scope-swatch.department {
+:where(.calendar-page) .timeline-event.department {
   background: var(--calendar-accent-soft);
 }
-:where(.calendar-page) .timeline-event.personal,
-:where(.calendar-page) .calendar-scope-swatch.personal {
+:where(.calendar-page) .timeline-event.personal {
   background: var(--color-yellow-100);
 }
-:where(.calendar-page) .timeline-event.company,
-:where(.calendar-page) .calendar-scope-swatch.company {
+:where(.calendar-page) .timeline-event.company {
   background: var(--calendar-accent);
 }
 :where(.calendar-page) .calendar-scope-legend {
@@ -566,18 +588,23 @@
   padding: 0;
   list-style: none;
 }
-:where(.calendar-page) .calendar-scope-legend li {
+:where(.calendar-page) .calendar-scope-legend li,
+:where(.calendar-page) .calendar-holiday-legend {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding-inline: 4px;
+  gap: --spacing(1.5);
+  padding-inline: --spacing(1);
   font-size: 14px;
 }
-:where(.calendar-page) .calendar-scope-swatch {
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--calendar-line);
-  border-radius: 3px;
+:where(.calendar-page) .dot.holiday {
+  border: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-warning) 65%, var(--color-warning-soft));
+}
+:where(.calendar-page) .dot.calendar-invitation-dot {
+  background: var(--color-warning);
+}
+:where(.calendar-page) .timeline-event .calendar-invitation-dot {
+  margin-inline-end: --spacing(1);
 }
 :where(.calendar-page) .timeline-empty {
   margin: 0;
@@ -654,7 +681,7 @@
   align-content: start;
   padding-inline-end: 32px;
 }
-:where(.calendar-page) .calendar-event-form label {
+:where(.calendar-page) .calendar-event-form label:not(:has(> input[type='checkbox'])) {
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -662,7 +689,7 @@
   font-size: 14px;
   font-weight: 700;
 }
-:where(.calendar-page) .calendar-event-form :is(input, textarea, select, button) {
+:where(.calendar-page) .calendar-event-form :is(input:not([type='checkbox']), textarea, select, button) {
   min-width: 0;
   min-height: 36px;
   padding: 6px 12px;
@@ -672,7 +699,7 @@
   color: var(--calendar-ink);
   font: inherit;
 }
-:where(.calendar-page) .calendar-event-form :is(input, textarea, select) {
+:where(.calendar-page) .calendar-event-form :is(input:not([type='checkbox']), textarea, select) {
   width: 100%;
   font-weight: 400;
 }
@@ -1184,10 +1211,12 @@
     gap: 5px;
     font-size: 12px;
   }
-  :where(.calendar-page) .filter-button .dot {
-    width: 6px;
-    height: 6px;
-    flex-basis: 6px;
+  :where(.calendar-page) .filter-button .dot,
+  :where(.calendar-page) .calendar-scope-legend .dot,
+  :where(.calendar-page) .dot.holiday {
+    width: --spacing(1.5);
+    height: --spacing(1.5);
+    flex-basis: --spacing(1.5);
   }
   :where(.calendar-page) .view-label {
     font-size: 12px;
