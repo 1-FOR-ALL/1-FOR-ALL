@@ -12,10 +12,15 @@ export type BlobResult<T> = { ok: true; value: T } | { ok: false; error: string 
 const DB_NAME = 'eip-files'
 const STORE = 'blobs'
 
-function request<T>(req: IDBRequest<T>): Promise<T> {
+/**
+ * 等整筆交易完成才回報結果：IndexedDB 的請求成功（onsuccess）不代表已寫入，
+ * 空間不足（QuotaExceededError）常在請求成功之後才讓交易中止，這時要回報失敗。
+ */
+function completed<T>(transaction: IDBTransaction, req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    transaction.oncomplete = () => resolve(req.result)
+    // 請求失敗也會讓交易中止，統一在 onabort 回報
+    transaction.onabort = () => reject(transaction.error ?? req.error ?? new Error('寫入失敗'))
   })
 }
 
@@ -38,7 +43,8 @@ export function createIndexedDbBackend(factory: IDBFactory): BlobBackend {
   }
   async function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
     const database = await open()
-    return request(action(database.transaction(STORE, mode).objectStore(STORE)))
+    const transaction = database.transaction(STORE, mode)
+    return completed(transaction, action(transaction.objectStore(STORE)))
   }
   return {
     async put(key, blob) {
