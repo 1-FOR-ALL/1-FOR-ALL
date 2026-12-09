@@ -8,7 +8,7 @@ File documents covers documents written inside the app from templates (DOCS), th
 
 ### Requirement: Create a document from a template
 
-`/files/new-document` step 1 「步驟 1／2 選擇文件模板」 SHALL offer four template cards — 空白文件 「從空白頁開始撰寫」, 會議記錄 「時間、出席、討論、決議」, 工作報告 「進度、成果、問題、計畫」, 公告通知 「標題、對象、內容、聯絡人」 — exactly one selected at a time, plus a 存放位置 select defaulting to the location the user came from. Step 2 「填寫文件｜<template>」 SHALL require 主題名稱 and 日期 and offer a 內文 text area prefilled with the template outline (empty for 空白文件), with 「存放位置：<location>」 shown beside the buttons. 「儲存」 SHALL create a `doc` item named after 主題名稱 with extension `.docx`, category equal to the template name (空白文件 → 文件), version v1.0, and the size of the UTF-8 body.
+`/files/new-document` step 1 「步驟 1／2 選擇文件模板」 SHALL offer four template cards — 空白文件 「從空白頁開始撰寫」, 會議記錄 「時間、出席、討論、決議」, 工作報告 「進度、成果、問題、計畫」, 公告通知 「標題、對象、內容、聯絡人」 — exactly one selected at a time, plus a 存放位置 select defaulting to the location the user came from. Step 2 「填寫文件｜<template>」 SHALL require 主題名稱 and 日期 and offer a 內文 text area prefilled with the template outline (empty for 空白文件), with 「存放位置：<location>」 shown beside the buttons. 「儲存」 SHALL create a `doc` item named after 主題名稱 with extension `.docx`, category equal to the template name (空白文件 → 文件), version v1.0, and the size of the UTF-8 body. The location chosen when entering step 2 SHALL be kept: if that folder no longer exists when saving (for example deleted in another tab), the document SHALL NOT be saved anywhere else; a 「存放位置已不存在」 dialog SHALL say the content is kept, and 「重新選擇存放位置」 SHALL return to step 1 with every field unchanged.
 
 #### Scenario: Template outline
 
@@ -24,6 +24,11 @@ File documents covers documents written inside the app from templates (DOCS), th
 
 - **WHEN** writing the file list fails on 儲存
 - **THEN** the 「儲存失敗」 dialog says the content is kept, and 「重回填寫文件」 returns to the form with all fields unchanged
+
+#### Scenario: Chosen folder deleted before saving
+
+- **WHEN** the user continues to step 2 with folder 會議資料 chosen, another tab deletes that folder, and the user presses 儲存
+- **THEN** no document is created, the 「存放位置已不存在」 dialog is shown, and 「重新選擇存放位置」 returns to step 1 with the title and body kept
 
 
 <!-- @trace

@@ -83,6 +83,35 @@ describe('Edit a document', () => {
 })
 
 describe('Changes made in another tab while the form is open', () => {
+  it('the chosen folder was deleted: nothing is saved elsewhere and the user picks a new place', async () => {
+    app = await mountFiles('/files/new-document?folder=demo-u9-meetings', 9)
+    await click(byText('下一步'))
+    expect(pageText()).toContain('會議資料')
+    await type(titleInput(), '資料夾被刪掉了')
+    await type(bodyInput(), '保留的內文')
+
+    // 另一個分頁刪除了這個資料夾
+    await act(async () => {
+      await app.store.commit(
+        app.store.getSnapshot().filter((item) => item.id !== 'demo-u9-meetings' && item.parentId !== 'demo-u9-meetings'),
+      )
+    })
+    await click(byText('儲存'))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('存放位置已不存在')
+    expect(app.store.getSnapshot().some((item) => item.name === '資料夾被刪掉了')).toBe(false)
+
+    await click(byText('重新選擇存放位置'))
+    expect(pageText()).toContain('步驟 1／2')
+    await click(byText('下一步'))
+    expect(titleInput().value).toBe('資料夾被刪掉了')
+    expect(bodyInput().value).toBe('保留的內文')
+    await click(byText('儲存'))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('文件已儲存')
+    expect(app.store.getSnapshot().find((item) => item.name === '資料夾被刪掉了')?.parentId).toBeNull()
+  })
+
   it('the document was saved elsewhere: an old form does not overwrite the newer body', async () => {
     app = await mountFiles('/files/documents/demo-u9-2/edit', 9)
     const opened = app.store.getSnapshot().find((item) => item.id === 'demo-u9-2')!

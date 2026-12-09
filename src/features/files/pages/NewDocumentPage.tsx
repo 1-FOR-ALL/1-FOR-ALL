@@ -12,13 +12,14 @@ import { templateInfo } from '../domain/docs'
 import { today } from '../domain/format'
 import { defaultLocationKey, storageLocations, type StorageLocation } from '../domain/locations'
 import type { DocTemplate } from '../domain/types'
-import { createDocument, validateDocument, type DocumentInput } from '../store/actions'
+import { createDocument, MISSING_FOLDER, validateDocument, type DocumentInput } from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { homeHref, locationHref, parseLocation, resolveArea } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
 import { useSubmitting } from '../components/useSubmitting'
 
-type Result = { type: 'saved'; title: string; location: StorageLocation } | { type: 'failed'; message: string }
+type Result =
+  { type: 'saved'; title: string; location: StorageLocation } | { type: 'failed'; message: string } | { type: 'missing'; label: string }
 
 /** 新增文件（設計稿 2、2-1、2-2、2-3）：步驟 1 選模板與存放位置、步驟 2 填寫文件 */
 export function NewDocumentPage() {
@@ -32,7 +33,7 @@ export function NewDocumentPage() {
   const origin = originArea ? { area: originArea, parentId: fromLocation.folderId } : null
   const backHref = homeHref(fromLocation)
 
-  // 存放位置選項即時計算；選的位置不見了（換使用者、資料夾被刪除）時改回預設位置，步驟 2 會顯示實際的存放位置
+  // 存放位置選項即時計算；步驟 1 選的位置不見了（換使用者、資料夾被刪除）時，下拉選單改回預設位置
   // 記住這個頁籤開啟過的位置：頁籤重用時網址換成新位置，先前選的資料夾仍保留在選項裡
   const [visited, setVisited] = useState(origin ? [origin] : [])
   if (origin && !visited.some((place) => place.parentId === origin.parentId && sameArea(place.area, origin.area))) {
@@ -49,8 +50,13 @@ export function NewDocumentPage() {
   const location =
     locations.find((option) => option.key === locationKey) ??
     locations.find((option) => option.key === defaultLocationKey(locations, origin))!
+  // 進入步驟 2 時確定的存放位置：之後資料夾被刪除也不偷偷改存別處，儲存時提示重新選擇
+  const [chosen, setChosen] = useState<StorageLocation>(location)
+  const chosenNow = locations.find((option) => option.key === chosen.key)
 
   function goNext() {
+    setLocationKey(location.key)
+    setChosen(location)
     // 換了模板才重填大綱；回上一步再進來時保留已填的內容
     if (form.template !== template) setForm({ ...form, template, body: templateInfo(template).outline })
     setStep(2)
@@ -62,9 +68,11 @@ export function NewDocumentPage() {
       const validation = validateDocument(form)
       setErrors(validation)
       if (validation.title || validation.date) return
-      const saved = await createDocument(location.area, location.parentId, form, currentUser.id)
-      if (saved.ok) return setResult({ type: 'saved', title: saved.value.name, location })
+      if (!chosenNow) return setResult({ type: 'missing', label: chosen.label })
+      const saved = await createDocument(chosenNow.area, chosenNow.parentId, form, currentUser.id)
+      if (saved.ok) return setResult({ type: 'saved', title: saved.value.name, location: chosenNow })
       if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
+      if (saved.error === MISSING_FOLDER) return setResult({ type: 'missing', label: chosenNow.label })
       setErrors({ title: saved.error })
     })
 
@@ -98,7 +106,7 @@ export function NewDocumentPage() {
           step="步驟 2／2"
           value={form}
           errors={errors}
-          locationText={location.label}
+          locationText={(chosenNow ?? chosen).label}
           backLabel="上一步"
           onBack={() => setStep(1)}
           onChange={(value) => {
@@ -129,6 +137,25 @@ export function NewDocumentPage() {
         >
           <p>{result.message}</p>
           <p className="text-ink-2">您填寫的內容已保留，可以重回填寫文件後再試一次。</p>
+        </MessageDialog>
+      )}
+      {result?.type === 'missing' && (
+        <MessageDialog
+          title="存放位置已不存在"
+          onClose={() => setResult(null)}
+          actions={
+            <Button
+              onClick={() => {
+                setResult(null)
+                setStep(1)
+              }}
+            >
+              重新選擇存放位置
+            </Button>
+          }
+        >
+          <p>「{result.label}」已被刪除，文件尚未儲存。</p>
+          <p className="text-ink-2">您填寫的內容已保留，請重新選擇存放位置後再儲存。</p>
         </MessageDialog>
       )}
     </section>
