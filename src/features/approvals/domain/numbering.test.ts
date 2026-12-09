@@ -22,9 +22,9 @@ describe('Request numbering', () => {
     let n = 0
     const makeId = () => `id-${++n}`
     const fields: DraftFields = {
-      formType: 'leave',
-      subject: '特休 1 天',
-      description: '12/10 特休',
+      formType: 'seal',
+      subject: '合約用印',
+      description: '12/10 合約用印',
       attachments: [],
       stages: [{ id: 's1', name: '部門主管', approverId: 8 }],
     }

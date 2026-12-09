@@ -19,7 +19,7 @@ function describeStages(applicant: string, formType: FormType): string[] {
 describe('Default approval chain (spec example table)', () => {
   it.each([
     ['王小明', 'purchase', ['部門主管 陳志豪', '財務審核 劉建宏']],
-    ['王小明', 'leave', ['部門主管 陳志豪']],
+    ['王小明', 'seal', ['部門主管 陳志豪']],
     ['陳志豪', 'expense', ['財務審核 劉建宏']],
     ['蔡佩珊', 'purchase', ['部門主管 劉建宏']],
     ['劉建宏', 'purchase', []],

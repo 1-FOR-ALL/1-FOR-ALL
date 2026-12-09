@@ -90,6 +90,10 @@ describe('approval pages render inside the shared layout', () => {
     const html = text(render('/approvals/new', 9))
     expect(html).toContain('建立申請')
     expect(html).toContain('簽核關卡設定')
+    // 請假由出缺勤模組處理，表單類型與待簽核的篩選都不提供請假申請
+    expect(html).toContain('出差申請')
+    expect(html).not.toContain('請假申請')
+    expect(text(render('/approvals/pending', 8))).not.toContain('請假申請')
   })
 
   it('pending list lists items awaiting 劉建宏', () => {

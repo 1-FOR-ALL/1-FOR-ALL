@@ -50,6 +50,7 @@ describe('Local persistence', () => {
     ['stages that are not an array', [{ ...buildDemoRequests()[0], stages: null }]],
     ['a current stage that does not exist', [{ ...buildDemoRequests()[0], status: 'in_review', currentStageIndex: 99 }]],
     ['a broken history entry', [{ ...buildDemoRequests()[0], history: [null] }]],
+    ['a leave request saved before 請假 moved to the attendance module', [{ ...buildDemoRequests()[0], formType: 'leave' }]],
     ['one bad item among valid ones', [...buildDemoRequests().slice(0, 3), null]],
   ])('malformed storage (%s) falls back to demo data and overwrites the key', async (_case, stored) => {
     const storage = new MemoryStorage()
@@ -95,9 +96,9 @@ describe('Local persistence', () => {
       {
         type: 'submit',
         fields: {
-          formType: 'leave',
-          subject: '事假 1 天',
-          description: '家中有事',
+          formType: 'seal',
+          subject: '合約用印',
+          description: '年度合約',
           attachments: [],
           stages: [{ id: 's1', name: '部門主管', approverId: 8 }],
         },
@@ -105,7 +106,7 @@ describe('Local persistence', () => {
       9,
     )
     expect(result.ok).toBe(true)
-    expect(store.getSnapshot()[0].subject).toBe('事假 1 天')
+    expect(store.getSnapshot()[0].subject).toBe('合約用印')
     expect(store.getSnapshot()[0].number).toMatch(/^SF-\d{8}-001$/)
   })
 
@@ -175,14 +176,14 @@ describe('Create and edit request form: save draft', () => {
       null,
       {
         type: 'saveDraft',
-        fields: { formType: 'leave', subject: '補休半天', description: '', attachments: [], stages: [] },
+        fields: { formType: 'seal', subject: '報價單用印', description: '', attachments: [], stages: [] },
       },
       9,
     )
     expect(result).toMatchObject({ ok: true, persisted: true, request: { status: 'draft', number: null } })
     const mine = store.getSnapshot().filter((request) => request.applicantId === 9)
     const drafts = filterRequests(mine, { status: 'draft', applicantName: () => '王小明' })
-    expect(drafts.map((request) => request.subject)).toContain('補休半天')
+    expect(drafts.map((request) => request.subject)).toContain('報價單用印')
   })
 })
 

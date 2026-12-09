@@ -1,15 +1,15 @@
 /** 文件簽核的資料形狀；後端 API 完成後，回傳資料應與這裡相同。 */
 
-export type FormType = 'purchase' | 'expense' | 'seal' | 'travel' | 'leave'
+/** 請假由出缺勤模組申請與核准（會更新出勤紀錄），文件簽核不提供請假申請 */
+export type FormType = 'purchase' | 'expense' | 'seal' | 'travel'
 
-export const formTypes: FormType[] = ['purchase', 'expense', 'seal', 'travel', 'leave']
+export const formTypes: FormType[] = ['purchase', 'expense', 'seal', 'travel']
 
 export const formTypeLabels: Record<FormType, string> = {
   purchase: '採購申請',
   expense: '請款申請',
   seal: '用印申請',
   travel: '出差申請',
-  leave: '請假申請',
 }
 
 /** 牽涉金錢、預設要加上財務審核的表單類型 */

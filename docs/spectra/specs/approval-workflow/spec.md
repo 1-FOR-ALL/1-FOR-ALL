@@ -293,7 +293,7 @@ The applicant SHALL be able to insert additional stages at any position and remo
 | Applicant | Form type | Default stages |
 | --- | --- | --- |
 | 王小明 (sales employee) | 採購申請 | 1 部門主管 陳志豪, 2 財務審核 劉建宏 |
-| 王小明 (sales employee) | 請假申請 | 1 部門主管 陳志豪 |
+| 王小明 (sales employee) | 用印申請 | 1 部門主管 陳志豪 |
 | 陳志豪 (sales manager) | 請款申請 | 1 財務審核 劉建宏 |
 | 蔡佩珊 (finance employee) | 採購申請 | 1 部門主管 劉建宏 |
 | 劉建宏 (finance manager) | 採購申請 | (none) |
@@ -452,7 +452,7 @@ tests:
 ---
 ### Requirement: Request fields and validation
 
-A request SHALL contain form type, subject (主旨), description (內容說明), attachments, and stages. Form type SHALL be one of 採購申請, 請款申請, 用印申請, 出差申請, 請假申請. Form type, subject and description SHALL be required for submit; save draft SHALL require only form type. Attachments SHALL accept only PDF, JPG and PNG files of at most 10 MB each.
+A request SHALL contain form type, subject (主旨), description (內容說明), attachments, and stages. Form type SHALL be one of 採購申請, 請款申請, 用印申請, 出差申請. Leave requests (請假) SHALL NOT be offered here: they are filed and approved in the attendance module, which updates the attendance record. Form type, subject and description SHALL be required for submit; save draft SHALL require only form type. Attachments SHALL accept only PDF, JPG and PNG files of at most 10 MB each.
 
 #### Scenario: Missing subject blocks submit
 

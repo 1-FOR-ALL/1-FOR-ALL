@@ -10,13 +10,13 @@ describe('Pending list page: search and type filter combine', () => {
   it('spec example: 筆記型電腦 + 採購申請 lists only the matching purchase request', () => {
     const rows = filterRequests(requests, { query: '筆記型電腦', formType: 'purchase', applicantName })
     expect(rows.map((row) => row.id)).toEqual(['demo-01'])
-    expect(filterRequests(requests, { query: '筆記型電腦', formType: 'leave', applicantName })).toEqual([])
+    expect(filterRequests(requests, { query: '筆記型電腦', formType: 'seal', applicantName })).toEqual([])
   })
 
   it('keeps only rows matching both the text and the form type', () => {
     const rows = filterRequests(requests, { query: '平板', formType: 'purchase', applicantName })
     expect(rows.map((row) => row.id)).toEqual(['demo-10'])
-    expect(filterRequests(requests, { query: '平板', formType: 'leave', applicantName })).toEqual([])
+    expect(filterRequests(requests, { query: '平板', formType: 'seal', applicantName })).toEqual([])
   })
 
   it('matches request number and applicant name', () => {
