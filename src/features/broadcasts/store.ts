@@ -1,5 +1,5 @@
 import { getBroadcastStatus } from './status'
-import type { Broadcast } from './types'
+import { MAX_ACTIVE_BROADCASTS, type Broadcast } from './types'
 import { parseLocalDateTime, type BroadcastFormValues } from './validation'
 
 /**
@@ -73,14 +73,39 @@ export function endBroadcast(list: Broadcast[], id: string, reason: 'ended_early
   return list.map((item) => (item.id === id ? { ...item, status: 'ended', ended_at: at, end_reason: reason, updated_at: at } : item))
 }
 
-/** 已滿 3 則時：先以「被取代」結束選定的那則，再建立新廣播 */
-export function replaceAndCreate(
+/** 發布（建立或重新發布）的結果；失敗時清單不變 */
+export type PublishResult =
+  | { ok: true; list: Broadcast[]; created: Broadcast }
+  /** 已有 3 則有效廣播，需選一則取代 */
+  | { ok: false; reason: 'limit_reached' }
+  /**
+   * 選中的取代對象已下線或被其他分頁取代。
+   * slotAvailable 為 true 時已有空位，不必取代，回表單直接發布；否則請重新選擇。
+   */
+  | { ok: false; reason: 'replacement_unavailable'; slotAvailable: boolean }
+
+/**
+ * 發布一則廣播（呼叫前需已通過 validateBroadcastForm），用同一份最新清單與同一個 now 判斷 3 則上限：
+ * - 沒有指定取代對象：未滿 3 則直接建立，已滿回傳 limit_reached。
+ * - 指定取代對象：仍滿 3 則且對象仍有效，才在同一次更新中以「被取代」結束它並建立新廣播；
+ *   對象已下線或被取代、或已經有空位時，回傳 replacement_unavailable，不動任何資料。
+ */
+export function publishBroadcast(
   list: Broadcast[],
-  replaceId: string,
   values: BroadcastFormValues,
   context: { now: Date; userId: number },
-): { list: Broadcast[]; created: Broadcast } {
-  return createBroadcast(endBroadcast(list, replaceId, 'replaced', context.now), values, context)
+  replaceId?: string,
+): PublishResult {
+  const active = selectActive(list, context.now)
+  const full = active.length >= MAX_ACTIVE_BROADCASTS
+  if (replaceId === undefined) {
+    if (full) return { ok: false, reason: 'limit_reached' }
+    return { ok: true, ...createBroadcast(list, values, context) }
+  }
+  if (!full || !active.some((item) => item.id === replaceId)) {
+    return { ok: false, reason: 'replacement_unavailable', slotAvailable: !full }
+  }
+  return { ok: true, ...createBroadcast(endBroadcast(list, replaceId, 'replaced', context.now), values, context) }
 }
 
 const byStart = (a: Broadcast, b: Broadcast) => Date.parse(a.start_at) - Date.parse(b.start_at)

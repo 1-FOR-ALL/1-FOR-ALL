@@ -1,19 +1,20 @@
-import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
+import { FieldError } from '../../components/ui/FieldError'
 import { BroadcastFormFields } from './BroadcastFormFields'
 import { useBroadcasts } from './broadcastsContext'
 import { creatorName, formatDateTime } from './format'
 import { PublishSuccessDialog, ReplaceDialog } from './PublishDialogs'
-import { endReasonLabels, MAX_ACTIVE_BROADCASTS, type Broadcast } from './types'
+import { endReasonLabels, type Broadcast } from './types'
 import { useBroadcastForm } from './useBroadcastForm'
+import { usePublishFlow } from './usePublishFlow'
 
 /**
  * 重新發布（畫板 6-1）：帶入原文字、按鈕、連結，開始與結束要重新設定；
  * 送出走與建立相同的檢查、3 則上限與成功對話框，建立新廣播，原廣播留在歷史。
  */
 export function RepublishDialog({ original, onClose }: { original: Broadcast; onClose: () => void }) {
-  const { now, activeBroadcasts, createBroadcast, replaceAndCreate } = useBroadcasts()
+  const { now, activeBroadcasts } = useBroadcasts()
   const form = useBroadcastForm({
     initial: {
       message: original.message,
@@ -24,16 +25,9 @@ export function RepublishDialog({ original, onClose }: { original: Broadcast; on
       end_at: '',
     },
   })
-  const [replacing, setReplacing] = useState(false)
-  const [created, setCreated] = useState<Broadcast | null>(null)
+  const flow = usePublishFlow(form, 'republish')
 
-  const submit = () => {
-    if (!form.validate({ now: new Date(), mode: 'republish' })) return
-    if (activeBroadcasts.length >= MAX_ACTIVE_BROADCASTS) setReplacing(true)
-    else setCreated(createBroadcast(form.values))
-  }
-
-  if (created) return <PublishSuccessDialog broadcast={created} now={new Date()} onConfirm={onClose} />
+  if (flow.created) return <PublishSuccessDialog broadcast={flow.created} now={new Date()} onConfirm={onClose} />
 
   return (
     <>
@@ -41,13 +35,13 @@ export function RepublishDialog({ original, onClose }: { original: Broadcast; on
         title="重新發布廣播"
         width={800}
         showClose
-        onClose={replacing ? undefined : onClose}
+        onClose={flow.replacing ? undefined : onClose}
         actions={
           <>
             <Button variant="secondary" onClick={onClose}>
               取消
             </Button>
-            <Button onClick={submit}>重新發布</Button>
+            <Button onClick={flow.submit}>重新發布</Button>
           </>
         }
       >
@@ -59,18 +53,15 @@ export function RepublishDialog({ original, onClose }: { original: Broadcast; on
           ｜建立者 {creatorName(original.created_by)}｜下線原因 {endReasonLabels[original.end_reason ?? 'expired']}
         </p>
         <BroadcastFormFields values={form.values} errors={form.errors} setField={form.setField} now={now} variant="dialog" />
+        {flow.formNotice && <FieldError>{flow.formNotice}</FieldError>}
       </Dialog>
-      {replacing && (
+      {flow.replacing && (
         <ReplaceDialog
           broadcasts={activeBroadcasts}
           now={now}
-          onCancel={() => setReplacing(false)}
-          onConfirm={(replaceId) => {
-            setReplacing(false)
-            // 取代視窗可能開了一段時間：用按下確認的當下時間重新檢查，時間已過就回到表單顯示錯誤，保留原廣播
-            if (!form.validate({ now: new Date(), mode: 'republish' })) return
-            setCreated(replaceAndCreate(replaceId, form.values))
-          }}
+          notice={flow.replaceNotice}
+          onCancel={flow.cancelReplace}
+          onConfirm={flow.confirmReplace}
         />
       )}
     </>

@@ -109,33 +109,22 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
   }, [apply])
 
   const value = useMemo<BroadcastsContextValue>(() => {
-    // 每次操作都用當下時間，避免與 30 秒更新一次的 now 相差太多
-    const context = () => ({ now: new Date(), userId: currentUser.id })
     return {
       now,
       activeBroadcasts: store.selectActive(broadcasts, now),
       liveBroadcasts: store.selectLive(broadcasts, now),
       historyBroadcasts: store.selectHistory(broadcasts, now),
       getBroadcast: (id) => broadcasts.find((item) => item.id === id),
-      createBroadcast: (values) => {
-        let created: Broadcast | undefined
+      publishBroadcast: (values, replaceId) => {
+        // 上限與取代對象在 apply 回呼內判斷：用回呼收到的最新清單（含其他分頁的修改）與同一個 now
+        const at = new Date()
+        let result: store.PublishResult = { ok: false, reason: 'limit_reached' }
         apply((list) => {
-          const result = store.createBroadcast(list, values, context())
-          created = result.created
-          return result.list
+          result = store.publishBroadcast(list, values, { now: at, userId: currentUser.id }, replaceId)
+          return result.ok ? result.list : list
         })
-        setNow(new Date())
-        return created!
-      },
-      replaceAndCreate: (replaceId, values) => {
-        let created: Broadcast | undefined
-        apply((list) => {
-          const result = store.replaceAndCreate(list, replaceId, values, context())
-          created = result.created
-          return result.list
-        })
-        setNow(new Date())
-        return created!
+        setNow(at)
+        return result
       },
       updateBroadcast: (id, values) => {
         apply((list) => store.updateBroadcast(list, id, values, new Date()))

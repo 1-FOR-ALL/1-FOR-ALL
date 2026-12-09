@@ -1,23 +1,31 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
+import { FieldError } from '../../components/ui/FieldError'
 import { creatorName, formatDateTime } from './format'
 import { getBroadcastStatus } from './status'
 import { MAX_ACTIVE_BROADCASTS, statusLabels, type Broadcast } from './types'
+import { REPLACEMENT_UNAVAILABLE_NOTICE } from './usePublishFlow'
 
 /** 已滿 3 則時選一則取代（畫板 2-3）；未選擇前「確認取代」停用 */
 export function ReplaceDialog({
   broadcasts,
   now,
+  notice,
   onCancel,
   onConfirm,
 }: {
   broadcasts: Broadcast[]
   now: Date
+  /** 確認取代失敗時的提示（例如選中的廣播已被其他分頁取代） */
+  notice?: string | null
   onCancel: () => void
   onConfirm: (replaceId: string) => void
 }) {
-  const [selected, setSelected] = useState<string | null>(null)
+  const [picked, setSelected] = useState<string | null>(null)
+  // 選中的廣播已不在清單（已下線或被取代）時視為未選擇，需重新選
+  const selected = picked && broadcasts.some((item) => item.id === picked) ? picked : null
+  const shownNotice = notice ?? (picked && !selected ? REPLACEMENT_UNAVAILABLE_NOTICE : null)
 
   return (
     <Dialog
@@ -37,6 +45,7 @@ export function ReplaceDialog({
       <p className="text-[15px] leading-6">
         目前已有 {MAX_ACTIVE_BROADCASTS} 則廣播。請選一則，發布後它會立即下線並移到歷史廣播（下線原因：被取代）：
       </p>
+      {shownNotice && <FieldError>{shownNotice}</FieldError>}
       <div className="flex flex-col gap-2" role="radiogroup" aria-label="要取代的廣播">
         {broadcasts.map((broadcast, index) => {
           const checked = selected === broadcast.id

@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { PublishResult } from './store'
 import type { Broadcast } from './types'
 import type { BroadcastFormValues } from './validation'
 
@@ -12,8 +13,11 @@ export interface BroadcastsContextValue {
   /** 已下線，依下線時間由新到舊 */
   historyBroadcasts: Broadcast[]
   getBroadcast: (id: string) => Broadcast | undefined
-  createBroadcast: (values: BroadcastFormValues) => Broadcast
-  replaceAndCreate: (replaceId: string, values: BroadcastFormValues) => Broadcast
+  /**
+   * 發布（建立或重新發布）：在寫入當下用最新清單檢查 3 則上限與取代對象。
+   * 不帶 replaceId 為一般發布；帶 replaceId 為確認取代。成功才回傳新廣播。
+   */
+  publishBroadcast: (values: BroadcastFormValues, replaceId?: string) => PublishResult
   updateBroadcast: (id: string, values: BroadcastFormValues) => void
   endBroadcast: (id: string) => void
 }
