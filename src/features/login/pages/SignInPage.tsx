@@ -1,0 +1,129 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
+import { Button } from '../../../components/ui/Button'
+import { TextField } from '../../../components/ui/TextField'
+import { AuthCard, AuthScreen, Brand, Notice } from '../components/ui'
+import { LOCK_MINUTES, LoginStorageError, MAX_ATTEMPTS, type SignInResult } from '../data/loginService'
+import { useLoginService } from '../data/loginServiceContext'
+import { parseLocal } from '../dates'
+import { HOME_PATH, loginPaths } from '../paths'
+
+type Banner = { title: string; message?: string }
+
+const LOCKED_BANNER: Banner = { title: '帳號已暫時鎖定', message: `連續輸入錯誤 ${MAX_ATTEMPTS} 次，請於 ${LOCK_MINUTES} 分鐘後再試。` }
+
+/** 登入：帳號、密碼；連續錯 5 次鎖定 1 分鐘，時間到自動恢復 */
+export function SignInPage() {
+  const service = useLoginService()
+  const navigate = useNavigate()
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [errors, setErrors] = useState<{ username?: string; password?: string }>({})
+  const [banner, setBanner] = useState<Banner | null>(null)
+  const [lockedUntil, setLockedUntil] = useState<string | null>(null)
+  const locked = lockedUntil !== null
+
+  // 鎖定期間每秒檢查一次，到期後恢復可輸入
+  useEffect(() => {
+    if (!lockedUntil) return
+    const timer = setInterval(() => {
+      if (Date.now() >= parseLocal(lockedUntil).getTime()) {
+        setLockedUntil(null)
+        setBanner(null)
+      }
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [lockedUntil])
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (locked) return
+    const fieldErrors = { username: username.trim() ? undefined : '請輸入帳號', password: password ? undefined : '請輸入密碼' }
+    if (fieldErrors.username || fieldErrors.password) {
+      setErrors(fieldErrors)
+      return
+    }
+    let result: SignInResult
+    try {
+      result = service.signIn(username, password, new Date())
+    } catch (error) {
+      if (error instanceof LoginStorageError) {
+        setBanner({ title: error.message })
+        return
+      }
+      throw error
+    }
+    if (result.status === 'ok') {
+      navigate(HOME_PATH, { replace: true })
+    } else if (result.status === 'expired') {
+      navigate(loginPaths.changePassword, { state: { ticket: result.ticket } })
+    } else if (result.status === 'invalid') {
+      setPassword('')
+      setErrors({ password: '帳號或密碼錯誤，請重新輸入' })
+      setBanner({
+        title: '帳號或密碼錯誤',
+        message: `剩餘嘗試次數 ${result.remaining} 次，連續錯誤 ${MAX_ATTEMPTS} 次將暫時鎖定 ${LOCK_MINUTES} 分鐘。`,
+      })
+    } else {
+      setPassword('')
+      setErrors({})
+      setLockedUntil(result.lockedUntil)
+      setBanner(LOCKED_BANNER)
+    }
+  }
+
+  return (
+    <AuthScreen>
+      <AuthCard>
+        <Brand />
+        {banner && <Notice tone="error" title={banner.title} message={banner.message} />}
+        <form className="flex flex-col gap-6" onSubmit={submit} noValidate>
+          <div className="flex flex-col gap-4">
+            <TextField
+              label="帳號"
+              placeholder="請輸入帳號"
+              autoComplete="username"
+              value={username}
+              disabled={locked}
+              error={errors.username}
+              onChange={(event) => {
+                setUsername(event.target.value)
+                setErrors((current) => ({ ...current, username: undefined }))
+              }}
+            />
+            <TextField
+              label="密碼"
+              type="password"
+              placeholder="請輸入密碼"
+              autoComplete="current-password"
+              value={password}
+              disabled={locked}
+              error={errors.password}
+              onChange={(event) => {
+                setPassword(event.target.value)
+                setErrors((current) => ({ ...current, password: undefined }))
+              }}
+            />
+            {!locked && (
+              <div className="flex justify-end">
+                <Button variant="text" onClick={() => navigate(loginPaths.forgot)}>
+                  忘記密碼？
+                </Button>
+              </div>
+            )}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Button type="submit" className="h-11 w-full" disabled={locked}>
+              登入
+            </Button>
+            {locked && (
+              <Button variant="secondary" className="h-11 w-full" onClick={() => navigate(loginPaths.forgot)}>
+                改用 Email 重設密碼
+              </Button>
+            )}
+          </div>
+        </form>
+      </AuthCard>
+    </AuthScreen>
+  )
+}

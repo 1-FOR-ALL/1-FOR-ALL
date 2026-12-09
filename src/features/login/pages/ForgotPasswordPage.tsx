@@ -1,0 +1,77 @@
+import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
+import { Button } from '../../../components/ui/Button'
+import { TextField } from '../../../components/ui/TextField'
+import { AuthCard, AuthScreen, CardTitle, Notice } from '../components/ui'
+import { LoginStorageError } from '../data/loginService'
+import { useLoginService } from '../data/loginServiceContext'
+import { loginPaths } from '../paths'
+import { emailFormatError } from '../validation'
+
+/** 已寄出頁需要的資料（放在網址的 state，重新整理仍保留） */
+export interface ResetRequestState {
+  email: string
+  maskedEmail: string
+  token: string
+}
+
+/** 忘記密碼：輸入公司 Email 寄送重設連結 */
+export function ForgotPasswordPage() {
+  const service = useLoginService()
+  const navigate = useNavigate()
+  const [email, setEmail] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const formatError = emailFormatError(email)
+    if (formatError) {
+      setError(formatError)
+      return
+    }
+    try {
+      const result = service.requestReset(email, new Date())
+      if (!result.ok) {
+        setError('此 Email 未綁定任何帳號')
+        return
+      }
+      const state: ResetRequestState = { email: email.trim(), maskedEmail: result.maskedEmail, token: result.token }
+      navigate(loginPaths.sent, { state })
+    } catch (failure) {
+      if (failure instanceof LoginStorageError) setSaveError(failure.message)
+      else throw failure
+    }
+  }
+
+  return (
+    <AuthScreen>
+      <AuthCard>
+        <CardTitle title="忘記密碼" subtitle="輸入帳號綁定的公司 Email，我們會寄送重設密碼連結給您。" />
+        {saveError && <Notice tone="error" title={saveError} />}
+        <form className="flex flex-col gap-6" onSubmit={submit} noValidate>
+          <TextField
+            label="公司 Email *"
+            type="email"
+            placeholder="name@company.com"
+            autoComplete="email"
+            value={email}
+            error={error ?? undefined}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              setError(null)
+            }}
+          />
+          <div className="flex flex-col items-center gap-2">
+            <Button type="submit" className="h-11 w-full">
+              寄送重設連結
+            </Button>
+            <Button variant="text" onClick={() => navigate(loginPaths.signIn)}>
+              返回登入
+            </Button>
+          </div>
+        </form>
+      </AuthCard>
+    </AuthScreen>
+  )
+}
