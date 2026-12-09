@@ -7,6 +7,7 @@ import { mockUsers } from '../../../mocks/users'
 import { featureModule } from '../module'
 import { STORAGE_KEY, getApprovalStore } from '../store/approvalStore'
 import { getOpenTabsStore } from '../tabs/useOpenTabs'
+import { withModuleProviders } from '../test/moduleProviders'
 
 // 測試環境沒有 localStorage：用記憶體版本代替（側欄收合狀態與簽核資料都會讀寫它）
 const memory = new Map<string, string>()
@@ -37,8 +38,9 @@ function renderAll(path: string, userId: number): string {
   const memoryRouter = createMemoryRouter(testRoutes, { initialEntries: [path] })
   const currentUser = mockUsers.find((user) => user.id === userId)!
   return renderToString(
+    // 和 main.tsx 一樣包上所有模組的 Provider（例如留言板）：共用版面的側欄紅點與通知鈴鐺會讀它們的狀態
     <CurrentUserContext.Provider value={{ currentUser, setCurrentUserId: () => {} }}>
-      <RouterProvider router={memoryRouter} />
+      {withModuleProviders(<RouterProvider router={memoryRouter} />)}
     </CurrentUserContext.Provider>,
   )
 }
