@@ -15,7 +15,7 @@ import { emptyForm, useAnnouncementForm } from './useAnnouncementForm'
 export function CreateAnnouncementPage() {
   const { currentUser } = useCurrentUser()
   const { now, createAnnouncement } = useAnnouncements()
-  const { getDraft, saveDraft, requestClose, closeTab } = useAnnouncementTabs()
+  const { getDraft, saveDraft, trackWrite, requestClose, closeTab } = useAnnouncementTabs()
   const form = useAnnouncementForm({
     initial: emptyForm(currentUser),
     draft: getDraft('new')?.values,
@@ -45,6 +45,8 @@ export function CreateAnnouncementPage() {
     busy.current = true
     const controller = new AbortController()
     pending.current = controller
+    // 登記到頁籤：確認「放棄變更？」或關閉頁籤的當下就取消，不必等表單卸載
+    trackWrite('new', controller)
     const result = await createAnnouncement(form.values, 'create', controller.signal).finally(() => {
       busy.current = false
     })

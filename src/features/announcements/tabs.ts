@@ -73,6 +73,21 @@ export function setTabDraft(state: TabsState, id: TabId, draft: TabDraft | undef
   }
 }
 
+/**
+ * 原始值被其他分頁改過後，把換好的編輯草稿存回頁籤；只在頁籤還開著、而且仍在編輯模式時才存。
+ * 儲存成功剛回到詳情（或頁籤剛關閉）的瞬間收到同步時，不能把頁籤改回編輯模式。
+ */
+export function rebaseTabDraft(
+  state: TabsState,
+  id: TabId,
+  values: AnnouncementFormValues,
+  dirty: boolean,
+  base: AnnouncementFormValues,
+): TabsState {
+  if (!state.tabs.some((tab) => tab.id === id && tab.draft?.mode === 'edit')) return state
+  return setTabDraft(state, id, { mode: 'edit', values, base }, dirty)
+}
+
 /** 讀取 sessionStorage 的存檔；格式不符時回傳空清單 */
 export function parseTabsState(raw: string | null): TabsState {
   if (!raw) return EMPTY_TABS

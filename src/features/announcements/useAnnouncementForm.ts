@@ -66,12 +66,15 @@ export function useAnnouncementForm({
   draft,
   draftBase,
   onChange,
+  onRebase,
 }: {
   initial: AnnouncementFormValues
   draft?: AnnouncementFormValues
   /** 草稿當初根據的原始值；沒有時視為 initial */
   draftBase?: AnnouncementFormValues
   onChange?: (values: AnnouncementFormValues, dirty: boolean, base: AnnouncementFormValues) => void
+  /** 原始值被其他分頁改過、表單換好之後呼叫（不是使用者的修改）；沒給時用 onChange */
+  onRebase?: (values: AnnouncementFormValues, dirty: boolean, base: AnnouncementFormValues) => void
 }) {
   /** 目前表單值所根據的原始值，用來判斷哪些欄位是使用者改過的 */
   const [base, setBase] = useState<AnnouncementFormValues>(draft ? (draftBase ?? initial) : initial)
@@ -88,7 +91,7 @@ export function useAnnouncementForm({
   useEffect(() => {
     if (savedBase.current === base) return
     savedBase.current = base
-    onChange?.(values, !sameValues(values, base), base)
+    ;(onRebase ?? onChange)?.(values, !sameValues(values, base), base)
   })
 
   const setField = <K extends keyof AnnouncementFormValues>(key: K, value: AnnouncementFormValues[K]) => {

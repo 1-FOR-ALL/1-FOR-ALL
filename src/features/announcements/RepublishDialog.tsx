@@ -34,12 +34,17 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [created, setCreated] = useState<Announcement | null>(null)
 
-  const cancel = () => (form.dirty ? setConfirmDiscard(true) : onClose())
   /** 寫入進行中：避免連按兩次發布成兩則 */
   const busy = useRef(false)
   /** 排隊中的寫入；離開表單（放棄變更、關閉頁籤或視窗）時取消，放棄的內容才不會在之後被寫入 */
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
+  /** 關閉視窗：當下同步取消還在排隊的發布 */
+  const close = () => {
+    pending.current?.abort()
+    onClose()
+  }
+  const cancel = () => (form.dirty ? setConfirmDiscard(true) : close())
   const submit = async () => {
     if (busy.current) return
     if (!form.validate({ now: new Date(), mode: 'republish', allowedDepartments: departmentOptions(currentUser) })) return
@@ -99,7 +104,7 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
           variant="dialog"
         />
       </Dialog>
-      {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={onClose} />}
+      {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={close} />}
     </>
   )
 }

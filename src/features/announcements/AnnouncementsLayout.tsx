@@ -42,13 +42,18 @@ export function AnnouncementsLayout() {
     writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
   }, [state])
 
+  /** 各頁籤還在排隊的寫入；關閉頁籤的當下同步取消 */
+  const [pendingWrites] = useState(() => new Map<tabsLib.TabId, AbortController>())
+
   const closeTab = useCallback(
     (id: tabsLib.TabId) => {
+      pendingWrites.get(id)?.abort()
+      pendingWrites.delete(id)
       setState((prev) => tabsLib.closeTab(prev, id))
       setConfirmClose(null)
       navigate(tabsLib.BASE_PATH)
     },
-    [navigate],
+    [navigate, pendingWrites],
   )
 
   const requestClose = useCallback(
@@ -64,6 +69,10 @@ export function AnnouncementsLayout() {
     () => ({
       getDraft: (id) => state.tabs.find((tab) => tab.id === id)?.draft,
       saveDraft: (id, draft, dirty) => setState((prev) => tabsLib.setTabDraft(prev, id, draft, dirty)),
+      rebaseDraft: (id, values, dirty, base) => setState((prev) => tabsLib.rebaseTabDraft(prev, id, values, dirty, base)),
+      trackWrite: (id, controller) => {
+        pendingWrites.set(id, controller)
+      },
       openTab: (id) => {
         setState((prev) => tabsLib.ensureTab(prev, id))
         navigate(tabsLib.tabPath(id))
@@ -71,7 +80,7 @@ export function AnnouncementsLayout() {
       requestClose,
       closeTab,
     }),
-    [state.tabs, navigate, requestClose, closeTab],
+    [state.tabs, navigate, requestClose, closeTab, pendingWrites],
   )
 
   const topBarTabs = useMemo<TopBarTab[]>(() => {

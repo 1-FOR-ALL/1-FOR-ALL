@@ -24,7 +24,7 @@ const EXPIRED_NOTICE = '這則公告已下架，無法再修改，變更沒有�
 export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announcement: Announcement; tabId: TabId; onSaved: () => void }) {
   const { currentUser } = useCurrentUser()
   const { now, updateAnnouncement } = useAnnouncements()
-  const { getDraft, saveDraft } = useAnnouncementTabs()
+  const { getDraft, saveDraft, rebaseDraft, trackWrite } = useAnnouncementTabs()
   const status = getAnnouncementStatus(announcement, now)
   const published = status === 'published'
   const form = useAnnouncementForm({
@@ -33,6 +33,7 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
     draft: getDraft(tabId)?.values,
     draftBase: getDraft(tabId)?.base,
     onChange: (values, dirty, base) => saveDraft(tabId, { mode: 'edit', values, base }, dirty),
+    onRebase: (values, dirty, base) => rebaseDraft(tabId, values, dirty, base),
   })
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   /** 編輯途中公告已發布，草稿改到鎖定欄位：詢問是否只套用內文與下架時間 */
@@ -40,7 +41,13 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
   const [notice, setNotice] = useState<string | null>(null)
   // 畫面已知道公告下架時（例如其他分頁提前下架後同步過來）直接提示，不必等到按儲存
   const shownNotice = notice ?? (status === 'expired' ? EXPIRED_NOTICE : null)
-  const backToDetail = () => saveDraft(tabId, { mode: 'view' }, false)
+  /** 排隊中的寫入；離開編輯（取消、放棄變更、關閉頁籤）的當下同步取消，放棄的內容才不會在之後被寫入 */
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  const backToDetail = () => {
+    pending.current?.abort()
+    saveDraft(tabId, { mode: 'view' }, false)
+  }
 
   /** 寫入成功才回到詳情並顯示成功；失敗時保留草稿 */
   const handle = (result: UpdateResult) => {
@@ -58,14 +65,12 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
   // 其他分頁存過同一則時，也只套用這份表單實際改過的欄位
   /** 寫入進行中：避免連按兩次 */
   const busy = useRef(false)
-  /** 排隊中的寫入；離開表單（放棄變更、關閉頁籤或視窗）時取消，放棄的內容才不會在之後被寫入 */
-  const pending = useRef<AbortController | null>(null)
-  useEffect(() => () => pending.current?.abort(), [])
   const write = async (onlyUnlocked: boolean) => {
     if (busy.current) return
     busy.current = true
     const controller = new AbortController()
     pending.current = controller
+    trackWrite(tabId, controller)
     const options = { onlyUnlocked, base: form.base, signal: controller.signal }
     const result = await updateAnnouncement(announcement.id, form.values, options).finally(() => {
       busy.current = false
