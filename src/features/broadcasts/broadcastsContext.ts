@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { PublishResult } from './store'
+import type { EndResult, PublishResult, UpdateResult } from './store'
 import type { Broadcast } from './types'
 import type { BroadcastFormValues } from './validation'
 
@@ -18,8 +18,10 @@ export interface BroadcastsContextValue {
    * 不帶 replaceId 為一般發布；帶 replaceId 為確認取代。成功才回傳新廣播。
    */
   publishBroadcast: (values: BroadcastFormValues, replaceId?: string) => PublishResult
-  updateBroadcast: (id: string, values: BroadcastFormValues) => void
-  endBroadcast: (id: string) => void
+  /** 修改：在寫入當下用最新清單確認廣播仍可編輯，並用實際存入的開始時間檢查欄位 */
+  updateBroadcast: (id: string, values: BroadcastFormValues) => UpdateResult
+  /** 提前結束：在寫入當下用最新清單確認廣播仍有效，已下線時保留原下線紀錄 */
+  endBroadcast: (id: string) => EndResult
 }
 
 export const BroadcastsContext = createContext<BroadcastsContextValue | null>(null)

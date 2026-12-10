@@ -56,5 +56,5 @@ export function useBroadcastForm({
     return Object.keys(result).length === 0
   }
 
-  return { values, errors, setField, validate, dirty: !sameValues(values, initial) }
+  return { values, errors, setField, validate, showErrors: setErrors, dirty: !sameValues(values, initial) }
 }

@@ -75,7 +75,8 @@ export function BroadcastsManagePage() {
   const { activeBroadcasts, now, endBroadcast } = useBroadcasts()
   const { openTab } = useBroadcastTabs()
   const [ending, setEnding] = useState<Broadcast | null>(null)
-  const [ended, setEnded] = useState(false)
+  /** 結束後的結果視窗：done 為這次結束成功；already 為確認時廣播已下線 */
+  const [ended, setEnded] = useState<'done' | 'already' | null>(null)
 
   const historyButton = (
     <Button variant="secondary" onClick={() => openTab('history')}>
@@ -143,9 +144,9 @@ export function BroadcastsManagePage() {
               <Button
                 variant="danger"
                 onClick={() => {
-                  endBroadcast(ending.id)
+                  const result = endBroadcast(ending.id)
                   setEnding(null)
-                  setEnded(true)
+                  setEnded(result.ok ? 'done' : 'already')
                 }}
               >
                 確認結束
@@ -157,9 +158,15 @@ export function BroadcastsManagePage() {
         </Dialog>
       )}
 
-      {ended && (
-        <Dialog title="✓ 廣播已結束" onClose={() => setEnded(false)} actions={<Button onClick={() => setEnded(false)}>確定</Button>}>
+      {ended === 'done' && (
+        <Dialog title="✓ 廣播已結束" onClose={() => setEnded(null)} actions={<Button onClick={() => setEnded(null)}>確定</Button>}>
           <p className="text-[15px] leading-6">已移到歷史廣播（下線原因：提前結束）</p>
+        </Dialog>
+      )}
+
+      {ended === 'already' && (
+        <Dialog title="這則廣播已經下線" onClose={() => setEnded(null)} actions={<Button onClick={() => setEnded(null)}>確定</Button>}>
+          <p className="text-[15px] leading-6">這則廣播在你確認之前已經下線，原本的下線時間與原因不變，可以到歷史廣播查看。</p>
         </Dialog>
       )}
     </section>

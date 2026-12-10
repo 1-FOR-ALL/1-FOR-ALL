@@ -1,6 +1,6 @@
 import { getBroadcastStatus } from './status'
 import { MAX_ACTIVE_BROADCASTS, type Broadcast } from './types'
-import { parseLocalDateTime, type BroadcastFormValues } from './validation'
+import { parseLocalDateTime, validateBroadcastForm, type BroadcastFormErrors, type BroadcastFormValues } from './validation'
 
 /**
  * 廣播資料的純函式操作：輸入目前清單，回傳新的清單，不直接讀寫 storage。
@@ -49,28 +49,57 @@ export function createBroadcast(
   return { list: [...list, created], created }
 }
 
-/** 修改一則廣播；播放中的廣播保留原開始時間 */
-export function updateBroadcast(list: Broadcast[], id: string, values: BroadcastFormValues, now: Date): Broadcast[] {
-  return list.map((item) => {
-    if (item.id !== id) return item
-    const isLive = getBroadcastStatus(item, now) === 'live'
-    const next: Broadcast = {
-      ...item,
-      message: values.message.trim(),
-      button_text: cleanOptional(values.button_text),
-      link_url: cleanOptional(values.link_url),
-      start_at: isLive ? item.start_at : resolveStart(values, now),
-      end_at: parseLocalDateTime(values.end_at)!.toISOString(),
-      updated_at: now.toISOString(),
-    }
-    return { ...next, status: getBroadcastStatus(next, now) }
-  })
+/** 修改的結果；失敗時清單不變 */
+export type UpdateResult =
+  | { ok: true; list: Broadcast[] }
+  /** 廣播已下線（到期、提前結束、被取代）或不存在，不能再修改 */
+  | { ok: false; reason: 'not_editable' }
+  /** 以寫入當下的狀態檢查後，欄位不符規則；isLive 為寫入當下是否已開始播放（開始時間鎖定） */
+  | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors; isLive: boolean }
+
+/**
+ * 修改一則廣播，用同一份最新清單與同一個 now 判斷：
+ * - 廣播已下線或不存在時回傳 not_editable，舊表單不能讓已下線的廣播重新上線。
+ * - 以寫入當下是否已開始播放決定實際存入的開始時間（播放中保留原開始時間），
+ *   再用這個開始時間檢查欄位（含 30 天上限）；不符規則時回傳 invalid，不動任何資料。
+ */
+export function updateBroadcast(list: Broadcast[], id: string, values: BroadcastFormValues, now: Date): UpdateResult {
+  const item = list.find((entry) => entry.id === id)
+  const status = item ? getBroadcastStatus(item, now) : 'ended'
+  if (!item || status === 'ended') return { ok: false, reason: 'not_editable' }
+  const isLive = status === 'live'
+  const errors = validateBroadcastForm(values, { now, mode: 'edit', original: item, originalIsLive: isLive })
+  if (Object.keys(errors).length > 0) return { ok: false, reason: 'invalid', errors, isLive }
+  const next: Broadcast = {
+    ...item,
+    message: values.message.trim(),
+    button_text: cleanOptional(values.button_text),
+    link_url: cleanOptional(values.link_url),
+    start_at: isLive ? item.start_at : resolveStart(values, now),
+    end_at: parseLocalDateTime(values.end_at)!.toISOString(),
+    updated_at: now.toISOString(),
+  }
+  const updated = { ...next, status: getBroadcastStatus(next, now) }
+  return { ok: true, list: list.map((entry) => (entry.id === id ? updated : entry)) }
 }
 
-/** 結束一則廣播（提前結束或被取代） */
-export function endBroadcast(list: Broadcast[], id: string, reason: 'ended_early' | 'replaced', now: Date): Broadcast[] {
+/** 把一則廣播標為已下線（呼叫前需確認它仍有效） */
+function markEnded(list: Broadcast[], id: string, reason: 'ended_early' | 'replaced', now: Date): Broadcast[] {
   const at = now.toISOString()
   return list.map((item) => (item.id === id ? { ...item, status: 'ended', ended_at: at, end_reason: reason, updated_at: at } : item))
+}
+
+/** 提前結束的結果；失敗時清單不變 */
+export type EndResult =
+  | { ok: true; list: Broadcast[] }
+  /** 廣播已下線（到期、已被其他分頁結束或取代）或不存在；保留原本的下線時間與原因 */
+  | { ok: false; reason: 'already_ended' }
+
+/** 提前結束一則廣播；用最新清單確認它仍有效，已下線時不覆蓋原下線紀錄 */
+export function endBroadcast(list: Broadcast[], id: string, now: Date): EndResult {
+  const item = list.find((entry) => entry.id === id)
+  if (!item || getBroadcastStatus(item, now) === 'ended') return { ok: false, reason: 'already_ended' }
+  return { ok: true, list: markEnded(list, id, 'ended_early', now) }
 }
 
 /** 發布（建立或重新發布）的結果；失敗時清單不變 */
@@ -105,7 +134,7 @@ export function publishBroadcast(
   if (!full || !active.some((item) => item.id === replaceId)) {
     return { ok: false, reason: 'replacement_unavailable', slotAvailable: !full }
   }
-  return { ok: true, ...createBroadcast(endBroadcast(list, replaceId, 'replaced', context.now), values, context) }
+  return { ok: true, ...createBroadcast(markEnded(list, replaceId, 'replaced', context.now), values, context) }
 }
 
 const byStart = (a: Broadcast, b: Broadcast) => Date.parse(a.start_at) - Date.parse(b.start_at)

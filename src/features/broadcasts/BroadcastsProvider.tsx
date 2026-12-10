@@ -127,12 +127,26 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
         return result
       },
       updateBroadcast: (id, values) => {
-        apply((list) => store.updateBroadcast(list, id, values, new Date()))
-        setNow(new Date())
+        // 是否仍可編輯、實際存入的開始時間與欄位規則，都在 apply 回呼內用最新清單與同一個 now 判斷
+        const at = new Date()
+        let result: store.UpdateResult = { ok: false, reason: 'not_editable' }
+        apply((list) => {
+          result = store.updateBroadcast(list, id, values, at)
+          return result.ok ? result.list : list
+        })
+        setNow(at)
+        return result
       },
       endBroadcast: (id) => {
-        apply((list) => store.endBroadcast(list, id, 'ended_early', new Date()))
-        setNow(new Date())
+        // 是否仍有效在 apply 回呼內用最新清單判斷，已下線時保留原下線紀錄
+        const at = new Date()
+        let result: store.EndResult = { ok: false, reason: 'already_ended' }
+        apply((list) => {
+          result = store.endBroadcast(list, id, at)
+          return result.ok ? result.list : list
+        })
+        setNow(at)
+        return result
       },
     }
   }, [broadcasts, now, currentUser.id, apply])

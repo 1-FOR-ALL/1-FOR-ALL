@@ -24,7 +24,7 @@ function toFormValues(broadcast: Broadcast): BroadcastFormValues {
   }
 }
 
-function EditForm({ broadcast, tabId }: { broadcast: Broadcast; tabId: TabId }) {
+function EditForm({ broadcast, tabId, onUnavailable }: { broadcast: Broadcast; tabId: TabId; onUnavailable: () => void }) {
   const { now, updateBroadcast } = useBroadcasts()
   const { getDraft, saveDraft, requestClose, closeTab } = useBroadcastTabs()
   const [initial] = useState(() => toFormValues(broadcast))
@@ -38,8 +38,11 @@ function EditForm({ broadcast, tabId }: { broadcast: Broadcast; tabId: TabId }) 
 
   const submit = () => {
     if (!form.validate({ now: new Date(), mode: 'edit', original: broadcast, originalIsLive: isLive })) return
-    updateBroadcast(broadcast.id, form.values)
-    setSaved(true)
+    // Provider 在寫入當下用最新資料再檢查一次：畫面最多 30 秒才更新，這段時間廣播可能已開始播放或已下線
+    const result = updateBroadcast(broadcast.id, form.values)
+    if (result.ok) setSaved(true)
+    else if (result.reason === 'invalid') form.showErrors(result.errors)
+    else onUnavailable()
   }
 
   return (
@@ -75,12 +78,22 @@ export function EditBroadcastPage() {
   const tabId: TabId = `edit:${id}`
   const broadcast = getBroadcast(id)
   const editable = broadcast && getBroadcastStatus(broadcast, now) !== 'ended'
+  /** 按儲存時廣播已下線：先說明變更沒有儲存，按確定才關閉頁籤 */
+  const [unavailableId, setUnavailableId] = useState<string | null>(null)
+  const unavailable = unavailableId === id
 
   useEffect(() => {
-    if (!editable) closeTab(tabId)
-  }, [editable, closeTab, tabId])
+    if (!editable && !unavailable) closeTab(tabId)
+  }, [editable, unavailable, closeTab, tabId])
 
+  if (unavailable) {
+    return (
+      <Dialog title="這則廣播已經下線" onClose={() => closeTab(tabId)} actions={<Button onClick={() => closeTab(tabId)}>確定</Button>}>
+        <p className="text-[15px] leading-6">已下線的廣播不能再修改，這次的變更沒有儲存。需要再播一次的話，可以到歷史廣播重新發布。</p>
+      </Dialog>
+    )
+  }
   if (!broadcast || !editable) return null
   // 以 id 為 key：在兩個編輯頁籤之間切換時重新帶入各自的內容
-  return <EditForm key={id} broadcast={broadcast} tabId={tabId} />
+  return <EditForm key={id} broadcast={broadcast} tabId={tabId} onUnavailable={() => setUnavailableId(id)} />
 }
