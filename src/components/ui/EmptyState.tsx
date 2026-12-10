@@ -17,7 +17,7 @@ export function EmptyState({
   icon?: LucideIcon
 }) {
   return (
-    <div className="mx-auto mt-16 flex w-[560px] flex-col items-center gap-2 py-8 text-center">
+    <div className="mx-auto mt-16 flex w-[560px] max-w-full flex-col items-center gap-2 py-8 text-center">
       <span className="mb-1 flex size-14 items-center justify-center rounded-full bg-paper-soft">
         <Icon className="size-6 text-ink-3" strokeWidth={1.5} aria-hidden="true" />
       </span>
