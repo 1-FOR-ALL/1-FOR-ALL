@@ -1,45 +1,35 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { BroadcastFormFields } from './BroadcastFormFields'
 import { useBroadcastTabs } from './broadcastTabsContext'
 import { useBroadcasts } from './broadcastsContext'
-import { toLocalInputValue } from './format'
+import { toFormValues } from './formValues'
 import { PageHeader } from './PageHeader'
 import { getBroadcastStatus } from './status'
 import type { TabId } from './tabs'
 import type { Broadcast } from './types'
 import { useBroadcastForm } from './useBroadcastForm'
-import type { BroadcastFormValues } from './validation'
-
-function toFormValues(broadcast: Broadcast): BroadcastFormValues {
-  return {
-    message: broadcast.message,
-    button_text: broadcast.button_text ?? '',
-    link_url: broadcast.link_url ?? '',
-    start_mode: 'scheduled',
-    start_at: toLocalInputValue(new Date(broadcast.start_at)),
-    end_at: toLocalInputValue(new Date(broadcast.end_at)),
-  }
-}
 
 function EditForm({ broadcast, tabId, onUnavailable }: { broadcast: Broadcast; tabId: TabId; onUnavailable: () => void }) {
   const { now, updateBroadcast } = useBroadcasts()
-  const { getDraft, saveDraft, requestClose, closeTab } = useBroadcastTabs()
-  const [initial] = useState(() => toFormValues(broadcast))
+  const { getDraft, getDraftBase, saveDraft, requestClose, closeTab } = useBroadcastTabs()
+  // 跟著最新的廣播內容：其他分頁存過同一則時，表單沒改過的欄位會換成新的值
+  const initial = useMemo(() => toFormValues(broadcast), [broadcast])
   const isLive = getBroadcastStatus(broadcast, now) === 'live'
   const form = useBroadcastForm({
     initial,
     draft: getDraft(tabId),
-    onChange: (values, dirty) => saveDraft(tabId, values, dirty),
+    draftBase: getDraftBase(tabId),
+    onChange: (values, dirty, base) => saveDraft(tabId, values, dirty, base),
   })
   const [saved, setSaved] = useState(false)
 
   const submit = () => {
-    if (!form.validate({ now: new Date(), mode: 'edit', original: broadcast, originalIsLive: isLive })) return
-    // Provider 在寫入當下用最新資料再檢查一次：畫面最多 30 秒才更新，這段時間廣播可能已開始播放或已下線
-    const result = updateBroadcast(broadcast.id, form.values)
+    // 欄位檢查交給 Provider 在寫入當下做：畫面最多 30 秒才更新，這段時間廣播可能已開始播放或已下線，
+    // 要用最新狀態決定開始時間是否鎖定；其他分頁存過同一則時，也只套用這份表單實際改過的欄位
+    const result = updateBroadcast(broadcast.id, form.values, form.base)
     if (result.ok) setSaved(true)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
     else onUnavailable()

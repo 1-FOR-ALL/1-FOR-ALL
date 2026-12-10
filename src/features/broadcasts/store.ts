@@ -1,3 +1,4 @@
+import { rebaseFormValues, toFormValues } from './formValues'
 import { getBroadcastStatus } from './status'
 import { MAX_ACTIVE_BROADCASTS, type Broadcast } from './types'
 import { parseLocalDateTime, validateBroadcastForm, type BroadcastFormErrors, type BroadcastFormValues } from './validation'
@@ -62,12 +63,21 @@ export type UpdateResult =
  * - 廣播已下線或不存在時回傳 not_editable，舊表單不能讓已下線的廣播重新上線。
  * - 以寫入當下是否已開始播放決定實際存入的開始時間（播放中保留原開始時間），
  *   再用這個開始時間檢查欄位（含 30 天上限）；不符規則時回傳 invalid，不動任何資料。
+ * - base 是表單根據的原始值：只套用表單實際改過的欄位（和 base 不同的），其餘沿用最新資料，
+ *   其他分頁已經存過的欄位才不會被舊表單蓋回。
  */
-export function updateBroadcast(list: Broadcast[], id: string, values: BroadcastFormValues, now: Date): UpdateResult {
+export function updateBroadcast(
+  list: Broadcast[],
+  id: string,
+  form: BroadcastFormValues,
+  now: Date,
+  base?: BroadcastFormValues,
+): UpdateResult {
   const item = list.find((entry) => entry.id === id)
   const status = item ? getBroadcastStatus(item, now) : 'ended'
   if (!item || status === 'ended') return { ok: false, reason: 'not_editable' }
   const isLive = status === 'live'
+  const values = base ? rebaseFormValues(form, base, toFormValues(item)) : form
   const errors = validateBroadcastForm(values, { now, mode: 'edit', original: item, originalIsLive: isLive })
   if (Object.keys(errors).length > 0) return { ok: false, reason: 'invalid', errors, isLive }
   const next: Broadcast = {

@@ -10,6 +10,8 @@ export interface TabEntry {
   id: TabId
   /** 表單頁籤未送出的內容 */
   draft?: BroadcastFormValues
+  /** 編輯頁籤：草稿根據的原始值，用來判斷哪些欄位是使用者改過的 */
+  draftBase?: BroadcastFormValues
   /** 表單內容是否與原始值不同（關閉時要確認） */
   dirty: boolean
 }
@@ -54,9 +56,15 @@ export function closeTab(state: TabsState, id: TabId): TabsState {
   return { tabs: state.tabs.filter((tab) => tab.id !== id) }
 }
 
-export function setTabDraft(state: TabsState, id: TabId, draft: BroadcastFormValues | undefined, dirty: boolean): TabsState {
+export function setTabDraft(
+  state: TabsState,
+  id: TabId,
+  draft: BroadcastFormValues | undefined,
+  dirty: boolean,
+  draftBase?: BroadcastFormValues,
+): TabsState {
   const base = ensureTab(state, id)
-  return { tabs: base.tabs.map((tab) => (tab.id === id ? { ...tab, draft, dirty } : tab)) }
+  return { tabs: base.tabs.map((tab) => (tab.id === id ? { ...tab, draft, draftBase, dirty } : tab)) }
 }
 
 /** 讀取 sessionStorage 的存檔；格式不符時回傳空清單 */

@@ -126,12 +126,12 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
         setNow(at)
         return result
       },
-      updateBroadcast: (id, values) => {
+      updateBroadcast: (id, values, base) => {
         // 是否仍可編輯、實際存入的開始時間與欄位規則，都在 apply 回呼內用最新清單與同一個 now 判斷
         const at = new Date()
         let result: store.UpdateResult = { ok: false, reason: 'not_editable' }
         apply((list) => {
-          result = store.updateBroadcast(list, id, values, at)
+          result = store.updateBroadcast(list, id, values, at, base)
           return result.ok ? result.list : list
         })
         setNow(at)

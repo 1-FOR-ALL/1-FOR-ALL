@@ -57,7 +57,8 @@ export function BroadcastsLayout() {
   const value = useMemo<BroadcastTabsContextValue>(
     () => ({
       getDraft: (id) => state.tabs.find((tab) => tab.id === id)?.draft,
-      saveDraft: (id, draft, dirty) => setState((prev) => tabsLib.setTabDraft(prev, id, draft, dirty)),
+      getDraftBase: (id) => state.tabs.find((tab) => tab.id === id)?.draftBase,
+      saveDraft: (id, draft, dirty, draftBase) => setState((prev) => tabsLib.setTabDraft(prev, id, draft, dirty, draftBase)),
       openTab: (id) => {
         setState((prev) => tabsLib.ensureTab(prev, id))
         navigate(tabsLib.tabPath(id))

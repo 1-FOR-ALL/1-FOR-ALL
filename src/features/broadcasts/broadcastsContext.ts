@@ -18,8 +18,11 @@ export interface BroadcastsContextValue {
    * 不帶 replaceId 為一般發布；帶 replaceId 為確認取代。成功才回傳新廣播。
    */
   publishBroadcast: (values: BroadcastFormValues, replaceId?: string) => PublishResult
-  /** 修改：在寫入當下用最新清單確認廣播仍可編輯，並用實際存入的開始時間檢查欄位 */
-  updateBroadcast: (id: string, values: BroadcastFormValues) => UpdateResult
+  /**
+   * 修改：在寫入當下用最新清單確認廣播仍可編輯，並用實際存入的開始時間檢查欄位。
+   * base 是表單根據的原始值，只套用表單實際改過的欄位。
+   */
+  updateBroadcast: (id: string, values: BroadcastFormValues, base: BroadcastFormValues) => UpdateResult
   /** 提前結束：在寫入當下用最新清單確認廣播仍有效，已下線時保留原下線紀錄 */
   endBroadcast: (id: string) => EndResult
 }

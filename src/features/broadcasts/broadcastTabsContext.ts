@@ -5,8 +5,10 @@ import type { BroadcastFormValues } from './validation'
 export interface BroadcastTabsContextValue {
   /** 取得表單頁籤保存的草稿 */
   getDraft: (id: TabId) => BroadcastFormValues | undefined
-  /** 保存表單頁籤的草稿與是否有變更 */
-  saveDraft: (id: TabId, draft: BroadcastFormValues, dirty: boolean) => void
+  /** 取得草稿根據的原始值（編輯頁籤） */
+  getDraftBase: (id: TabId) => BroadcastFormValues | undefined
+  /** 保存表單頁籤的草稿與是否有變更；編輯頁籤一併保存草稿根據的原始值 */
+  saveDraft: (id: TabId, draft: BroadcastFormValues, dirty: boolean, draftBase?: BroadcastFormValues) => void
   /** 開啟（或切換到）頁籤 */
   openTab: (id: TabId) => void
   /** 使用者要關閉頁籤：有變更時先跳「放棄變更」確認 */
