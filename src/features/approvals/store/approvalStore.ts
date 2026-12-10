@@ -22,8 +22,14 @@ export interface StorageLike {
   setItem(key: string, value: string): void
 }
 
+/**
+ * 有可用的儲存空間卻寫入失敗時回傳這個錯誤；這次的動作不會套用，畫面停在原狀態，使用者可以直接重試。
+ * 只有瀏覽器完全不能儲存（封鎖本機儲存）時，變更才只留在記憶體，並以 persisted=false 提示。
+ */
+export const NOT_SAVED_MESSAGE = '儲存失敗，這次的操作沒有送出，請稍後再試'
+
 export type DispatchResult =
-  | { ok: true; request: ApprovalRequest; /** false 代表寫入失敗，變更只留在記憶體 */ persisted: boolean }
+  | { ok: true; request: ApprovalRequest; /** false 代表瀏覽器不能儲存，變更只留在記憶體 */ persisted: boolean }
   | { ok: false; error: WorkflowError }
 
 /** 一次寫入的計畫：next 為 null 代表不寫入（例如找不到申請、動作不允許） */
@@ -220,9 +226,12 @@ export function createApprovalStore(
     }
   }
 
+  /** IndexedDB 能否使用；開頁時第一次讀取就失敗（例如瀏覽器封鎖 IndexedDB）時改用 localStorage／記憶體 */
+  let backendUsable = backend !== null
+
   /** 讀取 IndexedDB；還沒有資料時寫入目前的資料 */
-  async function sync(): Promise<void> {
-    if (!backend) return
+  async function sync(initial = false): Promise<void> {
+    if (!backend || !backendUsable) return
     try {
       const { requests: latest } = await backend.update((current) => ({ next: current ? null : [...requests], result: undefined }))
       if (latest) {
@@ -230,12 +239,15 @@ export function createApprovalStore(
         writeMirror(latest)
       }
     } catch {
-      // IndexedDB 無法使用：繼續用目前的資料
+      // 開頁時就讀不到：IndexedDB 無法使用，之後改用 localStorage／記憶體。重新讀取時偶發失敗則繼續用目前的資料
+      if (initial) backendUsable = false
     }
   }
 
+  const notSaved: DispatchResult = { ok: false, error: { message: NOT_SAVED_MESSAGE } }
+
   loadMirror()
-  const ready = sync()
+  const ready = sync(true)
 
   return {
     getSnapshot: () => requests,
@@ -245,7 +257,9 @@ export function createApprovalStore(
     },
     ready,
     async dispatch(requestId, action, actorId): Promise<DispatchResult> {
-      if (backend) {
+      // 等開頁的讀取完成，才知道 IndexedDB 能不能用
+      await ready
+      if (backend && backendUsable) {
         try {
           // 在同一筆交易裡讀取最新清單、套用動作、寫回：其他分頁剛存好的變更不會被這個分頁的舊清單蓋掉
           const { requests: latest, result } = await backend.update<Applied>((current) => {
@@ -260,19 +274,23 @@ export function createApprovalStore(
           onSaved()
           return { ok: true, request: result.request, persisted: true }
         } catch {
-          // IndexedDB 寫入失敗：改套用在記憶體的資料，畫面提示沒有存檔
+          // IndexedDB 寫入失敗：不套用到記憶體，畫面維持原關卡，讓使用者恢復儲存後在同一頁重試
+          return notSaved
         }
       }
       const applied = apply(requests, requestId, action, actorId)
       if (!applied.ok) return applied
+      // 只有 localStorage 可用時，寫入失敗同樣不套用
+      if (storage && !writeMirror(applied.next)) return notSaved
       requests = applied.next
-      const persisted = !backend && writeMirror(requests)
       notify()
+      // 沒有任何儲存空間（封鎖本機儲存）時，變更只留在記憶體
+      const persisted = storage !== null
       if (persisted) onSaved()
       return { ok: true, request: applied.request, persisted }
     },
     async reload() {
-      if (backend) return sync()
+      if (backend && backendUsable) return sync()
       const before = requests
       loadMirror()
       if (requests !== before) notify()

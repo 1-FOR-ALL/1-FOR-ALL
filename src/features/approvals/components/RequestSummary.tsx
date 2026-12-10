@@ -1,6 +1,6 @@
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { lastDecisionComment } from '../domain/selectors'
+import { isReadOnlyLegacy, lastDecisionComment } from '../domain/selectors'
 import { formTypeLabels, type ApprovalRequest } from '../domain/types'
 import { formatDateTime, formatShortDateTime, userName, userWithDepartment } from '../format'
 import { AttachmentChip } from './AttachmentChip'
@@ -34,6 +34,11 @@ export function RequestSummary({ request, viewerId }: { request: ApprovalRequest
   return (
     <div className="flex flex-col gap-6">
       <RequestHeading request={request} viewerId={viewerId} />
+      {isReadOnlyLegacy(request) && (
+        <p role="note" className="rounded bg-paper-soft px-6 py-4 text-[15px] leading-6 text-ink-2">
+          請假已改由出缺勤模組處理，這筆舊的請假申請只保留紀錄，不能簽核、修改或撤銷。
+        </p>
+      )}
       <dl className="flex flex-col gap-4">
         <Row label="申請人">{userWithDepartment(request.applicantId)}</Row>
         <Row label="送出日期">

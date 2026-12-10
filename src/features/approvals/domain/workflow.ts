@@ -1,5 +1,6 @@
 import { validateAttachmentFile } from './attachments'
 import { nextRequestNumber } from './numbering'
+import { isReadOnlyLegacy } from './selectors'
 import type {
   ApprovalRequest,
   DraftFields,
@@ -20,6 +21,7 @@ export const messages = {
   stagesRequired: '請至少新增一個簽核關卡',
   returnReasonRequired: '請填寫退回原因',
   rejectReasonRequired: '請填寫駁回原因',
+  legacyReadOnly: '請假已改由出缺勤模組處理，這筆舊的請假申請只能檢視',
 } as const
 
 /** applyAction 需要的外部資訊；由 store 提供，測試可固定 */
@@ -109,6 +111,7 @@ export function applyAction(
   actorId: number,
   ctx: WorkflowContext,
 ): WorkflowResult {
+  if (request && isReadOnlyLegacy(request)) return fail(messages.legacyReadOnly)
   const status = request?.status ?? null
   if (!allowedFrom[action.type].includes(status)) return fail(messages.notAllowed)
 

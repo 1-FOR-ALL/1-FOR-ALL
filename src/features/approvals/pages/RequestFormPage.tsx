@@ -37,7 +37,8 @@ type FieldErrors = Partial<Record<WorkflowErrorField, string>>
 function initialFields(request: ApprovalRequest | undefined): DraftFields {
   if (!request) return { formType: null, subject: '', description: '', attachments: [], stages: [] }
   return {
-    formType: request.formType,
+    // 舊的請假申請不能修改（isEditableBy 會導回詳情頁），這裡不帶入已停用的類型
+    formType: request.formType === 'leave' ? null : request.formType,
     subject: request.subject,
     description: request.description,
     attachments: request.attachments,

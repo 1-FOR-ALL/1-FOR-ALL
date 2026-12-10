@@ -4,6 +4,7 @@ import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Dialog } from '../components/Dialog'
 import { DecisionBanner, RequestHeading, RequestSummary } from '../components/RequestSummary'
 import { Timeline } from '../components/Timeline'
+import { isReadOnlyLegacy } from '../domain/selectors'
 import { Button } from '../../../components/ui/Button'
 import { ContentTabs } from '../../../components/ui/ContentTabs'
 import { PageHeader } from '../components/ui'
@@ -30,7 +31,8 @@ export function RequestDetailPage() {
 
   if (!request) return <ApprovalNotFound />
 
-  const isApplicant = request.applicantId === currentUser.id
+  // 舊的請假申請只能檢視，不顯示撤銷、重送、繼續編輯
+  const isApplicant = request.applicantId === currentUser.id && !isReadOnlyLegacy(request)
   const canWithdraw = isApplicant && (request.status === 'in_review' || request.status === 'returned')
   const canResubmit = isApplicant && request.status === 'returned'
   const canEditDraft = isApplicant && request.status === 'draft'

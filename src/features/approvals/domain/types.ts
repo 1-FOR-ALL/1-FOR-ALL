@@ -3,13 +3,23 @@
 /** 請假由出缺勤模組申請與核准（會更新出勤紀錄），文件簽核不提供請假申請 */
 export type FormType = 'purchase' | 'expense' | 'seal' | 'travel'
 
+/** 可以新增的表單類型 */
 export const formTypes: FormType[] = ['purchase', 'expense', 'seal', 'travel']
 
-export const formTypeLabels: Record<FormType, string> = {
+/** 舊版在文件簽核申請的請假；請假移到出缺勤模組後，這些舊申請保留為唯讀紀錄 */
+export type LegacyFormType = 'leave'
+
+/** 已存的申請可能出現的表單類型（含唯讀的舊請假申請） */
+export type StoredFormType = FormType | LegacyFormType
+
+export const storedFormTypes: readonly StoredFormType[] = [...formTypes, 'leave']
+
+export const formTypeLabels: Record<StoredFormType, string> = {
   purchase: '採購申請',
   expense: '請款申請',
   seal: '用印申請',
   travel: '出差申請',
+  leave: '請假申請',
 }
 
 /** 牽涉金錢、預設要加上財務審核的表單類型 */
@@ -52,7 +62,7 @@ export interface ApprovalRequest {
   /** SF-YYYYMMDD-NNN；草稿為 null */
   number: string | null
   applicantId: number
-  formType: FormType
+  formType: StoredFormType
   subject: string
   description: string
   attachments: Attachment[]

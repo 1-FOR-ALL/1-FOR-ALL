@@ -1,4 +1,4 @@
-import { formTypes, type ApprovalRequest, type HistoryAction, type RequestStatus } from '../domain/types'
+import { storedFormTypes, type ApprovalRequest, type HistoryAction, type RequestStatus } from '../domain/types'
 
 /**
  * 檢查 localStorage 讀回的資料是否符合 ApprovalRequest 的形狀。
@@ -50,7 +50,8 @@ export function isApprovalRequest(value: unknown): value is ApprovalRequest {
     isString(value.id) &&
     isNullable(value.number, isString) &&
     isNumber(value.applicantId) &&
-    formTypes.includes(value.formType as ApprovalRequest['formType']) &&
+    // 舊的請假申請（'leave'）也算有效：保留為唯讀紀錄，不能讓它把整批資料判成損毀
+    storedFormTypes.includes(value.formType as ApprovalRequest['formType']) &&
     isString(value.subject) &&
     isString(value.description) &&
     Array.isArray(value.attachments) &&

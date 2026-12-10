@@ -1,14 +1,19 @@
 import type { ApprovalRequest } from './types'
 
+/** 舊版在文件簽核申請的請假：請假已改由出缺勤模組處理，這些申請只能檢視，不能簽核、修改或撤銷 */
+export function isReadOnlyLegacy(request: ApprovalRequest): boolean {
+  return request.formType === 'leave'
+}
+
 /** 目前關卡的簽核人 id；非簽核中時為 null */
 export function currentApproverId(request: ApprovalRequest): number | null {
   if (request.status !== 'in_review' || request.currentStageIndex === null) return null
   return request.stages[request.currentStageIndex]?.approverId ?? null
 }
 
-/** 這筆申請是否正等待 userId 簽核 */
+/** 這筆申請是否正等待 userId 簽核（唯讀的舊請假申請不算，不會出現在待簽核與側欄紅點） */
 export function isAwaiting(request: ApprovalRequest, userId: number): boolean {
-  return currentApproverId(request) === userId
+  return !isReadOnlyLegacy(request) && currentApproverId(request) === userId
 }
 
 export function pendingFor(requests: readonly ApprovalRequest[], userId: number): ApprovalRequest[] {
@@ -45,5 +50,5 @@ export function byLatestActivity(a: ApprovalRequest, b: ApprovalRequest): number
 
 /** 修改頁只開放申請人本人的草稿與退回件 */
 export function isEditableBy(request: ApprovalRequest, userId: number): boolean {
-  return (request.status === 'draft' || request.status === 'returned') && request.applicantId === userId
+  return !isReadOnlyLegacy(request) && (request.status === 'draft' || request.status === 'returned') && request.applicantId === userId
 }

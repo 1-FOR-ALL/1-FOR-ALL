@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isEditableBy, pendingFor } from '../domain/selectors'
 import type { ApprovalRequest } from '../domain/types'
+import { messages } from '../domain/workflow'
 import { buildDemoRequests } from '../mocks/demoRequests'
 import {
   createApprovalStore,
   createMemoryRequestsBackend,
   getBrowserRequestsBackend,
   getBrowserStorage,
+  NOT_SAVED_MESSAGE,
   STORAGE_KEY,
   syncAcrossTabs,
+  type RequestsBackend,
   type StorageLike,
 } from './approvalStore'
 
@@ -50,7 +54,7 @@ describe('Local persistence', () => {
     ['stages that are not an array', [{ ...buildDemoRequests()[0], stages: null }]],
     ['a current stage that does not exist', [{ ...buildDemoRequests()[0], status: 'in_review', currentStageIndex: 99 }]],
     ['a broken history entry', [{ ...buildDemoRequests()[0], history: [null] }]],
-    ['a leave request saved before 請假 moved to the attendance module', [{ ...buildDemoRequests()[0], formType: 'leave' }]],
+    ['an unknown form type', [{ ...buildDemoRequests()[0], formType: 'overtime' }]],
     ['one bad item among valid ones', [...buildDemoRequests().slice(0, 3), null]],
   ])('malformed storage (%s) falls back to demo data and overwrites the key', async (_case, stored) => {
     const storage = new MemoryStorage()
@@ -110,12 +114,17 @@ describe('Local persistence', () => {
     expect(store.getSnapshot()[0].number).toMatch(/^SF-\d{8}-001$/)
   })
 
-  it('keeps the change in memory and reports persisted=false when writing fails', async () => {
+  it('a failed localStorage write leaves the request at its stage so the same action can be retried', async () => {
     const storage = new MemoryStorage()
     const store = createApprovalStore(storage, seed, null)
     storage.failWrites = true
-    const result = await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)
-    expect(result).toMatchObject({ ok: true, persisted: false })
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toEqual({
+      ok: false,
+      error: { message: NOT_SAVED_MESSAGE },
+    })
+    expect(store.getSnapshot().find((request) => request.id === 'demo-10')?.currentStageIndex).toBe(0)
+    storage.failWrites = false
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: true })
     expect(store.getSnapshot().find((request) => request.id === 'demo-10')?.currentStageIndex).toBe(1)
   })
 
@@ -249,13 +258,36 @@ describe('IndexedDB storage', () => {
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toHaveLength(2)
   })
 
-  it('a failed IndexedDB write keeps the change in memory and reports persisted=false', async () => {
+  // andy 的情境：核准存檔失敗後，申請要停在原關卡，主管恢復儲存後在同一頁重試
+  it('a failed IndexedDB write leaves the request at its stage so the approver can retry', async () => {
     const backend = createMemoryRequestsBackend()
     const store = createApprovalStore(new MemoryStorage(), seed, backend)
     await store.ready
     backend.failWrites = true
-    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: false })
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '同意' }, 8)).toEqual({
+      ok: false,
+      error: { message: NOT_SAVED_MESSAGE },
+    })
+    expect(stageOf(store, 'demo-10')).toBe(0)
+    backend.failWrites = false
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '同意' }, 8)).toMatchObject({ ok: true, persisted: true })
     expect(stageOf(store, 'demo-10')).toBe(1)
+    const reopened = createApprovalStore(null, seed, backend)
+    await reopened.ready
+    expect(stageOf(reopened, 'demo-10')).toBe(1)
+  })
+
+  it('an IndexedDB that cannot be opened falls back to localStorage', async () => {
+    const broken: RequestsBackend = { update: () => Promise.reject(new DOMException('The operation is insecure.', 'SecurityError')) }
+    const storage = new MemoryStorage()
+    const store = createApprovalStore(storage, seed, broken)
+    await store.ready
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: true })
+    expect(
+      createApprovalStore(storage, seed, null)
+        .getSnapshot()
+        .find((request) => request.id === 'demo-10')?.currentStageIndex,
+    ).toBe(1)
   })
 
   it('workflow errors write nothing', async () => {
@@ -280,6 +312,45 @@ describe('IndexedDB storage', () => {
     } finally {
       delete (globalThis as { indexedDB?: unknown }).indexedDB
     }
+  })
+})
+
+// ke92199 的情境：請假移到出缺勤模組前存的請假申請，和其他簽核單存在一起，重開後不能被示範資料蓋掉
+describe('Leave requests saved before 請假 moved to the attendance module', () => {
+  const awaitingLeave = { ...buildDemoRequests().find((request) => request.id === 'demo-10')!, id: 'old-leave', formType: 'leave' }
+  const purchase = buildDemoRequests().find((request) => request.id === 'demo-01')!
+  const saved = [awaitingLeave, purchase] as ApprovalRequest[]
+
+  it('are kept together with the other requests in localStorage', () => {
+    const storage = new MemoryStorage()
+    storage.setItem(STORAGE_KEY, JSON.stringify(saved))
+    const store = createApprovalStore(storage, seed, null)
+    expect(store.getSnapshot().map((request) => request.id)).toEqual(['old-leave', 'demo-01'])
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toHaveLength(2)
+  })
+
+  it('are kept together with the other requests in IndexedDB', async () => {
+    const backend = createMemoryRequestsBackend(saved)
+    await createApprovalStore(new MemoryStorage(), seed, backend).ready
+    const reopened = createApprovalStore(null, seed, backend)
+    await reopened.ready
+    expect(reopened.getSnapshot().map((request) => request.id)).toEqual(['old-leave', 'demo-01'])
+  })
+
+  it('are read-only: not awaiting anyone, not editable, and every action is refused', async () => {
+    const backend = createMemoryRequestsBackend(saved)
+    const store = createApprovalStore(new MemoryStorage(), seed, backend)
+    await store.ready
+    const leave = store.getSnapshot()[0]
+    expect(pendingFor(store.getSnapshot(), 8).map((request) => request.id)).not.toContain('old-leave')
+    expect(isEditableBy({ ...leave, status: 'returned' }, leave.applicantId)).toBe(false)
+    expect(await store.dispatch('old-leave', { type: 'approve', comment: '' }, 8)).toEqual({
+      ok: false,
+      error: { message: messages.legacyReadOnly },
+    })
+    expect(await store.dispatch('old-leave', { type: 'withdraw' }, leave.applicantId)).toMatchObject({ ok: false })
+    // 其他簽核單照常可以操作
+    expect(await store.dispatch('demo-01', { type: 'withdraw' }, purchase.applicantId)).toMatchObject({ ok: true, persisted: true })
   })
 })
 

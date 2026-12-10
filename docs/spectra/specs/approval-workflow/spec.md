@@ -452,7 +452,7 @@ tests:
 ---
 ### Requirement: Request fields and validation
 
-A request SHALL contain form type, subject (主旨), description (內容說明), attachments, and stages. Form type SHALL be one of 採購申請, 請款申請, 用印申請, 出差申請. Leave requests (請假) SHALL NOT be offered here: they are filed and approved in the attendance module, which updates the attendance record. Form type, subject and description SHALL be required for submit; save draft SHALL require only form type. Attachments SHALL accept only PDF, JPG and PNG files of at most 10 MB each.
+A request SHALL contain form type, subject (主旨), description (內容說明), attachments, and stages. Form type SHALL be one of 採購申請, 請款申請, 用印申請, 出差申請. Leave requests (請假) SHALL NOT be offered here: they are filed and approved in the attendance module, which updates the attendance record. Leave requests saved by earlier versions SHALL be kept and shown as 請假申請 in read-only form: they SHALL NOT be counted as pending for anyone, and approve, return, reject, edit, resubmit and withdraw SHALL be refused for them. Form type, subject and description SHALL be required for submit; save draft SHALL require only form type. Attachments SHALL accept only PDF, JPG and PNG files of at most 10 MB each.
 
 #### Scenario: Missing subject blocks submit
 
@@ -784,7 +784,17 @@ tests:
 
 All requests SHALL be stored in localStorage under the key `eip.approvals.v1`. When the key is absent, its content fails to parse, or any stored request is missing a required field or has a field of the wrong type (including a current stage index that points to no stage), the store SHALL load the bundled demo requests and write them to the key. Changes SHALL be visible to every page immediately and SHALL survive a page reload. Attachment file content SHALL NOT be persisted; only name, type and size SHALL be stored.
 
-When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (database `eip-approvals`) and `eip.approvals.v1` SHALL be kept as a copy that renders the page before IndexedDB has loaded; when IndexedDB holds no data, the current requests (including data saved by earlier versions under `eip.approvals.v1`) SHALL be written to it. Every action SHALL read the latest requests, apply the action and write them back within one IndexedDB readwrite transaction, so actions saved in different browser tabs SHALL all be kept. After each successful write, other open tabs SHALL be told to reload the requests through a `BroadcastChannel` named `eip-approvals`, so they update even when the localStorage copy cannot be written (for example when its quota is full); the `storage` event of the copy SHALL remain as a fallback. When a write fails, the change SHALL stay in memory and the page SHALL show the save warning. When neither storage is available, the requests SHALL live in memory only.
+When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (database `eip-approvals`) and `eip.approvals.v1` SHALL be kept as a copy that renders the page before IndexedDB has loaded; when IndexedDB holds no data, the current requests (including data saved by earlier versions under `eip.approvals.v1`) SHALL be written to it. Every action SHALL read the latest requests, apply the action and write them back within one IndexedDB readwrite transaction, so actions saved in different browser tabs SHALL all be kept. After each successful write, other open tabs SHALL be told to reload the requests through a `BroadcastChannel` named `eip-approvals`, so they update even when the localStorage copy cannot be written (for example when its quota is full); the `storage` event of the copy SHALL remain as a fallback. When a storage is available but a write fails, the action SHALL NOT be applied: the request SHALL stay at its current stage, the page SHALL show 儲存失敗，這次的操作沒有送出，請稍後再試 and keep what the user entered, so the same action can be retried. When IndexedDB cannot be opened at startup, localStorage SHALL be used instead. When neither storage is available, the requests SHALL live in memory only and the page SHALL show the save warning.
+
+#### Scenario: A failed save can be retried
+
+- **WHEN** an approver approves a request and the write fails
+- **THEN** the request stays at the same stage, the approve button and the entered comment remain, and approving again after storage recovers succeeds
+
+#### Scenario: Earlier leave requests are kept
+
+- **WHEN** storage holds a leave request saved by an earlier version together with a purchase request
+- **THEN** both requests are kept, and the leave request can only be viewed
 
 #### Scenario: Data survives reload
 
