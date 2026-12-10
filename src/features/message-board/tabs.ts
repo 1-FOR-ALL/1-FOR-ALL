@@ -47,22 +47,22 @@ export const MAX_POST_TABS = 6
  * 加入留言頁籤；已存在時不重複加入，added 表示是否為新開的頁籤。
  * 新增時先移除已刪除留言（exists 回傳 false）的頁籤，超過上限再從最早開啟的開始關閉。
  */
-export function openTab(
-  state: TabsState,
+export function openTab<S extends { postIds: string[] }>(
+  state: S,
   postId: string,
   exists: (postId: string) => boolean = () => true,
-): { state: TabsState; added: boolean } {
+): { state: S; added: boolean } {
   if (state.postIds.includes(postId)) return { state, added: false }
   const kept = state.postIds.filter(exists)
   const postIds = [...kept, postId].slice(-MAX_POST_TABS)
   return { state: { ...state, postIds }, added: true }
 }
 
-export function closeTab(state: TabsState, postId: string): TabsState {
+export function closeTab<S extends { postIds: string[] }>(state: S, postId: string): S {
   return { ...state, postIds: state.postIds.filter((id) => id !== postId) }
 }
 
-export function setLastList(state: TabsState, lastList: ListPath): TabsState {
+export function setLastList<S extends { lastList: string }>(state: S, lastList: S['lastList']): S {
   return state.lastList === lastList ? state : { ...state, lastList }
 }
 
@@ -79,4 +79,54 @@ export function parseTabsState(raw: string | null): TabsState {
     // 存檔壞掉時忽略
   }
   return EMPTY_TABS
+}
+
+// ---- 留言板管理（/message-board/manage）的頁籤：固定「留言板管理」＋每則打開的留言 ----
+
+export const MANAGE_BASE = '/message-board/manage'
+
+export type ManageListPath = '/message-board/manage' | '/message-board/manage/archived' | '/message-board/manage/deleted'
+
+export interface ManageTabsState {
+  /** 打開中的留言 id，依開啟順序 */
+  postIds: string[]
+  /** 最後顯示的管理列表頁 */
+  lastList: ManageListPath
+}
+
+export const EMPTY_MANAGE_TABS: ManageTabsState = { postIds: [], lastList: MANAGE_BASE }
+
+const MANAGE_LISTS: ManageListPath[] = [MANAGE_BASE, `${MANAGE_BASE}/archived`, `${MANAGE_BASE}/deleted`]
+
+/** /message-board/manage/:id 回傳留言 id；列表頁與其他網址（含編碼錯誤的網址）回傳 null */
+export function managePostIdFromPath(pathname: string): string | null {
+  const match = /^\/message-board\/manage\/([^/]+)\/?$/.exec(pathname)
+  if (!match || match[1] === 'archived' || match[1] === 'deleted') return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    // 編碼錯誤的網址（例如「%E0」）當成找不到留言
+    return null
+  }
+}
+
+/** 管理列表頁網址回傳對應的 ManageListPath，其他網址回傳 null */
+export function manageListPathFromPath(pathname: string): ManageListPath | null {
+  const path = pathname.replace(/\/+$/, '')
+  return MANAGE_LISTS.find((list) => list === path) ?? null
+}
+
+/** 讀取管理頁頁籤的存檔；沒有或格式不符時回傳沒有留言頁籤的狀態 */
+export function parseManageTabsState(raw: string | null): ManageTabsState {
+  if (!raw) return EMPTY_MANAGE_TABS
+  try {
+    const parsed = JSON.parse(raw) as Partial<ManageTabsState> | null
+    if (parsed && Array.isArray(parsed.postIds) && parsed.postIds.every((id) => typeof id === 'string')) {
+      const lastList = MANAGE_LISTS.find((list) => list === parsed.lastList) ?? MANAGE_BASE
+      return { postIds: parsed.postIds, lastList }
+    }
+  } catch {
+    // 存檔壞掉時忽略
+  }
+  return EMPTY_MANAGE_TABS
 }

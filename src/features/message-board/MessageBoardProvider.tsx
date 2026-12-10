@@ -4,7 +4,7 @@ import { MessageBoardContext, type MessageBoardContextValue } from './messageBoa
 import { readStorage, writeStorage } from './safeStorage'
 import { createSeed } from './seed'
 import * as store from './store'
-import { parseReadMarks } from './selectors'
+import { canArchiveAsManager, canDeleteOwn, canEdit, canSeePost, parseReadMarks, visibleScopes } from './selectors'
 import type { Post, ReadMarks } from './types'
 
 const POSTS_KEY = 'eip.messageBoard'
@@ -15,7 +15,8 @@ function parsePosts(raw: string | null): Post[] | null {
   if (!raw) return null
   try {
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as Post[]) : null
+    // 舊版存檔補上 status 等欄位的預設值
+    return Array.isArray(parsed) ? store.normalizePosts(parsed as Post[]) : null
   } catch {
     return null
   }
@@ -120,18 +121,41 @@ export function MessageBoardProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const userId = currentUser.id
+  const isAdmin = currentUser.role === 'admin'
+
+  /**
+   * 需要權限的寫入：用最新資料（含其他分頁的修改）裡的這則留言與目前使用者重查 allowed，通過才套用。
+   * 畫面只是把按鈕藏起來，切換身分前開著的確認視窗或編輯框仍會呼叫到這裡，所以權限要在寫入前再查一次。
+   * 回傳有沒有真的變更；沒有權限、留言不存在或狀態不允許時資料不變，回傳 false。
+   */
+  const guardedUpdate = useCallback(
+    (postId: string, allowed: (post: Post) => boolean, change: (list: Post[]) => Post[]): boolean => {
+      let changed = false
+      updatePosts((list) => {
+        const post = list.find((item) => item.id === postId)
+        if (!post || !allowed(post)) return list
+        const next = change(list)
+        changed = next !== list
+        return next
+      })
+      return changed
+    },
+    [updatePosts],
+  )
 
   const createPost = useCallback<MessageBoardContextValue['createPost']>(
     (values, scope) => {
-      let created: Post | undefined
+      // 只能發到自己看得到的留言板：表單開著時切換了身分，原本選的部門可能已經不在範圍內
+      if (!visibleScopes(currentUser).includes(scope)) return null
+      let created: Post | null = null
       updatePosts((list) => {
         const result = store.createPost(list, values, { scope, authorId: userId, now: new Date() })
         created = result.created
         return result.posts
       })
-      return created!
+      return created
     },
-    [updatePosts, userId],
+    [updatePosts, currentUser, userId],
   )
 
   const incrementView = useCallback((postId: string) => updatePosts((list) => store.incrementView(list, postId)), [updatePosts])
@@ -144,21 +168,75 @@ export function MessageBoardProvider({ children }: { children: ReactNode }) {
     [updateReadMarks, userId],
   )
 
-  const value = useMemo<MessageBoardContextValue>(
-    () => ({
+  const value = useMemo<MessageBoardContextValue>(() => {
+    /** 這則回覆是目前使用者寫的，而且還沒被刪除 */
+    const ownsReply = (post: Post, replyId: string) =>
+      post.replies.some((reply) => reply.id === replyId && !reply.deleted && canEdit(currentUser, reply))
+    return {
       posts,
       readMarks,
       createPost,
-      updatePost: (postId, values) => updatePosts((list) => store.updatePost(list, postId, values, new Date())),
-      deletePost: (postId) => updatePosts((list) => store.deletePost(list, postId)),
-      addReply: (postId, body) => updatePosts((list) => store.addReply(list, postId, body, { authorId: userId, now: new Date() })),
-      updateReply: (postId, replyId, body) => updatePosts((list) => store.updateReply(list, postId, replyId, body)),
-      deleteReply: (postId, replyId) => updatePosts((list) => store.deleteReply(list, postId, replyId)),
+      // 作者才能編輯、刪除自己的留言與回覆，而且留言要還在自己看得到的一般留言板
+      updatePost: (postId, values) =>
+        guardedUpdate(
+          postId,
+          (post) => canSeePost(currentUser, post) && canEdit(currentUser, post),
+          (list) => store.updatePost(list, postId, values, new Date()),
+        ),
+      deletePost: (postId) =>
+        guardedUpdate(
+          postId,
+          (post) => canSeePost(currentUser, post) && canDeleteOwn(currentUser, post),
+          (list) => store.setStatus(list, postId, 'deleted'),
+        ),
+      addReply: (postId, body) =>
+        guardedUpdate(
+          postId,
+          (post) => canSeePost(currentUser, post),
+          (list) => store.addReply(list, postId, body, { authorId: userId, now: new Date() }),
+        ),
+      updateReply: (postId, replyId, body) =>
+        guardedUpdate(
+          postId,
+          (post) => canSeePost(currentUser, post) && ownsReply(post, replyId),
+          (list) => store.updateReply(list, postId, replyId, body),
+        ),
+      deleteReply: (postId, replyId) =>
+        guardedUpdate(
+          postId,
+          (post) => canSeePost(currentUser, post) && ownsReply(post, replyId),
+          (list) => store.setReplyDeleted(list, postId, replyId, true, 'author'),
+        ),
       markRead,
       incrementView,
-    }),
-    [posts, readMarks, createPost, markRead, incrementView, updatePosts, userId],
-  )
+      // 置頂、還原、刪除或還原別人的回覆只有管理員能做
+      setPinned: (postId, pinned) =>
+        guardedUpdate(
+          postId,
+          () => isAdmin,
+          (list) => store.setPinned(list, postId, pinned),
+        ),
+      // 管理員可以做所有允許的狀態轉換；主管只能把自己部門、一般狀態的留言封存
+      setStatus: (postId, status) =>
+        guardedUpdate(
+          postId,
+          (post) => isAdmin || (status === 'archived' && post.status === 'normal' && canArchiveAsManager(currentUser, post)),
+          (list) => store.setStatus(list, postId, status),
+        ),
+      restorePost: (postId) =>
+        guardedUpdate(
+          postId,
+          () => isAdmin,
+          (list) => store.restorePost(list, postId),
+        ),
+      setReplyDeleted: (postId, replyId, deleted) =>
+        guardedUpdate(
+          postId,
+          () => isAdmin,
+          (list) => store.setReplyDeleted(list, postId, replyId, deleted, 'admin'),
+        ),
+    }
+  }, [posts, readMarks, createPost, markRead, incrementView, guardedUpdate, currentUser, userId, isAdmin])
 
   return <MessageBoardContext.Provider value={value}>{children}</MessageBoardContext.Provider>
 }

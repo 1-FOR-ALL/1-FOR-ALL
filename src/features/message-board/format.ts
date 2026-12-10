@@ -24,3 +24,6 @@ export function scopeLabel(scope: BoardScope): string {
 export function boardPath(scope: BoardScope): string {
   return scope === 'company' ? '/message-board' : '/message-board/dept'
 }
+
+/** 寫入前重查權限沒通過（例如開著編輯框時切換了身分）時顯示；輸入的內容會保留 */
+export const NOT_SAVED = '沒有權限，這次的修改沒有儲存'
