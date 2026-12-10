@@ -100,10 +100,12 @@ export interface AccountStore {
 export function createAccountStore(storage: StorageLike | null): AccountStore {
   const listeners = new Set<() => void>()
 
-  /** 讀取儲存內容；讀取失敗（例如瀏覽器封鎖本機儲存）時回傳 undefined */
+  /** 讀取儲存內容；沒有可用的儲存或讀取失敗（例如瀏覽器封鎖本機儲存）時回傳 undefined */
   function read(): string | null | undefined {
+    // 沒有可用的儲存時只用記憶體資料，不能把讀到的 null 當成其他分頁清空了資料
+    if (!storage) return undefined
     try {
-      return storage?.getItem(ACCOUNT_STORAGE_KEY) ?? null
+      return storage.getItem(ACCOUNT_STORAGE_KEY)
     } catch {
       return undefined
     }

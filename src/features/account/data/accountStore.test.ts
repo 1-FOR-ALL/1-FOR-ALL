@@ -139,6 +139,22 @@ describe('Blocked browser storage', () => {
     expect(store.get(9).phone).toBe('0987-654-321')
   })
 
+  it('keeps every in-memory change across several updates when there is no storage', () => {
+    const store = createAccountStore(null)
+    store.update(9, { email: 'new@company.com' })
+    store.update(9, { phone: '0987-654-321' })
+    expect(store.get(9).email).toBe('new@company.com')
+    expect(store.get(9).phone).toBe('0987-654-321')
+  })
+
+  it('keeps every in-memory change across several updates when getItem throws', () => {
+    const store = createAccountStore({ getItem: denied, setItem: () => {} })
+    store.update(9, { email: 'new@company.com' })
+    store.update(9, { phone: '0987-654-321' })
+    expect(store.get(9).email).toBe('new@company.com')
+    expect(store.get(9).phone).toBe('0987-654-321')
+  })
+
   it('the tabs store starts empty when getItem throws', () => {
     expect(() => createAccountTabsStore({ getItem: denied, setItem: () => {} })).not.toThrow()
   })
