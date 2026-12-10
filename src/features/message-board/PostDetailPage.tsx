@@ -7,7 +7,8 @@ import { Dialog } from '../../components/ui/Dialog'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
-import { boardPath, formatDateTime, scopeLabel } from './format'
+import { FieldError } from '../../components/ui/FieldError'
+import { NOT_SAVED, boardPath, formatDateTime, scopeLabel } from './format'
 import { useMessageBoard } from './messageBoardContext'
 import { MentionText } from './MentionText'
 import { useMentionField } from './useMentionField'
@@ -40,13 +41,20 @@ function ReplyItem({ post, reply, onDelete }: { post: Post; reply: Reply; onDele
   const { updateReply } = useMessageBoard()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(reply.body)
+  /** 儲存被擋下（寫入前重查權限沒通過）：保留編輯框與輸入的文字，並顯示提示 */
+  const [notSaved, setNotSaved] = useState(false)
   const mine = canEdit(currentUser, reply)
   const editField = useMentionField(text, setText, post.scope)
 
   const save = (event: FormEvent) => {
     event.preventDefault()
     if (!text.trim()) return
-    updateReply(post.id, reply.id, text)
+    const saved = updateReply(post.id, reply.id, text)
+    setNotSaved(!saved)
+    if (saved) setEditing(false)
+  }
+  const stopEditing = () => {
+    setNotSaved(false)
     setEditing(false)
   }
 
@@ -78,18 +86,21 @@ function ReplyItem({ post, reply, onDelete }: { post: Post; reply: Reply; onDele
           )}
         </div>
         {editing ? (
-          <form className="flex items-start gap-2" onSubmit={save}>
-            <div className="relative flex-1">
-              <TextField aria-label="編輯回覆" {...editField.fieldProps} autoFocus />
-              {editField.menu}
-            </div>
-            <Button variant="secondary" onClick={() => setEditing(false)}>
-              取消
-            </Button>
-            <Button type="submit" disabled={!text.trim()}>
-              儲存
-            </Button>
-          </form>
+          <>
+            <form className="flex items-start gap-2" onSubmit={save}>
+              <div className="relative flex-1">
+                <TextField aria-label="編輯回覆" {...editField.fieldProps} autoFocus />
+                {editField.menu}
+              </div>
+              <Button variant="secondary" onClick={stopEditing}>
+                取消
+              </Button>
+              <Button type="submit" disabled={!text.trim()}>
+                儲存
+              </Button>
+            </form>
+            {notSaved && <FieldError>{NOT_SAVED}</FieldError>}
+          </>
         ) : (
           <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">
             <MentionText text={reply.body} />
@@ -114,12 +125,15 @@ function PostDetail({ post }: { post: Post }) {
   const canArchive = canArchiveAsManager(currentUser, post)
   const canDelete = canDeleteOwn(currentUser, post)
   const replyField = useMentionField(replyText, setReplyText, post.scope)
+  /** 回覆被擋下（寫入前重查權限沒通過）：保留輸入的文字，並顯示提示 */
+  const [replyNotSaved, setReplyNotSaved] = useState(false)
 
   const sendReply = (event: FormEvent) => {
     event.preventDefault()
     if (!replyText.trim()) return
-    addReply(post.id, replyText)
-    setReplyText('')
+    const saved = addReply(post.id, replyText)
+    setReplyNotSaved(!saved)
+    if (saved) setReplyText('')
   }
 
   return (
@@ -176,6 +190,7 @@ function PostDetail({ post }: { post: Post }) {
             送出
           </Button>
         </form>
+        {replyNotSaved && <FieldError>{NOT_SAVED}</FieldError>}
         <ul className="flex flex-col">
           {replies.map((reply) => (
             <ReplyItem key={reply.id} post={post} reply={reply} onDelete={() => setDeletingReply(reply)} />

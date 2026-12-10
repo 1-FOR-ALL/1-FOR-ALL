@@ -6,7 +6,8 @@ import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
-import { formatDateTime, scopeLabel, userName } from './format'
+import { FieldError } from '../../components/ui/FieldError'
+import { NOT_SAVED, formatDateTime, scopeLabel, userName } from './format'
 import { DeletePostDialog, DeleteReplyDialog } from './ManageDialogs'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
@@ -56,12 +57,15 @@ function ManagePostDetail({ post }: { post: Post }) {
   const archived = post.status === 'archived'
   const tabPath = manageTabPath(post.status)
   const replyField = useMentionField(replyText, setReplyText, post.scope)
+  /** 回覆被擋下（寫入前重查權限沒通過）：保留輸入的文字，並顯示提示 */
+  const [replyNotSaved, setReplyNotSaved] = useState(false)
 
   const sendReply = (event: FormEvent) => {
     event.preventDefault()
     if (!replyText.trim()) return
-    addReply(post.id, replyText)
-    setReplyText('')
+    const saved = addReply(post.id, replyText)
+    setReplyNotSaved(!saved)
+    if (saved) setReplyText('')
   }
 
   return (
@@ -130,6 +134,7 @@ function ManagePostDetail({ post }: { post: Post }) {
             </Button>
           </form>
         )}
+        {replyNotSaved && !archived && <FieldError>{NOT_SAVED}</FieldError>}
         <ul className="flex flex-col">
           {post.replies.map((reply) => (
             <ManageReplyItem

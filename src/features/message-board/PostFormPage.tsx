@@ -9,7 +9,7 @@ import { Select } from '../../components/ui/Select'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels, type Department } from '../../types'
-import { boardPath, scopeLabel } from './format'
+import { NOT_SAVED, boardPath, scopeLabel } from './format'
 import { useMessageBoard } from './messageBoardContext'
 import { unreachableMentions } from './mentions'
 import { useMentionField } from './useMentionField'
@@ -30,7 +30,7 @@ const toolbar: { icon: LucideIcon; label: string; gapBefore?: boolean }[] = [
   { icon: Image, label: '圖片', gapBefore: true },
 ]
 
-type Errors = Partial<Record<keyof PostFormValues | 'department', string>>
+type Errors = Partial<Record<keyof PostFormValues | 'department' | 'form', string>>
 
 const departmentOptions = ALL_DEPARTMENTS.map((value) => ({ value, label: departmentLabels[value] }))
 
@@ -56,7 +56,8 @@ function PostForm({
   initial: PostFormValues
   /** 管理員從「所有部門」新增時，顯示必填的「發布到」下拉 */
   pickDepartment?: boolean
-  onSubmit: (values: PostFormValues, department?: Department) => void
+  /** 回傳 false 表示寫入被擋下（寫入前重查權限沒通過）：留在表單、保留內容並顯示提示 */
+  onSubmit: (values: PostFormValues, department?: Department) => boolean | void
   onCancel: () => void
 }) {
   const bodyId = useId()
@@ -84,7 +85,7 @@ function PostForm({
       }
     }
     setErrors(found)
-    if (Object.keys(found).length === 0) onSubmit(values, department || undefined)
+    if (Object.keys(found).length === 0 && onSubmit(values, department || undefined) === false) setErrors({ form: NOT_SAVED })
   }
 
   return (
@@ -150,6 +151,8 @@ function PostForm({
         )}
       </div>
 
+      {errors.form && <FieldError>{errors.form}</FieldError>}
+
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <Button variant="secondary" disabled title={COMING_SOON}>
@@ -196,7 +199,9 @@ export function NewPostPage() {
       submitLabel="發布"
       initial={{ title: '', body: '' }}
       pickDepartment={pickDepartment}
-      onSubmit={(values, department) => navigate(`/message-board/${createPost(values, department ?? scope).id}`)}
+      onSubmit={(values, department) => {
+        void navigate(`/message-board/${createPost(values, department ?? scope).id}`)
+      }}
       onCancel={() => navigate(back)}
     />
   )
@@ -216,7 +221,7 @@ function EditPostForm({ post }: { post: Post }) {
       submitLabel="儲存"
       initial={{ title: post.title, body: post.body }}
       onSubmit={(values) => {
-        updatePost(post.id, values)
+        if (!updatePost(post.id, values)) return false
         navigate(detail)
       }}
       onCancel={() => navigate(detail)}
