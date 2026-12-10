@@ -2,8 +2,10 @@ import { useContext, useId, useState, type ReactNode } from 'react'
 import { FieldError } from '../../components/ui/FieldError'
 import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
+import { departmentLabels } from '../../types'
 import type { TaskWorkspace } from './access'
 import { validateTaskDraft, type ActionField, type ManagerStatusChange, type TaskActionResult } from './actions'
+import { assignableEmployees } from './directory'
 import { TASK_KIND_LABELS, TASK_STATUSES, TASK_STATUS_LABELS, type Task, type TaskDraft, type TaskKind, type TaskStatus } from './model'
 import { taskDraftFor } from './projectScope'
 import { TaskStorageRecovery } from './storageRecovery'
@@ -65,6 +67,8 @@ export function TaskForm({
   const recovery = useContext(TaskStorageRecovery)
   const initial = taskDraftFor(task, lockedProjectId)
   const projectLocked = !task && Boolean(lockedProjectId)
+  // 從專案頁新增時類型和專案已固定，不能選就不顯示下拉箭頭
+  const lockedSelectClass = projectLocked ? `${taskInputClass} appearance-none` : taskInputClass
   const [draft, setDraft] = useState(() => initial)
   const [error, setError] = useState<Extract<TaskActionResult, { ok: false }>>()
   const [step, setStep] = useState<'form' | 'discard' | 'confirmCreate'>('form')
@@ -94,8 +98,20 @@ export function TaskForm({
     onRefresh?.(latest)
   }
 
+  // 負責人候選：部門員工；專案任務再加上該專案裡其他部門的員工成員
+  const employeesFor = (target: Pick<TaskDraft, 'kind' | 'projectId'>) =>
+    assignableEmployees(workspace.department, target.kind === 'project' && target.projectId ? target.projectId : null)
+  const employees = employeesFor(draft)
+
   function update<K extends keyof TaskDraft>(field: K, value: TaskDraft[K]) {
-    setDraft((previous) => ({ ...previous, [field]: value }))
+    setDraft((previous) => {
+      const next = { ...previous, [field]: value }
+      // 換了類型或專案後，原本選的人不在候選裡就清掉
+      if ((field === 'kind' || field === 'projectId') && !employeesFor(next).some((employee) => employee.id === next.assigneeId)) {
+        next.assigneeId = null
+      }
+      return next
+    })
     if (error?.field === field) setError(undefined)
   }
 
@@ -128,7 +144,7 @@ export function TaskForm({
   }
 
   if (step === 'confirmCreate') {
-    const assignee = workspace.employees.find((employee) => employee.id === draft.assigneeId)
+    const assignee = employees.find((employee) => employee.id === draft.assigneeId)
     return (
       <TaskConfirmation
         title="確定建立？"
@@ -248,9 +264,10 @@ export function TaskForm({
               className={taskInputClass}
             >
               <option value="">選擇負責人</option>
-              {workspace.employees.map((employee) => (
+              {employees.map((employee) => (
                 <option key={employee.id} value={employee.id}>
                   {employee.name}
+                  {employee.department && employee.department !== workspace.department && `（${departmentLabels[employee.department]}）`}
                 </option>
               ))}
             </select>
@@ -304,7 +321,7 @@ export function TaskForm({
               value={draft.kind}
               disabled={projectLocked}
               onChange={(event) => update('kind', event.target.value as TaskKind)}
-              className={taskInputClass}
+              className={lockedSelectClass}
             >
               {Object.entries(TASK_KIND_LABELS).map(([kind, label]) => (
                 <option key={kind} value={kind}>
@@ -322,7 +339,7 @@ export function TaskForm({
                 disabled={projectLocked}
                 aria-invalid={Boolean(fieldError('projectId'))}
                 onChange={(event) => update('projectId', event.target.value)}
-                className={taskInputClass}
+                className={lockedSelectClass}
               >
                 <option value="">選擇所屬專案</option>
                 {workspace.projects.map((project) => (

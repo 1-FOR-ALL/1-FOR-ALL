@@ -1,7 +1,7 @@
 import type { Department } from '../../types.ts'
 import { isSubmissionProof, type Proof } from './proof.ts'
 import { employeeTask, managerDepartment } from './access.ts'
-import { departmentProjects, findTaskUser } from './directory.ts'
+import { assignableEmployees, departmentProjects } from './directory.ts'
 import { isDate, TASK_STATUSES, type ReviewOutcome, type Task, type TaskDraft, type TaskStatus, type TaskSubmission } from './model.ts'
 import type { TaskStore } from './storage.ts'
 
@@ -29,9 +29,10 @@ function invalid(field: ActionField, message: string): ActionError {
 export function validateTaskDraft(draft: TaskDraft, department: Department) {
   const title = draft.title.trim()
   if (!title) return invalid('title', '請輸入任務名稱。')
-  const assignee = findTaskUser(draft.assigneeId)
-  if (assignee?.role !== 'employee' || assignee.department !== department) {
-    return invalid('assigneeId', '請選擇同部門的負責人。')
+  const projectId = draft.kind === 'project' ? draft.projectId : null
+  const assignee = assignableEmployees(department, projectId).find((employee) => employee.id === draft.assigneeId)
+  if (!assignee) {
+    return invalid('assigneeId', projectId ? '請選擇同部門或專案成員中的負責人。' : '請選擇同部門的負責人。')
   }
   if (draft.deadline && !isDate(draft.deadline)) return invalid('deadline', '請輸入有效的截止日。')
   if (draft.kind !== 'general' && draft.kind !== 'project') return invalid('kind', '請選擇任務類型。')

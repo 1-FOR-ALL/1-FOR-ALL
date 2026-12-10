@@ -5,7 +5,7 @@ import { getProjects } from '../src/features/projects/api.ts'
 import { getProjectStore } from '../src/features/projects/projectStore.ts'
 import { createTask, validateTaskDraft } from '../src/features/task-dispatch/actions.ts'
 import { taskWorkspace } from '../src/features/task-dispatch/access.ts'
-import { departmentProjects, projectName } from '../src/features/task-dispatch/directory.ts'
+import { assignableEmployees, departmentProjects, projectName } from '../src/features/task-dispatch/directory.ts'
 import { createTaskStore, isStoredTasks, type StoredTasks, type TaskPersistence } from '../src/features/task-dispatch/storage.ts'
 
 // 專案管理 ↔ 任務派發的串接測試。Node 沒有 localStorage，專案 store 用記憶體裡的種子資料；
@@ -194,4 +194,46 @@ test('載入檢查仍然拒絕格式不對的專案欄位', () => {
   assert.equal(isStoredTasks(stored({ kind: 'general' })), false, '一般任務的 projectId 必須是 null')
   assert.equal(isStoredTasks(stored({ kind: 'general', projectId: null })), true)
   assert.equal(isStoredTasks(stored({ kind: 'other' })), false)
+})
+
+// spectra-scenario: project-tasks / 負責人可以選專案裡其他部門的員工成員
+test('專案任務的負責人候選是部門員工加上專案裡其他部門的員工成員', () => {
+  // 官網改版（業務部）的成員：王小明 9、林冠宇 10、許家豪 12（行銷部員工）
+  assert.deepEqual(ids(assignableEmployees('sales', 'website-refresh')), [9, 10, 12])
+  assert.deepEqual(ids(assignableEmployees('sales', 'sales-materials')), [9, 10], '不是成員的其他部門員工不能選')
+  assert.deepEqual(ids(assignableEmployees('sales', null)), [9, 10], '一般任務只能選部門員工')
+  assert.ok(validateTaskDraft({ ...draft('website-refresh'), assigneeId: 12 }, 'sales').ok)
+  const notMember = validateTaskDraft({ ...draft('sales-materials'), assigneeId: 12 }, 'sales')
+  assert.ok(!notMember.ok && notMember.field === 'assigneeId')
+  const general = validateTaskDraft({ ...draft(''), kind: 'general', assigneeId: 12 }, 'sales')
+  assert.ok(!general.ok && general.field === 'assigneeId', '一般任務不能派給其他部門')
+  // 主管成員不能當負責人
+  assert.ok(projects.addMembers(salesManager, 'website-refresh', [11]).ok)
+  try {
+    assert.deepEqual(ids(assignableEmployees('sales', 'website-refresh')), [9, 10, 12])
+  } finally {
+    assert.ok(projects.removeMember(salesManager, 'website-refresh', 11).ok)
+  }
+})
+
+// spectra-scenario: project-tasks / 其他部門的成員被指派後看得到自己的任務
+test('指派給其他部門成員的任務：對方看得到、資料可重新載入，移除成員後仍可載入', async () => {
+  const storage = memoryStorage()
+  const store = await loadTasks(storage)
+  const result = await createTask(store, 8, { ...draft('website-refresh', '跨部門任務'), assigneeId: 12 })
+  assert.ok(result.ok)
+  const mine = taskWorkspace(store.getState().snapshot, 12)
+  assert.equal(mine.role, 'employee')
+  assert.deepEqual(mine.tasks.map((task) => task.title), ['跨部門任務'])
+  assert.ok(taskWorkspace(store.getState().snapshot, 8).tasks.some((task) => task.title === '跨部門任務'), '業務部主管也看得到')
+  assert.ok(!taskWorkspace(store.getState().snapshot, 13).tasks.length, '行銷部其他員工看不到')
+  assert.ok(isStoredTasks(storage.getSaved()), '存檔通過載入檢查')
+  assert.ok(projects.removeMember(salesManager, 'website-refresh', 12).ok)
+  try {
+    const reloaded = await loadTasks(memoryStorage(storage.getSaved()))
+    assert.equal(reloaded.getState().readOnly, false)
+    assert.ok(reloaded.getState().snapshot.tasks.some((task) => task.title === '跨部門任務'))
+  } finally {
+    assert.ok(projects.addMembers(salesManager, 'website-refresh', [12]).ok)
+  }
 })

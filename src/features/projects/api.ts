@@ -26,6 +26,11 @@ export function projectName(id: string | null): string | null {
   return getProjects().find((project) => project.id === id)?.name ?? null
 }
 
+/** 專案成員的使用者 id；id 是 null、不存在或已封存時是空陣列 */
+export function projectMemberIds(id: string | null): readonly number[] {
+  return getProjects().find((project) => project.id === id)?.members.map((member) => member.userId) ?? []
+}
+
 /** 某個部門未封存的專案 */
 export function departmentProjects(department: Department): readonly Project[] {
   return getProjects().filter((project) => project.department === department)

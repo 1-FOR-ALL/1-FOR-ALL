@@ -1,3 +1,4 @@
+import { departmentLabels } from '../../types.ts'
 import { isProof } from './proof.ts'
 import { demoTaskSnapshot } from './demo.ts'
 import { findTaskUser } from './directory.ts'
@@ -43,7 +44,8 @@ function isSubmission(value: unknown, department: Task['department']): value is 
   )
     return false
   const assignee = typeof value.assigneeId === 'number' ? findTaskUser(value.assigneeId) : undefined
-  if (assignee?.role !== 'employee' || assignee.department !== department) return false
+  // 繳交的人不比對部門：專案任務可以指派給專案裡其他部門的員工成員
+  if (assignee?.role !== 'employee') return false
   const review = value.review
   if (review === null) return true
   if (!isObject(review) || !isTimestamp(review.reviewedAt) || typeof review.opinion !== 'string') return false
@@ -69,8 +71,11 @@ function isTask(value: unknown): value is Task {
   )
     return false
   const assignee = typeof value.assigneeId === 'number' ? findTaskUser(value.assigneeId) : undefined
-  if (assignee?.role !== 'employee' || assignee.department === null || assignee.department !== value.department) return false
-  const department = assignee.department
+  if (assignee?.role !== 'employee' || typeof value.department !== 'string' || !(value.department in departmentLabels)) return false
+  const department = value.department as Task['department']
+  // 一般任務的負責人必須是同部門的員工；專案任務可以是專案裡其他部門的員工成員。
+  // 是不是成員不在載入時檢查（成員被移除後任務仍要能載入），新增、編輯時由 validateTaskDraft 檢查。
+  if (value.kind === 'general' && assignee.department !== department) return false
   if (
     value.kind === 'general'
       ? value.projectId !== null

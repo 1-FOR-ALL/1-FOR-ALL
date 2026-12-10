@@ -8,7 +8,8 @@ export function managerDepartment(actorId: number) {
 
 export function employeeTask(task: Task, actorId: number) {
   const actor = findTaskUser(actorId)
-  return actor?.role === 'employee' && task.department === actor.department && task.assigneeId === actor.id
+  // 不比對部門：專案任務可以指派給專案裡其他部門的員工成員
+  return actor?.role === 'employee' && task.assigneeId === actor.id
 }
 
 function employeeView(task: Task): Task {
