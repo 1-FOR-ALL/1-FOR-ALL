@@ -12,6 +12,7 @@ import { UploadArea } from '../components/UploadArea'
 import { Button } from '../../../components/ui/Button'
 import { Field, PageHeader, SectionTitle, inputClass } from '../components/ui'
 import { buildDefaultStages } from '../domain/defaultChain'
+import { initialFields, staleDraftState } from '../domain/draftFields'
 import { submitConfirmation } from '../domain/outcomes'
 import { isEditableBy } from '../domain/selectors'
 import { insertStage } from '../domain/stageEditing'
@@ -33,18 +34,6 @@ import { ApprovalNotFound } from './ApprovalNotFound'
 import { useSubmitting } from '../components/useSubmitting'
 
 type FieldErrors = Partial<Record<WorkflowErrorField, string>>
-
-function initialFields(request: ApprovalRequest | undefined): DraftFields {
-  if (!request) return { formType: null, subject: '', description: '', attachments: [], stages: [] }
-  return {
-    // 舊的請假申請不能修改（isEditableBy 會導回詳情頁），這裡不帶入已停用的類型
-    formType: request.formType === 'leave' ? null : request.formType,
-    subject: request.subject,
-    description: request.description,
-    attachments: request.attachments,
-    stages: request.stages,
-  }
-}
 
 /** 建立申請（/approvals/new）與修改草稿、退回件（/approvals/requests/:id/edit） */
 export function RequestFormPage() {
@@ -110,6 +99,14 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   async function save(type: 'saveDraft' | 'submit' | 'resubmit') {
     const result = await dispatch(request?.id ?? null, { type, fields }, request ? seenVersion : undefined)
     trackVersion(result)
+    if (!result.ok && result.latest) {
+      // 申請已在其他分頁更新：表單換成最新內容，避免再按一次儲存時蓋掉其他分頁存的欄位
+      const stale = staleDraftState(result.latest)
+      setFields(stale.fields)
+      setErrors({})
+      setFormError(stale.error)
+      return
+    }
     if (!result.ok) {
       if (result.error.field) setErrors({ [result.error.field]: result.error.message })
       else setFormError(result.error.message)

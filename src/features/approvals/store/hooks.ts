@@ -4,6 +4,7 @@ import { pendingFor } from '../domain/selectors'
 import type { ApprovalRequest, WorkflowAction } from '../domain/types'
 import { APPROVALS_PATH } from '../routes'
 import { getApprovalStore, requestVersion, type DispatchResult } from './approvalStore'
+import { nextSeenVersion, type SeenVersion } from './seenVersion'
 
 /** 所有申請；任何頁面 dispatch 後都會重新渲染 */
 export function useApprovals(): readonly ApprovalRequest[] {
@@ -28,19 +29,22 @@ export function useApprovalActions() {
 }
 
 /**
- * 使用者在這個頁面看到、據以操作的申請版本：進入頁面時記下，之後其他分頁的更新不會自動改掉它。
+ * 使用者在這個頁面看到、據以操作的申請版本：第一次看到申請時記下（申請在開頁後才載入也一樣），之後其他分頁的更新不會自動改掉它。
  * 送出時把 version 交給 dispatch；申請已被其他分頁更新時 dispatch 不套用，track 會改記最新版本，
  * 使用者確認最新內容後再按一次才會送出。動作成功後也改記新版本（例如表單存草稿後繼續編輯）。
  */
 export function useSeenVersion(
   request: ApprovalRequest | undefined,
 ): [version: string | undefined, track: (result: DispatchResult) => void] {
-  const [seen, setSeen] = useState<string | null>(() => (request ? requestVersion(request) : null))
+  const [seen, setSeen] = useState<SeenVersion | null>(() => nextSeenVersion(null, request))
+  // 申請在開頁後才載入時，第一次看到它就記下版本；之後不跟著其他分頁的更新改變
+  const current = nextSeenVersion(seen, request)
+  if (current !== seen) setSeen(current)
   const track = useCallback((result: DispatchResult) => {
-    if (result.ok) setSeen(requestVersion(result.request))
-    else if (result.latest) setSeen(requestVersion(result.latest))
+    const shown = result.ok ? result.request : result.latest
+    if (shown) setSeen({ id: shown.id, version: requestVersion(shown) })
   }, [])
-  return [seen ?? (request ? requestVersion(request) : undefined), track]
+  return [request && current?.id === request.id ? current.version : undefined, track]
 }
 
 export function usePendingApprovalCount(userId: number): number {
