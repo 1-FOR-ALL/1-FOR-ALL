@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
@@ -37,15 +37,20 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
   const cancel = () => (form.dirty ? setConfirmDiscard(true) : onClose())
   /** 寫入進行中：避免連按兩次發布成兩則 */
   const busy = useRef(false)
+  /** 排隊中的寫入；離開表單（放棄變更、關閉頁籤或視窗）時取消，放棄的內容才不會在之後被寫入 */
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
   const submit = async () => {
     if (busy.current) return
     if (!form.validate({ now: new Date(), mode: 'republish', allowedDepartments: departmentOptions(currentUser) })) return
     busy.current = true
-    const result = await createAnnouncement(form.values, 'republish').finally(() => {
+    const controller = new AbortController()
+    pending.current = controller
+    const result = await createAnnouncement(form.values, 'republish', controller.signal).finally(() => {
       busy.current = false
     })
     if (result.ok) setCreated(result.created)
-    else form.showErrors(result.errors)
+    else if (result.reason === 'invalid') form.showErrors(result.errors)
   }
 
   if (created) {

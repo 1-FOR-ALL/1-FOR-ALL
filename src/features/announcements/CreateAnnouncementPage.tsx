@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { PageHeader } from '../broadcasts/PageHeader'
@@ -33,6 +33,9 @@ export function CreateAnnouncementPage() {
 
   /** 寫入進行中：避免連按兩次發布成兩則 */
   const busy = useRef(false)
+  /** 排隊中的寫入；離開表單（放棄變更、關閉頁籤或視窗）時取消，放棄的內容才不會在之後被寫入 */
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
 
   const confirm = async () => {
     if (busy.current) return
@@ -40,11 +43,13 @@ export function CreateAnnouncementPage() {
     setPreviewing(false)
     if (!check()) return
     busy.current = true
-    const result = await createAnnouncement(form.values, 'create').finally(() => {
+    const controller = new AbortController()
+    pending.current = controller
+    const result = await createAnnouncement(form.values, 'create', controller.signal).finally(() => {
       busy.current = false
     })
     if (result.ok) setCreated(result.created)
-    else form.showErrors(result.errors)
+    else if (result.reason === 'invalid') form.showErrors(result.errors)
   }
 
   const scheduled = created && getAnnouncementStatus(created, new Date()) === 'scheduled'

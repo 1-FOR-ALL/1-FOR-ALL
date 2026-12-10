@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
@@ -50,6 +50,7 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
     } else if (result.reason === 'locked_fields_changed') setLockedPrompt(true)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
     else if (result.reason === 'expired') setNotice(EXPIRED_NOTICE)
+    else if (result.reason === 'cancelled') return
     else setNotice('這則公告已不存在，或你已無法管理它')
   }
 
@@ -57,10 +58,16 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
   // 其他分頁存過同一則時，也只套用這份表單實際改過的欄位
   /** 寫入進行中：避免連按兩次 */
   const busy = useRef(false)
+  /** 排隊中的寫入；離開表單（放棄變更、關閉頁籤或視窗）時取消，放棄的內容才不會在之後被寫入 */
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
   const write = async (onlyUnlocked: boolean) => {
     if (busy.current) return
     busy.current = true
-    const result = await updateAnnouncement(announcement.id, form.values, { onlyUnlocked, base: form.base }).finally(() => {
+    const controller = new AbortController()
+    pending.current = controller
+    const options = { onlyUnlocked, base: form.base, signal: controller.signal }
+    const result = await updateAnnouncement(announcement.id, form.values, options).finally(() => {
       busy.current = false
     })
     handle(result)

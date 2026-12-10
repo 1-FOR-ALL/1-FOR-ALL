@@ -5,11 +5,15 @@ import type { AnnouncementFormErrors, AnnouncementFormValues } from './validatio
 /** 寫入時欄位檢查沒通過（例如部門權限、時間已過） */
 export type InvalidResult = { ok: false; reason: 'invalid'; errors: AnnouncementFormErrors }
 
-export type CreateResult = { ok: true; created: Announcement } | InvalidResult
+/** 寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消，資料不變 */
+export type CancelledResult = { ok: false; reason: 'cancelled' }
+
+export type CreateResult = { ok: true; created: Announcement } | InvalidResult | CancelledResult
 
 export type UpdateResult =
   | { ok: true }
   | InvalidResult
+  | CancelledResult
   /** 公告已發布，草稿改到標題、範圍、部門、發布時間或置頂 */
   | { ok: false; reason: 'locked_fields_changed' }
   /** 公告已不存在或目前使用者無法管理 */
@@ -25,6 +29,9 @@ export type ManageResult =
   /** 公告已下架（到期或被提前下架）；保留原本的下架時間 */
   | { ok: false; reason: 'expired' }
 
+/**
+ * signal：寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），abort 後這次寫入不會執行，回傳 cancelled。
+ */
 /** 寫入的操作都是非同步：跨分頁排隊完成「讀取 → 套用 → 寫回」後才回傳結果（之後串 API 也是非同步） */
 export interface AnnouncementsContextValue {
   /** 目前時間，每 30 秒更新一次；畫面判斷狀態都用這個值 */
@@ -33,7 +40,7 @@ export interface AnnouncementsContextValue {
   announcements: Announcement[]
   getAnnouncement: (id: string) => Announcement | undefined
   /** 新增或重新發布：寫入前用當下時間與目前使用者的權限再檢查一次，成功才回傳新公告 */
-  createAnnouncement: (values: AnnouncementFormValues, mode: 'create' | 'republish') => Promise<CreateResult>
+  createAnnouncement: (values: AnnouncementFormValues, mode: 'create' | 'republish', signal?: AbortSignal) => Promise<CreateResult>
   /**
    * 編輯：寫入前用最新公告與當下時間判斷狀態。
    * 公告已下架時回傳 expired，舊草稿不能讓它重新上線。
@@ -43,7 +50,7 @@ export interface AnnouncementsContextValue {
   updateAnnouncement: (
     id: string,
     values: AnnouncementFormValues,
-    options?: { onlyUnlocked?: boolean; base?: AnnouncementFormValues },
+    options?: { onlyUnlocked?: boolean; base?: AnnouncementFormValues; signal?: AbortSignal },
   ) => Promise<UpdateResult>
   /** 提前下架：寫入前用目前使用者與最新公告重查管理權限與狀態，成功才回傳 ok */
   unpublishAnnouncement: (id: string) => Promise<ManageResult>

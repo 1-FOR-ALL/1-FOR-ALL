@@ -130,8 +130,10 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
       announcements,
       getAnnouncement: (id) => announcements.find((item) => item.id === id),
       // 以下操作的檢查都在 apply 回呼內做：用回呼收到的最新清單（含其他分頁的修改）與同一個 now
-      createAnnouncement: (values, mode) =>
+      // signal 已 abort（使用者在排隊期間離開表單）時不寫入
+      createAnnouncement: (values, mode, signal) =>
         apply<CreateResult>((list, at) => {
+          if (signal?.aborted) return { list, result: { ok: false, reason: 'cancelled' } }
           // 寫入前用目前使用者的權限再檢查（部門需在 departmentOptions 內）
           const errors = validateAnnouncementForm(values, { now: at, mode, allowedDepartments: departmentOptions(currentUser) })
           if (hasErrors(errors)) return { list, result: { ok: false, reason: 'invalid', errors } }
@@ -141,6 +143,7 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
       updateAnnouncement: (id, form, options) =>
         apply<UpdateResult>((list, at) => {
           const fail = (result: UpdateResult) => ({ list, result })
+          if (options?.signal?.aborted) return fail({ ok: false, reason: 'cancelled' })
           const item = list.find((announcement) => announcement.id === id)
           if (!item || !canManage(currentUser, item)) return fail({ ok: false, reason: 'unavailable' })
           const status = getAnnouncementStatus(item, at)
