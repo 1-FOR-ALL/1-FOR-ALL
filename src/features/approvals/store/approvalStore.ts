@@ -10,7 +10,9 @@ import { validateRequests } from './validateRequests'
  * - localStorage 的 eip.approvals.v1 是副本：IndexedDB 只能非同步讀取，開頁時先用副本顯示畫面，讀到 IndexedDB 後再換成正確資料。
  * - 每次寫入成功後，透過 BroadcastChannel（eip-approvals）通知其他分頁重新讀取；副本更新觸發的 storage 事件是備援。
  *   localStorage 額度用完、副本寫不進去時，BroadcastChannel 仍會送出通知，已開啟的分頁（例如簽核人的待簽核列表）照樣更新。
- * - 瀏覽器沒有 IndexedDB（或封鎖本機儲存）時，只用 localStorage；兩者都不能用時，資料只留在記憶體。
+ * - 瀏覽器沒有 IndexedDB（或封鎖本機儲存）時，只用 localStorage：在跨分頁鎖（navigator.locks）內讀取最新副本、套用動作、寫回；
+ *   兩者都不能用時，資料只留在記憶體。
+ * - 頁面送出時帶上畫面看到的申請版本（requestVersion）；存檔時申請已被其他分頁改過，就不套用，請使用者確認最新內容後再操作。
  */
 export const STORAGE_KEY = 'eip.approvals.v1'
 
@@ -28,9 +30,25 @@ export interface StorageLike {
  */
 export const NOT_SAVED_MESSAGE = '儲存失敗，這次的操作沒有送出，請稍後再試'
 
+/** 畫面看到的申請已被其他分頁更新時回傳這個錯誤；這次的動作不套用，使用者確認最新內容後再操作一次 */
+export const STALE_MESSAGE = '這筆申請已在其他分頁更新，這次的操作沒有送出，請確認最新內容後再操作'
+
 export type DispatchResult =
   | { ok: true; request: ApprovalRequest; /** false 代表瀏覽器不能儲存，變更只留在記憶體 */ persisted: boolean }
-  | { ok: false; error: WorkflowError }
+  | { ok: false; error: WorkflowError; /** 申請已被其他分頁更新時附上最新的申請，頁面用它記下新的版本 */ latest?: ApprovalRequest }
+
+/**
+ * 申請的版本：每個動作都會更新 updatedAt，核准、退回等也會新增歷程。
+ * 頁面記下使用者看到的版本，送出時交給 dispatch 比對。
+ */
+export function requestVersion(request: ApprovalRequest): string {
+  return `${request.updatedAt}|${request.history.length}|${request.status}|${request.currentStageIndex}`
+}
+
+/** 跨分頁的互斥鎖：同一時間只有一個分頁執行 task */
+export type TabLock = <T>(task: () => Promise<T>) => Promise<T>
+
+const noLock: TabLock = (task) => task()
 
 /** 一次寫入的計畫：next 為 null 代表不寫入（例如找不到申請、動作不允許） */
 export interface Change<T> {
@@ -52,8 +70,11 @@ export interface ApprovalStore {
   subscribe(listener: () => void): () => void
   /** IndexedDB 讀取完成（第一次開啟時把現有資料搬進去）；沒有 IndexedDB 時立即完成 */
   ready: Promise<void>
-  /** requestId 為 null 代表建立新申請 */
-  dispatch(requestId: string | null, action: WorkflowAction, actorId: number): Promise<DispatchResult>
+  /**
+   * requestId 為 null 代表建立新申請。
+   * expectedVersion：畫面看到的申請版本（requestVersion）；存檔時版本不同就不套用，回傳 STALE_MESSAGE。
+   */
+  dispatch(requestId: string | null, action: WorkflowAction, actorId: number, expectedVersion?: string): Promise<DispatchResult>
   /** 重新讀取最新資料（其他分頁修改時使用） */
   reload(): Promise<void>
 }
@@ -152,12 +173,21 @@ export function createMemoryRequestsBackend(initial: ApprovalRequest[] | null = 
   return backend
 }
 
-type Applied = { ok: true; request: ApprovalRequest; next: ApprovalRequest[] } | { ok: false; error: WorkflowError }
+type Applied = { ok: true; request: ApprovalRequest; next: ApprovalRequest[] } | Extract<DispatchResult, { ok: false }>
 
-/** 把動作套用到 list；不改動 list 本身 */
-function apply(list: readonly ApprovalRequest[], requestId: string | null, action: WorkflowAction, actorId: number): Applied {
+/** 把動作套用到 list；不改動 list 本身。expectedVersion 和最新的申請不同時不套用 */
+function apply(
+  list: readonly ApprovalRequest[],
+  requestId: string | null,
+  action: WorkflowAction,
+  actorId: number,
+  expectedVersion: string | undefined,
+): Applied {
   const current = requestId === null ? null : list.find((request) => request.id === requestId)
   if (current === undefined) return { ok: false, error: { message: '找不到此申請' } }
+  if (current && expectedVersion !== undefined && requestVersion(current) !== expectedVersion) {
+    return { ok: false, error: { message: STALE_MESSAGE }, latest: current }
+  }
   const result = applyAction(current, action, actorId, {
     now: new Date(),
     existingNumbers: list.map((request) => request.number),
@@ -173,6 +203,7 @@ function apply(list: readonly ApprovalRequest[], requestId: string | null, actio
  * IndexedDB 還沒有資料時，把目前的資料寫進去（舊版只存在 localStorage 的資料會在這時搬過去）。
  * backend 為 null（瀏覽器沒有 IndexedDB）時只用 localStorage。
  * onSaved：每次寫入成功後呼叫，用來通知其他分頁（見 getApprovalStore）。
+ * lock：只用 localStorage 時，讀取、套用、寫回都在這個跨分頁鎖內執行（見 getBrowserTabLock）。
  * 之後換成後端 API 時，只要替換這個模組，頁面透過 hooks 取得資料的方式不變。
  */
 export function createApprovalStore(
@@ -180,6 +211,7 @@ export function createApprovalStore(
   seed: () => ApprovalRequest[],
   backend: RequestsBackend | null,
   onSaved: () => void = () => {},
+  lock: TabLock = noLock,
 ): ApprovalStore {
   const listeners = new Set<() => void>()
   let requests: readonly ApprovalRequest[] = []
@@ -256,14 +288,14 @@ export function createApprovalStore(
       return () => listeners.delete(listener)
     },
     ready,
-    async dispatch(requestId, action, actorId): Promise<DispatchResult> {
+    async dispatch(requestId, action, actorId, expectedVersion): Promise<DispatchResult> {
       // 等開頁的讀取完成，才知道 IndexedDB 能不能用
       await ready
       if (backend && backendUsable) {
         try {
           // 在同一筆交易裡讀取最新清單、套用動作、寫回：其他分頁剛存好的變更不會被這個分頁的舊清單蓋掉
           const { requests: latest, result } = await backend.update<Applied>((current) => {
-            const applied = apply(current ?? requests, requestId, action, actorId)
+            const applied = apply(current ?? requests, requestId, action, actorId, expectedVersion)
             return applied.ok ? { next: applied.next, result: applied } : { next: current ? null : [...requests], result: applied }
           })
           if (latest) {
@@ -278,16 +310,27 @@ export function createApprovalStore(
           return notSaved
         }
       }
-      const applied = apply(requests, requestId, action, actorId)
-      if (!applied.ok) return applied
-      // 只有 localStorage 可用時，寫入失敗同樣不套用
-      if (storage && !writeMirror(applied.next)) return notSaved
-      requests = applied.next
-      notify()
       // 沒有任何儲存空間（封鎖本機儲存）時，變更只留在記憶體
-      const persisted = storage !== null
-      if (persisted) onSaved()
-      return { ok: true, request: applied.request, persisted }
+      if (!storage) {
+        const applied = apply(requests, requestId, action, actorId, expectedVersion)
+        if (!applied.ok) return applied
+        replace(applied.next)
+        return { ok: true, request: applied.request, persisted: false }
+      }
+      // 只有 localStorage：在跨分頁鎖內讀取最新副本、套用、寫回，其他分頁剛存好的變更不會被這個分頁的舊清單蓋掉
+      const outcome = await lock(async () => {
+        const latest = parse(readMirror()) ?? requests
+        const applied = apply(latest, requestId, action, actorId, expectedVersion)
+        if (!applied.ok) return { applied, latest }
+        // 寫入失敗同樣不套用
+        if (!writeMirror(applied.next)) return { applied: null, latest }
+        return { applied, latest: applied.next }
+      }).catch(() => ({ applied: null, latest: null }))
+      if (outcome.latest) replace(outcome.latest)
+      if (!outcome.applied) return notSaved
+      if (!outcome.applied.ok) return outcome.applied
+      onSaved()
+      return { ok: true, request: outcome.applied.request, persisted: true }
     },
     async reload() {
       if (backend && backendUsable) return sync()
@@ -313,6 +356,20 @@ export function getBrowserRequestsBackend(): RequestsBackend | null {
     return typeof indexedDB === 'undefined' ? null : createIndexedDbRequestsBackend(indexedDB)
   } catch {
     return null
+  }
+}
+
+/**
+ * 瀏覽器的跨分頁鎖（navigator.locks）。
+ * 不支援時直接執行：讀取、套用、寫回 localStorage 都是同步的，同一分頁內不會和其他動作交錯。
+ */
+export function getBrowserTabLock(): TabLock {
+  try {
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+    if (!locks) return noLock
+    return (task) => locks.request('eip-approvals', task)
+  } catch {
+    return noLock
   }
 }
 
@@ -360,8 +417,12 @@ let singleton: ApprovalStore | null = null
 export function getApprovalStore(): ApprovalStore {
   if (!singleton) {
     const channel = typeof window === 'undefined' ? null : getBrowserChannel()
-    const store = createApprovalStore(getBrowserStorage(), buildDemoRequests, getBrowserRequestsBackend(), () =>
-      channel?.postMessage('saved'),
+    const store = createApprovalStore(
+      getBrowserStorage(),
+      buildDemoRequests,
+      getBrowserRequestsBackend(),
+      () => channel?.postMessage('saved'),
+      getBrowserTabLock(),
     )
     if (typeof window !== 'undefined') syncAcrossTabs(store, window, channel)
     singleton = store

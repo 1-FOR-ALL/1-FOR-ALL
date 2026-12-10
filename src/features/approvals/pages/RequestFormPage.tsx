@@ -27,7 +27,7 @@ import {
 } from '../domain/types'
 import { userName } from '../format'
 import { approvalPaths } from '../routes'
-import { useApprovalActions, useApprovalRequest } from '../store/hooks'
+import { useApprovalActions, useApprovalRequest, useSeenVersion } from '../store/hooks'
 import { draftSaveFeedback, withSaveWarning } from '../store/saveFeedback'
 import { ApprovalNotFound } from './ApprovalNotFound'
 import { useSubmitting } from '../components/useSubmitting'
@@ -61,6 +61,8 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   const location = useLocation()
   const { currentUser } = useCurrentUser()
   const { dispatch } = useApprovalActions()
+  // 開始編輯時的版本：其他分頁已撤銷、重送或改過這筆申請時，不會用這份表單覆蓋
+  const [seenVersion, trackVersion] = useSeenVersion(request)
   const isActiveTab = useIsActiveTab()
   const ids = { formType: useId(), subject: useId(), description: useId() }
 
@@ -106,7 +108,8 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
     })
 
   async function save(type: 'saveDraft' | 'submit' | 'resubmit') {
-    const result = await dispatch(request?.id ?? null, { type, fields })
+    const result = await dispatch(request?.id ?? null, { type, fields }, request ? seenVersion : undefined)
+    trackVersion(result)
     if (!result.ok) {
       if (result.error.field) setErrors({ [result.error.field]: result.error.message })
       else setFormError(result.error.message)

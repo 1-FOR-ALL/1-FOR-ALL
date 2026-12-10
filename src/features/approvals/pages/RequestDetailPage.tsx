@@ -10,7 +10,7 @@ import { ContentTabs } from '../../../components/ui/ContentTabs'
 import { PageHeader } from '../components/ui'
 import { approvalPaths } from '../routes'
 import { SAVE_FAILED_MESSAGE } from '../store/approvalStore'
-import { useApprovalActions, useApprovalRequest } from '../store/hooks'
+import { useApprovalActions, useApprovalRequest, useSeenVersion } from '../store/hooks'
 import { ApprovalNotFound } from './ApprovalNotFound'
 import { useSubmitting } from '../components/useSubmitting'
 
@@ -23,6 +23,8 @@ export function RequestDetailPage() {
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
   const { dispatch } = useApprovalActions()
+  // 申請人看到的版本：其他分頁已更新這筆申請時，撤銷不會直接套用
+  const [seenVersion, trackVersion] = useSeenVersion(request)
 
   const [tab, setTab] = useState<DetailTab>('content')
   const [confirmingWithdraw, setConfirmingWithdraw] = useState(false)
@@ -39,7 +41,8 @@ export function RequestDetailPage() {
 
   const withdraw = () =>
     submit(async () => {
-      const result = await dispatch(request!.id, { type: 'withdraw' })
+      const result = await dispatch(request!.id, { type: 'withdraw' }, seenVersion)
+      trackVersion(result)
       setConfirmingWithdraw(false)
       if (!result.ok) setError(result.error.message)
       else if (!result.persisted) setError(SAVE_FAILED_MESSAGE)

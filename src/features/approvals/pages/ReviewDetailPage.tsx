@@ -11,7 +11,7 @@ import { approveOutcome, decisionDialog, decisionOutcome, type Decision, type Ou
 import { isAwaiting } from '../domain/selectors'
 import { userName } from '../format'
 import { approvalPaths } from '../routes'
-import { useApprovalActions, useApprovalRequest } from '../store/hooks'
+import { useApprovalActions, useApprovalRequest, useSeenVersion } from '../store/hooks'
 import { withSaveWarning } from '../store/saveFeedback'
 import { ApprovalNotFound } from './ApprovalNotFound'
 import { useSubmitting } from '../components/useSubmitting'
@@ -25,6 +25,8 @@ export function ReviewDetailPage() {
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
   const { dispatch } = useApprovalActions()
+  // 主管看到的版本：另一個分頁已核准、退回或申請人已重送時，這頁的操作不會套用到新的關卡或新版申請
+  const [seenVersion, trackVersion] = useSeenVersion(request)
   const commentId = useId()
   const reasonId = useId()
 
@@ -46,7 +48,8 @@ export function ReviewDetailPage() {
   const approve = () =>
     submit(async () => {
       setActionError(null)
-      const result = await dispatch(request!.id, { type: 'approve', comment })
+      const result = await dispatch(request!.id, { type: 'approve', comment }, seenVersion)
+      trackVersion(result)
       if (!result.ok) return setActionError(result.error.message)
       // 申請已離開目前關卡，頁面上的操作區會消失；存檔失敗改在結果對話框顯示
       setOutcome(withSaveWarning(approveOutcome(result.request, userName), result.persisted))
@@ -62,7 +65,13 @@ export function ReviewDetailPage() {
   const confirmDecision = () =>
     submit(async () => {
       if (!decision) return
-      const result = await dispatch(request!.id, { type: decision, comment: reason, notifyApplicant })
+      const result = await dispatch(request!.id, { type: decision, comment: reason, notifyApplicant }, seenVersion)
+      trackVersion(result)
+      if (!result.ok && result.latest) {
+        // 申請已在其他分頁更新：關閉對話框，讓主管先看最新內容，簽核意見保留
+        setDecision(null)
+        return setActionError(result.error.message)
+      }
       if (!result.ok) return setReasonError(result.error.message)
       setDecision(null)
       setOutcome(withSaveWarning(decisionOutcome(result.request, decision, notifyApplicant, userName), result.persisted))
@@ -86,6 +95,12 @@ export function ReviewDetailPage() {
       {tab === 'content' ? (
         <>
           <RequestSummary request={request} viewerId={currentUser.id} />
+          {/* 其他分頁已處理這一關時，操作區會消失，提示改顯示在這裡 */}
+          {!canAct && actionError && (
+            <p role="alert" className="border-t border-line pt-8 text-[15px] text-warning">
+              {actionError}
+            </p>
+          )}
           {canAct && (
             <div className="flex flex-col gap-6 border-t border-line pt-8">
               <Field label="簽核意見" htmlFor={commentId}>

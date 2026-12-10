@@ -9,6 +9,8 @@ import {
   getBrowserRequestsBackend,
   getBrowserStorage,
   NOT_SAVED_MESSAGE,
+  requestVersion,
+  STALE_MESSAGE,
   STORAGE_KEY,
   syncAcrossTabs,
   type RequestsBackend,
@@ -447,5 +449,149 @@ describe('Telling other tabs about a save', () => {
     backend.failWrites = false
     await store.dispatch('demo-11', { type: 'approve', comment: '' }, 8)
     expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('An action from a tab that shows an older version of the request', () => {
+  // andy 的情境一：同一位主管負責連續兩關，兩個分頁都停在第一關
+  const sameApproverTwice = () =>
+    buildDemoRequests().map((request) =>
+      request.id === 'demo-10' ? { ...request, stages: request.stages.map((stage) => ({ ...stage, approverId: 8 })) } : request,
+    )
+  const find = (store: { getSnapshot(): readonly ApprovalRequest[] }, id: string) =>
+    store.getSnapshot().find((request) => request.id === id)!
+  const actions = (request: ApprovalRequest) => request.history.map((entry) => entry.action)
+
+  it('two tabs on the first stage: the second 核准 is refused instead of approving the next stage', async () => {
+    const backend = createMemoryRequestsBackend()
+    const tabA = createApprovalStore(new MemoryStorage(), sameApproverTwice, backend)
+    const tabB = createApprovalStore(new MemoryStorage(), sameApproverTwice, backend)
+    await Promise.all([tabA.ready, tabB.ready])
+    const seen = requestVersion(find(tabB, 'demo-10'))
+
+    expect(await tabA.dispatch('demo-10', { type: 'approve', comment: '' }, 8, requestVersion(find(tabA, 'demo-10')))).toMatchObject({
+      ok: true,
+    })
+    const stale = await tabB.dispatch('demo-10', { type: 'approve', comment: '' }, 8, seen)
+    expect(stale).toMatchObject({ ok: false, error: { message: STALE_MESSAGE }, latest: { currentStageIndex: 1 } })
+    // 被擋下的分頁畫面換成最新內容：已在第二關
+    expect(find(tabB, 'demo-10').currentStageIndex).toBe(1)
+
+    const reopened = createApprovalStore(null, sameApproverTwice, backend)
+    await reopened.ready
+    expect(find(reopened, 'demo-10')).toMatchObject({ status: 'in_review', currentStageIndex: 1 })
+
+    // 主管看過最新內容後再按一次，才核准第二關
+    if (stale.ok || !stale.latest) throw new Error('expected a stale result')
+    expect(await tabB.dispatch('demo-10', { type: 'approve', comment: '' }, 8, requestVersion(stale.latest))).toMatchObject({
+      ok: true,
+      request: { status: 'approved' },
+    })
+  })
+
+  it('a reject dialog left open cannot reject the version the applicant resubmitted', async () => {
+    const backend = createMemoryRequestsBackend()
+    const reviewer = createApprovalStore(new MemoryStorage(), seed, backend)
+    const otherTab = createApprovalStore(new MemoryStorage(), seed, backend)
+    await Promise.all([reviewer.ready, otherTab.ready])
+    const seen = requestVersion(find(reviewer, 'demo-10'))
+    const original = find(reviewer, 'demo-10')
+
+    expect((await otherTab.dispatch('demo-10', { type: 'return', comment: '請補報價單', notifyApplicant: true }, 8)).ok).toBe(true)
+    const fields = {
+      formType: 'purchase' as const,
+      subject: original.subject,
+      description: '已補報價單',
+      attachments: original.attachments,
+      stages: original.stages,
+    }
+    expect((await otherTab.dispatch('demo-10', { type: 'resubmit', fields }, 10)).ok).toBe(true)
+
+    const stale = await reviewer.dispatch('demo-10', { type: 'reject', comment: '舊理由', notifyApplicant: true }, 8, seen)
+    expect(stale).toMatchObject({ ok: false, error: { message: STALE_MESSAGE } })
+    const reopened = createApprovalStore(null, seed, backend)
+    await reopened.ready
+    expect(find(reopened, 'demo-10')).toMatchObject({ status: 'in_review', currentStageIndex: 0, description: '已補報價單' })
+    expect(actions(find(reopened, 'demo-10'))).not.toContain('reject')
+  })
+
+  it('the same check applies when only localStorage is available', async () => {
+    const shared = new MemoryStorage()
+    const tabA = createApprovalStore(shared, sameApproverTwice, null)
+    const tabB = createApprovalStore(shared, sameApproverTwice, null)
+    const seen = requestVersion(find(tabB, 'demo-10'))
+    expect((await tabA.dispatch('demo-10', { type: 'approve', comment: '' }, 8, seen)).ok).toBe(true)
+    expect(await tabB.dispatch('demo-10', { type: 'approve', comment: '' }, 8, seen)).toMatchObject({
+      ok: false,
+      error: { message: STALE_MESSAGE },
+    })
+    expect(find(createApprovalStore(shared, seed, null), 'demo-10').currentStageIndex).toBe(1)
+  })
+
+  it('the version the tab saw is still current: the action goes through and a failed save can be retried', async () => {
+    const backend = createMemoryRequestsBackend()
+    const store = createApprovalStore(new MemoryStorage(), seed, backend)
+    await store.ready
+    const seen = requestVersion(find(store, 'demo-10'))
+    backend.failWrites = true
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8, seen)).toMatchObject({
+      ok: false,
+      error: { message: NOT_SAVED_MESSAGE },
+    })
+    backend.failWrites = false
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8, seen)).toMatchObject({ ok: true, persisted: true })
+  })
+})
+
+describe('Tabs that can only use localStorage', () => {
+  // andy 的情境二：IndexedDB 無法使用時，兩個分頁各核准不同的申請，兩筆核准都要留下
+  it('two tabs approving different requests both keep their approval', async () => {
+    const shared = new MemoryStorage()
+    const tabA = createApprovalStore(shared, seed, null)
+    const tabB = createApprovalStore(shared, seed, null)
+
+    expect(await tabA.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: true })
+    // B 的記憶體還是舊清單，存檔時要先讀最新的 localStorage
+    expect(await tabB.dispatch('demo-11', { type: 'approve', comment: '' }, 8)).toMatchObject({ ok: true, persisted: true })
+
+    const reopened = createApprovalStore(shared, seed, null)
+    const status = (id: string) => reopened.getSnapshot().find((request) => request.id === id)
+    expect(status('demo-10')?.currentStageIndex).toBe(1)
+    expect(status('demo-11')?.status).toBe('approved')
+    // B 的畫面也看得到 A 的核准
+    expect(tabB.getSnapshot().find((request) => request.id === 'demo-10')?.currentStageIndex).toBe(1)
+  })
+
+  it('reads, applies and writes inside the cross-tab lock', async () => {
+    const shared = new MemoryStorage()
+    const order: string[] = []
+    const lock = async <T>(task: () => Promise<T>) => {
+      order.push('lock')
+      const result = await task()
+      order.push('unlock')
+      return result
+    }
+    const store = createApprovalStore(shared, seed, null, () => order.push('saved'), lock)
+    shared.setItem = ((original) => (key: string, value: string) => {
+      order.push('write')
+      original(key, value)
+    })(shared.setItem.bind(shared))
+    expect((await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).ok).toBe(true)
+    expect(order).toEqual(['lock', 'write', 'unlock', 'saved'])
+  })
+
+  it('a lock that fails leaves the request unchanged', async () => {
+    const store = createApprovalStore(
+      new MemoryStorage(),
+      seed,
+      null,
+      () => {},
+      () => Promise.reject(new Error('lock')),
+    )
+    expect(await store.dispatch('demo-10', { type: 'approve', comment: '' }, 8)).toMatchObject({
+      ok: false,
+      error: { message: NOT_SAVED_MESSAGE },
+    })
+    expect(store.getSnapshot().find((request) => request.id === 'demo-10')?.currentStageIndex).toBe(0)
   })
 })

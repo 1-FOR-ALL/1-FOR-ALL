@@ -784,7 +784,7 @@ tests:
 
 All requests SHALL be stored in localStorage under the key `eip.approvals.v1`. When the key is absent, its content fails to parse, or any stored request is missing a required field or has a field of the wrong type (including a current stage index that points to no stage), the store SHALL load the bundled demo requests and write them to the key. Changes SHALL be visible to every page immediately and SHALL survive a page reload. Attachment file content SHALL NOT be persisted; only name, type and size SHALL be stored.
 
-When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (database `eip-approvals`) and `eip.approvals.v1` SHALL be kept as a copy that renders the page before IndexedDB has loaded; when IndexedDB holds no data, the current requests (including data saved by earlier versions under `eip.approvals.v1`) SHALL be written to it. Every action SHALL read the latest requests, apply the action and write them back within one IndexedDB readwrite transaction, so actions saved in different browser tabs SHALL all be kept. After each successful write, other open tabs SHALL be told to reload the requests through a `BroadcastChannel` named `eip-approvals`, so they update even when the localStorage copy cannot be written (for example when its quota is full); the `storage` event of the copy SHALL remain as a fallback. When a storage is available but a write fails, the action SHALL NOT be applied: the request SHALL stay at its current stage, the page SHALL show 儲存失敗，這次的操作沒有送出，請稍後再試 and keep what the user entered, so the same action can be retried. When IndexedDB cannot be opened at startup, localStorage SHALL be used instead. When neither storage is available, the requests SHALL live in memory only and the page SHALL show the save warning.
+When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (database `eip-approvals`) and `eip.approvals.v1` SHALL be kept as a copy that renders the page before IndexedDB has loaded; when IndexedDB holds no data, the current requests (including data saved by earlier versions under `eip.approvals.v1`) SHALL be written to it. Every action SHALL read the latest requests, apply the action and write them back within one IndexedDB readwrite transaction, so actions saved in different browser tabs SHALL all be kept. After each successful write, other open tabs SHALL be told to reload the requests through a `BroadcastChannel` named `eip-approvals`, so they update even when the localStorage copy cannot be written (for example when its quota is full); the `storage` event of the copy SHALL remain as a fallback. When a storage is available but a write fails, the action SHALL NOT be applied: the request SHALL stay at its current stage, the page SHALL show 儲存失敗，這次的操作沒有送出，請稍後再試 and keep what the user entered, so the same action can be retried. When IndexedDB cannot be opened at startup, localStorage SHALL be used instead; with localStorage only, every action SHALL read the latest copy, apply the action and write it back while holding the cross-tab lock `eip-approvals` (`navigator.locks`, when the browser offers it). Every action on an existing request SHALL carry the version of the request the page showed when the user opened it; when the stored request has changed since then (another tab approved, returned or rejected it, or the applicant withdrew, edited or resubmitted it), the action SHALL NOT be applied, the page SHALL show 這筆申請已在其他分頁更新，這次的操作沒有送出，請確認最新內容後再操作 together with the latest request, and only a second action after that SHALL be applied. When neither storage is available, the requests SHALL live in memory only and the page SHALL show the save warning.
 
 #### Scenario: A failed save can be retried
 
@@ -804,7 +804,17 @@ When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (da
 #### Scenario: Two tabs approve different requests
 
 - **WHEN** two tabs that have not yet received each other's changes each approve a different request
-- **THEN** after a reload both approvals are kept
+- **THEN** after a reload both approvals are kept, also when only localStorage is available
+
+#### Scenario: A tab showing an older version cannot act on a later stage
+
+- **WHEN** one approver handles two stages in a row, has the request open in two tabs on stage 1, and approves in both tabs
+- **THEN** only stage 1 is approved, the second tab shows the update message and the request at stage 2, and approving stage 2 needs another click
+
+#### Scenario: An open reject dialog cannot reject a resubmitted request
+
+- **WHEN** an approver leaves the reject dialog open while another tab returns the request and the applicant resubmits it
+- **THEN** confirming the dialog rejects nothing, the dialog closes and the page shows the update message with the resubmitted request
 
 #### Scenario: Corrupt storage falls back to demo data
 
