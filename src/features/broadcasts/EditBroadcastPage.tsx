@@ -39,6 +39,9 @@ function EditForm({
 
   /** 寫入進行中：避免連按兩次 */
   const busy = useRef(false)
+  /** 排隊中的寫入；放棄變更或關閉頁籤（離開這個表單）時取消，放棄的內容才不會在之後被寫入 */
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
 
   const submit = async () => {
     if (busy.current) return
@@ -46,11 +49,15 @@ function EditForm({
     onSaving(true)
     // 欄位檢查交給 Provider 在寫入當下做：畫面最多 30 秒才更新，這段時間廣播可能已開始播放或已下線，
     // 要用最新狀態決定開始時間是否鎖定；其他分頁存過同一則時，也只套用這份表單實際改過的欄位
-    const result = await updateBroadcast(broadcast.id, form.values, form.base).finally(() => {
+    const controller = new AbortController()
+    pending.current = controller
+    const result = await updateBroadcast(broadcast.id, form.values, form.base, controller.signal).finally(() => {
       busy.current = false
     })
     if (result.ok) setSaved(true)
-    else if (result.reason === 'invalid') form.showErrors(result.errors)
+    else if (result.reason === 'cancelled') {
+      // 已離開表單，不做任何事
+    } else if (result.reason === 'invalid') form.showErrors(result.errors)
     else onUnavailable()
     onSaving(false)
   }
@@ -104,7 +111,8 @@ export function EditBroadcastPage() {
       </Dialog>
     )
   }
-  if (!broadcast || !editable) return null
+  // 寫入中即使廣播剛變成已下線也先保留表單，等結果出來再決定（否則表單卸載會取消這次寫入）
+  if (!broadcast || (!editable && !saving)) return null
   // 以 id 為 key：在兩個編輯頁籤之間切換時重新帶入各自的內容
   return <EditForm key={id} broadcast={broadcast} tabId={tabId} onSaving={setSaving} onUnavailable={() => setUnavailableId(id)} />
 }

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useBroadcasts } from './broadcastsContext'
 import type { Broadcast } from './types'
 import type { useBroadcastForm } from './useBroadcastForm'
@@ -12,8 +12,9 @@ export const SLOT_AVAILABLE_NOTICE = '選擇的廣播已下線或被取代，目
 
 /**
  * 建立與重新發布共用的發布流程：
- * 送出與確認取代都先用當下時間檢查表單，再交給 Provider 在寫入當下判斷 3 則上限與取代對象；
+ * 送出與確認取代都先用當下時間檢查表單，再交給 Provider 在寫入當下重新檢查欄位、判斷 3 則上限與取代對象；
  * 只有寫入成功才回傳新廣播（顯示發布成功），失敗時保留表單內容並顯示提示。
+ * 寫入還在排隊時離開表單（關閉頁籤或視窗），這次發布會取消。
  */
 export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish') {
   const { publishBroadcast } = useBroadcasts()
@@ -26,6 +27,9 @@ export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish'
 
   /** 寫入進行中：避免連按兩次發布成兩則 */
   const busy = useRef(false)
+  /** 排隊中的寫入；離開表單時取消 */
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
 
   const publish = async (replaceId?: string) => {
     if (busy.current) return
@@ -35,13 +39,21 @@ export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish'
       return
     }
     busy.current = true
-    const result = await publishBroadcast(form.values, replaceId).finally(() => {
+    const controller = new AbortController()
+    pending.current = controller
+    const result = await publishBroadcast(form.values, { mode, replaceId, signal: controller.signal }).finally(() => {
       busy.current = false
     })
     if (result.ok) {
       setReplacing(false)
       setFormNotice(null)
       setCreated(result.created)
+    } else if (result.reason === 'cancelled') {
+      // 已離開表單，不做任何事
+    } else if (result.reason === 'invalid') {
+      // 等待寫入期間時間已過：回到表單顯示欄位錯誤，原廣播保留
+      setReplacing(false)
+      form.showErrors(result.errors)
     } else if (result.reason === 'limit_reached') {
       setReplaceNotice(null)
       setReplacing(true)

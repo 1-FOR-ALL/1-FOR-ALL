@@ -57,6 +57,7 @@ export type UpdateResult =
   | { ok: false; reason: 'not_editable' }
   /** 以寫入當下的狀態檢查後，欄位不符規則；isLive 為寫入當下是否已開始播放（開始時間鎖定） */
   | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors; isLive: boolean }
+  | Cancelled
 
 /**
  * 修改一則廣播，用同一份最新清單與同一個 now 判斷：
@@ -122,9 +123,17 @@ export type PublishResult =
    * slotAvailable 為 true 時已有空位，不必取代，回表單直接發布；否則請重新選擇。
    */
   | { ok: false; reason: 'replacement_unavailable'; slotAvailable: boolean }
+  /** 以實際寫入的時間檢查後，欄位不符規則（例如等待寫入期間結束時間已過） */
+  | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors }
+  | Cancelled
+
+/** 寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消，資料不變 */
+export type Cancelled = { ok: false; reason: 'cancelled' }
+export const CANCELLED: Cancelled = { ok: false, reason: 'cancelled' }
 
 /**
- * 發布一則廣播（呼叫前需已通過 validateBroadcastForm），用同一份最新清單與同一個 now 判斷 3 則上限：
+ * 發布一則廣播，用同一份最新清單與同一個 now（實際寫入的時間）判斷：
+ * - 先用 now 重新檢查欄位：等待寫入期間時間已過（例如結束時間早於現在）時回傳 invalid，不動任何資料。
  * - 沒有指定取代對象：未滿 3 則直接建立，已滿回傳 limit_reached。
  * - 指定取代對象：仍滿 3 則且對象仍有效，才在同一次更新中以「被取代」結束它並建立新廣播；
  *   對象已下線或被取代、或已經有空位時，回傳 replacement_unavailable，不動任何資料。
@@ -134,7 +143,10 @@ export function publishBroadcast(
   values: BroadcastFormValues,
   context: { now: Date; userId: number },
   replaceId?: string,
+  mode: 'create' | 'republish' = 'create',
 ): PublishResult {
+  const errors = validateBroadcastForm(values, { now: context.now, mode })
+  if (Object.keys(errors).length > 0) return { ok: false, reason: 'invalid', errors }
   const active = selectActive(list, context.now)
   const full = active.length >= MAX_ACTIVE_BROADCASTS
   if (replaceId === undefined) {

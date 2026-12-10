@@ -119,13 +119,16 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
       historyBroadcasts: store.selectHistory(broadcasts, now),
       getBroadcast: (id) => broadcasts.find((item) => item.id === id),
       // 以下三個操作的判斷都在 apply 回呼內做：用回呼收到的最新清單（含其他分頁的修改）與同一個 now
-      publishBroadcast: (values, replaceId) =>
+      // signal 已 abort（使用者在排隊期間離開表單）時不寫入
+      publishBroadcast: (values, { mode, replaceId, signal }) =>
         apply<store.PublishResult>((list, at) => {
-          const result = store.publishBroadcast(list, values, { now: at, userId: currentUser.id }, replaceId)
+          if (signal?.aborted) return { list, result: store.CANCELLED }
+          const result = store.publishBroadcast(list, values, { now: at, userId: currentUser.id }, replaceId, mode)
           return { list: result.ok ? result.list : list, result }
         }),
-      updateBroadcast: (id, values, base) =>
+      updateBroadcast: (id, values, base, signal) =>
         apply<store.UpdateResult>((list, at) => {
+          if (signal?.aborted) return { list, result: store.CANCELLED }
           const result = store.updateBroadcast(list, id, values, at, base)
           return { list: result.ok ? result.list : list, result }
         }),
