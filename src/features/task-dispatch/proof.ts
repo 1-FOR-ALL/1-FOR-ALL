@@ -25,10 +25,7 @@ function isCompletePdf(bytes: Uint8Array) {
   const offset = Number(trailer[1])
   if (offset <= 0 || offset >= trailer.index) return false
   const xref = text.slice(offset, trailer.index)
-  return (
-    /^xref[\t\n\f\r ]+\d+[\t ]+\d+(?:[\t\n\f\r ]|$)/.test(xref) ||
-    /^\d+[\t ]+\d+[\t ]+obj\s*<<[\s\S]*?\/Type\s*\/XRef\b/.test(xref)
-  )
+  return /^xref[\t\n\f\r ]+\d+[\t ]+\d+(?:[\t\n\f\r ]|$)/.test(xref) || /^\d+[\t ]+\d+[\t ]+obj\s*<<[\s\S]*?\/Type\s*\/XRef\b/.test(xref)
 }
 
 function isCompleteProof(bytes: Uint8Array, type: Proof['type']) {

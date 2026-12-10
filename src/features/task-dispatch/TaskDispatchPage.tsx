@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { taskForActor, taskWorkspace, type TaskWorkspace } from './access'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
-import { indexedTaskStorage } from './indexedTaskStorage'
+import { indexedTaskStorage, subscribeToTaskChanges } from './indexedTaskStorage'
 import type { Task } from './model'
 import { createTaskStore, type TaskStore } from './storage'
 import { TaskStorageRecovery } from './storageRecovery'
@@ -25,7 +25,9 @@ export function TaskDispatchPage() {
   const [store] = useState(() => createTaskStore(indexedTaskStorage))
   const { snapshot, error, readOnly } = useSyncExternalStore(store.subscribe, store.getState)
   useEffect(() => {
+    const unsubscribe = subscribeToTaskChanges(store.reload)
     void store.reload()
+    return unsubscribe
   }, [store])
   if (readOnly && !error) {
     return (

@@ -10,16 +10,24 @@ function memoryStorage(initial: unknown = null) {
   let saved = initial
   let reject = false
   return {
-    async read() { return saved },
+    async read() {
+      return saved
+    },
     async write(expected: string | null, entry: StoredTasks) {
       if (reject) throw new Error('quota')
       if (saved === null ? expected !== null : !isStoredTasks(saved) || saved.revision !== expected) return false
       saved = entry
       return true
     },
-    getSaved() { return saved },
-    setSaved(entry: unknown) { saved = entry },
-    rejectWrites() { reject = true },
+    getSaved() {
+      return saved
+    },
+    setSaved(entry: unknown) {
+      saved = entry
+    },
+    rejectWrites() {
+      reject = true
+    },
   }
 }
 
@@ -32,16 +40,23 @@ async function loadTaskStore(storage: TaskPersistence = memoryStorage()) {
 test('demo records populate all seven stages and reference the Sales project', async () => {
   const store = await loadTaskStore()
   const { tasks } = store.getState().snapshot
-  assert.deepEqual([...new Set(tasks.map(task => task.status))].sort(),
-    ['cancelled', 'completed', 'inProgress', 'paused', 'pendingReview', 'returned', 'todo'])
-  assert.equal(tasks.find(task => task.title === '首頁視覺設計')?.projectId, 'website-refresh')
+  assert.deepEqual([...new Set(tasks.map((task) => task.status))].sort(), [
+    'cancelled',
+    'completed',
+    'inProgress',
+    'paused',
+    'pendingReview',
+    'returned',
+    'todo',
+  ])
+  assert.equal(tasks.find((task) => task.title === '首頁視覺設計')?.projectId, 'website-refresh')
 })
 
 // spectra-scenario: task-dispatch / Continue the workflow after reload
 test('a reload retains the saved snapshot with a reviewable PDF', async () => {
   const storage = memoryStorage()
   const store = await loadTaskStore(storage)
-  const pending = store.getState().snapshot.tasks.find(task => task.title === '檢查行動版導覽')
+  const pending = store.getState().snapshot.tasks.find((task) => task.title === '檢查行動版導覽')
   assert.ok(pending)
   assert.equal(pending.status, 'pendingReview')
   assert.equal(pending.submissions[0]?.attachment?.type, 'application/pdf')
@@ -63,7 +78,14 @@ test('malformed and incompatible snapshots are preserved when a write is attempt
     assert.equal(storage.getSaved(), persisted)
     assert.equal(state.readOnly, true)
   }
-  const state = (await loadTaskStore({ ...memoryStorage(), async read() { throw new Error('storage unavailable') } })).getState()
+  const state = (
+    await loadTaskStore({
+      ...memoryStorage(),
+      async read() {
+        throw new Error('storage unavailable')
+      },
+    })
+  ).getState()
   assert.match(state.error, /無法讀取/)
   assert.equal(state.readOnly, true)
 })
@@ -94,10 +116,16 @@ test('an older task store adopts newer data before allowing a write to be retrie
   assert.equal(conflict.ok, false)
   assert.equal(storage.getSaved(), previousSave)
   assert.match(secondTab.getState().error, /其他分頁/)
-  assert.equal(secondTab.getState().snapshot.tasks.some(task => task.title === firstDraft.title), true)
+  assert.equal(
+    secondTab.getState().snapshot.tasks.some((task) => task.title === firstDraft.title),
+    true,
+  )
   assert.equal((await createTask(secondTab, 8, secondDraft)).ok, true)
   const reloaded = (await loadTaskStore(storage)).getState()
-  assert.deepEqual(reloaded.snapshot.tasks.slice(-2).map(task => task.title), [firstDraft.title, secondDraft.title])
+  assert.deepEqual(
+    reloaded.snapshot.tasks.slice(-2).map((task) => task.title),
+    [firstDraft.title, secondDraft.title],
+  )
 })
 
 test('an open task store never replaces data that became unreadable after load', async () => {
@@ -113,7 +141,10 @@ test('an open task store never replaces data that became unreadable after load',
   assert.equal(failed.ok ? undefined : failed.code, 'unreadable')
   assert.equal(storage.getSaved(), invalid)
   assert.equal(store.getState().readOnly, true)
-  assert.equal(store.getState().snapshot.tasks.some(task => task.title === salesDraft.title.trim()), false)
+  assert.equal(
+    store.getState().snapshot.tasks.some((task) => task.title === salesDraft.title.trim()),
+    false,
+  )
   await store.reload()
   assert.equal(store.getState().readOnly, true)
   assert.equal(storage.getSaved(), invalid)
@@ -136,8 +167,12 @@ test('Sales managers and task assignees can read tasks within their own scope', 
   const sales = taskWorkspace(snapshot, 8)
   assert.equal(sales.role, 'manager')
   assert.deepEqual(sales.tasks.length, 15)
-  if (sales.role === 'manager') assert.deepEqual(sales.employees.map(employee => employee.id), [9, 10])
-  assert.ok(taskWorkspace(snapshot, 9).tasks.every(task => task.assigneeId === 9))
+  if (sales.role === 'manager')
+    assert.deepEqual(
+      sales.employees.map((employee) => employee.id),
+      [9, 10],
+    )
+  assert.ok(taskWorkspace(snapshot, 9).tasks.every((task) => task.assigneeId === 9))
 })
 
 // spectra-scenario: task-dispatch / Employee cannot create a self-assigned task
@@ -158,14 +193,20 @@ test('employees and administrators cannot create assignments through the action'
 test('filters before sorting and keeps no-date tasks last in both directions', async () => {
   const { snapshot } = (await loadTaskStore()).getState()
   const tasks = taskWorkspace(snapshot, 8).tasks
-  const changed = tasks.map(task => task.title === '產品頁文案撰寫' ? { ...task, deadline: null } : task)
+  const changed = tasks.map((task) => (task.title === '產品頁文案撰寫' ? { ...task, deadline: null } : task))
   const descending = taskList(changed, 'pendingReview', 'desc', 1)
-  assert.deepEqual(descending.rows.map(task => task.deadline), ['2026-12-30', '2026-12-21', null])
+  assert.deepEqual(
+    descending.rows.map((task) => task.deadline),
+    ['2026-12-30', '2026-12-21', null],
+  )
   assert.equal(descending.total, 3)
   assert.equal(descending.counts.all, 15)
   assert.equal(descending.counts.todo, 5)
   const ascending = taskList(changed, 'pendingReview', 'asc', 1)
-  assert.deepEqual(ascending.rows.map(task => task.deadline), ['2026-12-21', '2026-12-30', null])
+  assert.deepEqual(
+    ascending.rows.map((task) => task.deadline),
+    ['2026-12-21', '2026-12-30', null],
+  )
 })
 
 // spectra-scenario: task-dispatch / Remove the final row on a later page
@@ -177,7 +218,10 @@ test('clamps the second page once its only row is removed', async () => {
   assert.equal(await store.commit({ version: 1, tasks }), true)
   const secondPage = taskList(tasks, 'all', 'desc', 2)
   assert.equal(secondPage.page, 2)
-  assert.deepEqual(secondPage.rows.map(task => task.title), ['舊版頁面備份'])
+  assert.deepEqual(
+    secondPage.rows.map((task) => task.title),
+    ['舊版頁面備份'],
+  )
   assert.equal((await deleteTask(store, 8, { id: 'demo-01', revision: 0 })).ok, true)
   const remaining = taskWorkspace(store.getState().snapshot, 8).tasks
   const view = taskList(remaining, 'all', 'desc', 2)
@@ -187,8 +231,12 @@ test('clamps the second page once its only row is removed', async () => {
 })
 
 const salesDraft = {
-  title: '  QA 驗收  ', description: '  驗證導覽選單  ', assigneeId: 9,
-  deadline: '2026-12-31', kind: 'project' as const, projectId: 'website-refresh',
+  title: '  QA 驗收  ',
+  description: '  驗證導覽選單  ',
+  assigneeId: 9,
+  deadline: '2026-12-31',
+  kind: 'project' as const,
+  projectId: 'website-refresh',
 }
 
 // spectra-scenario: task-dispatch / Create a project task
@@ -288,7 +336,10 @@ test('only the department manager can remove a task and its associated submissio
   assert.equal((await deleteTask(store, 8, target)).ok, true)
   assert.equal(taskForActor(store.getState().snapshot, 8, target.id), undefined)
   assert.equal(taskForActor(store.getState().snapshot, 9, target.id), undefined)
-  assert.equal(store.getState().snapshot.tasks.some(task => task.submissions.some(submission => submission.id === 'demo-07-result')), false)
+  assert.equal(
+    store.getState().snapshot.tasks.some((task) => task.submissions.some((submission) => submission.id === 'demo-07-result')),
+    false,
+  )
 })
 
 // spectra-scenario: task-dispatch / Start and submit a result
@@ -298,7 +349,9 @@ test('only the assignee can start and submit, and a repeated submission changes 
   const target = { id: 'demo-10', revision: 0 }
   const sample = taskForActor(store.getState().snapshot, 8, 'demo-07')?.submissions[0]?.attachment
   assert.ok(sample)
-  const attachment = await readProof(new File([Uint8Array.from(atob(sample.data), char => char.charCodeAt(0))], 'record.pdf', { type: 'application/pdf' }))
+  const attachment = await readProof(
+    new File([Uint8Array.from(atob(sample.data), (char) => char.charCodeAt(0))], 'record.pdf', { type: 'application/pdf' }),
+  )
   assert.equal((await startTask(store, 10, target)).ok, false)
   assert.equal((await startTask(store, 8, target)).ok, false)
   assert.equal((await startTask(store, 9, target)).ok, true)

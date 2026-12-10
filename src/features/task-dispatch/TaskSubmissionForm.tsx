@@ -120,7 +120,11 @@ export function TaskSubmissionForm({
             )}
           </div>
         )}
-        {unavailable && <p role="alert" className="text-sm text-warning">這筆任務已無法存取。你可以複製成果說明。</p>}
+        {unavailable && (
+          <p role="alert" className="text-sm text-warning">
+            這筆任務已無法存取。你可以複製成果說明。
+          </p>
+        )}
         <p className="text-sm font-semibold wrap-anywhere">{task.title}</p>
         {task.returnReason && <p className="rounded-sm bg-warning/5 p-2 text-sm text-warning">退回原因：{task.returnReason}</p>}
 

@@ -217,7 +217,11 @@ export function TaskForm({
             <TaskButton onClick={() => refreshDraft(changedTask)}>載入新版並保留草稿</TaskButton>
           </div>
         )}
-        {unavailable && <p role="alert" className="text-sm text-warning">這筆任務已無法存取。你可以複製草稿內容。</p>}
+        {unavailable && (
+          <p role="alert" className="text-sm text-warning">
+            這筆任務已無法存取。你可以複製草稿內容。
+          </p>
+        )}
         <TextField
           label={
             <>

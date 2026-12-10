@@ -61,9 +61,10 @@ async function evaluate<Args extends unknown[], T>(callback: (...args: Args) => 
 }
 
 async function selectUser(id: number) {
-  await evaluate(id => {
-    const select = Array.from(document.querySelectorAll<HTMLSelectElement>('label select'))
-      .find(element => element.closest('label')?.textContent?.startsWith('開發用角色切換'))
+  await evaluate((id) => {
+    const select = Array.from(document.querySelectorAll<HTMLSelectElement>('label select')).find((element) =>
+      element.closest('label')?.textContent?.startsWith('開發用角色切換'),
+    )
     if (!select) throw new Error('Role switcher not found')
     select.value = String(id)
     select.dispatchEvent(new Event('change', { bubbles: true }))
@@ -71,72 +72,109 @@ async function selectUser(id: number) {
 }
 
 async function click(label: string, scope = 'main') {
-  await until(() => evaluate((label, scope) => {
-    const root = document.querySelector(scope)
-    const button = Array.from(root?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(element =>
-      element.getAttribute('aria-label') === label || element.textContent?.trim() === label)
-    if (!button || button.disabled) return false
-    button.click()
-    return true
-  }, label, scope), `Button not found: ${label}`)
+  await until(
+    () =>
+      evaluate(
+        (label, scope) => {
+          const root = document.querySelector(scope)
+          const button = Array.from(root?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
+            (element) => element.getAttribute('aria-label') === label || element.textContent?.trim() === label,
+          )
+          if (!button || button.disabled) return false
+          button.click()
+          return true
+        },
+        label,
+        scope,
+      ),
+    `Button not found: ${label}`,
+  )
 }
 
 async function filterTasks(status: string) {
-  await until(() => evaluate(status => {
-    const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[aria-label="依任務狀態篩選"] button'))
-      .find(item => item.textContent?.trim().split(/\s/)[0] === status)
-    button?.click()
-    return Boolean(button)
-  }, status), `Filter not found: ${status}`)
+  await until(
+    () =>
+      evaluate((status) => {
+        const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[aria-label="依任務狀態篩選"] button')).find(
+          (item) => item.textContent?.trim().split(/\s/)[0] === status,
+        )
+        button?.click()
+        return Boolean(button)
+      }, status),
+    `Filter not found: ${status}`,
+  )
 }
 
 async function field(name: string, value: string) {
-  await evaluate((name, value) => {
-    const element = document.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-      `[role="dialog"] [name="${name}"]`,
-    )
-    if (!element) throw new Error(`Field not found: ${name}`)
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')?.set?.call(element, value)
-    element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
-  }, name, value)
+  await evaluate(
+    (name, value) => {
+      const element = document.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(`[role="dialog"] [name="${name}"]`)
+      if (!element) throw new Error(`Field not found: ${name}`)
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')?.set?.call(element, value)
+      element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    },
+    name,
+    value,
+  )
 }
 
 const screenshotPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg=='
 
 async function attach(name: string, mime: string, content: string) {
-  await evaluate((name, mime, content) => {
-    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="file"]')
-    if (!input) throw new Error('Attachment input not found')
-    const bytes = Uint8Array.from(atob(content), byte => byte.charCodeAt(0))
-    const transfer = new DataTransfer()
-    transfer.items.add(new File([bytes], name, { type: mime }))
-    input.files = transfer.files
-    input.dispatchEvent(new Event('change', { bubbles: true }))
-  }, name, mime, content)
+  await evaluate(
+    (name, mime, content) => {
+      const input = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="file"]')
+      if (!input) throw new Error('Attachment input not found')
+      const bytes = Uint8Array.from(atob(content), (byte) => byte.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([bytes], name, { type: mime }))
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    },
+    name,
+    mime,
+    content,
+  )
 }
 
 function taskRecord(change?: { entry: unknown }) {
-  return evaluate(change => new Promise<unknown>((resolve, reject) => {
-    const request = indexedDB.open('eip-task-dispatch', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('tasks')
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => {
-      const database = request.result
-      const transaction = database.transaction('tasks', change ? 'readwrite' : 'readonly')
-      const store = transaction.objectStore('tasks')
-      const record = change
-        ? change.entry === null ? store.delete('snapshot') : store.put(change.entry, 'snapshot')
-        : store.get('snapshot')
-      transaction.oncomplete = () => { database.close(); resolve(change ? null : record.result ?? null) }
-      transaction.onabort = () => { database.close(); reject(transaction.error) }
-    }
-  }), change ?? null)
+  return evaluate(
+    (change) =>
+      new Promise<unknown>((resolve, reject) => {
+        const request = indexedDB.open('eip-task-dispatch', 1)
+        request.onupgradeneeded = () => request.result.createObjectStore('tasks')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const database = request.result
+          const transaction = database.transaction('tasks', change ? 'readwrite' : 'readonly')
+          const store = transaction.objectStore('tasks')
+          const record = change
+            ? change.entry === null
+              ? store.delete('snapshot')
+              : store.put(change.entry, 'snapshot')
+            : store.get('snapshot')
+          transaction.oncomplete = () => {
+            database.close()
+            resolve(change ? null : (record.result ?? null))
+          }
+          transaction.onabort = () => {
+            database.close()
+            reject(transaction.error)
+          }
+        }
+      }),
+    change ?? null,
+  )
 }
 
 async function failTaskWrites() {
   await evaluate(() => {
     const put = IDBObjectStore.prototype.put
-    Object.assign(window, { restoreTaskDispatchStorage: () => { IDBObjectStore.prototype.put = put } })
+    Object.assign(window, {
+      restoreTaskDispatchStorage: () => {
+        IDBObjectStore.prototype.put = put
+      },
+    })
     IDBObjectStore.prototype.put = function (value, key) {
       if (this.transaction.db.name === 'eip-task-dispatch' && this.name === 'tasks') {
         throw new DOMException('Storage is full', 'QuotaExceededError')
@@ -155,7 +193,10 @@ async function restoreTaskWrites() {
 }
 
 async function dialogTitle(title: string) {
-  await until(() => evaluate(title => document.querySelector('[role="dialog"] h2')?.textContent === title, title), `Dialog not shown: ${title}`)
+  await until(
+    () => evaluate((title) => document.querySelector('[role="dialog"] h2')?.textContent === title, title),
+    `Dialog not shown: ${title}`,
+  )
 }
 
 async function openCreateConfirmation() {
@@ -164,11 +205,11 @@ async function openCreateConfirmation() {
 }
 
 async function mainTextIncludes(text: string) {
-  return evaluate(text => document.querySelector('main')?.textContent?.includes(text) ?? false, text)
+  return evaluate((text) => document.querySelector('main')?.textContent?.includes(text) ?? false, text)
 }
 
 async function dialogTextIncludes(text: string) {
-  return evaluate(text => document.querySelector('[role="dialog"]')?.textContent?.includes(text) ?? false, text)
+  return evaluate((text) => document.querySelector('[role="dialog"]')?.textContent?.includes(text) ?? false, text)
 }
 
 async function reload() {
@@ -176,8 +217,10 @@ async function reload() {
     Object.assign(window, { taskDispatchReloadMarker: true })
   })
   await evaluate(() => location.reload())
-  await until(() => evaluate(() => !('taskDispatchReloadMarker' in window) && Boolean(document.querySelector('main h1'))),
-    'Task Dispatch did not reload')
+  await until(
+    () => evaluate(() => !('taskDispatchReloadMarker' in window) && Boolean(document.querySelector('main h1'))),
+    'Task Dispatch did not reload',
+  )
 }
 
 async function openReview(taskName: string) {
@@ -205,18 +248,31 @@ async function capture(name: string) {
 before(async () => {
   if (!browserExecutable) return
   profile = await mkdtemp(join(tmpdir(), 'eip-task-dispatch-browser-'))
-  browser = spawn(browserExecutable, [
-    '--headless=new', '--remote-debugging-port=0', '--disable-gpu', '--no-first-run',
-    '--no-default-browser-check', `--user-data-dir=${profile}`, appUrl,
-  ], { stdio: 'ignore', windowsHide: true })
+  browser = spawn(
+    browserExecutable,
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      '--disable-gpu',
+      // Keep both tabs responsive while the tests switch DevTools targets.
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+      '--no-first-run',
+      '--no-default-browser-check',
+      `--user-data-dir=${profile}`,
+      appUrl,
+    ],
+    { stdio: 'ignore', windowsHide: true },
+  )
   const port = await until(async () => {
     if (browser.exitCode !== null) throw new Error(`Browser exited with ${browser.exitCode}`)
     return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0]
   }, 'Browser did not publish a debugging port')
   const target = await until(async () => {
     const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) })
-    const tabs = await response.json() as { type: string; url: string; webSocketDebuggerUrl: string }[]
-    return tabs.find(tab => tab.type === 'page' && tab.url === appUrl)
+    const tabs = (await response.json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
+    return tabs.find((tab) => tab.type === 'page' && tab.url === appUrl)
   }, 'Task Dispatch did not open')
   socket = new WebSocket(target.webSocketDebuggerUrl)
   await once(socket, 'open', { signal: AbortSignal.timeout(4000) })
@@ -264,7 +320,7 @@ test('unreadable task data leaves demo tasks read-only until a successful reload
     assert.equal(await taskRecord(), corrupt)
     await taskRecord({ entry: valid })
     await click('重新讀取', '[role="dialog"]')
-    await until(async () => !await dialogTextIncludes('唯讀'), 'The dialog did not recover')
+    await until(async () => !(await dialogTextIncludes('唯讀')), 'The dialog did not recover')
     assert.deepEqual(await taskRecord(), valid)
     await click('確定建立', '[role="dialog"]')
     await dialogTitle('任務已建立')
@@ -310,7 +366,7 @@ test('role switching discards a manager draft and removes the create control', {
 // spectra-scenario: task-dispatch / Confirm a new task before saving
 test('project creation validates the draft, preserves it on cancel, and saves exactly once on confirmation', { skip }, async () => {
   await selectUser(8)
-  const savedDrafts = async () => JSON.stringify((await taskRecord() as { snapshot: unknown } | null)?.snapshot ?? null)
+  const savedDrafts = async () => JSON.stringify(((await taskRecord()) as { snapshot: unknown } | null)?.snapshot ?? null)
   const before = await savedDrafts()
   await click('新增任務')
   await field('title', '瀏覽器專案任務')
@@ -332,22 +388,35 @@ test('project creation validates the draft, preserves it on cancel, and saves ex
   await click('取消', '[role="dialog"]')
   await dialogTitle('新增任務')
   assert.equal(await savedDrafts(), before)
-  assert.deepEqual(await evaluate(() => Array.from(
-    document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[role="dialog"] form [name]'),
-    input => [input.name, input.value],
-  )), [
-    ['title', '瀏覽器專案任務'], ['description', '確認後才派發'], ['assigneeId', '9'],
-    ['deadline', '2026-11-01'], ['kind', 'project'], ['projectId', 'website-refresh'],
-  ])
+  assert.deepEqual(
+    await evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[role="dialog"] form [name]'),
+        (input) => [input.name, input.value],
+      ),
+    ),
+    [
+      ['title', '瀏覽器專案任務'],
+      ['description', '確認後才派發'],
+      ['assigneeId', '9'],
+      ['deadline', '2026-11-01'],
+      ['kind', 'project'],
+      ['projectId', 'website-refresh'],
+    ],
+  )
   await openCreateConfirmation()
-  assert.equal(await evaluate(() => {
-    const confirm = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
-      .find(button => button.textContent?.trim() === '確定建立')
-    if (!confirm) return false
-    confirm.click()
-    confirm.click()
-    return true
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const confirm = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
+        (button) => button.textContent?.trim() === '確定建立',
+      )
+      if (!confirm) return false
+      confirm.click()
+      confirm.click()
+      return true
+    }),
+    true,
+  )
   await dialogTitle('任務已建立')
   const saved = await savedDrafts()
   assert.ok(saved)
@@ -397,8 +466,15 @@ test('employee starts work, corrects attachment validation, and submits a result
     await restoreTaskWrites()
   }
   await click('開始執行', '[role="dialog"]')
-  await until(() => evaluate(() => document.querySelector('[role="dialog"]')?.textContent?.includes('進行中')
-    && !document.querySelector('[role="dialog"] [role="alert"]')), 'Start retry did not clear the error')
+  await until(
+    () =>
+      evaluate(
+        () =>
+          document.querySelector('[role="dialog"]')?.textContent?.includes('進行中') &&
+          !document.querySelector('[role="dialog"] [role="alert"]'),
+      ),
+    'Start retry did not clear the error',
+  )
   assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"] [role="alert"]'))), false)
   assert.equal(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent?.includes('進行中')), true)
   await click('提交任務成果', '[role="dialog"]')
@@ -407,8 +483,10 @@ test('employee starts work, corrects attachment validation, and submits a result
   await field('description', '已測試必填欄位及錯誤提示。')
   await attach('截斷的附件.pdf', 'application/pdf', 'JVBERi0xLjQK')
   await until(() => dialogTextIncludes('附件內容不完整'), 'Truncated attachment was not reported')
-  assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')?.value),
-    '已測試必填欄位及錯誤提示。')
+  assert.equal(
+    await evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')?.value),
+    '已測試必填欄位及錯誤提示。',
+  )
   await click('移除附件', '[role="dialog"]')
   const corruptPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLk0AAAAASUVORK5CYII='
   await attach('損毀的附件.png', 'image/png', corruptPng)
@@ -421,23 +499,31 @@ test('employee starts work, corrects attachment validation, and submits a result
   try {
     await click('送出審核', '[role="dialog"]')
     await until(() => dialogTextIncludes('無法儲存任務資料'), 'Submission write failure was not shown')
-    assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')?.value),
-      '已測試必填欄位及錯誤提示。')
+    assert.equal(
+      await evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')?.value),
+      '已測試必填欄位及錯誤提示。',
+    )
     assert.equal(await dialogTextIncludes('表單驗收紀錄.png'), true)
-    assert.equal(await evaluate(() => {
-      const row = Array.from(document.querySelectorAll('tbody tr')).find(item => item.textContent?.includes('驗證表單錯誤提示'))
-      return row?.textContent?.includes('進行中')
-    }), true)
+    assert.equal(
+      await evaluate(() => {
+        const row = Array.from(document.querySelectorAll('tbody tr')).find((item) => item.textContent?.includes('驗證表單錯誤提示'))
+        return row?.textContent?.includes('進行中')
+      }),
+      true,
+    )
   } finally {
     await restoreTaskWrites()
   }
   await click('送出審核', '[role="dialog"]')
   await dialogTitle('成果已送審')
   await click('確定', '[role="dialog"]')
-  assert.equal(await evaluate(() => {
-    const row = Array.from(document.querySelectorAll('tbody tr')).find(row => row.textContent?.includes('驗證表單錯誤提示'))
-    return row?.textContent?.includes('待審核')
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const row = Array.from(document.querySelectorAll('tbody tr')).find((row) => row.textContent?.includes('驗證表單錯誤提示'))
+      return row?.textContent?.includes('待審核')
+    }),
+    true,
+  )
 })
 
 // spectra-scenario: task-dispatch / Department and assignment boundaries
@@ -475,19 +561,25 @@ test('a dispatched task survives reload and can be returned, resubmitted and app
   await filterTasks('待審核')
   await openReview(taskName)
   assert.equal(await dialogTextIncludes('已完成桌面版驗收。'), true)
-  assert.equal(await evaluate(async () => {
-    const button = document.querySelector<HTMLButtonElement>('[aria-label="預覽附件 導覽驗收.png"]')
-    if (!button) return null
-    const open = window.open
-    let preview = ''
-    window.open = url => { preview = String(url); return null }
-    try {
-      button.click()
-      return preview ? (await fetch(preview)).headers.get('content-type') : null
-    } finally {
-      window.open = open
-    }
-  }), 'image/png')
+  assert.equal(
+    await evaluate(async () => {
+      const button = document.querySelector<HTMLButtonElement>('[aria-label="預覽附件 導覽驗收.png"]')
+      if (!button) return null
+      const open = window.open
+      let preview = ''
+      window.open = (url) => {
+        preview = String(url)
+        return null
+      }
+      try {
+        button.click()
+        return preview ? (await fetch(preview)).headers.get('content-type') : null
+      } finally {
+        window.open = open
+      }
+    }),
+    'image/png',
+  )
   await capture('manager-review')
   await click('退回修改', '[role="dialog"]')
   assert.equal(await dialogTextIncludes('請填寫退回原因'), true)
@@ -557,32 +649,49 @@ test('a browser write error preserves the create draft and the task count', { sk
 test('the desktop and narrow layouts keep the task controls reachable by keyboard', { skip }, async () => {
   await viewport(1440, 1024)
   await selectUser(9)
-  assert.equal(await evaluate(() => {
-    const headers = document.querySelectorAll('main thead th')
-    const rows = Array.from(document.querySelectorAll('main tbody tr'))
-    return headers.length === 6 && headers[5]?.textContent?.trim() === '截止日'
-      && rows.length > 0 && rows.every(row => row.children.length === 6)
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const headers = document.querySelectorAll('main thead th')
+      const rows = Array.from(document.querySelectorAll('main tbody tr'))
+      return (
+        headers.length === 6 &&
+        headers[5]?.textContent?.trim() === '截止日' &&
+        rows.length > 0 &&
+        rows.every((row) => row.children.length === 6)
+      )
+    }),
+    true,
+  )
   await click('響應式切版')
   await dialogTitle('任務詳情')
   await click('關閉', '[role="dialog"]')
-  assert.equal(await evaluate(() => {
-    const status = document.querySelector('button[aria-label="響應式切版的狀態：進行中"]')
-    return Boolean(status) && status?.querySelector('svg') === null
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const status = document.querySelector('button[aria-label="響應式切版的狀態：進行中"]')
+      return Boolean(status) && status?.querySelector('svg') === null
+    }),
+    true,
+  )
   await click('響應式切版的狀態：進行中')
   await dialogTitle('任務詳情')
   await click('關閉', '[role="dialog"]')
   await capture('employee-list')
   await selectUser(8)
-  assert.equal(await evaluate(() => {
-    const header = document.querySelector('main thead th:last-child')
-    const cells = Array.from(document.querySelectorAll('main tbody td:last-child'))
-    return header?.textContent?.trim() === '操作' && cells.length > 0 && cells.every(cell => {
-      const buttons = cell.querySelectorAll('button')
-      return buttons.length === 1 && buttons[0]?.getAttribute('aria-label')?.startsWith('刪除「')
-    })
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const header = document.querySelector('main thead th:last-child')
+      const cells = Array.from(document.querySelectorAll('main tbody td:last-child'))
+      return (
+        header?.textContent?.trim() === '操作' &&
+        cells.length > 0 &&
+        cells.every((cell) => {
+          const buttons = cell.querySelectorAll('button')
+          return buttons.length === 1 && buttons[0]?.getAttribute('aria-label')?.startsWith('刪除「')
+        })
+      )
+    }),
+    true,
+  )
   await click('響應式切版')
   await dialogTitle('任務詳情')
   await click('取消', '[role="dialog"]')
@@ -606,15 +715,20 @@ test('the desktop and narrow layouts keep the task controls reachable by keyboar
   await click('2', 'nav[aria-label="分頁"]')
   assert.equal(await evaluate(() => document.querySelector('nav[aria-label="分頁"] [aria-current="page"]')?.textContent?.trim()), '2')
   await filterTasks('待審核')
-  assert.equal(await evaluate(() => {
-    const pagination = document.querySelector('nav[aria-label="分頁"]')
-    return !pagination || pagination.querySelector('[aria-current="page"]')?.textContent?.trim() === '1'
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const pagination = document.querySelector('nav[aria-label="分頁"]')
+      return !pagination || pagination.querySelector('[aria-current="page"]')?.textContent?.trim() === '1'
+    }),
+    true,
+  )
   await click('截止日')
   assert.equal(await evaluate(() => document.querySelector('th[aria-sort="descending"]') !== null), true)
   await filterTasks('全部')
   await evaluate(() => {
-    const create = Array.from(document.querySelectorAll<HTMLButtonElement>('main button')).find(button => button.textContent?.trim() === '新增任務')
+    const create = Array.from(document.querySelectorAll<HTMLButtonElement>('main button')).find(
+      (button) => button.textContent?.trim() === '新增任務',
+    )
     create?.focus()
   })
   await click('新增任務')
@@ -628,37 +742,54 @@ test('the desktop and narrow layouts keep the task controls reachable by keyboar
 
   await viewport(390, 740)
   await click('收合側欄', 'body')
-  assert.equal(await evaluate(() => {
-    const region = document.querySelector<HTMLElement>('[aria-label="任務清單"]')
-    if (!region) return false
-    region.focus()
-    region.scrollLeft = region.scrollWidth
-    const operation = region.querySelector('tbody tr button[aria-label^="刪除"]')?.getBoundingClientRect()
-    return document.activeElement === region && region.scrollLeft > 0
-      && Boolean(operation && operation.x >= 0 && operation.right <= innerWidth)
-      && document.documentElement.scrollWidth <= innerWidth
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const region = document.querySelector<HTMLElement>('[aria-label="任務清單"]')
+      if (!region) return false
+      region.focus()
+      region.scrollLeft = region.scrollWidth
+      const operation = region.querySelector('tbody tr button[aria-label^="刪除"]')?.getBoundingClientRect()
+      return (
+        document.activeElement === region &&
+        region.scrollLeft > 0 &&
+        Boolean(operation && operation.x >= 0 && operation.right <= innerWidth) &&
+        document.documentElement.scrollWidth <= innerWidth
+      )
+    }),
+    true,
+  )
   await capture('manager-narrow-list')
   await click('新增任務')
   await field('kind', 'project')
   await dialogTitle('新增任務')
   await capture('manager-narrow-form')
-  assert.equal(await evaluate(() => {
-    const button = document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')
-    if (!button) return false
-    const rect = button.getBoundingClientRect()
-    return rect.x >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
-      && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')
+      if (!button) return false
+      const rect = button.getBoundingClientRect()
+      return (
+        rect.x >= 0 &&
+        rect.right <= innerWidth &&
+        rect.bottom <= innerHeight &&
+        button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      )
+    }),
+    true,
+  )
   await selectUser(9)
-  assert.equal(await evaluate(() => {
-    const region = document.querySelector<HTMLElement>('[aria-label="任務清單"]')
-    if (!region) return false
-    region.scrollLeft = region.scrollWidth
-    const deadline = region.querySelector('thead th[aria-sort]')?.getBoundingClientRect()
-    return region.scrollLeft > 0 && Boolean(deadline && deadline.right <= innerWidth)
-      && document.documentElement.scrollWidth <= innerWidth
-  }), true)
+  assert.equal(
+    await evaluate(() => {
+      const region = document.querySelector<HTMLElement>('[aria-label="任務清單"]')
+      if (!region) return false
+      region.scrollLeft = region.scrollWidth
+      const deadline = region.querySelector('thead th[aria-sort]')?.getBoundingClientRect()
+      return (
+        region.scrollLeft > 0 && Boolean(deadline && deadline.right <= innerWidth) && document.documentElement.scrollWidth <= innerWidth
+      )
+    }),
+    true,
+  )
   await click('響應式切版')
   await click('提交任務成果', '[role="dialog"]')
   await capture('employee-narrow-submit')
@@ -685,13 +816,16 @@ test('the department manager can view a completed result and its review after re
   await dialogTitle('任務成果')
   assert.equal(await dialogTextIncludes('已檢查手機版導覽選單'), true)
   assert.equal(await dialogTextIncludes('已核對手機版驗收紀錄。'), true)
-  assert.deepEqual(await evaluate(() => {
-    const dialog = document.querySelector('[role="dialog"]')
-    return {
-      attachment: Boolean(dialog?.querySelector('[aria-label="預覽附件 行動版導覽驗收紀錄.pdf"]')),
-      actions: Array.from(dialog?.querySelectorAll('button:not([aria-label])') ?? [], button => button.textContent?.trim()),
-    }
-  }), { attachment: true, actions: ['關閉'] })
+  assert.deepEqual(
+    await evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      return {
+        attachment: Boolean(dialog?.querySelector('[aria-label="預覽附件 行動版導覽驗收紀錄.pdf"]')),
+        actions: Array.from(dialog?.querySelectorAll('button:not([aria-label])') ?? [], (button) => button.textContent?.trim()),
+      }
+    }),
+    { attachment: true, actions: ['關閉'] },
+  )
   await click('關閉', '[role="dialog"]')
   await dialogTitle('任務詳情')
   await selectUser(14)
@@ -753,7 +887,7 @@ test('blocked browser storage still allows task fallback, role selection and sid
 })
 
 // spectra-scenario: task-dispatch / A stale tab cannot overwrite newer tasks
-test('two tabs queue writes and retain both tasks after resolving a stale draft', { skip }, async () => {
+test('two open task lists refresh across tabs and preserve a stale edit draft', { skip }, async () => {
   await selectUser(8)
   const firstSocket = socket
   const port = new URL(firstSocket.url).port
@@ -781,8 +915,8 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
   try {
     const target = await until(async () => {
       const response = await fetch(`http://127.0.0.1:${port}/json/list`)
-      const tabs = await response.json() as { id: string; webSocketDebuggerUrl: string }[]
-      return tabs.find(tab => tab.id === targetId)
+      const tabs = (await response.json()) as { id: string; webSocketDebuggerUrl: string }[]
+      return tabs.find((tab) => tab.id === targetId)
     }, 'Second tab did not open')
     secondSocket = new WebSocket(target.webSocketDebuggerUrl)
     await once(secondSocket, 'open', { signal: AbortSignal.timeout(4000) })
@@ -795,14 +929,23 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
     await click('確定建立', '[role="dialog"]')
     await dialogTitle('任務已建立')
     await click('確定', '[role="dialog"]')
-    await evaluate(() => new Promise<void>(acquired => {
-      void navigator.locks.request('eip.taskDispatch.v1', () => new Promise<void>(release => {
-        Object.assign(window, { releaseTaskWriteLock: release })
-        acquired()
-      }))
-    }))
+    await evaluate(
+      () =>
+        new Promise<void>((acquired) => {
+          void navigator.locks.request(
+            'eip.taskDispatch.v1',
+            () =>
+              new Promise<void>((release) => {
+                Object.assign(window, { releaseTaskWriteLock: release })
+                acquired()
+              }),
+          )
+        }),
+    )
 
     socket = secondSocket
+    await until(() => mainTextIncludes(firstTitle), 'The new task did not appear in the second tab')
+    assert.equal(await dialogTextIncludes(secondTitle), true)
     await click('確定建立', '[role="dialog"]')
     await until(() => dialogTextIncludes('處理中…'), 'Second write did not wait for the task lock')
     assert.equal(JSON.stringify(await taskRecord()).includes(secondTitle), false)
@@ -810,14 +953,8 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
     await releaseWriteLock()
 
     socket = secondSocket
-    await until(() => dialogTextIncludes('其他分頁更新'), 'Stale-write conflict was not reported')
-    await dialogTitle('確定建立？')
-    assert.equal(await dialogTextIncludes(secondTitle), true)
-    assert.equal(JSON.stringify(await taskRecord()).includes(firstTitle), true)
-    await click('確定建立', '[role="dialog"]')
     await dialogTitle('任務已建立')
     await click('確定', '[role="dialog"]')
-    await reload()
     assert.equal(await mainTextIncludes(firstTitle), true)
     assert.equal(await mainTextIncludes(secondTitle), true)
 
@@ -826,7 +963,7 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
     await field('title', editedTitle)
 
     socket = firstSocket
-    await reload()
+    await until(() => mainTextIncludes(secondTitle), 'The new task did not appear in the first tab')
     await click(firstTitle)
     const editedDescription = '第一分頁更新說明'
     await field('description', editedDescription)
@@ -835,16 +972,17 @@ test('two tabs queue writes and retain both tasks after resolving a stale draft'
     await click('確定', '[role="dialog"]')
 
     socket = secondSocket
-    await click('儲存', '[role="dialog"]')
-    await until(() => dialogTextIncludes('載入新版並保留草稿'), 'Same-task conflict did not offer an in-place refresh')
+    await until(() => dialogTextIncludes('載入新版並保留草稿'), 'The background update did not offer an in-place refresh')
     await click('載入新版並保留草稿', '[role="dialog"]')
     assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('[role="dialog"] [name="title"]')?.value), editedTitle)
-    assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] [name="description"]')?.value),
-      editedDescription)
+    assert.equal(
+      await evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] [name="description"]')?.value),
+      editedDescription,
+    )
     await click('儲存', '[role="dialog"]')
     await dialogTitle('儲存成功')
-    const saved = await taskRecord() as { snapshot: { tasks: { title: string; description: string }[] } }
-    assert.ok(saved.snapshot.tasks.some(task => task.title === editedTitle && task.description === editedDescription))
+    const saved = (await taskRecord()) as { snapshot: { tasks: { title: string; description: string }[] } }
+    assert.ok(saved.snapshot.tasks.some((task) => task.title === editedTitle && task.description === editedDescription))
   } finally {
     socket = firstSocket
     await releaseWriteLock()
@@ -860,7 +998,7 @@ test('legacy task snapshots migrate with their attachments and free the localSto
     const migrated = await evaluate(async () => {
       const { demoTaskSnapshot } = await import('/src/features/task-dispatch/demo.ts')
       const snapshot = demoTaskSnapshot()
-      const task = snapshot.tasks.find(task => task.id === 'demo-07')!
+      const task = snapshot.tasks.find((task) => task.id === 'demo-07')!
       task.title = '搬移前已儲存的任務'
       const legacy = JSON.stringify(snapshot)
       localStorage.setItem('eip.taskDispatch.v1', legacy)
@@ -870,7 +1008,10 @@ test('legacy task snapshots migrate with their attachments and free the localSto
     try {
       const failed = await evaluate(async () => {
         const { indexedTaskStorage } = await import('/src/features/task-dispatch/indexedTaskStorage.ts')
-        return indexedTaskStorage.read().then(() => false, () => true)
+        return indexedTaskStorage.read().then(
+          () => false,
+          () => true,
+        )
       })
       assert.equal(failed, true)
       assert.equal(await taskRecord(), null)
@@ -881,7 +1022,7 @@ test('legacy task snapshots migrate with their attachments and free the localSto
     await reload()
     await selectUser(8)
     assert.equal(await mainTextIncludes('搬移前已儲存的任務'), true)
-    const record = await taskRecord() as { snapshot: unknown }
+    const record = (await taskRecord()) as { snapshot: unknown }
     assert.deepEqual(record.snapshot, JSON.parse(migrated))
     assert.equal(await evaluate(() => localStorage.getItem('eip.taskDispatch.v1')), null)
     await openReview('搬移前已儲存的任務')
@@ -903,8 +1044,8 @@ test('the fourth 1 MiB submission survives a reload without using localStorage q
       const { readProof } = await import('/src/features/task-dispatch/proof.ts')
       const store = createTaskStore(indexedTaskStorage)
       await store.reload()
-      const target = () => store.getState().snapshot.tasks.find(task => task.id === 'demo-04')!
-      const sample = store.getState().snapshot.tasks.find(task => task.id === 'demo-07')!.submissions[0].attachment!
+      const target = () => store.getState().snapshot.tasks.find((task) => task.id === 'demo-04')!
+      const sample = store.getState().snapshot.tasks.find((task) => task.id === 'demo-07')!.submissions[0].attachment!
       const pdf = atob(sample.data)
       const padding = 1024 * 1024 - pdf.length
       const comments = ('%' + ' '.repeat(78) + '\n').repeat(Math.floor(padding / 80))
@@ -949,13 +1090,15 @@ test('cancelling a stale submission after reassignment does not reopen task deta
       const { createTaskStore } = await import('/src/features/task-dispatch/storage.ts')
       const otherTab = createTaskStore(indexedTaskStorage)
       await otherTab.reload()
-      const task = otherTab.getState().snapshot.tasks.find(task => task.id === 'demo-04')!
+      const task = otherTab.getState().snapshot.tasks.find((task) => task.id === 'demo-04')!
       const updated = await updateTask(otherTab, 8, task, {
-        ...task, assigneeId: 10, deadline: task.deadline ?? '', projectId: task.projectId ?? '',
+        ...task,
+        assigneeId: 10,
+        deadline: task.deadline ?? '',
+        projectId: task.projectId ?? '',
       })
       if (!updated.ok) throw new Error(updated.message)
     })
-    await click('送出審核', '[role="dialog"]')
     await until(() => dialogTextIncludes('這筆任務已無法存取'), 'The lost assignment was not detected')
     await click('取消', '[role="dialog"]')
     assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"]'))), false)
@@ -972,22 +1115,33 @@ test('a stale review keeps its opinion and can only continue on the same pending
   const opinion = '請補上驗收截圖'
 
   async function updateElsewhere(title: string, status: 'pendingReview' | 'inProgress') {
-    await evaluate(async (title, status) => {
-      const { updateTask } = await import('/src/features/task-dispatch/actions.ts')
-      const { indexedTaskStorage } = await import('/src/features/task-dispatch/indexedTaskStorage.ts')
-      const { createTaskStore } = await import('/src/features/task-dispatch/storage.ts')
-      const otherTab = createTaskStore(indexedTaskStorage)
-      await otherTab.reload()
-      const task = otherTab.getState().snapshot.tasks.find(task => task.title === title)!
-      const updated = await updateTask(otherTab, 8, task, {
-        ...task, deadline: '2027-01-15', projectId: task.projectId ?? '',
-      }, { status, reason: '' })
-      if (!updated.ok) throw new Error(updated.message)
-    }, title, status)
+    await evaluate(
+      async (title, status) => {
+        const { updateTask } = await import('/src/features/task-dispatch/actions.ts')
+        const { indexedTaskStorage } = await import('/src/features/task-dispatch/indexedTaskStorage.ts')
+        const { createTaskStore } = await import('/src/features/task-dispatch/storage.ts')
+        const otherTab = createTaskStore(indexedTaskStorage)
+        await otherTab.reload()
+        const task = otherTab.getState().snapshot.tasks.find((task) => task.title === title)!
+        const updated = await updateTask(
+          otherTab,
+          8,
+          task,
+          {
+            ...task,
+            deadline: '2027-01-15',
+            projectId: task.projectId ?? '',
+          },
+          { status, reason: '' },
+        )
+        if (!updated.ok) throw new Error(updated.message)
+      },
+      title,
+      status,
+    )
   }
 
-  const draftOpinion = () =>
-    evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] [name="opinion"]')?.value)
+  const draftOpinion = () => evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] [name="opinion"]')?.value)
 
   try {
     await taskRecord({ entry: null })
@@ -998,7 +1152,6 @@ test('a stale review keeps its opinion and can only continue on the same pending
     await click('退回修改', dialog)
     await dialogTitle('確認退回修改？')
     await updateElsewhere('檢查行動版導覽', 'pendingReview')
-    await click('確認退回', dialog)
     await dialogTitle('任務成果審核')
     assert.equal(await draftOpinion(), opinion)
     await click('載入新版並保留意見', dialog)
@@ -1014,15 +1167,18 @@ test('a stale review keeps its opinion and can only continue on the same pending
     await openReview('產品頁文案撰寫')
     await field('opinion', opinion)
     await click('審核通過', dialog)
+    await dialogTitle('確認審核通過？')
     await updateElsewhere('產品頁文案撰寫', 'inProgress')
-    await click('確認通過', dialog)
     await dialogTitle('任務成果審核')
     assert.equal(await dialogTextIncludes('這份成果已無法審核'), true)
     assert.equal(await draftOpinion(), opinion)
-    assert.equal(await evaluate(() => {
-      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
-      return ['審核通過', '退回修改'].every(label => buttons.find(button => button.textContent?.trim() === label)?.disabled)
-    }), true)
+    assert.equal(
+      await evaluate(() => {
+        const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+        return ['審核通過', '退回修改'].every((label) => buttons.find((button) => button.textContent?.trim() === label)?.disabled)
+      }),
+      true,
+    )
     assert.equal(await dialogTextIncludes('載入新版並保留意見'), false)
   } finally {
     await taskRecord({ entry: original })

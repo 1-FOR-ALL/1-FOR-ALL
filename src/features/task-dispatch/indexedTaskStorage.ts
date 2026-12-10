@@ -4,6 +4,21 @@ const databaseName = 'eip-task-dispatch'
 const storeName = 'tasks'
 const recordKey = 'snapshot'
 
+function openTaskChangesChannel() {
+  try {
+    return typeof BroadcastChannel === 'function' ? new BroadcastChannel(databaseName) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function subscribeToTaskChanges(onChange: () => void) {
+  const channel = openTaskChangesChannel()
+  if (!channel) return
+  channel.onmessage = onChange
+  return () => channel.close()
+}
+
 function openTaskDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, 1)
@@ -78,8 +93,8 @@ export const indexedTaskStorage: TaskPersistence = {
     return entry
   },
 
-  write(previousRevision, next, signal) {
-    return withSnapshot(
+  async write(previousRevision, next, signal) {
+    const saved = await withSnapshot(
       'readwrite',
       (current, store) => {
         if (current === null ? previousRevision !== null : !isStoredTasks(current) || current.revision !== previousRevision) return false
@@ -88,5 +103,16 @@ export const indexedTaskStorage: TaskPersistence = {
       },
       signal,
     )
+    if (saved) {
+      const channel = openTaskChangesChannel()
+      try {
+        channel?.postMessage(null)
+      } catch {
+        // The snapshot is already saved. A missed notification does not change that result.
+      } finally {
+        channel?.close()
+      }
+    }
+    return saved
   },
 }

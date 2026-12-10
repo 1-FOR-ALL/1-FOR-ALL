@@ -69,7 +69,13 @@ export function TaskReviewDialog({
           <TaskButton className="sm:min-w-[106px]" requiresStorage disabled={needsRefresh} onClick={() => prompt('returned')}>
             退回修改
           </TaskButton>
-          <TaskButton className="sm:min-w-[110px]" tone="primary" requiresStorage disabled={needsRefresh} onClick={() => prompt('approved')}>
+          <TaskButton
+            className="sm:min-w-[110px]"
+            tone="primary"
+            requiresStorage
+            disabled={needsRefresh}
+            onClick={() => prompt('approved')}
+          >
             審核通過
           </TaskButton>
         </>
@@ -79,9 +85,7 @@ export function TaskReviewDialog({
         {needsRefresh && (
           <div className="grid justify-items-start gap-2 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
             <p role="alert">
-              {refreshTarget
-                ? '其他分頁更新了這筆任務。請載入新版後重新確認審核。'
-                : '這份成果已無法審核。你可以複製已填寫的審核意見。'}
+              {refreshTarget ? '其他分頁更新了這筆任務。請載入新版後重新確認審核。' : '這份成果已無法審核。你可以複製已填寫的審核意見。'}
             </p>
             {refreshTarget && (
               <TaskButton
