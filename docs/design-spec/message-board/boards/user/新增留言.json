@@ -1,0 +1,412 @@
+{
+  "name": "新增留言",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#FFFFFF",
+  "children": [
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜留言板",
+          "type": "board",
+          "x": 232,
+          "y": 22,
+          "w": 96,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "否",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "留言板"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "返回連結｜公司留言板",
+      "type": "board",
+      "x": 264,
+      "y": 96,
+      "w": 120,
+      "h": 24,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "留言板（公司留言板）"
+        }
+      ],
+      "children": [
+        {
+          "name": "Icon｜chevron-left",
+          "type": "board",
+          "x": 264,
+          "y": 100,
+          "w": 16,
+          "h": 16,
+          "component": "chevron-left",
+          "texts": []
+        },
+        {
+          "name": "文字",
+          "type": "text",
+          "x": 284,
+          "y": 98,
+          "w": 65,
+          "h": 20,
+          "fill": "#555555",
+          "text": "公司留言板",
+          "font": "Noto Sans TC 700 13",
+          "lineHeight": "1.5"
+        }
+      ]
+    },
+    {
+      "name": "頁面標題",
+      "type": "text",
+      "x": 264,
+      "y": 128,
+      "w": 112,
+      "h": 37,
+      "fill": "#111111",
+      "text": "新增留言",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.3"
+    },
+    {
+      "name": "範圍標籤",
+      "type": "board",
+      "x": 388,
+      "y": 135,
+      "w": 124,
+      "h": 24,
+      "fill": "#ffffff",
+      "stroke": "1px #e4e4e0 inner",
+      "radius": 4,
+      "component": "狀態標籤",
+      "variant": {
+        "類型": "範圍"
+      },
+      "texts": [
+        "發布到：公司留言板"
+      ]
+    },
+    {
+      "name": "輸入框｜標題",
+      "type": "board",
+      "x": 264,
+      "y": 192,
+      "w": 1144,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "已填寫"
+      },
+      "texts": [
+        "標題 *",
+        "2027 尾牙表演節目徵求"
+      ]
+    },
+    {
+      "name": "欄位標題｜內文",
+      "type": "text",
+      "x": 264,
+      "y": 268,
+      "w": 36,
+      "h": 20,
+      "fill": "#111111",
+      "text": "內文 *",
+      "font": "Noto Sans TC 700 13",
+      "lineHeight": "1.5"
+    },
+    {
+      "name": "內文編輯器",
+      "type": "board",
+      "x": 264,
+      "y": 292,
+      "w": 1144,
+      "h": 400,
+      "fill": "#ffffff",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "children": [
+        {
+          "name": "工具列",
+          "type": "board",
+          "x": 264,
+          "y": 292,
+          "w": 1144,
+          "h": 40,
+          "fill": "#f5f5f3",
+          "children": [
+            {
+              "name": "Icon｜bold",
+              "type": "board",
+              "x": 280,
+              "y": 304,
+              "w": 16,
+              "h": 16,
+              "component": "bold",
+              "texts": []
+            },
+            {
+              "name": "Icon｜italic",
+              "type": "board",
+              "x": 316,
+              "y": 304,
+              "w": 16,
+              "h": 16,
+              "component": "italic",
+              "texts": []
+            },
+            {
+              "name": "Icon｜underline",
+              "type": "board",
+              "x": 352,
+              "y": 304,
+              "w": 16,
+              "h": 16,
+              "component": "underline",
+              "texts": []
+            },
+            {
+              "name": "Icon｜list",
+              "type": "board",
+              "x": 400,
+              "y": 304,
+              "w": 16,
+              "h": 16,
+              "component": "list",
+              "texts": []
+            },
+            {
+              "name": "Icon｜list-ordered",
+              "type": "board",
+              "x": 436,
+              "y": 304,
+              "w": 16,
+              "h": 16,
+              "component": "list-ordered",
+              "texts": []
+            },
+            {
+              "name": "Icon｜image",
+              "type": "board",
+              "x": 484,
+              "y": 304,
+              "w": 16,
+              "h": 16,
+              "component": "image",
+              "texts": []
+            },
+            {
+              "name": "分隔",
+              "type": "rectangle",
+              "x": 264,
+              "y": 331,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            }
+          ]
+        },
+        {
+          "name": "內文",
+          "type": "text",
+          "x": 280,
+          "y": 348,
+          "w": 1112,
+          "h": 72,
+          "fill": "#111111",
+          "text": "今年尾牙預計 1/16（五）舉行，歡迎各部門報名表演節目！\n每組表演 5～8 分鐘，報名請在本則留言回覆「部門＋節目名稱＋人數」，12/15 前截止。\n有需要音響、投影或道具的組別，也請一併註明。|",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "輔助說明",
+      "type": "text",
+      "x": 264,
+      "y": 700,
+      "w": 201,
+      "h": 20,
+      "fill": "#555555",
+      "text": "可用 @ 提及同事，對方會收到通知",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.5"
+    },
+    {
+      "name": "按鈕｜上傳圖片",
+      "type": "board",
+      "x": 264,
+      "y": 740,
+      "w": 84,
+      "h": 36,
+      "fill": "#ffffff",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "上傳圖片"
+      ]
+    },
+    {
+      "name": "按鈕｜上傳檔案",
+      "type": "board",
+      "x": 356,
+      "y": 740,
+      "w": 84,
+      "h": 36,
+      "fill": "#ffffff",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "上傳檔案"
+      ]
+    },
+    {
+      "name": "按鈕｜發布",
+      "type": "board",
+      "x": 1354,
+      "y": 740,
+      "w": 54,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "留言區打開"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "發布"
+      ]
+    },
+    {
+      "name": "按鈕｜取消",
+      "type": "board",
+      "x": 1292,
+      "y": 740,
+      "w": 54,
+      "h": 36,
+      "fill": "#ffffff",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "留言板（公司留言板）"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "取消"
+      ]
+    },
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 264,
+      "y": 960,
+      "w": 1144,
+      "h": 20,
+      "fill": "#c23a28",
+      "text": "※ 留言發到目前所在頁籤的留言板：從「公司留言板」按新增留言＝發到公司留言板，標題旁標籤顯示發布位置；從部門留言板進來則顯示「發布到：業務部」",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.5"
+    }
+  ]
+}
