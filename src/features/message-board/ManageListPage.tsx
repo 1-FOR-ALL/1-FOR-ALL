@@ -46,17 +46,17 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
   const openable = post.status !== 'deleted'
 
   const togglePin = () => {
-    setPinned(post.id, !post.is_pinned)
-    showToast(post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
+    if (setPinned(post.id, !post.is_pinned)) showToast(post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
   }
   const setArchived = (archived: boolean) => {
-    setStatus(post.id, archived ? 'archived' : 'normal')
-    showToast(archived ? `已封存「${post.title}」` : `已取消封存「${post.title}」`)
+    if (setStatus(post.id, archived ? 'archived' : 'normal'))
+      showToast(archived ? `已封存「${post.title}」` : `已取消封存「${post.title}」`)
   }
   // 還原回到刪除前的狀態（舊資料沒有記錄時回到一般）
   const restore = () => {
-    restorePost(post.id)
-    showToast(post.status_before_delete === 'archived' ? `已還原「${post.title}」至封存區` : `已還原「${post.title}」至一般留言`)
+    if (restorePost(post.id)) {
+      showToast(post.status_before_delete === 'archived' ? `已還原「${post.title}」至封存區` : `已還原「${post.title}」至一般留言`)
+    }
   }
 
   return (
@@ -213,8 +213,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
         <DeletePostDialog
           onCancel={() => setDeleting(null)}
           onConfirm={() => {
-            setStatus(deleting.id, 'deleted')
-            showToast(`已將「${deleting.title}」移至已刪除區`)
+            if (setStatus(deleting.id, 'deleted')) showToast(`已將「${deleting.title}」移至已刪除區`)
             setDeleting(null)
           }}
         />

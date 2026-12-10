@@ -78,8 +78,8 @@ function ManagePostDetail({ post }: { post: Post }) {
             <Button
               variant="secondary"
               onClick={() => {
-                setPinned(post.id, !post.is_pinned)
-                showToast(post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
+                if (setPinned(post.id, !post.is_pinned))
+                  showToast(post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
               }}
             >
               {post.is_pinned ? '取消置頂' : '置頂'}
@@ -87,8 +87,8 @@ function ManagePostDetail({ post }: { post: Post }) {
             <Button
               variant="secondary"
               onClick={() => {
-                setStatus(post.id, archived ? 'normal' : 'archived')
-                showToast(archived ? `已取消封存「${post.title}」` : `已封存「${post.title}」`)
+                if (setStatus(post.id, archived ? 'normal' : 'archived'))
+                  showToast(archived ? `已取消封存「${post.title}」` : `已封存「${post.title}」`)
               }}
             >
               {archived ? '取消封存' : '封存'}
@@ -137,8 +137,7 @@ function ManagePostDetail({ post }: { post: Post }) {
               reply={reply}
               onDelete={() => setDeletingReply(reply)}
               onRestore={() => {
-                setReplyDeleted(post.id, reply.id, false)
-                showToast(`已還原${userName(reply.author_id)}的回覆`)
+                if (setReplyDeleted(post.id, reply.id, false)) showToast(`已還原${userName(reply.author_id)}的回覆`)
               }}
             />
           ))}
@@ -149,9 +148,10 @@ function ManagePostDetail({ post }: { post: Post }) {
         <DeletePostDialog
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
-            navigate(tabPath)
-            setStatus(post.id, 'deleted')
-            showToast(`已將「${post.title}」移至已刪除區`)
+            if (setStatus(post.id, 'deleted')) {
+              navigate(tabPath)
+              showToast(`已將「${post.title}」移至已刪除區`)
+            } else setConfirmDelete(false)
           }}
         />
       )}
@@ -160,8 +160,7 @@ function ManagePostDetail({ post }: { post: Post }) {
         <DeleteReplyDialog
           onCancel={() => setDeletingReply(null)}
           onConfirm={() => {
-            setReplyDeleted(post.id, deletingReply.id, true)
-            showToast(`已刪除${userName(deletingReply.author_id)}的回覆`)
+            if (setReplyDeleted(post.id, deletingReply.id, true)) showToast(`已刪除${userName(deletingReply.author_id)}的回覆`)
             setDeletingReply(null)
           }}
         />

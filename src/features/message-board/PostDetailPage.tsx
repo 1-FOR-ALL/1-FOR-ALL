@@ -195,8 +195,9 @@ function PostDetail({ post }: { post: Post }) {
               <Button
                 variant="danger"
                 onClick={() => {
-                  navigate(boardPath(post.scope))
-                  deletePost(post.id)
+                  // 寫入前會重查權限；沒有刪除（例如開著視窗時切換了身分）就只關閉視窗
+                  if (deletePost(post.id)) navigate(boardPath(post.scope))
+                  else setConfirmDeletePost(false)
                 }}
               >
                 確定刪除
@@ -220,9 +221,11 @@ function PostDetail({ post }: { post: Post }) {
               <Button
                 variant="danger"
                 onClick={() => {
-                  navigate('/message-board/dept')
-                  setStatus(post.id, 'archived')
-                  showToast(`已封存「${post.title}」`)
+                  // 寫入前會重查權限；沒有封存（例如開著視窗時切換了身分）就只關閉視窗，不顯示完成
+                  if (setStatus(post.id, 'archived')) {
+                    navigate('/message-board/dept')
+                    showToast(`已封存「${post.title}」`)
+                  } else setConfirmArchive(false)
                 }}
               >
                 確定封存
