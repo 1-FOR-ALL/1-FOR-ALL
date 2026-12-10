@@ -11,7 +11,7 @@ import { creatorName, formatDateTime, scopeLabel } from './format'
 import { canSeeHistory, filterHistory, paginate, regionLabel, regionOptions } from './logic'
 import { RepublishDialog } from './RepublishDialog'
 import { SearchBox } from './SearchBox'
-import { PAGE_SIZE, type Announcement, type RegionFilter } from './types'
+import { PAGE_SIZE, type RegionFilter } from './types'
 
 /** 欄寬依畫板 5：標題 360、範圍 100、原發布 150、下架 150、建立者 82、最後更新其餘；欄間距 24、左右內距 16 */
 const columns = 'grid grid-cols-[360px_100px_150px_150px_82px_1fr] items-center gap-6 px-4'
@@ -23,7 +23,12 @@ export function AnnouncementHistoryPage() {
   const [region, setRegion] = useState<RegionFilter>('all')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
-  const [republishing, setRepublishing] = useState<Announcement | null>(null)
+  /** 重新發布視窗的來源只記公告 ID：內容每次從最新清單取，並依目前使用者重查能不能看 */
+  const [republishingId, setRepublishingId] = useState<string | null>(null)
+  const source = announcements.find((item) => item.id === republishingId)
+  const republishing = source && canSeeHistory(currentUser, source, now) ? source : null
+  // 切換身分後已看不到這則歷史公告：關閉視窗，切回原身分也不會自己再打開
+  if (republishingId !== null && !republishing) setRepublishingId(null)
 
   const nothingVisible = !announcements.some((item) => canSeeHistory(currentUser, item, now))
   const filtered = filterHistory(announcements, currentUser, now, { region, search })
@@ -92,7 +97,7 @@ export function AnnouncementHistoryPage() {
                 key={announcement.id}
                 type="button"
                 role="row"
-                onClick={() => setRepublishing(announcement)}
+                onClick={() => setRepublishingId(announcement.id)}
                 className={`${columns} h-12 border-b border-line bg-white text-left text-[15px] leading-6 text-ink hover:bg-teal-50`}
               >
                 <span role="cell" className="truncate font-bold text-teal-600">
@@ -121,7 +126,7 @@ export function AnnouncementHistoryPage() {
           </div>
         </>
       )}
-      {republishing && <RepublishDialog original={republishing} onClose={() => setRepublishing(null)} />}
+      {republishing && <RepublishDialog key={republishing.id} original={republishing} onClose={() => setRepublishingId(null)} />}
     </section>
   )
 }

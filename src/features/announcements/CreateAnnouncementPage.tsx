@@ -47,7 +47,7 @@ export function CreateAnnouncementPage() {
     pending.current = controller
     // 登記到頁籤：確認「放棄變更？」或關閉頁籤的當下就取消，不必等表單卸載
     trackWrite('new', controller)
-    const result = await createAnnouncement(form.values, 'create', controller.signal).finally(() => {
+    const result = await createAnnouncement(form.values, 'create', { signal: controller.signal }).finally(() => {
       busy.current = false
     })
     if (result.ok) setCreated(result.created)

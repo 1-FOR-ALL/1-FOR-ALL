@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { withStorageLock } from '../broadcasts/storageLock'
 import {
@@ -8,15 +8,29 @@ import {
   type ManageResult,
   type UpdateResult,
 } from './announcementsContext'
-import { canManage, departmentOptions, getAnnouncementStatus } from './logic'
+import { canManage, canSeeHistory, departmentOptions, getAnnouncementStatus } from './logic'
 import { readStorage, writeStorage } from './safeStorage'
 import { createSeedAnnouncements } from './seed'
 import * as store from './store'
 import type { Announcement } from './types'
 import { announcementToForm, rebaseFormValues } from './useAnnouncementForm'
-import { validateAnnouncementForm, type AnnouncementFormErrors } from './validation'
+import { validateAnnouncementForm, type AnnouncementFormErrors, type AnnouncementFormValues } from './validation'
 
 const hasErrors = (errors: AnnouncementFormErrors) => Object.keys(errors).length > 0
+
+/** 已發布後鎖定的表單欄位改回最新公告的值：只儲存內文與下架時間時，草稿裡這些欄位的修改（含清空）都不採用 */
+function keepLockedFields(values: AnnouncementFormValues, item: Announcement): AnnouncementFormValues {
+  const current = announcementToForm(item)
+  return {
+    ...values,
+    title: current.title,
+    scope: current.scope,
+    department_id: current.department_id,
+    publish_mode: current.publish_mode,
+    publish_at: current.publish_at,
+    is_pinned: current.is_pinned,
+  }
+}
 
 const STORAGE_KEY = 'eip.announcements'
 /** 到期檢查間隔 */
@@ -56,6 +70,11 @@ function loadAnnouncements(raw: string | null, now: Date): Announcement[] {
 /** 公告 mock 資料層：公告管理與公告區讀同一份，資料存在 localStorage；封鎖儲存時只存在記憶體 */
 export function AnnouncementsProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
+  /** 目前使用者：寫入在排隊期間切換身分時，拿到鎖之後要用當下的使用者檢查權限，不能沿用按下按鈕時的 */
+  const user = useRef(currentUser)
+  useLayoutEffect(() => {
+    user.current = currentUser
+  }, [currentUser])
   const [now, setNow] = useState(() => new Date())
   const [initial] = useState(() => {
     const raw = readStorage('localStorage', STORAGE_KEY)
@@ -118,10 +137,10 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<AnnouncementsContextValue>(() => {
-    /** 提前下架、刪除寫入前的檢查：用最新公告（含其他分頁的修改）與目前使用者重查管理權限，已下架的不再變動 */
+    /** 提前下架、刪除寫入前的檢查：用最新公告（含其他分頁的修改）與拿到鎖當下的使用者重查管理權限，已下架的不再變動 */
     const checkManage = (list: Announcement[], id: string, at: Date): ManageResult => {
       const item = list.find((announcement) => announcement.id === id)
-      if (!item || !canManage(currentUser, item)) return { ok: false, reason: 'unavailable' }
+      if (!item || !canManage(user.current, item)) return { ok: false, reason: 'unavailable' }
       if (getAnnouncementStatus(item, at) === 'expired') return { ok: false, reason: 'expired' }
       return { ok: true }
     }
@@ -129,15 +148,20 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
       now,
       announcements,
       getAnnouncement: (id) => announcements.find((item) => item.id === id),
-      // 以下操作的檢查都在 apply 回呼內做：用回呼收到的最新清單（含其他分頁的修改）與同一個 now
+      // 以下操作的檢查都在 apply 回呼內做：用回呼收到的最新清單（含其他分頁的修改）、同一個 now，以及拿到鎖當下的使用者（user.current）
       // signal 已 abort（使用者在排隊期間離開表單）時不寫入
-      createAnnouncement: (values, mode, signal) =>
+      createAnnouncement: (values, mode, options) =>
         apply<CreateResult>((list, at) => {
-          if (signal?.aborted) return { list, result: { ok: false, reason: 'cancelled' } }
+          if (options?.signal?.aborted) return { list, result: { ok: false, reason: 'cancelled' } }
+          // 重新發布：來源的歷史公告要仍存在，且目前使用者仍看得到
+          if (options?.sourceId !== undefined) {
+            const source = list.find((announcement) => announcement.id === options.sourceId)
+            if (!source || !canSeeHistory(user.current, source, at)) return { list, result: { ok: false, reason: 'unavailable' } }
+          }
           // 寫入前用目前使用者的權限再檢查（部門需在 departmentOptions 內）
-          const errors = validateAnnouncementForm(values, { now: at, mode, allowedDepartments: departmentOptions(currentUser) })
+          const errors = validateAnnouncementForm(values, { now: at, mode, allowedDepartments: departmentOptions(user.current) })
           if (hasErrors(errors)) return { list, result: { ok: false, reason: 'invalid', errors } }
-          const written = store.createAnnouncement(list, values, { now: at, userId: currentUser.id })
+          const written = store.createAnnouncement(list, values, { now: at, userId: user.current.id })
           return { list: written.list, result: { ok: true, created: written.created } }
         }),
       updateAnnouncement: (id, form, options) =>
@@ -145,23 +169,25 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
           const fail = (result: UpdateResult) => ({ list, result })
           if (options?.signal?.aborted) return fail({ ok: false, reason: 'cancelled' })
           const item = list.find((announcement) => announcement.id === id)
-          if (!item || !canManage(currentUser, item)) return fail({ ok: false, reason: 'unavailable' })
+          if (!item || !canManage(user.current, item)) return fail({ ok: false, reason: 'unavailable' })
           const status = getAnnouncementStatus(item, at)
           // 已下架的公告不能再修改，舊草稿（例如改選立即發布）不能讓它重新上線
           if (status === 'expired') return fail({ ok: false, reason: 'expired' })
           const published = status === 'published'
           // 只套用表單實際改過的欄位（和 base 不同的），其餘沿用最新公告
-          const values = options?.base ? rebaseFormValues(form, options.base, announcementToForm(item)) : form
-          if (published && !options?.onlyUnlocked && store.lockedFieldsChanged(item, values)) {
+          const merged = options?.base ? rebaseFormValues(form, options.base, announcementToForm(item)) : form
+          if (published && !options?.onlyUnlocked && store.lockedFieldsChanged(item, merged)) {
             return fail({ ok: false, reason: 'locked_fields_changed' })
           }
+          // 已發布時只會寫入內文與下架時間：鎖定欄位先換回最新公告的值，檢查的才是實際會寫入的內容
+          const values = published ? keepLockedFields(merged, item) : merged
           const errors = validateAnnouncementForm(values, {
             now: at,
             mode: 'edit',
             original: item,
             originalIsPublished: published,
             // 已發布時範圍鎖定，依原公告的管理權限判斷；排程中可改範圍，部門需在允許清單內
-            allowedDepartments: published ? undefined : departmentOptions(currentUser),
+            allowedDepartments: published ? undefined : departmentOptions(user.current),
           })
           if (hasErrors(errors)) return fail({ ok: false, reason: 'invalid', errors })
           return { list: store.updateAnnouncement(list, id, values, at), result: { ok: true } }
@@ -182,7 +208,7 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
         void apply(() => ({ list: loadAnnouncements(readStorage('localStorage', STORAGE_KEY), new Date()), result: null }))
       },
     }
-  }, [announcements, now, currentUser, apply])
+  }, [announcements, now, apply])
 
   return <AnnouncementsContext.Provider value={value}>{children}</AnnouncementsContext.Provider>
 }

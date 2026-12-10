@@ -8,7 +8,12 @@ export type InvalidResult = { ok: false; reason: 'invalid'; errors: Announcement
 /** 寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消，資料不變 */
 export type CancelledResult = { ok: false; reason: 'cancelled' }
 
-export type CreateResult = { ok: true; created: Announcement } | InvalidResult | CancelledResult
+export type CreateResult =
+  | { ok: true; created: Announcement }
+  | InvalidResult
+  | CancelledResult
+  /** 重新發布的來源公告已不存在，或目前使用者已看不到它 */
+  | { ok: false; reason: 'unavailable' }
 
 export type UpdateResult =
   | { ok: true }
@@ -39,8 +44,15 @@ export interface AnnouncementsContextValue {
   /** 全部公告（含已下架）；畫面再依角色與篩選取用 */
   announcements: Announcement[]
   getAnnouncement: (id: string) => Announcement | undefined
-  /** 新增或重新發布：寫入前用當下時間與目前使用者的權限再檢查一次，成功才回傳新公告 */
-  createAnnouncement: (values: AnnouncementFormValues, mode: 'create' | 'republish', signal?: AbortSignal) => Promise<CreateResult>
+  /**
+   * 新增或重新發布：寫入前用當下時間與目前使用者的權限再檢查一次，成功才回傳新公告。
+   * sourceId 是重新發布的來源公告：寫入前確認目前使用者仍看得到這則歷史公告，否則回傳 unavailable。
+   */
+  createAnnouncement: (
+    values: AnnouncementFormValues,
+    mode: 'create' | 'republish',
+    options?: { signal?: AbortSignal; sourceId?: string },
+  ) => Promise<CreateResult>
   /**
    * 編輯：寫入前用最新公告與當下時間判斷狀態。
    * 公告已下架時回傳 expired，舊草稿不能讓它重新上線。
@@ -52,9 +64,9 @@ export interface AnnouncementsContextValue {
     values: AnnouncementFormValues,
     options?: { onlyUnlocked?: boolean; base?: AnnouncementFormValues; signal?: AbortSignal },
   ) => Promise<UpdateResult>
-  /** 提前下架：寫入前用目前使用者與最新公告重查管理權限與狀態，成功才回傳 ok */
+  /** 提前下架：寫入前用當下的使用者（排隊期間切換身分時用切換後的）與最新公告重查管理權限與狀態，成功才回傳 ok */
   unpublishAnnouncement: (id: string) => Promise<ManageResult>
-  /** 刪除：寫入前用目前使用者與最新公告重查管理權限與狀態，成功才回傳 ok */
+  /** 刪除：寫入前用當下的使用者與最新公告重查管理權限與狀態，成功才回傳 ok */
   deleteAnnouncement: (id: string) => Promise<ManageResult>
   /** 資料載入失敗（目前 mock 固定為 false） */
   loadFailed: boolean

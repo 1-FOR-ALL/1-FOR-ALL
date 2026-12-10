@@ -51,11 +51,13 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
     busy.current = true
     const controller = new AbortController()
     pending.current = controller
-    const result = await createAnnouncement(form.values, 'republish', controller.signal).finally(() => {
+    const result = await createAnnouncement(form.values, 'republish', { signal: controller.signal, sourceId: original.id }).finally(() => {
       busy.current = false
     })
     if (result.ok) setCreated(result.created)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
+    // 來源公告已看不到（例如切換身分後）：不建立新公告，關閉視窗
+    else if (result.reason === 'unavailable') onClose()
   }
 
   if (created) {
