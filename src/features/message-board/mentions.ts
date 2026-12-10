@@ -66,3 +66,14 @@ export function splitMentions(text: string, names: string[]): MentionPart[] {
   if (plain) parts.push({ type: 'text', text: plain })
   return parts
 }
+
+/** 文字中提及、但看不到指定留言板的使用者（依 users 原順序、不重複）；用來在發布前擋下對方收不到的提及 */
+export function unreachableMentions(text: string, scope: BoardScope, users: User[]): User[] {
+  const names = new Set(
+    splitMentions(
+      text,
+      users.map((user) => user.name),
+    ).flatMap((part) => (part.type === 'mention' ? [part.name] : [])),
+  )
+  return users.filter((user) => names.has(user.name) && !visibleScopes(user).includes(scope))
+}

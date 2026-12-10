@@ -8,19 +8,40 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { Pagination } from '../../components/ui/Pagination'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels } from '../../types'
-import { formatDateTime, userName } from './format'
+import { formatDateTime, scopeLabel, userName } from './format'
 import { BoardTabs } from './BoardTabs'
 import { useListSearch } from './listSearchContext'
 import { useMessageBoard } from './messageBoardContext'
 import { Avatar, AuthorLine, PostStats } from './parts'
-import { hasNewMention, isUnread, latestRepliers, latestRepliersText, listPosts, unreadByScope, unreadStats } from './selectors'
+import {
+  ALL_DEPARTMENTS,
+  hasNewMention,
+  isUnread,
+  latestRepliers,
+  latestRepliersText,
+  listPosts,
+  unreadByScope,
+  unreadStats,
+  visibleReplies,
+} from './selectors'
 import type { Post } from './types'
 
 const PAGE_SIZE = 3
 
 type Board = 'company' | 'dept'
 
-function PostCard({ post, unread, mentioned }: { post: Post; unread: boolean; mentioned: boolean }) {
+/** showScope：所有部門頁籤在標題旁顯示部門標籤；unread：標題旁顯示紅色「未讀」；mentioned：有新提及時顯示「@ 提及你」 */
+function PostCard({
+  post,
+  unread,
+  mentioned,
+  showScope = false,
+}: {
+  post: Post
+  unread: boolean
+  mentioned: boolean
+  showScope?: boolean
+}) {
   const repliersText = latestRepliersText(post, userName)
   return (
     <Link
@@ -32,6 +53,7 @@ function PostCard({ post, unread, mentioned }: { post: Post; unread: boolean; me
         <h2 className="flex items-center gap-2 text-[16px] leading-6 font-bold">
           {post.is_pinned && <Pin className="size-4 shrink-0" strokeWidth={1.5} aria-label="置頂" />}
           {post.title}
+          {showScope && <StatusTag type="範圍">{scopeLabel(post.scope)}</StatusTag>}
         </h2>
         {unread && <StatusTag type="退回錯誤">未讀</StatusTag>}
         {mentioned && <StatusTag type="需我處理">@ 提及你</StatusTag>}
@@ -53,7 +75,7 @@ function PostCard({ post, unread, mentioned }: { post: Post; unread: boolean; me
         ) : (
           <span />
         )}
-        <PostStats replies={post.replies.length} views={post.view_count} />
+        <PostStats replies={visibleReplies(post).length} views={post.view_count} />
       </div>
     </Link>
   )
@@ -69,9 +91,11 @@ export function BoardListPage({ board }: { board: Board }) {
   const [page, setPage] = useState(1)
 
   const department = currentUser.department
-  if (board === 'dept' && !department) return <Navigate to="/message-board" replace />
+  // 管理員沒有部門，第二個頁籤是「所有部門」
+  const allDepartments = currentUser.role === 'admin'
+  if (board === 'dept' && !department && !allDepartments) return <Navigate to="/message-board" replace />
 
-  const scope = board === 'dept' && department ? department : 'company'
+  const scope = board !== 'dept' ? 'company' : allDepartments ? ALL_DEPARTMENTS : (department ?? 'company')
   const list = listPosts(posts, scope, query)
   const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
@@ -80,7 +104,8 @@ export function BoardListPage({ board }: { board: Board }) {
 
   const dots = unreadByScope(posts, currentUser, readMarks)
   const tabs: { value: Board; label: string; dot: boolean }[] = [{ value: 'company', label: '公司留言板', dot: dots.company }]
-  if (department) tabs.push({ value: 'dept', label: departmentLabels[department], dot: dots.dept })
+  if (allDepartments) tabs.push({ value: 'dept', label: '所有部門', dot: dots.dept })
+  else if (department) tabs.push({ value: 'dept', label: departmentLabels[department], dot: dots.dept })
 
   const applySearch = (text: string) => {
     setDraft(text)
@@ -149,6 +174,7 @@ export function BoardListPage({ board }: { board: Board }) {
                 key={post.id}
                 post={post}
                 unread={isUnread(post, currentUser, readMarks)}
+                showScope={board === 'dept' && allDepartments}
                 mentioned={hasNewMention(post, currentUser, readMarks)}
               />
             ))}
