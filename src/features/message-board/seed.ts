@@ -1,4 +1,4 @@
-import type { BoardScope, Post } from './types'
+import type { BoardScope, Post, PostStatus } from './types'
 
 /**
  * 種子資料：沿用 Penpot「留言板Wireframe」的範例文字，人名改成 src/mocks/users.ts 的 mock 使用者。
@@ -23,6 +23,10 @@ interface SeedPost {
   author: number
   ago: number
   pinned?: boolean
+  /** 預設 'normal' */
+  status?: PostStatus
+  /** status 為 deleted 時，刪除前的狀態 */
+  deletedFrom?: 'normal' | 'archived'
   views: number
   replies?: SeedReply[]
 }
@@ -147,6 +151,59 @@ const seedPosts: SeedPost[] = [
     ago: 16 * DAY,
     views: 27,
   },
+  // 以下為管理員留言板範例：封存 2 則、已刪除 2 則（一般留言板看不到）
+  {
+    id: 'seed-company-moon-festival-bbq',
+    scope: 'company',
+    title: '2026 中秋烤肉活動報名',
+    body: '中秋烤肉活動訂在 9/26（六）於公司頂樓舉行，請有意參加的同仁在 9/15 前留言登記人數與是否攜伴，福委會將依人數準備食材與烤具，雨天備案改為室內餐會。',
+    author: 9,
+    ago: 98 * DAY,
+    status: 'archived',
+    views: 156,
+    replies: [
+      { author: 3, body: '人資部 4 人參加，不攜伴。', ago: 97 * DAY },
+      { author: 12, body: '行銷部 3 人＋2 位家屬。', ago: 96 * DAY },
+      { author: 15, body: '資訊部 2 人參加～', ago: 95 * DAY },
+    ],
+  },
+  {
+    id: 'seed-sales-q3-review',
+    scope: 'sales',
+    title: 'Q3 業績檢討會議紀錄',
+    body: 'Q3 整體達成率 92%，北區新客戶成長最多，南區續約率略降。會議決議 Q4 加強續約關懷，詳細數據已上傳至專案檔案區，請各區負責人於下週一前補上改善計畫。',
+    author: 8,
+    ago: 66 * DAY,
+    status: 'archived',
+    views: 38,
+    replies: [{ author: 9, body: '北區改善計畫已上傳，請主管過目。', ago: 65 * DAY }],
+  },
+  {
+    id: 'seed-company-seating-duplicate',
+    scope: 'company',
+    title: '（重複發文）辦公室座位調整意見調查',
+    body: '人資部預計 12 月底調整 5F 座位配置，想先蒐集大家的意見。有靠窗、靠近茶水間或需要安靜區域等需求，歡迎直接留言。我們會在 12/5 前整理成草案再公告。',
+    author: 3,
+    ago: 19 * DAY - 10 * 60 * 1000,
+    status: 'deleted',
+    deletedFrom: 'normal',
+    views: 3,
+  },
+  {
+    id: 'seed-company-used-monitor',
+    scope: 'company',
+    title: '二手螢幕便宜賣',
+    body: '家裡多一台 27 吋螢幕，八成新，有興趣的同事私訊我～（此類交易訊息不適合張貼於公司留言板，已由管理員移至已刪除區）',
+    author: 10,
+    ago: 28 * DAY,
+    status: 'deleted',
+    deletedFrom: 'normal',
+    views: 19,
+    replies: [
+      { author: 12, body: '請問有附 HDMI 線嗎？', ago: 28 * DAY - 3 * HOUR },
+      { author: 10, body: '有附，私訊你了。', ago: 28 * DAY - 4 * HOUR },
+    ],
+  },
 ]
 
 export function createSeed(now: Date): Post[] {
@@ -160,12 +217,15 @@ export function createSeed(now: Date): Post[] {
     created_at: at(seed.ago),
     updated_at: at(seed.ago),
     is_pinned: seed.pinned ?? false,
+    status: seed.status ?? 'normal',
+    ...(seed.deletedFrom ? { status_before_delete: seed.deletedFrom } : {}),
     view_count: seed.views,
     replies: (seed.replies ?? []).map((reply, index) => ({
       id: `${seed.id}-r${index + 1}`,
       author_id: reply.author,
       body: reply.body,
       created_at: at(reply.ago),
+      deleted: false,
     })),
   }))
 }

@@ -34,7 +34,11 @@ export function FolderTab({
   return (
     <div className={`${base} ${look}`} role="tab" aria-selected={selected}>
       {onSelect ? (
-        <button type="button" onClick={onSelect} className="whitespace-nowrap outline-none after:absolute after:inset-0">
+        <button
+          type="button"
+          onClick={onSelect}
+          className="whitespace-nowrap outline-none after:absolute after:inset-0 focus-visible:after:outline focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink"
+        >
           {label}
         </button>
       ) : (

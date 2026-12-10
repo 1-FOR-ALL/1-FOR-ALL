@@ -119,7 +119,7 @@ function readOnlyState(): TaskState {
 export function createTaskStore(persistence: TaskPersistence) {
   let revision: string | null = null
   let state: TaskState = { snapshot: demoTaskSnapshot(), error: '', readOnly: true }
-  let reloading: Promise<void> | undefined
+  let reading = Promise.resolve()
   const listeners = new Set<() => void>()
 
   function publish(next: TaskState) {
@@ -128,11 +128,16 @@ export function createTaskStore(persistence: TaskPersistence) {
   }
 
   async function read(message = '', retainCurrent = false) {
+    const previousRevision = revision
     try {
       const entry = await persistence.read()
+      // A local write may have committed after this read started.
+      if (previousRevision !== revision) return
       if (entry === null || isStoredTasks(entry)) {
         const nextRevision = entry?.revision ?? null
-        const snapshot = retainCurrent && !state.readOnly && nextRevision === revision ? state.snapshot : entry?.snapshot ?? demoTaskSnapshot()
+        const unchanged = !state.readOnly && nextRevision === revision
+        if (unchanged && state.error === message && !retainCurrent) return
+        const snapshot = retainCurrent && unchanged ? state.snapshot : (entry?.snapshot ?? demoTaskSnapshot())
         revision = nextRevision
         publish({
           snapshot,
@@ -144,17 +149,17 @@ export function createTaskStore(persistence: TaskPersistence) {
     } catch {
       // Keep the unreadable record untouched.
     }
-    publish(readOnlyState())
+    if (previousRevision === revision) publish(readOnlyState())
+  }
+
+  function queueRead(message = '', retainCurrent = false) {
+    reading = reading.then(() => read(message, retainCurrent))
+    return reading
   }
 
   return {
     getState: () => state,
-    reload() {
-      reloading ??= read().finally(() => {
-        reloading = undefined
-      })
-      return reloading
-    },
+    reload: () => queueRead(),
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => {
@@ -170,9 +175,9 @@ export function createTaskStore(persistence: TaskPersistence) {
           publish({ snapshot, error: '', readOnly: false })
           return true
         }
-        if (!signal?.aborted) await read('任務資料已由其他分頁更新，請確認後重試。')
+        if (!signal?.aborted) await queueRead('任務資料已由其他分頁更新，請確認後重試。')
       } catch {
-        if (!signal?.aborted) await read('無法儲存任務資料，請重試。', true)
+        if (!signal?.aborted) await queueRead('無法儲存任務資料，請重試。', true)
       }
       return false
     },

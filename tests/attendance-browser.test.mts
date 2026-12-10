@@ -1,0 +1,849 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { once } from 'node:events'
+import { after, before, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { crc32 } from 'node:zlib'
+import { PROOF_LIMIT, STORAGE_KEY, type Application, type AttendanceRequest } from '../src/features/attendance/model.ts'
+import { readStoredSnapshot } from '../src/features/attendance/storage.ts'
+
+const browserExecutable = process.env.ATTENDANCE_BROWSER
+const appUrl = process.env.ATTENDANCE_URL ?? 'http://127.0.0.1:5173/attendance'
+let browser: ReturnType<typeof spawn>
+let profile: string
+let debugPort: string
+let socket: WebSocket
+let browserSocket: WebSocket | undefined
+let requestId = 0
+type DevToolsResult = Record<string, unknown>
+
+async function waitFor<T>(read: () => Promise<T>, description: string): Promise<NonNullable<T>> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      const value = await read()
+      if (value) return value
+    } catch (error) {
+      lastError = error
+    }
+    await delay(100)
+  }
+  throw new Error(description, { cause: lastError })
+}
+
+async function send(method: string, params: DevToolsResult = {}, connection = socket): Promise<DevToolsResult> {
+  const id = ++requestId
+  return new Promise((resolveResult, reject) => {
+    const timeout = setTimeout(() => {
+      connection.removeEventListener('message', receive)
+      reject(new Error(`Browser did not respond to ${method}`))
+    }, 20000)
+    function receive(event: MessageEvent) {
+      const message = JSON.parse(String(event.data))
+      if (message.id !== id) return
+      clearTimeout(timeout)
+      connection.removeEventListener('message', receive)
+      if (message.error) reject(new Error(message.error.message))
+      else resolveResult(message.result)
+    }
+    connection.addEventListener('message', receive)
+    connection.send(JSON.stringify({ id, method, params }))
+  })
+}
+
+async function evaluate<T>(callback: () => T): Promise<Awaited<T>> {
+  const response = await send('Runtime.evaluate', {
+    expression: `(${callback.toString()})()`,
+    returnByValue: true,
+    awaitPromise: true,
+  })
+  if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
+  return (response.result as { value: Awaited<T> }).value
+}
+
+async function chooseUser(id: number) {
+  await send('Runtime.evaluate', {
+    expression: `(() => {
+      const control = Array.from(document.querySelectorAll('label select'))
+        .find((item) => item.closest('label').textContent.trim().startsWith('開發用角色切換'));
+      control.value = ${id};
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`,
+  })
+}
+
+async function mainHeading() {
+  return evaluate(() => document.querySelector('main h1')?.textContent ?? '')
+}
+
+async function capture(name: string) {
+  const folder = process.env.ATTENDANCE_SCREENSHOTS
+  if (!folder) return
+  const response = await send('Page.captureScreenshot', { format: 'png' })
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, `${name}.png`), Buffer.from(String(response.data), 'base64'))
+}
+
+async function connectToPage(matches: (tab: { id: string; url: string }) => boolean) {
+  const target = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`)
+    const tabs = (await response.json()) as { id: string; type: string; url: string; webSocketDebuggerUrl: string }[]
+    return tabs.find((tab) => tab.type === 'page' && matches(tab))
+  }, 'Browser did not start a page')
+  return connect(target.webSocketDebuggerUrl)
+}
+
+async function connect(url: string) {
+  const connection = new WebSocket(url)
+  await once(connection, 'open')
+  return connection
+}
+
+before(async () => {
+  if (!browserExecutable) return
+  profile = await mkdtemp(join(tmpdir(), 'eip-attendance-browser-'))
+  browser = spawn(
+    browserExecutable,
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      '--disable-gpu',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--no-first-run',
+      '--no-default-browser-check',
+      `--user-data-dir=${profile}`,
+      appUrl,
+    ],
+    { stdio: 'ignore', windowsHide: true },
+  )
+  debugPort = await waitFor(async () => {
+    if (browser.exitCode !== null) throw new Error(`Browser exited with ${browser.exitCode}`)
+    return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0]
+  }, 'Browser did not publish its debugging port')
+  const version = await fetch(`http://127.0.0.1:${debugPort}/json/version`)
+  browserSocket = await connect((await version.json()).webSocketDebuggerUrl)
+  socket = await connectToPage((tab) => tab.url === appUrl)
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1024,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await waitFor(async () => evaluate(() => Boolean(document.querySelector('label:has(select) select'))), 'App did not load')
+})
+
+after(async () => {
+  if (browser?.pid && browser.exitCode === null) {
+    if (browserSocket?.readyState === WebSocket.OPEN) {
+      const exited = once(browser, 'exit')
+      browserSocket.send(JSON.stringify({ id: ++requestId, method: 'Browser.close' }))
+      await Promise.race([exited, delay(3000)])
+    }
+    if (browser.exitCode === null) {
+      browser.kill()
+      await Promise.race([once(browser, 'exit'), delay(2000)])
+    }
+  }
+  browserSocket?.close()
+  socket?.close()
+  if (profile && dirname(resolve(profile)) === resolve(tmpdir()) && basename(profile).startsWith('eip-attendance-browser-')) {
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
+const skip = browserExecutable ? false : 'Set ATTENDANCE_BROWSER to a Chromium browser and run the Vite dev server'
+const skipSharedNotifications =
+  skip ||
+  (process.env.ATTENDANCE_SHARED_NOTIFICATIONS !== '1' &&
+    'Set ATTENDANCE_SHARED_NOTIFICATIONS=1 with the shared notification branch applied')
+const proofName = '事假證明.png'
+const pngContent = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4+vXrfwAJoQPf1gvoUgAAAABJRU5ErkJggg=='
+
+function pngAtProofLimit() {
+  const png = Buffer.from(pngContent, 'base64')
+  const chunk = Buffer.alloc(PROOF_LIMIT - png.length, 'a')
+  chunk.writeUInt32BE(chunk.length - 12, 0)
+  chunk.write('tEXtproof\0', 4, 'ascii')
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4)
+  // Put the text chunk immediately before IEND so the image stays valid.
+  return Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]).toString('base64')
+}
+
+function proofPdfContent(middlePage: 'readable' | 'damaged') {
+  const page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Resources << >> >>'
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
+    page,
+    middlePage === 'damaged' ? '<< /Type /Pages /Count 1 /Kids [7 0 R] >>' : page,
+    page,
+  ]
+  let pdf = '%PDF-1.4\n'
+  const offsets = objects.map((object, index) => {
+    const offset = pdf.length
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
+    return String(offset).padStart(10, '0') + ' 00000 n \n'
+  })
+  const xref = pdf.length
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(pdf, 'ascii').toString('base64')
+}
+
+function pendingRequest(id: string, application: Application): AttendanceRequest {
+  return { id, application, employeeId: 9, submittedAt: '2026-11-28T09:00:00.000Z', decision: null }
+}
+
+const missingClockIn = pendingRequest('test-clock-in', { type: 'correction', date: '2026-11-19', punch: 'clockIn', time: '09:00' })
+const missingClockOut = pendingRequest('test-clock-out', { type: 'correction', date: '2026-11-18', punch: 'clockOut', time: '18:05' })
+const leaveWithProof = pendingRequest('test-leave-with-proof', {
+  type: 'leave',
+  leaveType: '事假',
+  start: '2026-11-27T13:00',
+  end: '2026-11-27T18:00',
+  reason: '',
+  proof: { name: proofName, type: 'image/png', data: pngContent },
+})
+const leaveWithoutProof = pendingRequest('test-leave-without-proof', {
+  type: 'leave',
+  leaveType: '事假',
+  start: '2026-11-26T13:00',
+  end: '2026-11-26T18:00',
+  reason: '',
+  proof: null,
+})
+const pendingReviews = [missingClockIn, missingClockOut, leaveWithProof, leaveWithoutProof]
+const decision = { reviewerId: 8, decidedAt: '2026-11-30T10:00:00.000Z' }
+const approvedClockIn: AttendanceRequest = { ...missingClockIn, decision: { ...decision, status: 'approved' } }
+const rejectedClockOut: AttendanceRequest = {
+  ...missingClockOut,
+  decision: { ...decision, status: 'rejected', reason: '請核對實際時間。' },
+}
+
+async function startAttendanceReload() {
+  await evaluate(() => {
+    Object.assign(window, { attendanceReloadMarker: true })
+    location.reload()
+  })
+}
+
+async function reloadAttendance() {
+  await startAttendanceReload()
+  await waitFor(
+    async () => evaluate(() => !('attendanceReloadMarker' in window) && Boolean(document.querySelector('main h1'))),
+    'Attendance did not reload',
+  )
+}
+
+async function seedAttendance(...requests: AttendanceRequest[]) {
+  await evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('eip-attendance')
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error)
+      }),
+  )
+  const demo = readStoredSnapshot(undefined)
+  const snapshot = JSON.stringify({ ...demo, requests: [...demo.requests, ...requests] })
+  const response = await send('Runtime.evaluate', {
+    expression: `localStorage.removeItem('eip.devUserId');
+      localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(snapshot)});`,
+  })
+  if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
+  await reloadAttendance()
+  await waitFor(
+    () => evaluate(() => localStorage.getItem('eip.attendance.v1') === null),
+    'Attendance did not migrate records from localStorage',
+  )
+}
+
+async function persistedRequests(): Promise<AttendanceRequest[]> {
+  const response = await send('Runtime.evaluate', {
+    expression: `import('/src/features/attendance/indexedAttendanceStorage.ts').then(({ indexedAttendanceStorage }) =>
+      indexedAttendanceStorage.transact((snapshot) => snapshot.requests))`,
+    returnByValue: true,
+    awaitPromise: true,
+  })
+  if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
+  return (response.result as { value: AttendanceRequest[] }).value
+}
+
+async function clickAttendanceButton(label: string) {
+  const expression = `(() => {
+    const scope = document.querySelector('[role="dialog"]') ?? document.querySelector('main');
+    const button = Array.from(scope.querySelectorAll('button')).find(
+      (item) => (item.getAttribute('aria-label') || item.textContent.trim()) === ${JSON.stringify(label)}
+    );
+    if (!button || button.disabled) throw new Error('Attendance button unavailable');
+    button.focus();
+    button.click();
+  })()`
+  const response = await send('Runtime.evaluate', { expression })
+  assert.equal(response.exceptionDetails, undefined, `Could not click "${label}"`)
+  await waitFor(async () => evaluate(() => !document.querySelector('[role="dialog"] [aria-busy="true"]')), 'Attendance save did not finish')
+}
+
+async function chooseLeaveType(label: string) {
+  await clickAttendanceButton('假別')
+  const expression = `(() => {
+    const options = document.querySelectorAll('[role="dialog"] [role="option"]');
+    const option = Array.from(options).find((item) => item.textContent.trim() === ${JSON.stringify(label)});
+    if (!option) throw new Error('Leave type unavailable');
+    option.click();
+  })()`
+  const response = await send('Runtime.evaluate', { expression })
+  assert.equal(response.exceptionDetails, undefined, `Could not choose "${label}"`)
+}
+
+async function clickRequestAction(rowText: string, action: string) {
+  const expression = `Array.from(document.querySelectorAll('main tbody tr'))
+    .find((row) => row.textContent.includes(${JSON.stringify(rowText)}))
+    ?.querySelectorAll('button')
+    .values().find((button) => button.textContent.trim() === ${JSON.stringify(action)})?.click()`
+  const response = await send('Runtime.evaluate', { expression })
+  if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
+}
+
+async function setField(selector: string, value: string) {
+  const expression = `(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set;
+    setter.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    if (field.tagName !== 'SELECT') field.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`
+  const response = await send('Runtime.evaluate', { expression })
+  if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
+}
+
+async function selectProof(name: string, type: string, base64: string) {
+  const expression = `(() => {
+    const field = document.querySelector('[role="dialog"] input[type="file"]');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(base64)}), (byte) => byte.charCodeAt(0))],
+      ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
+    field.files = transfer.files;
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`
+  const response = await send('Runtime.evaluate', { expression })
+  if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
+}
+
+// spectra-scenario: attendance-management / Open attendance as an administrator
+test('existing route opens the current role’s attendance view', { skip }, async () => {
+  await seedAttendance()
+  assert.equal(await mainHeading(), '出缺勤管理首頁')
+  assert.equal(await evaluate(() => document.querySelectorAll('main button').length), 0)
+  await chooseUser(9)
+  assert.equal(await mainHeading(), '出缺勤管理首頁')
+  await clickAttendanceButton('待審核申請')
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"]'))))
+  await chooseUser(8)
+  assert.equal(await mainHeading(), '出缺勤審核管理（主管）')
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
+})
+
+test('reload shows a loading status until the saved attendance is ready', { skip }, async () => {
+  await seedAttendance(leaveWithProof)
+  await chooseUser(9)
+  const holdAttendanceRead = () => {
+    const gate = Promise.withResolvers<void>()
+    Object.assign(window, { finishAttendanceRead: gate.resolve })
+    const open = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function (name, version) {
+      const request = open.call(this, name, version)
+      if (name === 'eip-attendance') {
+        Object.defineProperty(request, 'onsuccess', {
+          set(handler: (event: Event) => void) {
+            request.addEventListener('success', (event) => void gate.promise.then(() => handler.call(request, event)), { once: true })
+          },
+        })
+      }
+      return request
+    }
+  }
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${holdAttendanceRead})()` })
+  try {
+    await startAttendanceReload()
+    await waitFor(
+      () => evaluate(() => document.querySelector('main [role="status"]')?.textContent?.includes('正在讀取出缺勤資料')),
+      'Attendance did not show a loading status',
+    )
+    assert.equal(await evaluate(() => Boolean(document.querySelector('main table, main button[aria-label="待審核申請"]'))), false)
+  } finally {
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    await evaluate(() => (window as Window & { finishAttendanceRead?: () => void }).finishAttendanceRead?.())
+  }
+  await waitFor(
+    () => evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent?.includes('2 筆')),
+    'The saved pending count did not appear',
+  )
+})
+
+// spectra-scenario: attendance-management / Read a later page of attendance
+// spectra-scenario: attendance-management / Inspect pending applications
+test('employee records paginate and the pending summary matches its dialog', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 5)
+  await capture('employee-attendance')
+  await clickAttendanceButton('2')
+  assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 3)
+  assert.equal(await evaluate(() => document.querySelector('main tbody tr td')?.textContent), '11/13（五）')
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /第 6–8 筆，共 8 筆/)
+  assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /1 筆/)
+  await clickAttendanceButton('待審核申請')
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"] li').length), 1)
+  await clickAttendanceButton('關閉')
+  await chooseUser(10)
+  assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 0)
+  await clickAttendanceButton('待審核申請')
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"] li').length), 0)
+  await clickAttendanceButton('關閉')
+})
+
+test('long attendance histories support a direct page jump with a bounded number of controls', { skip }, async () => {
+  const longLeave = pendingRequest('long-leave', {
+    type: 'leave',
+    leaveType: '事假',
+    start: '2026-06-01T09:00',
+    end: '2026-08-01T18:00',
+    reason: '',
+    proof: null,
+  })
+  await seedAttendance({ ...longLeave, decision: { ...decision, status: 'approved' } })
+  await chooseUser(9)
+  assert.equal(await evaluate(() => document.querySelectorAll('main nav button').length), 3)
+  await setField('main input[name="page"]', '7')
+  await clickAttendanceButton('前往')
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /第 31–35 筆/)
+  await clickAttendanceButton('上一頁')
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /第 26–30 筆/)
+})
+
+// spectra-scenario: attendance-management / Submit a missing clock-in
+// spectra-scenario: attendance-management / Duplicate submission and opposite punch direction
+// spectra-scenario: attendance-management / Duplicate submission and opposite punch direction / Two eligible dates with one pending correction
+test('employee submits each missing punch without changing attendance before approval', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  await clickAttendanceButton('申請補登 11/19（四） 上班')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] input[readonly]')?.getAttribute('value') ?? ''), /2026\/11\/19/)
+  await setField('[role="dialog"] input[type="time"]', '09:00')
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /補登申請已送出/)
+  await clickAttendanceButton('完成')
+  assert.equal(
+    await evaluate(() => {
+      const row = [...document.querySelectorAll('main tbody tr')].find((item) => item.textContent.includes('11/19'))
+      return row?.children[1]?.textContent
+    }),
+    '—',
+  )
+  assert.equal(await evaluate(() => Boolean(document.querySelector('main button[aria-label="申請補登 11/19（四） 上班"]'))), false)
+  await clickAttendanceButton('申請補登 11/18（三） 下班')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] input[readonly]')?.getAttribute('value') ?? ''), /2026\/11\/18/)
+  await setField('[role="dialog"] input[type="time"]', '18:05')
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /補登申請已送出/)
+  await clickAttendanceButton('完成')
+  assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
+})
+
+// spectra-scenario: attendance-management / Correct invalid leave data or return from confirmation
+// spectra-scenario: attendance-management / Correct invalid leave data or return from confirmation / Zero-duration leave
+// spectra-scenario: attendance-management / Confirm leave with proof
+// spectra-scenario: attendance-management / Confirm leave with no proof
+// spectra-scenario: attendance-management / Switch from an employee form to the manager view
+test('leave validates its draft, supports optional proof and confirms before it commits', { skip }, async () => {
+  await seedAttendance(missingClockIn, missingClockOut)
+  await chooseUser(9)
+  await clickAttendanceButton('請假申請')
+  await clickAttendanceButton('假別')
+  await evaluate(() => {
+    const option = document.querySelector<HTMLElement>('[role="option"]')
+    option?.focus()
+    option?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"] [role="listbox"]').length), 0)
+  assert.equal(await evaluate(() => document.activeElement?.getAttribute('aria-label')), '假別')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-27T13:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-27T13:00')
+  await clickAttendanceButton('送出申請')
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] form [role="alert"]'))))
+  assert.deepEqual(
+    await evaluate(() => [...document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')].map((input) => input.value)),
+    ['2026-11-27T13:00', '2026-11-27T13:00'],
+  )
+  await setField('[role="dialog"] input[name="end"]', '2026-11-27T18:00')
+  await capture('leave-form')
+  await selectProof('unsafe.txt', 'text/plain', 'dGVzdA==')
+  await waitFor(
+    async () => evaluate(() => Boolean(document.querySelector('[role="dialog"] form [role="alert"]'))),
+    'Invalid proof did not show an error',
+  )
+  await selectProof(proofName, 'image/png', pngContent)
+  await waitFor(
+    async () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))),
+    'Proof was not selected',
+  )
+  await evaluate(() => {
+    const observed = { url: '' }
+    Object.assign(window, { attendancePreview: observed })
+    window.open = (url) => {
+      observed.url = String(url)
+      return null
+    }
+  })
+  await clickAttendanceButton('預覽附件 事假證明.png')
+  assert.equal(
+    await evaluate(async () => {
+      const state = (window as unknown as { attendancePreview: { url: string } }).attendancePreview
+      return (await fetch(state.url)).headers.get('content-type')
+    }),
+    'image/png',
+  )
+  await clickAttendanceButton('移除附件')
+  assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))), false)
+  await selectProof(proofName, 'image/png', pngContent)
+  await waitFor(
+    async () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))),
+    'Proof was not reselected',
+  )
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定送出/)
+  await capture('leave-confirmation')
+  await clickAttendanceButton('取消')
+  assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('input[name="end"]')?.value), '2026-11-27T18:00')
+  assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
+  await clickAttendanceButton('送出申請')
+  await clickAttendanceButton('確定送出')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+  await clickAttendanceButton('完成')
+  await clickAttendanceButton('待審核申請')
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"] li').length), 4)
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] ul')?.textContent ?? ''), /請假.*補登/s)
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))))
+  await clickAttendanceButton('關閉')
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-26T13:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-26T18:00')
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定送出/)
+  await clickAttendanceButton('確定送出')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+  await clickAttendanceButton('完成')
+  await clickAttendanceButton('請假申請')
+  await chooseUser(8)
+  assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
+  await chooseUser(9)
+  assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /5 筆/)
+})
+
+test('leave rejects unreadable proof and preserves the draft when a file is replaced', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-27T13:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-27T18:00')
+
+  for (const [name, type, content] of [
+    ['截斷.png', 'image/png', 'iVBORw0KGgo='],
+    ['截斷.jpg', 'image/jpeg', '/9j/'],
+    ['截斷.pdf', 'application/pdf', 'JVBERi0xLjQK'],
+    ['第二頁損壞.pdf', 'application/pdf', proofPdfContent('damaged')],
+  ]) {
+    await selectProof(name, type, content)
+    await waitFor(
+      async () => evaluate(() => /無法開啟此證明文件/.test(document.querySelector('[role="dialog"] [role="alert"]')?.textContent ?? '')),
+      `Unreadable proof was not rejected: ${name}`,
+    )
+    assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已附檔/)
+  }
+  const encryptedPdf = await readFile(new URL('./fixtures/attendance-password-protected.pdf', import.meta.url))
+  await selectProof('加密證明.pdf', 'application/pdf', encryptedPdf.toString('base64'))
+  await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent?.includes('請選擇無密碼保護的 PDF。')),
+    'The password-protected PDF did not show its dedicated error',
+  )
+  assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已附檔/)
+  await clickAttendanceButton('送出申請')
+  assert.equal(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent), '請假申請')
+  assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('input[name="start"]')?.value), '2026-11-27T13:00')
+
+  const jpeg = await evaluate(() => {
+    const image = document.createElement('canvas')
+    image.width = image.height = 1
+    return image.toDataURL('image/jpeg').split(',')[1]
+  })
+  for (const [name, type, content] of [
+    ['事假證明.jpg', 'image/jpeg', jpeg],
+    [proofName, 'image/png', pngAtProofLimit()],
+    ['事假證明.pdf', 'application/pdf', proofPdfContent('readable')],
+  ]) {
+    await selectProof(name, type, content)
+    await waitFor(
+      async () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label^="預覽附件"]:not(:disabled)'))),
+      `Readable proof was not accepted: ${name}`,
+    )
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已附檔/)
+    if (type !== 'application/pdf') await clickAttendanceButton('移除附件')
+  }
+  await clickAttendanceButton('送出申請')
+  await clickAttendanceButton('確定送出')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+  await clickAttendanceButton('完成')
+  await clickAttendanceButton('待審核申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /事假證明\.pdf/)
+})
+
+// spectra-scenario: attendance-management / Review is limited to the manager's department
+// spectra-scenario: attendance-management / Review is limited to the manager's department / Sales and finance review identities
+test('sales manager can inspect both application types but finance cannot access them', { skip }, async () => {
+  await seedAttendance(...pendingReviews)
+  await chooseUser(8)
+  assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 5)
+  await capture('manager-queue')
+  await clickRequestAction('11/27', '查看詳情')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /王小明.*請假/s)
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))))
+  await clickAttendanceButton('關閉')
+  await clickRequestAction('11/19', '查看詳情')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /缺上班打卡/)
+  await chooseUser(5)
+  assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr, [role="dialog"]').length), 0)
+  assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label^="預覽附件"]'))), false)
+})
+
+// spectra-scenario: attendance-management / Reject with a documented reason
+test('manager confirms rejection and approval and can reopen the saved rejection reason', { skip }, async () => {
+  await seedAttendance(...pendingReviews)
+  await chooseUser(8)
+  await clickRequestAction('11/18', '查看詳情')
+  await clickAttendanceButton('駁回')
+  await setField('[role="dialog"] textarea[name="rejectionReason"]', '   ')
+  await clickAttendanceButton('確認駁回')
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] [role="alert"]'))))
+  assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 5)
+  await setField('[role="dialog"] textarea[name="rejectionReason"]', ' 請核對實際時間。 ')
+  await clickAttendanceButton('確認駁回')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定駁回/)
+  await clickAttendanceButton('確定駁回')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已駁回.*請核對實際時間。/s)
+  await clickAttendanceButton('返回審核清單')
+  await clickRequestAction('11/18', '查看駁回原因')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /請核對實際時間。/)
+  await clickAttendanceButton('返回審核清單')
+  await clickRequestAction('11/19', '查看詳情')
+  await clickAttendanceButton('核准')
+  await capture('manager-approval')
+  await clickAttendanceButton('確認核准')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /已核准/)
+  await capture('manager-result')
+  await clickAttendanceButton('返回審核清單')
+  assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 3)
+  assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="審核紀錄"] tbody tr').length), 2)
+})
+
+// spectra-scenario: attendance-management / Approve and inspect the result
+// spectra-scenario: attendance-management / Approved correction updates only the missing punch
+// spectra-scenario: attendance-management / Approved leave is visible in attendance
+test('approved review updates employee attendance and managers can only preview it', { skip }, async () => {
+  await seedAttendance(approvedClockIn, rejectedClockOut, leaveWithProof, leaveWithoutProof)
+  await chooseUser(8)
+  await clickRequestAction('11/19', '查看員工出勤')
+  assert.match(await mainHeading(), /王小明/)
+  assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('body label.fixed select')?.value), '8')
+  assert.equal(
+    await evaluate(() => document.querySelectorAll('main button[aria-label^="申請補登"], main button[aria-label="請假申請"]').length),
+    0,
+  )
+  assert.deepEqual(
+    await evaluate(() => {
+      const row = [...document.querySelectorAll('main tbody tr')].find((item) => item.textContent.includes('11/19'))
+      return row ? [...row.children].map((cell) => cell.textContent?.trim()) : []
+    }),
+    ['11/19（四）', '09:00', '18:10', '正常補登已核准'],
+  )
+  await clickAttendanceButton('返回審核清單')
+  await clickRequestAction('11/25', '查看詳情')
+  await clickAttendanceButton('核准')
+  await clickAttendanceButton('確認核准')
+  await clickAttendanceButton('預覽員工結果')
+  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/25.*事假｜09:00–18:00/s)
+  await clickAttendanceButton('返回審核清單')
+  await chooseUser(9)
+  assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /2 筆/)
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /異常紀錄1 筆/)
+  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/18.*09:00.*缺下班打卡/s)
+})
+
+// spectra-scenario: attendance-management / Reject without changing attendance
+// spectra-scenario: attendance-management / Reload an approved request
+test('reloaded attendance preserves the review results and pending proof', { skip }, async () => {
+  await seedAttendance(approvedClockIn, rejectedClockOut, leaveWithProof)
+  await chooseUser(9)
+  await reloadAttendance()
+  await waitFor(
+    () => evaluate(() => /11\/19.*09:00.*18:10.*補登已核准/s.test(document.querySelector('main tbody')?.textContent ?? '')),
+    'The approved correction did not load from IndexedDB',
+  )
+  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/18.*09:00.*缺下班打卡/s)
+  await clickAttendanceButton('待審核申請')
+  assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /11\/19|11\/18/)
+  assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))))
+  await clickAttendanceButton('關閉')
+})
+
+// spectra-scenario: attendance-management / Reject without changing attendance
+// spectra-scenario: attendance-management / Reload an approved request
+test('shared bell shows persisted review notices only to the applicant', { skip: skipSharedNotifications }, async () => {
+  await seedAttendance(approvedClockIn, rejectedClockOut)
+  await chooseUser(9)
+  await reloadAttendance()
+  await evaluate(() => document.querySelector<HTMLButtonElement>('aside button[aria-label^="通知"]')?.click())
+  const notices = await waitFor(
+    () =>
+      evaluate(() => {
+        const text = document.querySelector('[aria-label="通知清單"]')?.textContent ?? ''
+        return /補登｜缺上班打卡已核准/.test(text) && /請核對實際時間。/.test(text) ? text : ''
+      }),
+    'The review results did not reach the applicant’s notification list',
+  )
+  assert.match(notices, /年終尾牙報名開始/)
+  await chooseUser(10)
+  assert.equal(await evaluate(() => Boolean(document.querySelector('[aria-label="通知清單"]'))), false)
+  await evaluate(() => document.querySelector<HTMLButtonElement>('aside button[aria-label^="通知"]')?.click())
+  const otherNotices = await evaluate(() => document.querySelector('[aria-label="通知清單"]')?.textContent ?? '')
+  assert.doesNotMatch(otherNotices, /補登｜缺上班打卡已核准|請核對實際時間。/)
+  assert.match(otherNotices, /年終尾牙報名開始/)
+})
+
+// spectra-scenario: attendance-management / Save failure leaves the request uncommitted
+test('the leave confirmation reports a failed save and can retry the same draft once', { skip }, async () => {
+  await seedAttendance(leaveWithProof)
+  await chooseUser(9)
+  const before = await persistedRequests()
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-28T09:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-28T18:00')
+  await clickAttendanceButton('送出申請')
+  await evaluate(() => {
+    const original = IDBObjectStore.prototype.put
+    Object.assign(window, {
+      restoreAttendanceStorage: () => {
+        IDBObjectStore.prototype.put = original
+      },
+    })
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'attendance') throw new DOMException('Storage quota exceeded', 'QuotaExceededError')
+      return original.call(this, value, key)
+    }
+  })
+  try {
+    await clickAttendanceButton('確定送出')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定送出/)
+    assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] [role="alert"]'))))
+    assert.deepEqual(await persistedRequests(), before)
+  } finally {
+    await evaluate(() => (window as unknown as { restoreAttendanceStorage: () => void }).restoreAttendanceStorage())
+  }
+  await clickAttendanceButton('確定送出')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+  await clickAttendanceButton('完成')
+  assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
+})
+
+async function blockLocalStorage() {
+  await evaluate(() => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Blocked for this test', 'SecurityError')
+      },
+    })
+  })
+}
+
+// spectra-scenario: attendance-management / Use the prototype without localStorage
+test('with localStorage blocked, another open tab receives and reviews the leave with its proof', { skip }, async () => {
+  await seedAttendance()
+  await blockLocalStorage()
+  await chooseUser(9)
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /11 月出勤/)
+  const employeeTab = socket
+  let targetId: unknown
+  let managerTab: WebSocket | undefined
+  try {
+    const managerTarget = await send('Target.createTarget', { url: appUrl }, browserSocket)
+    targetId = managerTarget.targetId
+    socket = managerTab = await connectToPage((tab) => tab.id === targetId)
+    await waitFor(() => evaluate(() => Boolean(document.querySelector('label:has(select) select'))), 'Manager tab did not load')
+    await blockLocalStorage()
+    await chooseUser(8)
+    await waitFor(async () => /出缺勤審核管理/.test(await mainHeading()), 'Manager attendance did not finish loading')
+    assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 1)
+
+    socket = employeeTab
+    await clickAttendanceButton('請假申請')
+    await chooseLeaveType('事假')
+    await setField('[role="dialog"] input[name="start"]', '2026-12-01T09:00')
+    await setField('[role="dialog"] input[name="end"]', '2026-12-01T12:00')
+    await selectProof(proofName, 'image/png', pngAtProofLimit())
+    await waitFor(
+      () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))),
+      'The maximum-sized proof did not validate',
+    )
+    await clickAttendanceButton('送出申請')
+    await clickAttendanceButton('確定送出')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+    await clickAttendanceButton('完成')
+    const { id } = (await persistedRequests()).at(-1)!
+
+    socket = managerTab
+    await waitFor(
+      () =>
+        evaluate(() =>
+          [...document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr')].some((row) => row.textContent.includes('12/01')),
+        ),
+      'The new request did not reach the open manager tab',
+    )
+    await clickRequestAction('12/01', '查看詳情')
+    await evaluate(() => {
+      window.open = (url) => {
+        Object.assign(window, { previewedProof: String(url) })
+        return null
+      }
+    })
+    await clickAttendanceButton('預覽附件 事假證明.png')
+    assert.equal(
+      await evaluate(async () => {
+        const { previewedProof } = window as unknown as { previewedProof: string }
+        return (await (await fetch(previewedProof)).blob()).size
+      }),
+      PROOF_LIMIT,
+    )
+    await clickAttendanceButton('核准')
+    await clickAttendanceButton('確認核准')
+    assert.equal((await persistedRequests()).find((request) => request.id === id)?.decision?.status, 'approved')
+
+    socket = employeeTab
+    await waitFor(
+      () => evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent?.includes('1 筆')),
+      'The review did not reach the open employee tab',
+    )
+  } finally {
+    socket = employeeTab
+    managerTab?.close()
+    await evaluate(() => Reflect.deleteProperty(window, 'localStorage'))
+    if (targetId) await send('Target.closeTarget', { targetId }, browserSocket)
+  }
+})

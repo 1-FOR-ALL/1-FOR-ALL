@@ -174,7 +174,12 @@ export async function submitTask(
   return saveTaskUpdate(
     store,
     latest.task,
-    { status: 'pendingReview', pendingSubmissionId: submission.id, returnReason: null, submissions: [...latest.task.submissions, submission] },
+    {
+      status: 'pendingReview',
+      pendingSubmissionId: submission.id,
+      returnReason: null,
+      submissions: [...latest.task.submissions, submission],
+    },
     signal,
   )
 }

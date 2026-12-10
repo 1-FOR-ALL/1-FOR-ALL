@@ -10,6 +10,9 @@ export function formatDateTime(iso: string): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** 所有 mock 使用者的姓名，用來辨認文字裡的「@姓名」 */
+export const userNames: string[] = mockUsers.map((user) => user.name)
+
 /** 使用者姓名；找不到 mock 使用者時顯示「未知使用者」 */
 export function userName(userId: number): string {
   return mockUsers.find((user) => user.id === userId)?.name ?? '未知使用者'
@@ -24,3 +27,6 @@ export function scopeLabel(scope: BoardScope): string {
 export function boardPath(scope: BoardScope): string {
   return scope === 'company' ? '/message-board' : '/message-board/dept'
 }
+
+/** 寫入前重查權限沒通過（例如開著編輯框時切換了身分）時顯示；輸入的內容會保留 */
+export const NOT_SAVED = '沒有權限，這次的修改沒有儲存'

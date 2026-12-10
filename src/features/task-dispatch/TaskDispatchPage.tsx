@@ -4,7 +4,7 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { useProjects } from '../projects/api'
 import { taskForActor, type TaskWorkspace } from './access'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
-import { indexedTaskStorage } from './indexedTaskStorage'
+import { indexedTaskStorage, subscribeToTaskChanges } from './indexedTaskStorage'
 import type { Task } from './model'
 import { projectWorkspace } from './projectScope'
 import { createTaskStore, type TaskStore } from './storage'
@@ -33,7 +33,9 @@ export function TaskDispatchPage({ projectId }: { projectId?: string } = {}) {
   const [store] = useState(() => createTaskStore(indexedTaskStorage))
   const { snapshot, error, readOnly } = useSyncExternalStore(store.subscribe, store.getState)
   useEffect(() => {
+    const unsubscribe = subscribeToTaskChanges(store.reload)
     void store.reload()
+    return unsubscribe
   }, [store])
   if (readOnly && !error) {
     return (
@@ -156,8 +158,10 @@ function TaskWorkspaceView({
       {manager && overlay?.kind === 'review' && pendingReview && (
         <TaskReviewDialog
           task={overlay.task}
+          currentTask={currentTask}
           submission={pendingReview}
-          onClose={() => setOverlay({ kind: 'edit', task: overlay.task })}
+          onRefresh={(task) => setOverlay({ kind: 'review', task })}
+          onClose={() => setOverlay(currentTask ? { kind: 'edit', task: currentTask } : undefined)}
           onReview={(outcome, opinion) =>
             writeTask((signal) => reviewTask(store, actorId, { ...overlay.task, submissionId: pendingReview.id }, outcome, opinion, signal))
           }

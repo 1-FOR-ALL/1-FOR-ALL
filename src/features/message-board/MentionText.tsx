@@ -1,7 +1,5 @@
-import { mockUsers } from '../../mocks/users'
+import { userNames } from './format'
 import { splitMentions } from './mentions'
-
-const userNames = mockUsers.map((user) => user.name)
 
 /** 顯示內文或回覆：「@姓名」以醒目樣式標示，其餘照純文字（不解析 HTML） */
 export function MentionText({ text }: { text: string }) {

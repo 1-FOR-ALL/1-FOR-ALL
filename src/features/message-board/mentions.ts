@@ -38,6 +38,11 @@ export function insertMention(text: string, start: number, caret: number, name: 
   return { text: text.slice(0, start) + inserted + text.slice(caret), caret: start + inserted.length }
 }
 
+/** 文字裡是否提及這個姓名；判斷方式和畫面上的醒目標示（splitMentions）相同，「@王小明華」不算提及「王小明」 */
+export function mentionsName(text: string, name: string, names: string[]): boolean {
+  return splitMentions(text, names).some((part) => part.type === 'mention' && part.name === name)
+}
+
 export type MentionPart = { type: 'text'; text: string } | { type: 'mention'; text: string; name: string }
 
 /** 把文字切成一般片段與提及片段；只認 names 裡的姓名，同一位置符合多個時取最長的 */
@@ -60,4 +65,15 @@ export function splitMentions(text: string, names: string[]): MentionPart[] {
   }
   if (plain) parts.push({ type: 'text', text: plain })
   return parts
+}
+
+/** 文字中提及、但看不到指定留言板的使用者（依 users 原順序、不重複）；用來在發布前擋下對方收不到的提及 */
+export function unreachableMentions(text: string, scope: BoardScope, users: User[]): User[] {
+  const names = new Set(
+    splitMentions(
+      text,
+      users.map((user) => user.name),
+    ).flatMap((part) => (part.type === 'mention' ? [part.name] : [])),
+  )
+  return users.filter((user) => names.has(user.name) && !visibleScopes(user).includes(scope))
 }

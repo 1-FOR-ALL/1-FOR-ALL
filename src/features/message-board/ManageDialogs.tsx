@@ -1,0 +1,33 @@
+import { Button } from '../../components/ui/Button'
+import { Dialog } from '../../components/ui/Dialog'
+
+function ConfirmDelete({ title, text, onCancel, onConfirm }: { title: string; text: string; onCancel: () => void; onConfirm: () => void }) {
+  return (
+    <Dialog
+      title={title}
+      onClose={onCancel}
+      actions={
+        <>
+          <Button variant="secondary" onClick={onCancel}>
+            取消
+          </Button>
+          <Button variant="danger" onClick={onConfirm}>
+            確定刪除
+          </Button>
+        </>
+      }
+    >
+      <p className="text-[15px] leading-6 text-ink">{text}</p>
+    </Dialog>
+  )
+}
+
+/** 畫板 4-2a：刪除留言＝移至已刪除區 */
+export function DeletePostDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  return <ConfirmDelete title="確定刪除留言？" text="留言將移至已刪除區，可於已刪除區還原。" onCancel={onCancel} onConfirm={onConfirm} />
+}
+
+/** 畫板 4-3a：刪除回覆（可在留言內還原） */
+export function DeleteReplyDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  return <ConfirmDelete title="確定刪除回覆？" text="回覆刪除後，可於此留言中還原。" onCancel={onCancel} onConfirm={onConfirm} />
+}
