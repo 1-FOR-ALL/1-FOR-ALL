@@ -152,6 +152,11 @@ The leave form SHALL require a supported leave type and start and end times with
 - **WHEN** an employee submits a valid form without proof and confirms it
 - **THEN** the same success and pending-list updates occur
 
+#### Scenario: Reject overlapping leave
+- **WHEN** an employee confirms a leave period that overlaps their own pending or approved leave
+- **THEN** the submission is rejected with an explanation and the draft is retained
+- **AND** adjacent periods, rejected requests, and requests from other employees do not prevent submission
+
 #### Scenario: Correct invalid leave data or return from confirmation
 - **WHEN** the end time is at or before the start, the selected proof is unsupported or exceeds the prototype limit, or the employee cancels confirmation
 - **THEN** no request is created and the form remains available with its draft values
@@ -301,7 +306,11 @@ code:
 
 ---
 ### Requirement: Same-browser prototype persistence
-The prototype SHALL preserve requests, proofs, and decisions across sequential demo identity switches and browser reloads. A failed save SHALL report the failure, retain the prior committed records, and withhold success feedback. An unreadable or unsupported snapshot SHALL open the demo fixtures and show a local data error.
+The prototype SHALL preserve requests, proofs, and decisions in IndexedDB across demo identity switches, browser reloads, and tabs sharing the same origin and browser profile. It SHALL migrate valid legacy localStorage data and remove the corresponding legacy entry only after IndexedDB commits the migration. A failed save SHALL report the failure, retain the prior committed records, and withhold success feedback. An unreadable or unsupported snapshot SHALL open the demo fixtures and show a local data error.
+
+#### Scenario: Use the prototype without localStorage
+- **WHEN** localStorage is inaccessible and IndexedDB remains available
+- **THEN** an employee can submit leave with a proof file and an eligible manager can open and review it in another tab sharing the same browser profile
 
 #### Scenario: Reload an approved request
 - **WHEN** the employee reloads the same browser after a manager has approved the employee's correction

@@ -9,7 +9,7 @@ import { LeaveDialog } from './LeaveDialog'
 import { ProofButton } from './ProofButton'
 import { useAttendance } from './attendanceContext'
 import { applicationPeriod, applicationTitle } from './format'
-import type { Punch } from './model'
+import { DEMO_MONTH, type Punch } from './model'
 import { attendanceForEmployee } from './queries'
 
 export function EmployeeAttendance() {
@@ -39,7 +39,7 @@ export function EmployeeAttendance() {
           </Button>
         </div>
         <div className="mt-3 grid grid-cols-1 divide-y divide-line rounded-lg border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <Summary label="本月出勤" value={`${attendance.completedDays} 天`} />
+          <Summary label={`${Number(DEMO_MONTH.slice(5))} 月出勤`} value={`${attendance.completedDays} 天`} />
           <Summary label="異常紀錄" value={`${attendance.anomalies} 筆`} />
           <button
             className="min-h-[114px] rounded-r-lg px-6 py-5 text-left hover:bg-paper-soft"

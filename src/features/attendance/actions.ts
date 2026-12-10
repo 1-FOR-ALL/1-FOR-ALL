@@ -47,7 +47,18 @@ export async function submitLeave(store: AttendanceStore, user: User, applicatio
   const error = validateLeave(application.leaveType, application.start, application.end)
   if (error) return error
   if (application.proof && !isProof(application.proof, PROOF_LIMIT)) return '請選擇有效的證明文件。'
-  return store.update((snapshot) => appendApplication(snapshot, user, { ...application, reason: application.reason.trim() }))
+  return store.update((snapshot) => {
+    const overlaps = snapshot.requests.some(
+      (item) =>
+        item.employeeId === user.id &&
+        item.decision?.status !== 'rejected' &&
+        item.application.type === 'leave' &&
+        item.application.start < application.end &&
+        application.start < item.application.end,
+    )
+    if (overlaps) return '請假時段與待審核或已核准的申請重疊。'
+    return appendApplication(snapshot, user, { ...application, reason: application.reason.trim() })
+  })
 }
 
 export type ReviewChoice = { status: 'approved' } | { status: 'rejected'; reason: string }

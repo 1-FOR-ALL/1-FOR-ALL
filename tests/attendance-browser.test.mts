@@ -8,13 +8,15 @@ import { after, before, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { crc32 } from 'node:zlib'
 import { PROOF_LIMIT, STORAGE_KEY, type Application, type AttendanceRequest } from '../src/features/attendance/model.ts'
-import { createAttendanceStore } from '../src/features/attendance/storage.ts'
+import { readStoredSnapshot } from '../src/features/attendance/storage.ts'
 
 const browserExecutable = process.env.ATTENDANCE_BROWSER
 const appUrl = process.env.ATTENDANCE_URL ?? 'http://127.0.0.1:5173/attendance'
 let browser: ReturnType<typeof spawn>
 let profile: string
+let debugPort: string
 let socket: WebSocket
+let browserSocket: WebSocket | undefined
 let requestId = 0
 type DevToolsResult = Record<string, unknown>
 
@@ -32,23 +34,23 @@ async function waitFor<T>(read: () => Promise<T>, description: string): Promise<
   throw new Error(description, { cause: lastError })
 }
 
-async function send(method: string, params: DevToolsResult = {}): Promise<DevToolsResult> {
+async function send(method: string, params: DevToolsResult = {}, connection = socket): Promise<DevToolsResult> {
   const id = ++requestId
   return new Promise((resolveResult, reject) => {
     const timeout = setTimeout(() => {
-      socket.removeEventListener('message', receive)
+      connection.removeEventListener('message', receive)
       reject(new Error(`Browser did not respond to ${method}`))
     }, 20000)
     function receive(event: MessageEvent) {
       const message = JSON.parse(String(event.data))
       if (message.id !== id) return
       clearTimeout(timeout)
-      socket.removeEventListener('message', receive)
+      connection.removeEventListener('message', receive)
       if (message.error) reject(new Error(message.error.message))
       else resolveResult(message.result)
     }
-    socket.addEventListener('message', receive)
-    socket.send(JSON.stringify({ id, method, params }))
+    connection.addEventListener('message', receive)
+    connection.send(JSON.stringify({ id, method, params }))
   })
 }
 
@@ -85,6 +87,21 @@ async function capture(name: string) {
   await writeFile(join(folder, `${name}.png`), Buffer.from(String(response.data), 'base64'))
 }
 
+async function connectToPage(matches: (tab: { id: string; url: string }) => boolean) {
+  const target = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`)
+    const tabs = (await response.json()) as { id: string; type: string; url: string; webSocketDebuggerUrl: string }[]
+    return tabs.find((tab) => tab.type === 'page' && matches(tab))
+  }, 'Browser did not start a page')
+  return connect(target.webSocketDebuggerUrl)
+}
+
+async function connect(url: string) {
+  const connection = new WebSocket(url)
+  await once(connection, 'open')
+  return connection
+}
+
 before(async () => {
   if (!browserExecutable) return
   profile = await mkdtemp(join(tmpdir(), 'eip-attendance-browser-'))
@@ -94,6 +111,8 @@ before(async () => {
       '--headless=new',
       '--remote-debugging-port=0',
       '--disable-gpu',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
       '--no-first-run',
       '--no-default-browser-check',
       `--user-data-dir=${profile}`,
@@ -101,17 +120,13 @@ before(async () => {
     ],
     { stdio: 'ignore', windowsHide: true },
   )
-  const port = await waitFor(async () => {
+  debugPort = await waitFor(async () => {
     if (browser.exitCode !== null) throw new Error(`Browser exited with ${browser.exitCode}`)
     return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0]
   }, 'Browser did not publish its debugging port')
-  const target = await waitFor(async () => {
-    const response = await fetch(`http://127.0.0.1:${port}/json/list`)
-    const tabs = (await response.json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
-    return tabs.find((tab) => tab.type === 'page' && tab.url === appUrl)
-  }, 'Browser did not start a page')
-  socket = new WebSocket(target.webSocketDebuggerUrl)
-  await once(socket, 'open')
+  const version = await fetch(`http://127.0.0.1:${debugPort}/json/version`)
+  browserSocket = await connect((await version.json()).webSocketDebuggerUrl)
+  socket = await connectToPage((tab) => tab.url === appUrl)
   await send('Emulation.setDeviceMetricsOverride', {
     width: 1440,
     height: 1024,
@@ -122,11 +137,19 @@ before(async () => {
 })
 
 after(async () => {
-  socket?.close()
   if (browser?.pid && browser.exitCode === null) {
-    browser.kill()
-    await Promise.race([once(browser, 'exit'), delay(2000)])
+    if (browserSocket?.readyState === WebSocket.OPEN) {
+      const exited = once(browser, 'exit')
+      browserSocket.send(JSON.stringify({ id: ++requestId, method: 'Browser.close' }))
+      await Promise.race([exited, delay(3000)])
+    }
+    if (browser.exitCode === null) {
+      browser.kill()
+      await Promise.race([once(browser, 'exit'), delay(2000)])
+    }
   }
+  browserSocket?.close()
+  socket?.close()
   if (profile && dirname(resolve(profile)) === resolve(tmpdir()) && basename(profile).startsWith('eip-attendance-browser-')) {
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
@@ -212,7 +235,15 @@ async function reloadAttendance() {
 }
 
 async function seedAttendance(...requests: AttendanceRequest[]) {
-  const demo = createAttendanceStore(() => ({ getItem: () => null, setItem: () => {} })).getState().snapshot
+  await evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('eip-attendance')
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error)
+      }),
+  )
+  const demo = readStoredSnapshot(undefined)
   const snapshot = JSON.stringify({ ...demo, requests: [...demo.requests, ...requests] })
   const response = await send('Runtime.evaluate', {
     expression: `localStorage.removeItem('eip.devUserId');
@@ -220,6 +251,21 @@ async function seedAttendance(...requests: AttendanceRequest[]) {
   })
   if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
   await reloadAttendance()
+  await waitFor(
+    () => evaluate(() => localStorage.getItem('eip.attendance.v1') === null),
+    'Attendance did not migrate records from localStorage',
+  )
+}
+
+async function persistedRequests(): Promise<AttendanceRequest[]> {
+  const response = await send('Runtime.evaluate', {
+    expression: `import('/src/features/attendance/indexedAttendanceStorage.ts').then(({ indexedAttendanceStorage }) =>
+      indexedAttendanceStorage.transact((snapshot) => snapshot.requests))`,
+    returnByValue: true,
+    awaitPromise: true,
+  })
+  if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
+  return (response.result as { value: AttendanceRequest[] }).value
 }
 
 async function clickAttendanceButton(label: string) {
@@ -597,7 +643,10 @@ test('reloaded attendance preserves the review results and pending proof', { ski
   await seedAttendance(approvedClockIn, rejectedClockOut, leaveWithProof)
   await chooseUser(9)
   await reloadAttendance()
-  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/19.*09:00.*18:10.*補登已核准/s)
+  await waitFor(
+    () => evaluate(() => /11\/19.*09:00.*18:10.*補登已核准/s.test(document.querySelector('main tbody')?.textContent ?? '')),
+    'The approved correction did not load from IndexedDB',
+  )
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/18.*09:00.*缺下班打卡/s)
   await clickAttendanceButton('待審核申請')
   assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /11\/19|11\/18/)
@@ -612,9 +661,14 @@ test('shared bell shows persisted review notices only to the applicant', { skip:
   await chooseUser(9)
   await reloadAttendance()
   await evaluate(() => document.querySelector<HTMLButtonElement>('aside button[aria-label^="通知"]')?.click())
-  const notices = await evaluate(() => document.querySelector('[aria-label="通知清單"]')?.textContent ?? '')
-  assert.match(notices, /補登｜缺上班打卡已核准/)
-  assert.match(notices, /請核對實際時間。/)
+  const notices = await waitFor(
+    () =>
+      evaluate(() => {
+        const text = document.querySelector('[aria-label="通知清單"]')?.textContent ?? ''
+        return /補登｜缺上班打卡已核准/.test(text) && /請核對實際時間。/.test(text) ? text : ''
+      }),
+    'The review results did not reach the applicant’s notification list',
+  )
   assert.match(notices, /年終尾牙報名開始/)
   await chooseUser(10)
   assert.equal(await evaluate(() => Boolean(document.querySelector('[aria-label="通知清單"]'))), false)
@@ -628,29 +682,29 @@ test('shared bell shows persisted review notices only to the applicant', { skip:
 test('the leave confirmation reports a failed save and can retry the same draft once', { skip }, async () => {
   await seedAttendance(leaveWithProof)
   await chooseUser(9)
-  const before = await evaluate(() => localStorage.getItem('eip.attendance.v1'))
+  const before = await persistedRequests()
   await clickAttendanceButton('請假申請')
   await chooseLeaveType('事假')
   await setField('[role="dialog"] input[name="start"]', '2026-11-28T09:00')
   await setField('[role="dialog"] input[name="end"]', '2026-11-28T18:00')
   await clickAttendanceButton('送出申請')
   await evaluate(() => {
-    const original = Storage.prototype.setItem
+    const original = IDBObjectStore.prototype.put
     Object.assign(window, {
       restoreAttendanceStorage: () => {
-        Storage.prototype.setItem = original
+        IDBObjectStore.prototype.put = original
       },
     })
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'eip.attendance.v1') throw new DOMException('Storage quota exceeded', 'QuotaExceededError')
-      original.call(this, key, value)
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'attendance') throw new DOMException('Storage quota exceeded', 'QuotaExceededError')
+      return original.call(this, value, key)
     }
   })
   try {
     await clickAttendanceButton('確定送出')
     assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定送出/)
     assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] [role="alert"]'))))
-    assert.equal(await evaluate(() => localStorage.getItem('eip.attendance.v1')), before)
+    assert.deepEqual(await persistedRequests(), before)
   } finally {
     await evaluate(() => (window as unknown as { restoreAttendanceStorage: () => void }).restoreAttendanceStorage())
   }
@@ -658,4 +712,90 @@ test('the leave confirmation reports a failed save and can retry the same draft 
   assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
   await clickAttendanceButton('完成')
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
+})
+
+async function blockLocalStorage() {
+  await evaluate(() => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Blocked for this test', 'SecurityError')
+      },
+    })
+  })
+}
+
+// spectra-scenario: attendance-management / Use the prototype without localStorage
+test('with localStorage blocked, another open tab receives and reviews the leave with its proof', { skip }, async () => {
+  await seedAttendance()
+  await blockLocalStorage()
+  await chooseUser(9)
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /11 月出勤/)
+  const employeeTab = socket
+  let targetId: unknown
+  let managerTab: WebSocket | undefined
+  try {
+    const managerTarget = await send('Target.createTarget', { url: appUrl }, browserSocket)
+    targetId = managerTarget.targetId
+    socket = managerTab = await connectToPage((tab) => tab.id === targetId)
+    await waitFor(() => evaluate(() => Boolean(document.querySelector('label:has(select) select'))), 'Manager tab did not load')
+    await blockLocalStorage()
+    await chooseUser(8)
+    assert.match(await mainHeading(), /出缺勤審核管理/)
+    assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 1)
+
+    socket = employeeTab
+    await clickAttendanceButton('請假申請')
+    await chooseLeaveType('事假')
+    await setField('[role="dialog"] input[name="start"]', '2026-12-01T09:00')
+    await setField('[role="dialog"] input[name="end"]', '2026-12-01T12:00')
+    await selectProof(proofName, 'image/png', pngAtProofLimit())
+    await waitFor(
+      () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))),
+      'The maximum-sized proof did not validate',
+    )
+    await clickAttendanceButton('送出申請')
+    await clickAttendanceButton('確定送出')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
+    await clickAttendanceButton('完成')
+    const { id } = (await persistedRequests()).at(-1)!
+
+    socket = managerTab
+    await waitFor(
+      () =>
+        evaluate(() =>
+          [...document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr')].some((row) => row.textContent.includes('12/01')),
+        ),
+      'The new request did not reach the open manager tab',
+    )
+    await clickRequestAction('12/01', '查看詳情')
+    await evaluate(() => {
+      window.open = (url) => {
+        Object.assign(window, { previewedProof: String(url) })
+        return null
+      }
+    })
+    await clickAttendanceButton('預覽附件 事假證明.png')
+    assert.equal(
+      await evaluate(async () => {
+        const { previewedProof } = window as unknown as { previewedProof: string }
+        return (await (await fetch(previewedProof)).blob()).size
+      }),
+      PROOF_LIMIT,
+    )
+    await clickAttendanceButton('核准')
+    await clickAttendanceButton('確認核准')
+    assert.equal((await persistedRequests()).find((request) => request.id === id)?.decision?.status, 'approved')
+
+    socket = employeeTab
+    await waitFor(
+      () => evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent?.includes('1 筆')),
+      'The review did not reach the open employee tab',
+    )
+  } finally {
+    socket = employeeTab
+    managerTab?.close()
+    await evaluate(() => Reflect.deleteProperty(window, 'localStorage'))
+    if (targetId) await send('Target.closeTarget', { targetId }, browserSocket)
+  }
 })

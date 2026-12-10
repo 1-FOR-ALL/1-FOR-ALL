@@ -47,7 +47,11 @@ test('attendance notifications support rendering the shared shell without the at
 
   assert.deepEqual(renderNotifications(9), [])
 
-  const store = createStore(() => ({ getItem: () => null, setItem() {} }))
+  const store = createStore({
+    async transact(operation) {
+      return operation(undefined, () => {})
+    },
+  })
   const snapshot = store.getState().snapshot
   assert.equal(
     await store.update(() => ({

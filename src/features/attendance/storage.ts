@@ -1,4 +1,4 @@
-import { DEMO_MONTH, STORAGE_KEY, isDate, isLeaveType, isLocalDateTime, isTime, type AttendanceSnapshot } from './model.ts'
+import { DEMO_MONTH, isDate, isLeaveType, isLocalDateTime, isTime, type AttendanceSnapshot } from './model.ts'
 import { isProof } from './proof.ts'
 
 function demoSnapshot(): AttendanceSnapshot {
@@ -114,30 +114,23 @@ function isSnapshot(value: unknown): value is AttendanceSnapshot {
   )
 }
 
-type AttendanceStorage = Pick<Storage, 'getItem' | 'setItem'>
-type GetStorage = () => AttendanceStorage
-type WriteLock = (write: () => string) => Promise<string>
+export interface AttendancePersistence {
+  transact<T>(operation: (stored: unknown, save: (snapshot: AttendanceSnapshot) => void) => T): Promise<T>
+}
 
 const SAVE_ERROR = '無法儲存出缺勤資料，請重試。'
+const READ_ERROR = '無法讀取本機出缺勤資料，已載入示範紀錄。'
 
-function readSnapshot(storage: AttendanceStorage): AttendanceSnapshot {
-  const stored = storage.getItem(STORAGE_KEY)
-  if (stored === null) return demoSnapshot()
-  const data: unknown = JSON.parse(stored)
-  if (!isSnapshot(data)) throw new Error('無法讀取本機出缺勤資料。')
-  return data
+export function readStoredSnapshot(stored: unknown): AttendanceSnapshot {
+  if (stored === undefined) return demoSnapshot()
+  if (!isSnapshot(stored)) throw new Error('無法讀取本機出缺勤資料。')
+  return stored
 }
 
-function loadState(getStorage: GetStorage): AttendanceState {
-  try {
-    return { snapshot: readSnapshot(getStorage()), error: '' }
-  } catch {
-    return { snapshot: demoSnapshot(), error: '無法讀取本機出缺勤資料，已載入示範紀錄。' }
-  }
-}
-
-export function createAttendanceStore(getStorage: GetStorage, withWriteLock: WriteLock = async (write) => write()) {
-  let state = loadState(getStorage)
+export function createAttendanceStore(persistence: AttendancePersistence) {
+  const demo = demoSnapshot()
+  let state: AttendanceState = { snapshot: demo, error: '' }
+  let loaded = false
   const listeners = new Set<() => void>()
   function publish(next: AttendanceState) {
     state = next
@@ -145,7 +138,15 @@ export function createAttendanceStore(getStorage: GetStorage, withWriteLock: Wri
   }
   return {
     getState: () => state,
-    refresh: () => publish(loadState(getStorage)),
+    async refresh() {
+      try {
+        const snapshot = await persistence.transact(readStoredSnapshot)
+        loaded = true
+        publish({ snapshot, error: '' })
+      } catch {
+        publish(loaded ? { ...state, error: '無法重新讀取本機出缺勤資料，請重試。' } : { snapshot: demo, error: READ_ERROR })
+      }
+    },
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => {
@@ -154,18 +155,16 @@ export function createAttendanceStore(getStorage: GetStorage, withWriteLock: Wri
     },
     async update(change: (snapshot: AttendanceSnapshot) => AttendanceSnapshot | string) {
       try {
-        return await withWriteLock(() => {
-          const storage = getStorage()
-          const snapshot = readSnapshot(storage)
+        const { snapshot, message } = await persistence.transact((stored, save) => {
+          const snapshot = readStoredSnapshot(stored)
           const next = change(snapshot)
-          if (typeof next === 'string') {
-            publish({ snapshot, error: '' })
-            return next
-          }
-          storage.setItem(STORAGE_KEY, JSON.stringify(next))
-          publish({ snapshot: next, error: '' })
-          return ''
+          if (typeof next === 'string') return { snapshot, message: next }
+          save(next)
+          return { snapshot: next, message: '' }
         })
+        loaded = true
+        publish({ snapshot, error: '' })
+        return message
       } catch {
         publish({ ...state, error: SAVE_ERROR })
         return SAVE_ERROR

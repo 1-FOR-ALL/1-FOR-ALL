@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mockUsers } from '../src/mocks/users.ts'
 import { reviewRequest, submitCorrection, submitLeave } from '../src/features/attendance/actions.ts'
-import { PROOF_LIMIT, STORAGE_KEY } from '../src/features/attendance/model.ts'
+import { PROOF_LIMIT, type AttendanceSnapshot } from '../src/features/attendance/model.ts'
 import { attendanceNotificationsForUser } from '../src/features/attendance/notifications.ts'
 import { readProof } from '../src/features/attendance/proof.ts'
 import { attendanceForEmployee } from '../src/features/attendance/queries.ts'
@@ -12,11 +12,15 @@ function memoryStorage(initial: string | null = null) {
   let saved = initial
   let failWrites = false
   return {
-    getItem: (key: string) => (key === STORAGE_KEY ? saved : null),
-    setItem(key: string, value: string) {
-      assert.equal(key, STORAGE_KEY)
-      if (failWrites) throw new Error('quota')
-      saved = value
+    readRaw: () => saved,
+    async transact<T>(operation: (stored: unknown, save: (snapshot: AttendanceSnapshot) => void) => T) {
+      let next = saved
+      const result = operation(saved === null ? undefined : JSON.parse(saved), (snapshot) => {
+        if (failWrites) throw new Error('quota')
+        next = JSON.stringify(snapshot)
+      })
+      saved = next
+      return result
     },
     rejectWrites() {
       failWrites = true
@@ -25,7 +29,7 @@ function memoryStorage(initial: string | null = null) {
 }
 
 test('demo fixtures leave both missing punches available for submission', () => {
-  const store = createAttendanceStore(() => memoryStorage())
+  const store = createAttendanceStore(memoryStorage())
   const { records, requests } = store.getState().snapshot
   assert.equal(records.length, 8)
   assert.equal(records.find((record) => record.date === '2026-11-19')?.clockIn, null)
@@ -36,46 +40,54 @@ test('demo fixtures leave both missing punches available for submission', () => 
 
 test('loads and preserves the most recently committed snapshot', async () => {
   const storage = memoryStorage()
-  const store = createAttendanceStore(() => storage)
+  const store = createAttendanceStore(storage)
   const edited = { ...store.getState().snapshot, requests: [] }
   const observed: unknown[] = []
   const unsubscribe = store.subscribe(() => observed.push(store.getState().snapshot))
   assert.equal(await store.update(() => edited), '')
   unsubscribe()
   assert.deepEqual(observed, [edited])
-  assert.deepEqual(createAttendanceStore(() => storage).getState(), { snapshot: edited, error: '' })
+  const reloaded = createAttendanceStore(storage)
+  await reloaded.refresh()
+  assert.deepEqual(reloaded.getState(), { snapshot: edited, error: '' })
 })
 
 // spectra-scenario: attendance-management / Save failure leaves the request uncommitted
 test('a failed save retains the previous active and persisted state and reports failure', async () => {
   const storage = memoryStorage()
-  const store = createAttendanceStore(() => storage)
+  const store = createAttendanceStore(storage)
   const previous = { ...store.getState().snapshot, requests: [] }
   assert.equal(await store.update(() => previous), '')
   storage.rejectWrites()
   assert.match(await store.update(() => ({ ...previous, records: [] })), /無法儲存/)
   assert.deepEqual(store.getState().snapshot, previous)
   assert.ok(store.getState().error)
-  assert.deepEqual(createAttendanceStore(() => storage).getState().snapshot, previous)
+  const reloaded = createAttendanceStore(storage)
+  await reloaded.refresh()
+  assert.deepEqual(reloaded.getState().snapshot, previous)
 })
 
-test('unreadable and unsupported snapshots fall back to fixtures with an error', () => {
+test('unreadable and unsupported snapshots fall back to fixtures with an error', async () => {
   for (const value of ['{', '{"version":2}', '{"version":1,"records":[null],"requests":[]}']) {
-    const { snapshot, error } = createAttendanceStore(() => memoryStorage(value)).getState()
+    const store = createAttendanceStore(memoryStorage(value))
+    await store.refresh()
+    const { snapshot, error } = store.getState()
     assert.equal(snapshot.records.length, 8)
     assert.ok(error)
   }
-  assert.ok(
-    createAttendanceStore(() => {
+  const unavailable = createAttendanceStore({
+    async transact() {
       throw new Error('storage unavailable')
-    }).getState().error,
-  )
+    },
+  })
+  await unavailable.refresh()
+  assert.ok(unavailable.getState().error)
 })
 
 // spectra-scenario: attendance-management / Repeat the same review confirmation
 test('review commits one eligible final decision and rejects any repeated decision', async () => {
   const storage = memoryStorage()
-  const store = createAttendanceStore(() => storage)
+  const store = createAttendanceStore(storage)
   const { id } = store.getState().snapshot.requests[0]
   const salesManager = mockUsers.find((user) => user.id === 8)!
   const financeManager = mockUsers.find((user) => user.id === 5)!
@@ -89,41 +101,73 @@ test('review commits one eligible final decision and rejects any repeated decisi
   if (given?.status === 'rejected') assert.equal(given.reason, '請補充資料。')
   assert.match(await reviewRequest(store, salesManager, id, { status: 'approved' }), /已完成審核/)
   assert.deepEqual(store.getState().snapshot.requests[0].decision, given)
-  assert.deepEqual(createAttendanceStore(() => storage).getState().snapshot.requests[0].decision, given)
+  const reloaded = createAttendanceStore(storage)
+  await reloaded.refresh()
+  assert.deepEqual(reloaded.getState().snapshot.requests[0].decision, given)
 })
 
 test('a review from a stale tab preserves new requests and the first review decision', async () => {
   const storage = memoryStorage()
-  const employeeTab = createAttendanceStore(() => storage)
-  const managerTab = createAttendanceStore(() => storage)
-  const secondManagerTab = createAttendanceStore(() => storage)
+  const employeeTab = createAttendanceStore(storage)
+  const managerTab = createAttendanceStore(storage)
+  const secondManagerTab = createAttendanceStore(storage)
   const original = managerTab.getState().snapshot.requests[0]
   assert.equal(original.application.type, 'leave')
   const employee = mockUsers.find((user) => user.id === original.employeeId)!
   const manager = mockUsers.find((user) => user.id === 8)!
-  const application = { ...original.application, reason: '新申請' }
+  const application = { ...original.application, start: '2026-11-26T09:00', end: '2026-11-26T18:00', reason: '新申請' }
 
   assert.equal(await submitLeave(employeeTab, employee, application), '')
   const submitted = employeeTab.getState().snapshot.requests.at(-1)!
   assert.equal(await reviewRequest(managerTab, manager, original.id, { status: 'approved' }), '')
   assert.match(await reviewRequest(secondManagerTab, manager, original.id, { status: 'rejected', reason: '重複審核' }), /已完成審核/)
 
-  employeeTab.refresh()
+  await employeeTab.refresh()
   const requests = employeeTab.getState().snapshot.requests
   assert.equal(requests[0].decision?.status, 'approved')
   assert.deepEqual(requests[1], submitted)
 })
 
+// spectra-scenario: attendance-management / Reject overlapping leave
+test('overlap checks the latest pending or approved leave for the same employee', async () => {
+  const storage = memoryStorage()
+  const firstTab = createAttendanceStore(storage)
+  const secondTab = createAttendanceStore(storage)
+  const employee = mockUsers.find((user) => user.id === 9)!
+  const coworker = mockUsers.find((user) => user.id === 10)!
+  const manager = mockUsers.find((user) => user.id === 8)!
+  const application = {
+    type: 'leave',
+    leaveType: '事假',
+    start: '2026-11-26T09:00',
+    end: '2026-11-26T12:00',
+    reason: '',
+    proof: null,
+  } as const
+
+  assert.equal(await submitLeave(firstTab, employee, application), '')
+  const pending = firstTab.getState().snapshot.requests.at(-1)!
+  const overlap = { ...application, start: '2026-11-26T11:00', end: '2026-11-26T13:00' }
+  assert.match(await submitLeave(secondTab, employee, overlap), /申請重疊/)
+  assert.equal(await submitLeave(secondTab, coworker, overlap), '')
+  assert.equal(await reviewRequest(firstTab, manager, pending.id, { status: 'rejected', reason: '需補件' }), '')
+  assert.equal(await submitLeave(secondTab, employee, application), '')
+  const replacement = secondTab.getState().snapshot.requests.at(-1)!
+  assert.equal(await reviewRequest(firstTab, manager, replacement.id, { status: 'approved' }), '')
+  assert.match(await submitLeave(secondTab, employee, overlap), /申請重疊/)
+  assert.equal(await submitLeave(secondTab, employee, { ...application, start: application.end, end: overlap.end }), '')
+})
+
 test('saving never replaces an unreadable stored snapshot with demo data', async () => {
   const value = '{"version":2}'
   const storage = memoryStorage(value)
-  const store = createAttendanceStore(() => storage)
+  const store = createAttendanceStore(storage)
   assert.match(await store.update((snapshot) => snapshot), /無法儲存/)
-  assert.equal(storage.getItem(STORAGE_KEY), value)
+  assert.equal(storage.readRaw(), value)
 })
 
 test('approved leave displays each covered day, preserves punches, and excludes midnight at the end', () => {
-  const store = createAttendanceStore(() => memoryStorage())
+  const store = createAttendanceStore(memoryStorage())
   const initial = store.getState().snapshot
   const seed = initial.requests[0]
   assert.equal(seed.application.type, 'leave')
@@ -159,7 +203,7 @@ test('approved leave displays each covered day, preserves punches, and excludes 
 
 test('an approved correction cannot be resubmitted against the original missing record', async () => {
   const storage = memoryStorage()
-  const store = createAttendanceStore(() => storage)
+  const store = createAttendanceStore(storage)
   const application = { type: 'correction', date: '2026-11-19', punch: 'clockIn', time: '09:00' } as const
   const employee = mockUsers.find((user) => user.id === 9)!
   const manager = mockUsers.find((user) => user.id === 8)!
@@ -178,7 +222,7 @@ test('local proofs reject an oversized or mismatched file before decoding it', a
 })
 
 test('previously stored large proofs remain readable and cannot be submitted with new requests', async () => {
-  const store = createAttendanceStore(() => memoryStorage())
+  const store = createAttendanceStore(memoryStorage())
   const { snapshot } = store.getState()
   const request = snapshot.requests[0]
   assert.equal(request.application.type, 'leave')
@@ -189,7 +233,8 @@ test('previously stored large proofs remain readable and cannot be submitted wit
     proof: { name: '舊證明.png', type: 'image/png', data: bytes.toString('base64') },
   } as const
   const stored = JSON.stringify({ ...snapshot, requests: [{ ...request, application }] })
-  const reloaded = createAttendanceStore(() => memoryStorage(stored))
+  const reloaded = createAttendanceStore(memoryStorage(stored))
+  await reloaded.refresh()
   assert.equal(reloaded.getState().error, '')
   assert.deepEqual(reloaded.getState().snapshot.requests[0].application, application)
 
@@ -201,13 +246,15 @@ test('previously stored large proofs remain readable and cannot be submitted wit
 // spectra-scenario: attendance-management / Reject without changing attendance
 test('only the applicant receives the persisted decision and its rejection reason', async () => {
   const storage = memoryStorage()
-  const store = createAttendanceStore(() => storage)
+  const store = createAttendanceStore(storage)
   const request = store.getState().snapshot.requests[0]
   const salesManager = mockUsers.find((user) => user.id === 8)!
   assert.deepEqual(attendanceNotificationsForUser(store.getState().snapshot, 9), [])
   assert.equal(await reviewRequest(store, salesManager, request.id, { status: 'rejected', reason: '請補充證明。' }), '')
 
-  const snapshot = createAttendanceStore(() => storage).getState().snapshot
+  const reloaded = createAttendanceStore(storage)
+  await reloaded.refresh()
+  const snapshot = reloaded.getState().snapshot
   const notices = attendanceNotificationsForUser(snapshot, 9)
   assert.equal(notices.length, 1)
   assert.equal(notices[0].id, request.id)

@@ -1,19 +1,28 @@
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
-
-GlobalWorkerOptions.workerSrc = workerUrl
+import { EncryptedPDFError, PDFDocument, PDFPageLeaf, PDFPageTree } from 'pdf-lib'
 
 export async function validatePdfProof(bytes: Uint8Array) {
-  // PDF.js can transfer its copy of these bytes to its worker.
-  const loadingTask = getDocument({ data: bytes.slice(), stopAtErrors: true })
+  let document: PDFDocument
   try {
-    const pdf = await loadingTask.promise
-    const pageCount = pdf.numPages
-    if (pageCount < 1) throw new Error('PDF 沒有可讀頁面。')
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-      await pdf.getPage(pageNumber)
-    }
-  } finally {
-    await loadingTask.destroy()
+    document = await PDFDocument.load(bytes, { throwOnInvalidObject: true, updateMetadata: false })
+  } catch (error) {
+    if (error instanceof EncryptedPDFError) return 'encrypted'
+    throw error
   }
+
+  // 逐一檢查頁面索引，避免接受部分頁面遺失的 PDF。
+  const pending = [document.catalog.Pages()]
+  const visited = new Set<PDFPageTree>()
+  let pageCount = 0
+  for (let tree = pending.pop(); tree; tree = pending.pop()) {
+    if (visited.has(tree)) throw new Error('PDF 頁面索引重複。')
+    visited.add(tree)
+    const children = tree.Kids()
+    for (let index = 0; index < children.size(); index++) {
+      const child = children.lookup(index)
+      if (child instanceof PDFPageTree) pending.push(child)
+      else if (child instanceof PDFPageLeaf) pageCount++
+      else throw new Error('PDF 有無法讀取的頁面。')
+    }
+  }
+  if (pageCount < 1) throw new Error('PDF 沒有可讀頁面。')
 }

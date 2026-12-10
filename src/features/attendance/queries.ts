@@ -92,7 +92,7 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
     },
     slice(offset, limit) {
       const rows: AttendanceRow[] = []
-      // Leave ranges stay compact, even when they span more dates than a single page can show.
+      // 以區間保存長假，只展開目前這一頁需要顯示的日期。
       for (const { first, last } of calendar) {
         const size = last - first + 1
         if (offset >= size) {
