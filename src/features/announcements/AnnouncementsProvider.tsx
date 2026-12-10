@@ -12,6 +12,7 @@ import { readStorage, writeStorage } from './safeStorage'
 import { createSeedAnnouncements } from './seed'
 import * as store from './store'
 import type { Announcement } from './types'
+import { announcementToForm, rebaseFormValues } from './useAnnouncementForm'
 import { validateAnnouncementForm, type AnnouncementFormErrors } from './validation'
 
 const hasErrors = (errors: AnnouncementFormErrors) => Object.keys(errors).length > 0
@@ -141,7 +142,7 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
         touch()
         return result
       },
-      updateAnnouncement: (id, values, options) => {
+      updateAnnouncement: (id, form, options) => {
         const at = new Date()
         let result: UpdateResult = { ok: false, reason: 'unavailable' }
         apply((list) => {
@@ -155,6 +156,8 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
             return list
           }
           const published = status === 'published'
+          // 只套用表單實際改過的欄位（和 base 不同的），其餘沿用最新公告
+          const values = options?.base ? rebaseFormValues(form, options.base, announcementToForm(item)) : form
           if (published && !options?.onlyUnlocked && store.lockedFieldsChanged(item, values)) {
             result = { ok: false, reason: 'locked_fields_changed' }
             return list

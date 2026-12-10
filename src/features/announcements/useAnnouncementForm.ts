@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Department } from '../../types'
 import { toLocalInputValue } from './format'
 import type { Announcement } from './types'
@@ -28,6 +28,22 @@ export function sameValues(a: AnnouncementFormValues, b: AnnouncementFormValues)
   return (Object.keys(a) as (keyof AnnouncementFormValues)[]).every((key) => a[key] === b[key])
 }
 
+/**
+ * 把表單值換到新的原始值上：使用者改過的欄位（和 base 不同）保留，沒改過的改用 latest。
+ * 其他分頁已經存過同一則公告時，用來只套用這份表單實際修改的欄位。
+ */
+export function rebaseFormValues(
+  values: AnnouncementFormValues,
+  base: AnnouncementFormValues,
+  latest: AnnouncementFormValues,
+): AnnouncementFormValues {
+  const next: Record<string, unknown> = { ...latest }
+  for (const key of Object.keys(values) as (keyof AnnouncementFormValues)[]) {
+    if (values[key] !== base[key]) next[key] = values[key]
+  }
+  return next as unknown as AnnouncementFormValues
+}
+
 /** 改哪個值時要清掉哪個欄位的錯誤 */
 const errorFieldOf: Partial<Record<keyof AnnouncementFormValues, AnnouncementFormField>> = {
   title: 'title',
@@ -41,19 +57,39 @@ const errorFieldOf: Partial<Record<keyof AnnouncementFormValues, AnnouncementFor
 
 /**
  * 表單狀態：值、錯誤、送出時檢查。
- * onChange 在每次修改後呼叫（頁籤用來保存草稿與是否有變更）。
+ * onChange 在每次修改後呼叫（頁籤用來保存草稿、草稿根據的原始值與是否有變更）。
+ * initial 是目前的原始值；編輯時其他分頁改過同一則公告，initial 會跟著變，
+ * 這時沒改過的欄位換成新的值，改過的欄位保留。
  */
 export function useAnnouncementForm({
   initial,
   draft,
+  draftBase,
   onChange,
 }: {
   initial: AnnouncementFormValues
   draft?: AnnouncementFormValues
-  onChange?: (values: AnnouncementFormValues, dirty: boolean) => void
+  /** 草稿當初根據的原始值；沒有時視為 initial */
+  draftBase?: AnnouncementFormValues
+  onChange?: (values: AnnouncementFormValues, dirty: boolean, base: AnnouncementFormValues) => void
 }) {
+  /** 目前表單值所根據的原始值，用來判斷哪些欄位是使用者改過的 */
+  const [base, setBase] = useState<AnnouncementFormValues>(draft ? (draftBase ?? initial) : initial)
   const [values, setValues] = useState<AnnouncementFormValues>(draft ?? initial)
   const [errors, setErrors] = useState<AnnouncementFormErrors>({})
+
+  if (!sameValues(base, initial)) {
+    setValues(rebaseFormValues(values, base, initial))
+    setBase(initial)
+  }
+
+  // 原始值換過之後，把換好的草稿存回頁籤
+  const savedBase = useRef(base)
+  useEffect(() => {
+    if (savedBase.current === base) return
+    savedBase.current = base
+    onChange?.(values, !sameValues(values, base), base)
+  })
 
   const setField = <K extends keyof AnnouncementFormValues>(key: K, value: AnnouncementFormValues[K]) => {
     const next = { ...values, [key]: value }
@@ -65,7 +101,7 @@ export function useAnnouncementForm({
       delete rest[errorKey]
       setErrors(rest)
     }
-    onChange?.(next, !sameValues(next, initial))
+    onChange?.(next, !sameValues(next, base), base)
   }
 
   /** 送出時檢查；全部通過回傳 true */
@@ -82,7 +118,9 @@ export function useAnnouncementForm({
     validate,
     /** 顯示寫入時檢查出的錯誤（例如部門權限） */
     showErrors: setErrors,
-    dirty: !sameValues(values, initial),
+    /** 表單值所根據的原始值；儲存時用來判斷哪些欄位是使用者改過的 */
+    base,
+    dirty: !sameValues(values, base),
   }
 }
 

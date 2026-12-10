@@ -37,8 +37,13 @@ export interface AnnouncementsContextValue {
    * 編輯：寫入前用最新公告與當下時間判斷狀態。
    * 公告已下架時回傳 expired，舊草稿不能讓它重新上線。
    * 公告已發布、且草稿改到鎖定欄位時回傳 locked_fields_changed；onlyUnlocked 為 true 時只套用內文與下架時間。
+   * base 是表單根據的原始值：只套用表單實際改過的欄位，其餘沿用最新公告，其他分頁已存的欄位不會被舊表單蓋回。
    */
-  updateAnnouncement: (id: string, values: AnnouncementFormValues, options?: { onlyUnlocked?: boolean }) => UpdateResult
+  updateAnnouncement: (
+    id: string,
+    values: AnnouncementFormValues,
+    options?: { onlyUnlocked?: boolean; base?: AnnouncementFormValues },
+  ) => UpdateResult
   /** 提前下架：寫入前用目前使用者與最新公告重查管理權限與狀態，成功才回傳 ok */
   unpublishAnnouncement: (id: string) => ManageResult
   /** 刪除：寫入前用目前使用者與最新公告重查管理權限與狀態，成功才回傳 ok */

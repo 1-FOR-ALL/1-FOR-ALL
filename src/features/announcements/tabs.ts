@@ -10,6 +10,8 @@ export type TabId = 'main' | 'new' | 'history' | `detail:${string}`
 export interface TabDraft {
   mode?: 'view' | 'edit'
   values?: AnnouncementFormValues
+  /** 編輯草稿根據的原始值，用來判斷哪些欄位是使用者改過的 */
+  base?: AnnouncementFormValues
 }
 
 export interface TabEntry {

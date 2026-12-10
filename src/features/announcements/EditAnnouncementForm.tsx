@@ -28,9 +28,11 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
   const status = getAnnouncementStatus(announcement, now)
   const published = status === 'published'
   const form = useAnnouncementForm({
+    // 跟著最新的公告內容：其他分頁存過同一則時，表單沒改過的欄位會換成新的值
     initial: announcementToForm(announcement),
     draft: getDraft(tabId)?.values,
-    onChange: (values, dirty) => saveDraft(tabId, { mode: 'edit', values }, dirty),
+    draftBase: getDraft(tabId)?.base,
+    onChange: (values, dirty, base) => saveDraft(tabId, { mode: 'edit', values, base }, dirty),
   })
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   /** 編輯途中公告已發布，草稿改到鎖定欄位：詢問是否只套用內文與下架時間 */
@@ -51,31 +53,16 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
     else setNotice('這則公告已不存在，或你已無法管理它')
   }
 
+  // 欄位檢查交給 Provider 在寫入當下做：用最新公告與當下時間決定狀態與鎖定欄位，
+  // 其他分頁存過同一則時，也只套用這份表單實際改過的欄位
   const save = () => {
-    const at = new Date()
-    const statusAt = getAnnouncementStatus(announcement, at)
-    const isPublished = statusAt === 'published'
     setNotice(null)
-    if (statusAt === 'expired') {
-      setNotice(EXPIRED_NOTICE)
-      return
-    }
-    if (
-      !form.validate({
-        now: at,
-        mode: 'edit',
-        original: announcement,
-        originalIsPublished: isPublished,
-        allowedDepartments: isPublished ? undefined : departmentOptions(currentUser),
-      })
-    )
-      return
-    handle(updateAnnouncement(announcement.id, form.values))
+    handle(updateAnnouncement(announcement.id, form.values, { base: form.base }))
   }
 
   const saveUnlockedOnly = () => {
     setLockedPrompt(false)
-    handle(updateAnnouncement(announcement.id, form.values, { onlyUnlocked: true }))
+    handle(updateAnnouncement(announcement.id, form.values, { onlyUnlocked: true, base: form.base }))
   }
 
   return (
