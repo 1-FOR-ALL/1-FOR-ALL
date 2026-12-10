@@ -1,0 +1,69 @@
+export const DEMO_MONTH = '2026-11'
+export const STORAGE_KEY = 'eip.attendance.v1'
+export const LEAVE_TYPES = ['事假', '病假', '特休'] as const
+
+export type LeaveType = (typeof LEAVE_TYPES)[number]
+export type Punch = 'clockIn' | 'clockOut'
+
+export interface AttendanceRecord {
+  employeeId: number
+  date: string
+  clockIn: string | null
+  clockOut: string | null
+}
+
+export interface Proof {
+  name: string
+  type: 'application/pdf' | 'image/png' | 'image/jpeg'
+  data: string
+}
+
+export type Application =
+  | { type: 'correction'; date: string; punch: Punch; time: string }
+  | { type: 'leave'; leaveType: LeaveType; start: string; end: string; reason: string; proof: Proof | null }
+
+export type Decision =
+  | { status: 'approved'; reviewerId: number; decidedAt: string }
+  | { status: 'rejected'; reviewerId: number; decidedAt: string; reason: string }
+
+export interface AttendanceRequest {
+  id: string
+  employeeId: number
+  submittedAt: string
+  application: Application
+  decision: Decision | null
+}
+
+export interface AttendanceSnapshot {
+  version: 1
+  records: AttendanceRecord[]
+  requests: AttendanceRequest[]
+}
+
+export const PROOF_LIMIT_KIB = 256
+export const PROOF_LIMIT = PROOF_LIMIT_KIB * 1024
+export const PROOF_TYPES: readonly Proof['type'][] = ['application/pdf', 'image/png', 'image/jpeg']
+
+export const PUNCH_LABELS: Record<Punch, string> = { clockIn: '上班', clockOut: '下班' }
+
+export function isDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const day = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value
+}
+
+export function isTime(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
+
+export function isLocalDateTime(value: unknown): value is string {
+  return typeof value === 'string' && value.length === 16 && value[10] === 'T' && isDate(value.slice(0, 10)) && isTime(value.slice(11))
+}
+
+export function isLeaveType(value: unknown): value is LeaveType {
+  return LEAVE_TYPES.some((type) => value === type)
+}
+
+export function isProofType(value: unknown): value is Proof['type'] {
+  return PROOF_TYPES.some((type) => value === type)
+}

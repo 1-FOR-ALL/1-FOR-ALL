@@ -1,0 +1,163 @@
+import { useState } from 'react'
+import { Button } from '../../components/ui/Button'
+import { Pagination } from '../../components/ui/Pagination'
+import { formatShortDate } from './format'
+import { PUNCH_LABELS, type AttendanceRequest, type Punch } from './model'
+import { RECORDS_PER_PAGE, type AttendanceRecordList } from './queries'
+import { AttendanceTag } from './AttendanceTag'
+
+const punches: readonly Punch[] = ['clockIn', 'clockOut']
+
+export function AttendanceRecords({
+  records,
+  pending = [],
+  onCorrection,
+  focusDate,
+}: {
+  records: AttendanceRecordList
+  pending?: AttendanceRequest[]
+  onCorrection?: (date: string, punch: Punch) => void
+  focusDate?: string
+}) {
+  const [selectedPage, setPage] = useState(() => {
+    const index = focusDate ? records.indexOf(focusDate) : 0
+    return Math.floor(Math.max(0, index) / RECORDS_PER_PAGE) + 1
+  })
+  const [pageInput, setPageInput] = useState<string | null>(null)
+  const pageCount = Math.ceil(records.count / RECORDS_PER_PAGE)
+  const page = Math.min(selectedPage, Math.max(1, pageCount))
+  const offset = (page - 1) * RECORDS_PER_PAGE
+  const visible = records.slice(offset, RECORDS_PER_PAGE)
+  function changePage(number: number) {
+    setPage(number)
+    setPageInput(null)
+  }
+  return (
+    <section className="mt-7">
+      <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">出缺勤紀錄</h2>
+      <div className="mt-3.5 overflow-x-auto border-x border-t border-line">
+        <table
+          aria-label="出缺勤紀錄"
+          className="w-full border-collapse [&_th]:bg-paper-soft [&_th]:font-bold [&_tr>*]:h-12 [&_tr>*]:border-b [&_tr>*]:border-line [&_tr>*]:px-4 [&_tr>*]:py-1 [&_tr>*]:text-left [&_tr>*]:align-middle min-w-[540px] table-fixed"
+        >
+          <thead>
+            <tr>
+              <th scope="col" className="w-[20.3%]">
+                日期
+              </th>
+              <th scope="col" className="w-[16.8%]">
+                上班
+              </th>
+              <th scope="col" className="w-[16.8%]">
+                下班
+              </th>
+              <th scope="col">狀態</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((record) => {
+              const missing = record.hasPunchRecord ? punches.filter((punch) => record[punch] === null) : []
+              return (
+                <tr key={record.date}>
+                  <td className="font-mono tabular-nums">{formatShortDate(record.date)}</td>
+                  <td className="font-mono tabular-nums">{record.clockIn ?? '—'}</td>
+                  <td className="font-mono tabular-nums">{record.clockOut ?? '—'}</td>
+                  <td>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {missing.length > 0 ? (
+                        <AttendanceTag tone="missing">異常</AttendanceTag>
+                      ) : (
+                        record.hasPunchRecord && <AttendanceTag>正常</AttendanceTag>
+                      )}
+                      {record.corrected && <AttendanceTag tone="approved">補登已核准</AttendanceTag>}
+                      {record.leave.map((leave, index) => (
+                        <div key={index} className="flex flex-wrap items-center gap-2">
+                          <AttendanceTag tone="approved">請假</AttendanceTag>
+                          <span className="font-mono tabular-nums text-xs">
+                            {leave.leaveType}｜{leave.start}–{leave.end}
+                          </span>
+                        </div>
+                      ))}
+                      {missing.map((punch) => {
+                        const hasPending = pending.some(
+                          ({ application }) =>
+                            application.type === 'correction' && application.date === record.date && application.punch === punch,
+                        )
+                        return (
+                          <div key={punch} className="flex items-center gap-2">
+                            <AttendanceTag tone="missing">缺{PUNCH_LABELS[punch]}打卡</AttendanceTag>
+                            {onCorrection &&
+                              (hasPending ? (
+                                <AttendanceTag tone="pending">補登待審核</AttendanceTag>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="rounded-sm px-1 py-1 text-sm font-bold text-yellow-800 hover:underline"
+                                  aria-label={`申請補登 ${formatShortDate(record.date)} ${PUNCH_LABELS[punch]}`}
+                                  aria-haspopup="dialog"
+                                  onClick={() => onCorrection(record.date, punch)}
+                                >
+                                  申請補登 →
+                                </button>
+                              ))}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {records.count === 0 && <p className="border-b border-line p-6 text-sm text-ink-2">目前沒有出缺勤紀錄。</p>}
+      </div>
+      {records.count > 0 && (
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm">
+          <p className="font-mono tabular-nums text-ink-2">
+            第 {offset + 1}–{offset + visible.length} 筆，共 {records.count} 筆
+          </p>
+          {pageCount <= 5 ? (
+            <Pagination page={page} pageCount={pageCount} onChange={changePage} />
+          ) : (
+            <nav aria-label="出缺勤紀錄分頁">
+              <form
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const target = Number(pageInput ?? page)
+                  if (Number.isInteger(target) && target >= 1 && target <= pageCount) changePage(target)
+                }}
+              >
+                <Button variant="secondary" disabled={page === 1} onClick={() => changePage(page - 1)}>
+                  上一頁
+                </Button>
+                <label className="flex items-center gap-1">
+                  第
+                  <input
+                    className="h-9 w-22 rounded border border-line px-2 font-mono"
+                    name="page"
+                    type="number"
+                    min={1}
+                    max={pageCount}
+                    value={pageInput ?? page}
+                    onChange={(event) => setPageInput(event.target.value)}
+                    required
+                    aria-label="頁碼"
+                  />
+                  頁
+                </label>
+                <Button type="submit" variant="text">
+                  前往
+                </Button>
+                <Button variant="secondary" disabled={page === pageCount} onClick={() => changePage(page + 1)}>
+                  下一頁
+                </Button>
+              </form>
+            </nav>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
