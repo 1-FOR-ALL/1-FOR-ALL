@@ -103,7 +103,7 @@ export function BroadcastFormFields({
           <span className="text-[12px] leading-4 font-bold text-ink">{inDialog ? '新的開始時間 *' : '開始時間 *'}</span>
           {lockedStart ? (
             <TextField
-              className="w-[220px]"
+              className="w-60"
               inputClassName="font-mono text-[13px]"
               value={formatDateTime(lockedStart)}
               disabled
@@ -122,7 +122,7 @@ export function BroadcastFormFields({
               </div>
               {values.start_mode === 'scheduled' && (
                 <TextField
-                  className="w-[220px]"
+                  className="w-60"
                   inputClassName="font-mono text-[13px]"
                   type="datetime-local"
                   aria-label="排程開始時間"
@@ -138,7 +138,7 @@ export function BroadcastFormFields({
         </div>
         <TextField
           label={inDialog ? '新的結束時間 *' : '結束時間 *'}
-          className="w-[220px]"
+          className="w-60"
           inputClassName="font-mono text-[13px]"
           type="datetime-local"
           min={minValue}
