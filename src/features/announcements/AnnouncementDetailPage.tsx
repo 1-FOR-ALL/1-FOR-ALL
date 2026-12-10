@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
+import { Dialog } from '../../components/ui/Dialog'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { useAnnouncementTabs } from './announcementTabsContext'
-import { useAnnouncements } from './announcementsContext'
+import { useAnnouncements, type ManageResult } from './announcementsContext'
 import { EditAnnouncementForm } from './EditAnnouncementForm'
 import { DeleteDialog, UnpublishDialog } from './EndDialogs'
 import { displayTitle, scopeLabel } from './format'
@@ -66,7 +67,6 @@ function DetailView({
   )
 }
 
-/** 公告詳情頁籤：公告不存在、已下架或目前使用者看不到時，關閉頁籤回列表 */
 /** 提前下架或刪除完成：保留當時的內容，成功對話框按確定前仍顯示詳情 */
 interface Ended {
   kind: 'unpublished' | 'deleted'
@@ -87,13 +87,38 @@ function DetailPage({ id }: { id: string }) {
   const [saved, setSaved] = useState(false)
   const [confirming, setConfirming] = useState<'unpublish' | 'delete' | null>(null)
   const [ended, setEnded] = useState<Ended | null>(null)
+  /** 提前下架或刪除在寫入時被擋下的原因；按確定前不關閉頁籤 */
+  const [failed, setFailed] = useState<'unavailable' | 'expired' | null>(null)
   const tabId = `detail:${id}` as const
   const announcement = getAnnouncement(id)
   const visible = !!announcement && canSee(currentUser, announcement, now)
+  const manageable = !!announcement && canManage(currentUser, announcement)
+  // 編輯模式存在頁籤裡：切到其他頁籤再回來仍在編輯；編輯途中公告下架時保留草稿，不自動關閉頁籤
+  const editing = manageable && getDraft(tabId)?.mode === 'edit'
 
   useEffect(() => {
-    if (!visible && !ended) closeTab(tabId)
-  }, [visible, ended, tabId, closeTab])
+    if (!visible && !ended && !failed && !editing) closeTab(tabId)
+  }, [visible, ended, failed, editing, tabId, closeTab])
+
+  /** 寫入成功才顯示完成；被擋下時說明原因，公告不變 */
+  const finish = (kind: Ended['kind'], snapshot: Announcement, result: ManageResult) => {
+    setConfirming(null)
+    if (result.ok) setEnded({ kind, snapshot })
+    else setFailed(result.reason)
+  }
+  const failedDialog = failed && (
+    <Dialog
+      title={failed === 'expired' ? '這則公告已經下架' : '無法完成這個操作'}
+      onClose={() => setFailed(null)}
+      actions={<Button onClick={() => setFailed(null)}>確定</Button>}
+    >
+      <p className="text-[15px] leading-6">
+        {failed === 'expired'
+          ? '公告在你確認之前已經下架，原本的下架時間不變，可以到「歷史公告」查看。'
+          : '這則公告已不存在，或你目前的身分無法管理它，公告沒有變動。'}
+      </p>
+    </Dialog>
+  )
 
   if (ended) {
     return (
@@ -111,12 +136,10 @@ function DetailPage({ id }: { id: string }) {
       </>
     )
   }
-  if (!announcement || !visible) return null
-  const manageable = canManage(currentUser, announcement)
-  // 編輯模式存在頁籤裡：切到其他頁籤再回來仍在編輯
-  if (manageable && getDraft(tabId)?.mode === 'edit') {
+  if (announcement && editing) {
     return <EditAnnouncementForm key={announcement.id} announcement={announcement} tabId={tabId} onSaved={() => setSaved(true)} />
   }
+  if (!announcement || !visible) return failedDialog || null
   return (
     <>
       <DetailView
@@ -135,24 +158,17 @@ function DetailPage({ id }: { id: string }) {
       {confirming === 'unpublish' && (
         <UnpublishDialog
           onCancel={() => setConfirming(null)}
-          onConfirm={() => {
-            setConfirming(null)
-            setEnded({ kind: 'unpublished', snapshot: announcement })
-            unpublishAnnouncement(announcement.id)
-          }}
+          onConfirm={() => finish('unpublished', announcement, unpublishAnnouncement(announcement.id))}
         />
       )}
       {confirming === 'delete' && (
         <DeleteDialog
           title={announcement.title}
           onCancel={() => setConfirming(null)}
-          onConfirm={() => {
-            setConfirming(null)
-            setEnded({ kind: 'deleted', snapshot: announcement })
-            deleteAnnouncement(announcement.id)
-          }}
+          onConfirm={() => finish('deleted', announcement, deleteAnnouncement(announcement.id))}
         />
       )}
+      {failedDialog}
     </>
   )
 }

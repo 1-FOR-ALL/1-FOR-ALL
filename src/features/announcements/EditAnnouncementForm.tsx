@@ -14,15 +14,19 @@ import type { TabId } from './tabs'
 import type { Announcement } from './types'
 import { announcementToForm, useAnnouncementForm } from './useAnnouncementForm'
 
+const EXPIRED_NOTICE = '這則公告已下架，無法再修改，變更沒有儲存。草稿仍保留在這裡，需要的話可以複製內容，再到「歷史公告」重新發布。'
+
 /**
  * 編輯公告（畫板 4-1、4-1b）：在詳情頁籤內切換。已發布只開放下架時間與內文；排程中全部可改。
  * 取消：沒有修改直接回詳情；有修改先問「放棄變更？」，放棄後回詳情。
+ * 編輯途中公告已下架：不能儲存，保留草稿並提示。
  */
 export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announcement: Announcement; tabId: TabId; onSaved: () => void }) {
   const { currentUser } = useCurrentUser()
   const { now, updateAnnouncement } = useAnnouncements()
   const { getDraft, saveDraft } = useAnnouncementTabs()
-  const published = getAnnouncementStatus(announcement, now) === 'published'
+  const status = getAnnouncementStatus(announcement, now)
+  const published = status === 'published'
   const form = useAnnouncementForm({
     initial: announcementToForm(announcement),
     draft: getDraft(tabId)?.values,
@@ -32,6 +36,8 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
   /** 編輯途中公告已發布，草稿改到鎖定欄位：詢問是否只套用內文與下架時間 */
   const [lockedPrompt, setLockedPrompt] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  // 畫面已知道公告下架時（例如其他分頁提前下架後同步過來）直接提示，不必等到按儲存
+  const shownNotice = notice ?? (status === 'expired' ? EXPIRED_NOTICE : null)
   const backToDetail = () => saveDraft(tabId, { mode: 'view' }, false)
 
   /** 寫入成功才回到詳情並顯示成功；失敗時保留草稿 */
@@ -41,13 +47,19 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
       onSaved()
     } else if (result.reason === 'locked_fields_changed') setLockedPrompt(true)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
+    else if (result.reason === 'expired') setNotice(EXPIRED_NOTICE)
     else setNotice('這則公告已不存在，或你已無法管理它')
   }
 
   const save = () => {
     const at = new Date()
-    const isPublished = getAnnouncementStatus(announcement, at) === 'published'
+    const statusAt = getAnnouncementStatus(announcement, at)
+    const isPublished = statusAt === 'published'
     setNotice(null)
+    if (statusAt === 'expired') {
+      setNotice(EXPIRED_NOTICE)
+      return
+    }
     if (
       !form.validate({
         now: at,
@@ -78,9 +90,9 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
         lockedPublishAt={published ? announcement.publish_at : undefined}
       />
       <div className="flex items-center justify-end gap-2">
-        {notice && (
+        {shownNotice && (
           <div className="mr-auto">
-            <FieldError>{notice}</FieldError>
+            <FieldError>{shownNotice}</FieldError>
           </div>
         )}
         <Button variant="secondary" onClick={() => (form.dirty ? setConfirmDiscard(true) : backToDetail())}>

@@ -14,6 +14,16 @@ export type UpdateResult =
   | { ok: false; reason: 'locked_fields_changed' }
   /** 公告已不存在或目前使用者無法管理 */
   | { ok: false; reason: 'unavailable' }
+  /** 公告已下架（到期或被提前下架），不能再修改 */
+  | { ok: false; reason: 'expired' }
+
+/** 提前下架、刪除的結果；失敗時資料不變 */
+export type ManageResult =
+  | { ok: true }
+  /** 公告已不存在或目前使用者無法管理 */
+  | { ok: false; reason: 'unavailable' }
+  /** 公告已下架（到期或被提前下架）；保留原本的下架時間 */
+  | { ok: false; reason: 'expired' }
 
 export interface AnnouncementsContextValue {
   /** 目前時間，每 30 秒更新一次；畫面判斷狀態都用這個值 */
@@ -25,11 +35,14 @@ export interface AnnouncementsContextValue {
   createAnnouncement: (values: AnnouncementFormValues, mode: 'create' | 'republish') => CreateResult
   /**
    * 編輯：寫入前用最新公告與當下時間判斷狀態。
+   * 公告已下架時回傳 expired，舊草稿不能讓它重新上線。
    * 公告已發布、且草稿改到鎖定欄位時回傳 locked_fields_changed；onlyUnlocked 為 true 時只套用內文與下架時間。
    */
   updateAnnouncement: (id: string, values: AnnouncementFormValues, options?: { onlyUnlocked?: boolean }) => UpdateResult
-  unpublishAnnouncement: (id: string) => void
-  deleteAnnouncement: (id: string) => void
+  /** 提前下架：寫入前用目前使用者與最新公告重查管理權限與狀態，成功才回傳 ok */
+  unpublishAnnouncement: (id: string) => ManageResult
+  /** 刪除：寫入前用目前使用者與最新公告重查管理權限與狀態，成功才回傳 ok */
+  deleteAnnouncement: (id: string) => ManageResult
   /** 資料載入失敗（目前 mock 固定為 false） */
   loadFailed: boolean
   /** 重新載入：開關仍開著就仍失敗 */

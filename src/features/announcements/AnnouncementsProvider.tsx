@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
-import { AnnouncementsContext, type AnnouncementsContextValue, type CreateResult, type UpdateResult } from './announcementsContext'
+import {
+  AnnouncementsContext,
+  type AnnouncementsContextValue,
+  type CreateResult,
+  type ManageResult,
+  type UpdateResult,
+} from './announcementsContext'
 import { canManage, departmentOptions, getAnnouncementStatus } from './logic'
 import { readStorage, writeStorage } from './safeStorage'
 import { createSeedAnnouncements } from './seed'
@@ -107,6 +113,13 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AnnouncementsContextValue>(() => {
     const touch = () => setNow(new Date())
+    /** 提前下架、刪除寫入前的檢查：用最新公告（含其他分頁的修改）與目前使用者重查管理權限，已下架的不再變動 */
+    const checkManage = (list: Announcement[], id: string, at: Date): ManageResult => {
+      const item = list.find((announcement) => announcement.id === id)
+      if (!item || !canManage(currentUser, item)) return { ok: false, reason: 'unavailable' }
+      if (getAnnouncementStatus(item, at) === 'expired') return { ok: false, reason: 'expired' }
+      return { ok: true }
+    }
     return {
       now,
       announcements,
@@ -135,7 +148,13 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
           // 用最新公告（含其他分頁的修改）與當下時間判斷狀態
           const item = list.find((announcement) => announcement.id === id)
           if (!item || !canManage(currentUser, item)) return list
-          const published = getAnnouncementStatus(item, at) === 'published'
+          const status = getAnnouncementStatus(item, at)
+          if (status === 'expired') {
+            // 已下架的公告不能再修改，舊草稿（例如改選立即發布）不能讓它重新上線
+            result = { ok: false, reason: 'expired' }
+            return list
+          }
+          const published = status === 'published'
           if (published && !options?.onlyUnlocked && store.lockedFieldsChanged(item, values)) {
             result = { ok: false, reason: 'locked_fields_changed' }
             return list
@@ -159,12 +178,23 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
         return result
       },
       unpublishAnnouncement: (id) => {
-        apply((list) => store.unpublishAnnouncement(list, id, new Date()))
+        const at = new Date()
+        let result: ManageResult = { ok: false, reason: 'unavailable' }
+        apply((list) => {
+          result = checkManage(list, id, at)
+          return result.ok ? store.unpublishAnnouncement(list, id, at) : list
+        })
         touch()
+        return result
       },
       deleteAnnouncement: (id) => {
-        apply((list) => store.deleteAnnouncement(list, id))
+        let result: ManageResult = { ok: false, reason: 'unavailable' }
+        apply((list) => {
+          result = checkManage(list, id, new Date())
+          return result.ok ? store.deleteAnnouncement(list, id) : list
+        })
         touch()
+        return result
       },
       // 目前資料來自 localStorage mock，不會載入失敗；載入失敗畫面保留給之後接 API 使用
       loadFailed: false,
