@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
+import { withStorageLock } from '../broadcasts/storageLock'
 import {
   AnnouncementsContext,
   type AnnouncementsContextValue,
@@ -67,28 +68,32 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
   const synced = useRef(initial.raw)
 
   /**
-   * 套用一次變更並立即保存。存檔被其他分頁改過時，先讀出最新資料再套用，
+   * 套用一次變更並立即保存，回傳變更的結果。存檔被其他分頁改過時，先讀出最新資料再套用，
    * 只把這一次的變更寫回，避免用本分頁的舊清單整份蓋掉其他分頁的修改。
    * 存檔沒被改過時沿用記憶體的清單，上一次寫入失敗（例如容量已滿）的變更才不會被舊存檔蓋回。
+   * 整段「讀取 → 套用 → 寫回」在跨分頁的鎖內執行：兩個分頁同時儲存時依序完成，兩邊的變更都會保留。
    */
-  const apply = useCallback((change: (list: Announcement[]) => Announcement[]) => {
-    const raw = readStorage('localStorage', STORAGE_KEY)
-    const base = raw !== synced.current ? (parseAnnouncements(raw) ?? latest.current) : latest.current
-    const next = change(base)
-    latest.current = next
-    setAnnouncements(next)
-    const serialized = JSON.stringify(next)
-    if (serialized === raw) {
-      synced.current = raw
-      return
-    }
-    // 寫入失敗時維持原本的對照，下次操作仍會沿用記憶體的清單
-    synced.current = writeStorage('localStorage', STORAGE_KEY, serialized) ? serialized : raw
+  const apply = useCallback(<T,>(change: (list: Announcement[], at: Date) => { list: Announcement[]; result: T }): Promise<T> => {
+    return withStorageLock(STORAGE_KEY, () => {
+      const raw = readStorage('localStorage', STORAGE_KEY)
+      const base = raw !== synced.current ? (parseAnnouncements(raw) ?? latest.current) : latest.current
+      // 拿到鎖之後才取現在時間：判斷與寫入用同一個 now
+      const at = new Date()
+      const { list: next, result } = change(base, at)
+      latest.current = next
+      setAnnouncements(next)
+      setNow(at)
+      const serialized = JSON.stringify(next)
+      if (serialized === raw) synced.current = raw
+      // 寫入失敗時維持原本的對照，下次操作仍會沿用記憶體的清單
+      else synced.current = writeStorage('localStorage', STORAGE_KEY, serialized) ? serialized : raw
+      return result
+    })
   }, [])
 
   // 第一次載入時保存範例資料
   useEffect(() => {
-    apply((list) => list)
+    void apply((list) => ({ list, result: null }))
   }, [apply])
 
   // 其他分頁修改公告時，同步成最新資料
@@ -113,7 +118,6 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<AnnouncementsContextValue>(() => {
-    const touch = () => setNow(new Date())
     /** 提前下架、刪除寫入前的檢查：用最新公告（含其他分頁的修改）與目前使用者重查管理權限，已下架的不再變動 */
     const checkManage = (list: Announcement[], id: string, at: Date): ManageResult => {
       const item = list.find((announcement) => announcement.id === id)
@@ -125,42 +129,28 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
       now,
       announcements,
       getAnnouncement: (id) => announcements.find((item) => item.id === id),
-      createAnnouncement: (values, mode) => {
-        const at = new Date()
-        let result: CreateResult = { ok: false, reason: 'invalid', errors: {} }
-        apply((list) => {
+      // 以下操作的檢查都在 apply 回呼內做：用回呼收到的最新清單（含其他分頁的修改）與同一個 now
+      createAnnouncement: (values, mode) =>
+        apply<CreateResult>((list, at) => {
           // 寫入前用目前使用者的權限再檢查（部門需在 departmentOptions 內）
           const errors = validateAnnouncementForm(values, { now: at, mode, allowedDepartments: departmentOptions(currentUser) })
-          if (hasErrors(errors)) {
-            result = { ok: false, reason: 'invalid', errors }
-            return list
-          }
+          if (hasErrors(errors)) return { list, result: { ok: false, reason: 'invalid', errors } }
           const written = store.createAnnouncement(list, values, { now: at, userId: currentUser.id })
-          result = { ok: true, created: written.created }
-          return written.list
-        })
-        touch()
-        return result
-      },
-      updateAnnouncement: (id, form, options) => {
-        const at = new Date()
-        let result: UpdateResult = { ok: false, reason: 'unavailable' }
-        apply((list) => {
-          // 用最新公告（含其他分頁的修改）與當下時間判斷狀態
+          return { list: written.list, result: { ok: true, created: written.created } }
+        }),
+      updateAnnouncement: (id, form, options) =>
+        apply<UpdateResult>((list, at) => {
+          const fail = (result: UpdateResult) => ({ list, result })
           const item = list.find((announcement) => announcement.id === id)
-          if (!item || !canManage(currentUser, item)) return list
+          if (!item || !canManage(currentUser, item)) return fail({ ok: false, reason: 'unavailable' })
           const status = getAnnouncementStatus(item, at)
-          if (status === 'expired') {
-            // 已下架的公告不能再修改，舊草稿（例如改選立即發布）不能讓它重新上線
-            result = { ok: false, reason: 'expired' }
-            return list
-          }
+          // 已下架的公告不能再修改，舊草稿（例如改選立即發布）不能讓它重新上線
+          if (status === 'expired') return fail({ ok: false, reason: 'expired' })
           const published = status === 'published'
           // 只套用表單實際改過的欄位（和 base 不同的），其餘沿用最新公告
           const values = options?.base ? rebaseFormValues(form, options.base, announcementToForm(item)) : form
           if (published && !options?.onlyUnlocked && store.lockedFieldsChanged(item, values)) {
-            result = { ok: false, reason: 'locked_fields_changed' }
-            return list
+            return fail({ ok: false, reason: 'locked_fields_changed' })
           }
           const errors = validateAnnouncementForm(values, {
             now: at,
@@ -170,40 +160,23 @@ export function AnnouncementsProvider({ children }: { children: ReactNode }) {
             // 已發布時範圍鎖定，依原公告的管理權限判斷；排程中可改範圍，部門需在允許清單內
             allowedDepartments: published ? undefined : departmentOptions(currentUser),
           })
-          if (hasErrors(errors)) {
-            result = { ok: false, reason: 'invalid', errors }
-            return list
-          }
-          result = { ok: true }
-          return store.updateAnnouncement(list, id, values, at)
-        })
-        touch()
-        return result
-      },
-      unpublishAnnouncement: (id) => {
-        const at = new Date()
-        let result: ManageResult = { ok: false, reason: 'unavailable' }
-        apply((list) => {
-          result = checkManage(list, id, at)
-          return result.ok ? store.unpublishAnnouncement(list, id, at) : list
-        })
-        touch()
-        return result
-      },
-      deleteAnnouncement: (id) => {
-        let result: ManageResult = { ok: false, reason: 'unavailable' }
-        apply((list) => {
-          result = checkManage(list, id, new Date())
-          return result.ok ? store.deleteAnnouncement(list, id) : list
-        })
-        touch()
-        return result
-      },
+          if (hasErrors(errors)) return fail({ ok: false, reason: 'invalid', errors })
+          return { list: store.updateAnnouncement(list, id, values, at), result: { ok: true } }
+        }),
+      unpublishAnnouncement: (id) =>
+        apply<ManageResult>((list, at) => {
+          const result = checkManage(list, id, at)
+          return { list: result.ok ? store.unpublishAnnouncement(list, id, at) : list, result }
+        }),
+      deleteAnnouncement: (id) =>
+        apply<ManageResult>((list, at) => {
+          const result = checkManage(list, id, at)
+          return { list: result.ok ? store.deleteAnnouncement(list, id) : list, result }
+        }),
       // 目前資料來自 localStorage mock，不會載入失敗；載入失敗畫面保留給之後接 API 使用
       loadFailed: false,
       reload: () => {
-        apply(() => loadAnnouncements(readStorage('localStorage', STORAGE_KEY), new Date()))
-        touch()
+        void apply(() => ({ list: loadAnnouncements(readStorage('localStorage', STORAGE_KEY), new Date()), result: null }))
       },
     }
   }, [announcements, now, currentUser, apply])

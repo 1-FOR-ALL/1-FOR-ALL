@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { PageHeader } from '../broadcasts/PageHeader'
@@ -31,11 +31,18 @@ export function CreateAnnouncementPage() {
     if (check()) setPreviewing(true)
   }
 
-  const confirm = () => {
+  /** 寫入進行中：避免連按兩次發布成兩則 */
+  const busy = useRef(false)
+
+  const confirm = async () => {
+    if (busy.current) return
     // 預覽期間時間或身分可能已變：再檢查一次，有錯就回到表單顯示並保留草稿
     setPreviewing(false)
     if (!check()) return
-    const result = createAnnouncement(form.values, 'create')
+    busy.current = true
+    const result = await createAnnouncement(form.values, 'create').finally(() => {
+      busy.current = false
+    })
     if (result.ok) setCreated(result.created)
     else form.showErrors(result.errors)
   }

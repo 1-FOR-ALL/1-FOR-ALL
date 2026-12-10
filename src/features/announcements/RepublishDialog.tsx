@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
@@ -35,9 +35,15 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
   const [created, setCreated] = useState<Announcement | null>(null)
 
   const cancel = () => (form.dirty ? setConfirmDiscard(true) : onClose())
-  const submit = () => {
+  /** 寫入進行中：避免連按兩次發布成兩則 */
+  const busy = useRef(false)
+  const submit = async () => {
+    if (busy.current) return
     if (!form.validate({ now: new Date(), mode: 'republish', allowedDepartments: departmentOptions(currentUser) })) return
-    const result = createAnnouncement(form.values, 'republish')
+    busy.current = true
+    const result = await createAnnouncement(form.values, 'republish').finally(() => {
+      busy.current = false
+    })
     if (result.ok) setCreated(result.created)
     else form.showErrors(result.errors)
   }

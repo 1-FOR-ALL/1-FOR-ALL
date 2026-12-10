@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
@@ -55,14 +55,25 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
 
   // 欄位檢查交給 Provider 在寫入當下做：用最新公告與當下時間決定狀態與鎖定欄位，
   // 其他分頁存過同一則時，也只套用這份表單實際改過的欄位
+  /** 寫入進行中：避免連按兩次 */
+  const busy = useRef(false)
+  const write = async (onlyUnlocked: boolean) => {
+    if (busy.current) return
+    busy.current = true
+    const result = await updateAnnouncement(announcement.id, form.values, { onlyUnlocked, base: form.base }).finally(() => {
+      busy.current = false
+    })
+    handle(result)
+  }
+
   const save = () => {
     setNotice(null)
-    handle(updateAnnouncement(announcement.id, form.values, { base: form.base }))
+    void write(false)
   }
 
   const saveUnlockedOnly = () => {
     setLockedPrompt(false)
-    handle(updateAnnouncement(announcement.id, form.values, { onlyUnlocked: true, base: form.base }))
+    void write(true)
   }
 
   return (

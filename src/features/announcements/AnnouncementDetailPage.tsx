@@ -96,15 +96,22 @@ function DetailPage({ id }: { id: string }) {
   // 編輯模式存在頁籤裡：切到其他頁籤再回來仍在編輯；編輯途中公告下架時保留草稿，不自動關閉頁籤
   const editing = manageable && getDraft(tabId)?.mode === 'edit'
 
+  /** 提前下架或刪除寫入中：公告會先從列表消失，等結果出來再決定顯示完成或關閉頁籤 */
+  const [writing, setWriting] = useState(false)
+
   useEffect(() => {
-    if (!visible && !ended && !failed && !editing) closeTab(tabId)
-  }, [visible, ended, failed, editing, tabId, closeTab])
+    if (!visible && !ended && !failed && !editing && !writing) closeTab(tabId)
+  }, [visible, ended, failed, editing, writing, tabId, closeTab])
 
   /** 寫入成功才顯示完成；被擋下時說明原因，公告不變 */
-  const finish = (kind: Ended['kind'], snapshot: Announcement, result: ManageResult) => {
+  const finish = async (kind: Ended['kind'], snapshot: Announcement, write: Promise<ManageResult>) => {
+    // 先關閉確認視窗，避免寫入完成前連按兩次
     setConfirming(null)
+    setWriting(true)
+    const result = await write
     if (result.ok) setEnded({ kind, snapshot })
     else setFailed(result.reason)
+    setWriting(false)
   }
   const failedDialog = failed && (
     <Dialog
@@ -158,14 +165,14 @@ function DetailPage({ id }: { id: string }) {
       {confirming === 'unpublish' && (
         <UnpublishDialog
           onCancel={() => setConfirming(null)}
-          onConfirm={() => finish('unpublished', announcement, unpublishAnnouncement(announcement.id))}
+          onConfirm={() => void finish('unpublished', announcement, unpublishAnnouncement(announcement.id))}
         />
       )}
       {confirming === 'delete' && (
         <DeleteDialog
           title={announcement.title}
           onCancel={() => setConfirming(null)}
-          onConfirm={() => finish('deleted', announcement, deleteAnnouncement(announcement.id))}
+          onConfirm={() => void finish('deleted', announcement, deleteAnnouncement(announcement.id))}
         />
       )}
       {failedDialog}
