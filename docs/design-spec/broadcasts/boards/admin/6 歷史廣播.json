@@ -1,0 +1,2102 @@
+{
+  "name": "6 歷史廣播",
+  "type": "board",
+  "x": 0,
+  "y": 3492,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#FFFFFF",
+  "children": [
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 264,
+      "y": 976,
+      "w": 1144,
+      "h": 36,
+      "fill": "#bd0808",
+      "text": "※ 從廣播管理頁「歷史廣播 →」開啟新頁簽；列出已下線的廣播（到期／提前結束／被取代），依結束時間新→舊，每頁 15 筆；點整列跳出 6-1 重新發布彈窗",
+      "font": "sourcesanspro 400 12",
+      "lineHeight": "1.2"
+    },
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜廣播管理",
+          "type": "board",
+          "x": 232,
+          "y": 24,
+          "w": 92,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            }
+          ],
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "未選",
+            "可關閉": "否",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "廣播管理"
+          ]
+        },
+        {
+          "name": "資料夾頁籤｜歷史廣播",
+          "type": "board",
+          "x": 324,
+          "y": 22,
+          "w": 120,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "是",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "歷史廣播"
+          ],
+          "childInteractions": [
+            {
+              "name": "Icon｜x",
+              "interactions": [
+                {
+                  "trigger": "click",
+                  "action": "navigate-to",
+                  "to": "1 廣播管理頁（播放中）"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "共N筆",
+      "type": "text",
+      "x": 264,
+      "y": 104,
+      "w": 47,
+      "h": 20,
+      "fill": "#555555",
+      "text": "共 23 筆",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.5384615384615385"
+    },
+    {
+      "name": "輸入框｜搜尋",
+      "type": "board",
+      "x": 1088,
+      "y": 96,
+      "w": 320,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "搜尋廣播文字"
+      ]
+    },
+    {
+      "name": "表頭",
+      "type": "group",
+      "x": 264,
+      "y": 144,
+      "w": 1144,
+      "h": 40,
+      "children": [
+        {
+          "name": "表頭",
+          "type": "board",
+          "x": 264,
+          "y": 144,
+          "w": 1144,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "component": "表頭"
+        },
+        {
+          "name": "欄｜廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 156,
+          "w": 48,
+          "h": 16,
+          "fill": "#555555",
+          "text": "廣播文字",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.3333333333333333"
+        },
+        {
+          "name": "欄｜按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 156,
+          "w": 48,
+          "h": 16,
+          "fill": "#555555",
+          "text": "按鈕文字",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.3333333333333333"
+        },
+        {
+          "name": "欄｜跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 156,
+          "w": 48,
+          "h": 16,
+          "fill": "#555555",
+          "text": "跳轉連結",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.3333333333333333"
+        },
+        {
+          "name": "欄｜開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 156,
+          "w": 48,
+          "h": 16,
+          "fill": "#555555",
+          "text": "開始時間",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.3333333333333333"
+        },
+        {
+          "name": "欄｜結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 156,
+          "w": 48,
+          "h": 16,
+          "fill": "#555555",
+          "text": "結束時間",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.3333333333333333"
+        },
+        {
+          "name": "欄｜建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 156,
+          "w": 36,
+          "h": 16,
+          "fill": "#555555",
+          "text": "建立者",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.3333333333333333"
+        },
+        {
+          "name": "欄｜下線原因",
+          "type": "text",
+          "x": 1308,
+          "y": 156,
+          "w": 48,
+          "h": 16,
+          "fill": "#555555",
+          "text": "下線原因",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.3333333333333333"
+        }
+      ]
+    },
+    {
+      "name": "列-2027 年度尾牙報名開跑！請於 12 / 20 前…",
+      "type": "group",
+      "x": 264,
+      "y": 184,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 184,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 196,
+          "w": 282,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "2027 年度尾牙報名開跑！請於 12/20 前…",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 196,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "立即報名",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 196,
+          "w": 100,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/party",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 198,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/20 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 198,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/26 15:30",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 196,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "王小明",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜提前結束",
+          "type": "board",
+          "x": 1308,
+          "y": 196,
+          "w": 64,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "提前結束"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-員工健康檢查預約開放，請於 11 / 25 前…",
+      "type": "group",
+      "x": 264,
+      "y": 232,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 232,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 244,
+          "w": 274,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "員工健康檢查預約開放，請於 11/25 前…",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 244,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "前往預約",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 244,
+          "w": 107,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/health",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 246,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/10 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 246,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/25 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 244,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "林美華",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 244,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-資安演練：11 / 18 下午 2 點全公司斷網…",
+      "type": "group",
+      "x": 264,
+      "y": 280,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 280,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 292,
+          "w": 271,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "資安演練：11/18 下午 2 點全公司斷網…",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 292,
+          "w": 14,
+          "h": 24,
+          "fill": "#111111",
+          "text": "—",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 292,
+          "w": 14,
+          "h": 24,
+          "fill": "#111111",
+          "text": "—",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 294,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/14 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 294,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/18 15:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 292,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "王小明",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 292,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-Q4 業績衝刺說明會報名中",
+      "type": "group",
+      "x": 264,
+      "y": 328,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 328,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 340,
+          "w": 174,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "Q4 業績衝刺說明會報名中",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 340,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "我要報名",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 340,
+          "w": 80,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/q4",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 342,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/05 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 342,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/12 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 340,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "陳志豪",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜被取代",
+          "type": "board",
+          "x": 1308,
+          "y": 340,
+          "w": 52,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "被取代"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-萬聖節變裝活動投票開始！",
+      "type": "group",
+      "x": 264,
+      "y": 376,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 376,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 388,
+          "w": 180,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "萬聖節變裝活動投票開始！",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 388,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "去投票",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 388,
+          "w": 93,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/vote",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 390,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/10/25 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 390,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/10/31 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 388,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "黃雅婷",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 388,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-系統維護：10 / 26 22:00 起暫停服務 4 小時",
+      "type": "group",
+      "x": 264,
+      "y": 424,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 424,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 436,
+          "w": 284,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "系統維護：10/26 22:00 起暫停服務 4 小時",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 436,
+          "w": 14,
+          "h": 24,
+          "fill": "#111111",
+          "text": "—",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 436,
+          "w": 14,
+          "h": 24,
+          "fill": "#111111",
+          "text": "—",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 438,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/10/23 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 438,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/10/27 02:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 436,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "王小明",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 436,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-2027 員工旅遊地點票選",
+      "type": "group",
+      "x": 264,
+      "y": 472,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 472,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 484,
+          "w": 159,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "2027 員工旅遊地點票選",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 484,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "立即投票",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 484,
+          "w": 88,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/trip",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 486,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/10/01 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 486,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/10/15 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 484,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "林美華",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 484,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-中秋禮盒領取登記",
+      "type": "group",
+      "x": 264,
+      "y": 520,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 520,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 532,
+          "w": 120,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "中秋禮盒領取登記",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 532,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "登記領取",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 532,
+          "w": 104,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/moon",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 534,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/15 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 534,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/30 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 532,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "林美華",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜提前結束",
+          "type": "board",
+          "x": 1308,
+          "y": 532,
+          "w": 64,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "提前結束"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-颱風假公告：9 / 28 全公司停班",
+      "type": "group",
+      "x": 264,
+      "y": 568,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 568,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 580,
+          "w": 201,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "颱風假公告：9/28 全公司停班",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 580,
+          "w": 14,
+          "h": 24,
+          "fill": "#111111",
+          "text": "—",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 580,
+          "w": 14,
+          "h": 24,
+          "fill": "#111111",
+          "text": "—",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 582,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/27 20:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 582,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/28 23:59",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 580,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "王小明",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 580,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-新人教育訓練報名",
+      "type": "group",
+      "x": 264,
+      "y": 616,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 616,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 628,
+          "w": 120,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "新人教育訓練報名",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 628,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "立即報名",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 628,
+          "w": 122,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/onboard",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 630,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/01 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 630,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/20 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 628,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "林美華",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 628,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-業務部 Q3 業績表揚名單公布",
+      "type": "group",
+      "x": 264,
+      "y": 664,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 664,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 676,
+          "w": 193,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "業務部 Q3 業績表揚名單公布",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 676,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "查看名單",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 676,
+          "w": 72,
+          "h": 24,
+          "fill": "#111111",
+          "text": "intra…/q3",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 678,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/10 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 678,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/17 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 676,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "陳志豪",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜被取代",
+          "type": "board",
+          "x": 1308,
+          "y": 676,
+          "w": 52,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "被取代"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-資安教育訓練線上課程開放",
+      "type": "group",
+      "x": 264,
+      "y": 712,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 712,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 724,
+          "w": 180,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "資安教育訓練線上課程開放",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 724,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "開始上課",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 724,
+          "w": 70,
+          "h": 24,
+          "fill": "#111111",
+          "text": "lms…/sec",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 726,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/08/20 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 726,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/09/05 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 724,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "王小明",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 724,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-停車位抽籤登記",
+      "type": "group",
+      "x": 264,
+      "y": 760,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 760,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 772,
+          "w": 105,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "停車位抽籤登記",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 772,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "我要登記",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 772,
+          "w": 94,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/park",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 774,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/08/10 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 774,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/08/25 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 772,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "黃雅婷",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 772,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-七夕活動照片徵件",
+      "type": "group",
+      "x": 264,
+      "y": 808,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 808,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 820,
+          "w": 120,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "七夕活動照片徵件",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 820,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "上傳照片",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 820,
+          "w": 87,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/qixi",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 822,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/08/01 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 822,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/08/10 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 820,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "黃雅婷",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜提前結束",
+          "type": "board",
+          "x": 1308,
+          "y": 820,
+          "w": 64,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "提前結束"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列-端午節粽子領取登記",
+      "type": "group",
+      "x": 264,
+      "y": 856,
+      "w": 1144,
+      "h": 48,
+      "children": [
+        {
+          "name": "表格列",
+          "type": "board",
+          "x": 264,
+          "y": 856,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ],
+          "component": "表格列"
+        },
+        {
+          "name": "廣播文字",
+          "type": "text",
+          "x": 280,
+          "y": 868,
+          "w": 135,
+          "h": 24,
+          "fill": "#397f83",
+          "text": "端午節粽子領取登記",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 644,
+          "y": 868,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "登記領取",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 748,
+          "y": 868,
+          "w": 112,
+          "h": 24,
+          "fill": "#111111",
+          "text": "forms…/dragon",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 892,
+          "y": 870,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/06/01 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 1052,
+          "y": 870,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/06/10 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1212,
+          "y": 868,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "林美華",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "狀態標籤｜到期",
+          "type": "board",
+          "x": 1308,
+          "y": 868,
+          "w": 40,
+          "h": 24,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "暫停取消"
+          },
+          "texts": [
+            "到期"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "分頁",
+      "type": "group",
+      "x": 760,
+      "y": 928,
+      "w": 152,
+      "h": 32,
+      "children": [
+        {
+          "name": "分頁｜上一頁",
+          "type": "board",
+          "x": 760,
+          "y": 928,
+          "w": 32,
+          "h": 32,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "上一頁"
+          }
+        },
+        {
+          "name": "分頁｜1",
+          "type": "board",
+          "x": 800,
+          "y": 928,
+          "w": 32,
+          "h": 32,
+          "fill": "#111111",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "目前頁"
+          },
+          "texts": [
+            "1"
+          ]
+        },
+        {
+          "name": "分頁｜2",
+          "type": "board",
+          "x": 840,
+          "y": 928,
+          "w": 32,
+          "h": 32,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "頁碼"
+          },
+          "texts": [
+            "2"
+          ]
+        },
+        {
+          "name": "分頁｜下一頁",
+          "type": "board",
+          "x": 880,
+          "y": 928,
+          "w": 32,
+          "h": 32,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "下一頁"
+          }
+        }
+      ]
+    }
+  ]
+}

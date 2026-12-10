@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest'
+import { mockUsers } from '../../../mocks/users'
+import { createDemoItems, demoProjects } from './demoData'
+
+const items = createDemoItems()
+
+describe('demo data', () => {
+  it('every user has at least 12 personal items', () => {
+    for (const user of mockUsers) {
+      const own = items.filter((item) => item.area.type === 'personal' && item.area.ownerId === user.id)
+      expect(own.length).toBeGreaterThanOrEqual(12)
+    }
+  })
+
+  it('every department has at least 12 items including a confidential one', () => {
+    for (const department of ['hr', 'finance', 'sales', 'marketing', 'it'] as const) {
+      const dept = items.filter((item) => item.area.type === 'department' && item.area.department === department)
+      expect(dept.length).toBeGreaterThanOrEqual(12)
+      expect(dept.some((item) => item.confidential)).toBe(true)
+    }
+  })
+
+  it('has six projects with files and unique ids', () => {
+    expect(demoProjects).toHaveLength(6)
+    for (const project of demoProjects) {
+      expect(items.some((item) => item.area.type === 'project' && item.area.projectId === project.id)).toBe(true)
+    }
+    expect(new Set(items.map((item) => item.id)).size).toBe(items.length)
+  })
+
+  it('the 業務部 confidential budget is uploaded by the department manager 陳志豪', () => {
+    const budget = items.find((item) => item.id === 'demo-sales-3')!
+    expect(budget.name + budget.ext).toBe('2027_人事預算.xlsx')
+    expect(budget.confidential).toBe(true)
+    expect(budget.uploaderId).toBe(8)
+  })
+
+  it('demo items have no stored content', () => {
+    expect(items.every((item) => item.blobKey === undefined)).toBe(true)
+  })
+})

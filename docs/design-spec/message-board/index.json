@@ -1,0 +1,617 @@
+{
+  "source": {
+    "tool": "Penpot",
+    "file": "留言板Wireframe",
+    "exported": "2026-12-07"
+  },
+  "pages": [
+    {
+      "page": "一般留言板頁面",
+      "role": "user",
+      "flows": [
+        {
+          "name": "留言板",
+          "start": "留言板（公司留言板）"
+        }
+      ],
+      "boards": [
+        {
+          "code": "留言板（公司留言板）",
+          "name": "留言板（公司留言板）",
+          "file": "boards/user/留言板（公司留言板）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增留言",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "新增留言"
+            },
+            {
+              "from": "內容頁籤｜部門留言板",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "留言板（部門留言板）"
+            },
+            {
+              "from": "留言卡｜2027 尾牙表演節目徵求",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "留言區打開"
+            }
+          ]
+        },
+        {
+          "code": "留言板（部門留言板）",
+          "name": "留言板（部門留言板）",
+          "file": "boards/user/留言板（部門留言板）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增留言",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "新增留言"
+            },
+            {
+              "from": "內容頁籤｜公司留言板",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "留言板（公司留言板）"
+            }
+          ]
+        },
+        {
+          "code": "留言區打開",
+          "name": "留言區打開",
+          "file": "boards/user/留言區打開.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "返回連結｜公司留言板",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "留言板（公司留言板）"
+            },
+            {
+              "from": "按鈕｜刪除留言",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "確定刪除留言"
+            },
+            {
+              "from": "操作｜刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "確定刪除回覆"
+            }
+          ]
+        },
+        {
+          "code": "新增留言",
+          "name": "新增留言",
+          "file": "boards/user/新增留言.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "返回連結｜公司留言板",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "留言板（公司留言板）"
+            },
+            {
+              "from": "按鈕｜發布",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "留言區打開"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "留言板（公司留言板）"
+            }
+          ]
+        },
+        {
+          "code": "確定刪除留言",
+          "name": "確定刪除留言",
+          "file": "boards/user/確定刪除留言.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "確定刪除回覆",
+          "name": "確定刪除回覆",
+          "file": "boards/user/確定刪除回覆.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "page": "管理員留言板頁面",
+      "role": "admin",
+      "flows": [
+        {
+          "name": "留言板管理",
+          "start": "1. 留言板總管理頁（一般）"
+        }
+      ],
+      "boards": [
+        {
+          "code": "1",
+          "name": "1. 留言板總管理頁（一般）",
+          "file": "boards/admin/1. 留言板總管理頁（一般）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 依狀態篩選（封存）"
+            },
+            {
+              "from": "內容頁籤｜已刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5. 已刪除區"
+            },
+            {
+              "from": "下拉｜範圍",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-3. 範圍篩選下拉展開"
+            },
+            {
+              "from": "按鈕｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-2a. 搜尋結果"
+            },
+            {
+              "from": "留言卡｜2027 尾牙表演節目徵求",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4. 留言詳情（管理員）"
+            },
+            {
+              "from": "操作｜置頂",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1. 置頂狀態已更新"
+            }
+          ]
+        },
+        {
+          "code": "1-1",
+          "name": "1-1. 權限不足提示（非管理員）｜正常不會顯示但以防萬一",
+          "file": "boards/admin/1-1. 權限不足提示（非管理員）｜正常不會顯示但以防萬一.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "2-1",
+          "name": "2-1. 依狀態篩選（封存）",
+          "file": "boards/admin/2-1. 依狀態篩選（封存）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜一般",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "內容頁籤｜已刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5. 已刪除區"
+            },
+            {
+              "from": "操作｜取消封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            }
+          ]
+        },
+        {
+          "code": "2-2a",
+          "name": "2-2a. 搜尋結果",
+          "file": "boards/admin/2-2a. 搜尋結果.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜一般",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "內容頁籤｜封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 依狀態篩選（封存）"
+            },
+            {
+              "from": "內容頁籤｜已刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5. 已刪除區"
+            },
+            {
+              "from": "按鈕｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-2b. 查無資料"
+            },
+            {
+              "from": "留言卡｜2027 尾牙表演節目徵求",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4. 留言詳情（管理員）"
+            }
+          ]
+        },
+        {
+          "code": "2-2b",
+          "name": "2-2b. 查無資料",
+          "file": "boards/admin/2-2b. 查無資料.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜一般",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "內容頁籤｜封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 依狀態篩選（封存）"
+            },
+            {
+              "from": "內容頁籤｜已刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5. 已刪除區"
+            }
+          ]
+        },
+        {
+          "code": "2-3",
+          "name": "2-3. 範圍篩選下拉展開",
+          "file": "boards/admin/2-3. 範圍篩選下拉展開.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜一般",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "內容頁籤｜封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 依狀態篩選（封存）"
+            },
+            {
+              "from": "內容頁籤｜已刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5. 已刪除區"
+            },
+            {
+              "from": "留言卡｜2027 尾牙表演節目徵求",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4. 留言詳情（管理員）"
+            },
+            {
+              "from": "範圍下拉選單（展開）",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            }
+          ]
+        },
+        {
+          "code": "3-1",
+          "name": "3-1. 置頂狀態已更新",
+          "file": "boards/admin/3-1. 置頂狀態已更新.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 2000,
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "內容頁籤｜一般",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "內容頁籤｜封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 依狀態篩選（封存）"
+            },
+            {
+              "from": "內容頁籤｜已刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5. 已刪除區"
+            },
+            {
+              "from": "下拉｜範圍",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-3. 範圍篩選下拉展開"
+            },
+            {
+              "from": "按鈕｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-2a. 搜尋結果"
+            },
+            {
+              "from": "留言卡｜2027 尾牙表演節目徵求",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4. 留言詳情（管理員）"
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "name": "4. 留言詳情（管理員）",
+          "file": "boards/admin/4. 留言詳情（管理員）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "返回連結｜留言板管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "按鈕｜封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-1. 封存／取消封存"
+            },
+            {
+              "from": "按鈕｜刪除留言",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-2a. 確認刪除（移至已刪除區）"
+            },
+            {
+              "from": "操作",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-3a. 刪除回覆"
+            }
+          ]
+        },
+        {
+          "code": "4-1",
+          "name": "4-1. 封存／取消封存",
+          "file": "boards/admin/4-1. 封存／取消封存.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 2000,
+              "to": "4. 留言詳情（管理員）"
+            },
+            {
+              "from": "返回連結｜留言板管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "按鈕｜取消封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4. 留言詳情（管理員）"
+            },
+            {
+              "from": "按鈕｜刪除留言",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-2a. 確認刪除（移至已刪除區）"
+            }
+          ]
+        },
+        {
+          "code": "4-2a",
+          "name": "4-2a. 確認刪除（移至已刪除區）",
+          "file": "boards/admin/4-2a. 確認刪除（移至已刪除區）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "4-3a",
+          "name": "4-3a. 刪除回覆",
+          "file": "boards/admin/4-3a. 刪除回覆.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "4-3b",
+          "name": "4-3b. 還原回覆",
+          "file": "boards/admin/4-3b. 還原回覆.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "返回連結｜留言板管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "操作",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-3b. 還原回覆完成"
+            }
+          ]
+        },
+        {
+          "code": "4-3b",
+          "name": "4-3b. 還原回覆完成",
+          "file": "boards/admin/4-3b. 還原回覆完成.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 2000,
+              "to": "4. 留言詳情（管理員）"
+            },
+            {
+              "from": "返回連結｜留言板管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            }
+          ]
+        },
+        {
+          "code": "5",
+          "name": "5. 已刪除區",
+          "file": "boards/admin/5. 已刪除區.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜一般",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "內容頁籤｜封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 依狀態篩選（封存）"
+            },
+            {
+              "from": "操作｜還原",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1. 還原留言"
+            }
+          ]
+        },
+        {
+          "code": "5-1",
+          "name": "5-1. 還原留言",
+          "file": "boards/admin/5-1. 還原留言.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "（畫板本身）",
+              "trigger": "after-delay",
+              "action": "navigate-to",
+              "delay": 2000,
+              "to": "5. 已刪除區"
+            },
+            {
+              "from": "內容頁籤｜一般",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1. 留言板總管理頁（一般）"
+            },
+            {
+              "from": "內容頁籤｜封存",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1. 依狀態篩選（封存）"
+            },
+            {
+              "from": "內容頁籤｜已刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5. 已刪除區"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

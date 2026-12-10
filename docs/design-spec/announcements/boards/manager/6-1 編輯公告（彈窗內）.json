@@ -1,0 +1,1508 @@
+{
+  "name": "6-1 編輯公告（彈窗內）",
+  "type": "board",
+  "x": 2980,
+  "y": 4496,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#FFFFFF",
+  "children": [
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#F6F6F4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "陳",
+        "陳志豪",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#FFFFFF"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#E4E4E0"
+        },
+        {
+          "name": "資料夾頁籤｜公告區",
+          "type": "board",
+          "x": 232,
+          "y": 22,
+          "w": 96,
+          "h": 42,
+          "fill": "#FFFFFF",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "否",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "公告區"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "內容頁籤",
+      "type": "group",
+      "x": 264,
+      "y": 96,
+      "w": 600,
+      "h": 36,
+      "children": [
+        {
+          "name": "內容頁籤底線",
+          "type": "rectangle",
+          "x": 264,
+          "y": 131,
+          "w": 600,
+          "h": 1,
+          "fill": "#E4E4E0"
+        },
+        {
+          "name": "內容頁籤｜全公司公告",
+          "type": "board",
+          "x": 264,
+          "y": 96,
+          "w": 75,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "選中",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "全公司公告"
+          ]
+        },
+        {
+          "name": "內容頁籤｜業務部",
+          "type": "board",
+          "x": 371,
+          "y": 96,
+          "w": 45,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "業務部"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "輸入框｜搜尋",
+      "type": "board",
+      "x": 906,
+      "y": 96,
+      "w": 280,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "主旨 *",
+        "搜尋公告標題"
+      ]
+    },
+    {
+      "name": "按鈕｜新增公告",
+      "type": "board",
+      "x": 1305,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增公告"
+      ]
+    },
+    {
+      "name": "按鈕｜歷史公告",
+      "type": "board",
+      "x": 1194,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#FFFFFF",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "歷史公告 →"
+      ]
+    },
+    {
+      "name": "共N筆",
+      "type": "text",
+      "x": 264,
+      "y": 148,
+      "w": 47,
+      "h": 20,
+      "fill": "#555555",
+      "text": "共 20 筆",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.5384615384615385"
+    },
+    {
+      "name": "公告卡片-2027 年度尾牙報名開跑",
+      "type": "group",
+      "x": 264,
+      "y": 180,
+      "w": 560,
+      "h": 150,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 264,
+          "y": 180,
+          "w": 560,
+          "h": 150,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          },
+          "texts": [
+            "卡片標題",
+            "5",
+            "件等待您簽核"
+          ]
+        },
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 288,
+          "y": 200,
+          "w": 190,
+          "h": 24,
+          "fill": "#111111",
+          "text": "📌 2027 年度尾牙報名開跑",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 288,
+          "y": 232,
+          "w": 52,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "狀態標籤｜已發布",
+          "type": "board",
+          "x": 348,
+          "y": 232,
+          "w": 72,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "已發布"
+          ]
+        },
+        {
+          "name": "公告期間",
+          "type": "text",
+          "x": 288,
+          "y": 268,
+          "w": 224,
+          "h": 21,
+          "fill": "#555555",
+          "text": "公告期間 2026/11/20 – 2026/12/20",
+          "font": "mixed mixed 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 288,
+          "y": 290,
+          "w": 91,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者：王小明",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        }
+      ]
+    },
+    {
+      "name": "公告卡片-Q4 全公司業績衝刺說明",
+      "type": "group",
+      "x": 848,
+      "y": 180,
+      "w": 560,
+      "h": 150,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 848,
+          "y": 180,
+          "w": 560,
+          "h": 150,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          },
+          "texts": [
+            "卡片標題",
+            "5",
+            "件等待您簽核"
+          ]
+        },
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 872,
+          "y": 200,
+          "w": 170,
+          "h": 24,
+          "fill": "#111111",
+          "text": "Q4 全公司業績衝刺說明",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 872,
+          "y": 232,
+          "w": 52,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "狀態標籤｜排程中",
+          "type": "board",
+          "x": 932,
+          "y": 232,
+          "w": 52,
+          "h": 24,
+          "fill": "#B1D9DC",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "等待他人"
+          },
+          "texts": [
+            "排程中"
+          ]
+        },
+        {
+          "name": "公告期間",
+          "type": "text",
+          "x": 872,
+          "y": 268,
+          "w": 224,
+          "h": 21,
+          "fill": "#555555",
+          "text": "公告期間 2026/12/01 – 2026/12/31",
+          "font": "mixed mixed 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 872,
+          "y": 290,
+          "w": 91,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者：陳志豪",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        }
+      ]
+    },
+    {
+      "name": "公告卡片-年底健康檢查時程",
+      "type": "group",
+      "x": 264,
+      "y": 354,
+      "w": 560,
+      "h": 150,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 264,
+          "y": 354,
+          "w": 560,
+          "h": 150,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          },
+          "texts": [
+            "卡片標題",
+            "5",
+            "件等待您簽核"
+          ]
+        },
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 288,
+          "y": 374,
+          "w": 128,
+          "h": 24,
+          "fill": "#111111",
+          "text": "年底健康檢查時程",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 288,
+          "y": 406,
+          "w": 52,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "狀態標籤｜已發布",
+          "type": "board",
+          "x": 348,
+          "y": 406,
+          "w": 72,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "已發布"
+          ]
+        },
+        {
+          "name": "公告期間",
+          "type": "text",
+          "x": 288,
+          "y": 442,
+          "w": 224,
+          "h": 21,
+          "fill": "#555555",
+          "text": "公告期間 2026/11/18 – 2026/12/15",
+          "font": "mixed mixed 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 288,
+          "y": 464,
+          "w": 91,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者：林美華",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        }
+      ]
+    },
+    {
+      "name": "公告卡片-2027 春酒場地票選",
+      "type": "group",
+      "x": 848,
+      "y": 354,
+      "w": 560,
+      "h": 150,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 848,
+          "y": 354,
+          "w": 560,
+          "h": 150,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          },
+          "texts": [
+            "卡片標題",
+            "5",
+            "件等待您簽核"
+          ]
+        },
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 872,
+          "y": 374,
+          "w": 138,
+          "h": 24,
+          "fill": "#111111",
+          "text": "2027 春酒場地票選",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 872,
+          "y": 406,
+          "w": 52,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "狀態標籤｜已發布",
+          "type": "board",
+          "x": 932,
+          "y": 406,
+          "w": 72,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "已發布"
+          ]
+        },
+        {
+          "name": "公告期間",
+          "type": "text",
+          "x": 872,
+          "y": 442,
+          "w": 224,
+          "h": 21,
+          "fill": "#555555",
+          "text": "公告期間 2026/11/24 – 2026/12/10",
+          "font": "mixed mixed 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 872,
+          "y": 464,
+          "w": 91,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者：陳志豪",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        }
+      ]
+    },
+    {
+      "name": "公告卡片-新版請假流程上線",
+      "type": "group",
+      "x": 264,
+      "y": 528,
+      "w": 560,
+      "h": 150,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 264,
+          "y": 528,
+          "w": 560,
+          "h": 150,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          },
+          "texts": [
+            "卡片標題",
+            "5",
+            "件等待您簽核"
+          ]
+        },
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 288,
+          "y": 548,
+          "w": 128,
+          "h": 24,
+          "fill": "#111111",
+          "text": "新版請假流程上線",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 288,
+          "y": 580,
+          "w": 52,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "狀態標籤｜已發布",
+          "type": "board",
+          "x": 348,
+          "y": 580,
+          "w": 72,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "已發布"
+          ]
+        },
+        {
+          "name": "公告期間",
+          "type": "text",
+          "x": 288,
+          "y": 616,
+          "w": 224,
+          "h": 21,
+          "fill": "#555555",
+          "text": "公告期間 2026/11/21 – 2027/01/31",
+          "font": "mixed mixed 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 288,
+          "y": 638,
+          "w": 91,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者：林美華",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        }
+      ]
+    },
+    {
+      "name": "公告卡片-資安宣導：密碼定期更換",
+      "type": "group",
+      "x": 848,
+      "y": 528,
+      "w": 560,
+      "h": 150,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 848,
+          "y": 528,
+          "w": 560,
+          "h": 150,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          },
+          "texts": [
+            "卡片標題",
+            "5",
+            "件等待您簽核"
+          ]
+        },
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 872,
+          "y": 548,
+          "w": 176,
+          "h": 24,
+          "fill": "#111111",
+          "text": "資安宣導：密碼定期更換",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 872,
+          "y": 580,
+          "w": 52,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "狀態標籤｜已發布",
+          "type": "board",
+          "x": 932,
+          "y": 580,
+          "w": 72,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "已發布"
+          ]
+        },
+        {
+          "name": "公告期間",
+          "type": "text",
+          "x": 872,
+          "y": 616,
+          "w": 224,
+          "h": 21,
+          "fill": "#555555",
+          "text": "公告期間 2026/11/19 – 2026/12/19",
+          "font": "mixed mixed 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 872,
+          "y": 638,
+          "w": 91,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者：王小明",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        }
+      ]
+    },
+    {
+      "name": "公告卡片-辦公室冷氣保養通知",
+      "type": "group",
+      "x": 264,
+      "y": 702,
+      "w": 560,
+      "h": 150,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 264,
+          "y": 702,
+          "w": 560,
+          "h": 150,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          },
+          "texts": [
+            "卡片標題",
+            "5",
+            "件等待您簽核"
+          ]
+        },
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 288,
+          "y": 722,
+          "w": 144,
+          "h": 24,
+          "fill": "#111111",
+          "text": "辦公室冷氣保養通知",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 288,
+          "y": 754,
+          "w": 52,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "狀態標籤｜已發布",
+          "type": "board",
+          "x": 348,
+          "y": 754,
+          "w": 72,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "已發布"
+          ]
+        },
+        {
+          "name": "公告期間",
+          "type": "text",
+          "x": 288,
+          "y": 790,
+          "w": 224,
+          "h": 21,
+          "fill": "#555555",
+          "text": "公告期間 2026/11/22 – 2026/11/29",
+          "font": "mixed mixed 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 288,
+          "y": 812,
+          "w": 91,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者：王小明",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        }
+      ]
+    },
+    {
+      "name": "公告卡片-12 月份消防設備檢查",
+      "type": "group",
+      "x": 848,
+      "y": 702,
+      "w": 560,
+      "h": 150,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 848,
+          "y": 702,
+          "w": 560,
+          "h": 150,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          },
+          "texts": [
+            "卡片標題",
+            "5",
+            "件等待您簽核"
+          ]
+        },
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 872,
+          "y": 722,
+          "w": 151,
+          "h": 24,
+          "fill": "#111111",
+          "text": "12 月份消防設備檢查",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 872,
+          "y": 754,
+          "w": 52,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "狀態標籤｜已發布",
+          "type": "board",
+          "x": 932,
+          "y": 754,
+          "w": 72,
+          "h": 24,
+          "fill": "#FFFFFF",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "已發布"
+          ]
+        },
+        {
+          "name": "公告期間",
+          "type": "text",
+          "x": 872,
+          "y": 790,
+          "w": 224,
+          "h": 21,
+          "fill": "#555555",
+          "text": "公告期間 2026/11/25 – 2026/12/05",
+          "font": "mixed mixed 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 872,
+          "y": 812,
+          "w": 91,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者：黃雅婷",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        }
+      ]
+    },
+    {
+      "name": "分頁",
+      "type": "group",
+      "x": 740,
+      "y": 884,
+      "w": 192,
+      "h": 32,
+      "children": [
+        {
+          "name": "分頁｜上一頁",
+          "type": "board",
+          "x": 740,
+          "y": 884,
+          "w": 32,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "上一頁"
+          }
+        },
+        {
+          "name": "分頁｜1",
+          "type": "board",
+          "x": 780,
+          "y": 884,
+          "w": 32,
+          "h": 32,
+          "fill": "#111111",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "目前頁"
+          },
+          "texts": [
+            "1"
+          ]
+        },
+        {
+          "name": "分頁｜2",
+          "type": "board",
+          "x": 820,
+          "y": 884,
+          "w": 32,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "頁碼"
+          },
+          "texts": [
+            "2"
+          ]
+        },
+        {
+          "name": "分頁｜3",
+          "type": "board",
+          "x": 860,
+          "y": 884,
+          "w": 32,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "頁碼"
+          },
+          "texts": [
+            "3"
+          ]
+        },
+        {
+          "name": "分頁｜下一頁",
+          "type": "board",
+          "x": 900,
+          "y": 884,
+          "w": 32,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "下一頁"
+          }
+        }
+      ]
+    },
+    {
+      "name": "遮罩",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1024,
+      "fill": "#111111@0.40"
+    },
+    {
+      "name": "編輯公告彈窗",
+      "type": "board",
+      "x": 320,
+      "y": 177,
+      "w": 800,
+      "h": 670,
+      "fill": "#FFFFFF",
+      "radius": 8,
+      "children": [
+        {
+          "name": "標題列",
+          "type": "board",
+          "x": 344,
+          "y": 201,
+          "w": 752,
+          "h": 38,
+          "children": [
+            {
+              "name": "標題",
+              "type": "text",
+              "x": 344,
+              "y": 201,
+              "w": 80,
+              "h": 28,
+              "fill": "#111111",
+              "text": "編輯公告",
+              "font": "Noto Sans TC 700 20",
+              "lineHeight": 1.4
+            },
+            {
+              "name": "粗底線",
+              "type": "board",
+              "x": 344,
+              "y": 237,
+              "w": 752,
+              "h": 2,
+              "fill": "#111111"
+            }
+          ]
+        },
+        {
+          "name": "註記-鎖定",
+          "type": "text",
+          "x": 344,
+          "y": 255,
+          "w": 752,
+          "h": 20,
+          "fill": "#BD0808",
+          "text": "※ 已發布：只能改「下架時間」與「內文」，其餘灰鎖 🔒；排程中的公告全部可改",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "表單",
+          "type": "board",
+          "x": 344,
+          "y": 291,
+          "w": 752,
+          "h": 480,
+          "children": [
+            {
+              "name": "輸入框｜標題",
+              "type": "board",
+              "x": 344,
+              "y": 291,
+              "w": 752,
+              "h": 56,
+              "component": "輸入框",
+              "variant": {
+                "狀態": "停用"
+              },
+              "texts": [
+                "標題 *",
+                "2027 春酒場地票選"
+              ]
+            },
+            {
+              "name": "公告範圍標題",
+              "type": "text",
+              "x": 344,
+              "y": 371,
+              "w": 57,
+              "h": 16,
+              "fill": "#111111",
+              "text": "公告範圍 *",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.3333333333333333"
+            },
+            {
+              "name": "下拉｜公告範圍",
+              "type": "board",
+              "x": 344,
+              "y": 391,
+              "w": 200,
+              "h": 36,
+              "fill": "#F6F6F4",
+              "stroke": "1px #E4E4E0 inner",
+              "radius": 4,
+              "component": "下拉",
+              "variant": {
+                "狀態": "停用"
+              },
+              "texts": [
+                "全公司"
+              ]
+            },
+            {
+              "name": "輸入框｜發布時間",
+              "type": "board",
+              "x": 576,
+              "y": 371,
+              "w": 220,
+              "h": 56,
+              "component": "輸入框",
+              "variant": {
+                "狀態": "停用"
+              },
+              "texts": [
+                "發布時間 *",
+                "2026/11/24 09:00"
+              ]
+            },
+            {
+              "name": "輸入框｜下架時間",
+              "type": "board",
+              "x": 820,
+              "y": 371,
+              "w": 220,
+              "h": 56,
+              "component": "輸入框",
+              "variant": {
+                "狀態": "已填寫"
+              },
+              "texts": [
+                "下架時間 *",
+                "2026/12/15 18:00"
+              ]
+            },
+            {
+              "name": "置頂勾選",
+              "type": "text",
+              "x": 344,
+              "y": 447,
+              "w": 226,
+              "h": 24,
+              "fill": "#8A8A8A",
+              "text": "☐ 置頂此公告（排在列表最前面）",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "內文標題",
+              "type": "text",
+              "x": 344,
+              "y": 487,
+              "w": 33,
+              "h": 16,
+              "fill": "#111111",
+              "text": "內文 *",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.3333333333333333"
+            },
+            {
+              "name": "工具｜B",
+              "type": "rectangle",
+              "x": 344,
+              "y": 509,
+              "w": 36,
+              "h": 32,
+              "fill": "#FFFFFF",
+              "stroke": "1px #E4E4E0 inner",
+              "radius": 4
+            },
+            {
+              "name": "工具字｜B",
+              "type": "text",
+              "x": 356,
+              "y": 513,
+              "w": 11,
+              "h": 24,
+              "fill": "#111111",
+              "text": "B",
+              "font": "Noto Sans TC 700 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "工具｜I",
+              "type": "rectangle",
+              "x": 384,
+              "y": 509,
+              "w": 36,
+              "h": 32,
+              "fill": "#FFFFFF",
+              "stroke": "1px #E4E4E0 inner",
+              "radius": 4
+            },
+            {
+              "name": "工具字｜I",
+              "type": "text",
+              "x": 396,
+              "y": 513,
+              "w": 5,
+              "h": 24,
+              "fill": "#111111",
+              "text": "I",
+              "font": "Noto Sans TC 700 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "工具｜U",
+              "type": "rectangle",
+              "x": 424,
+              "y": 509,
+              "w": 36,
+              "h": 32,
+              "fill": "#FFFFFF",
+              "stroke": "1px #E4E4E0 inner",
+              "radius": 4
+            },
+            {
+              "name": "工具字｜U",
+              "type": "text",
+              "x": 436,
+              "y": 513,
+              "w": 12,
+              "h": 24,
+              "fill": "#111111",
+              "text": "U",
+              "font": "Noto Sans TC 700 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "工具｜• 清單",
+              "type": "rectangle",
+              "x": 464,
+              "y": 509,
+              "w": 64,
+              "h": 32,
+              "fill": "#FFFFFF",
+              "stroke": "1px #E4E4E0 inner",
+              "radius": 4
+            },
+            {
+              "name": "工具字｜• 清單",
+              "type": "text",
+              "x": 474,
+              "y": 513,
+              "w": 49,
+              "h": 24,
+              "fill": "#111111",
+              "text": "• 清單",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "工具｜連結",
+              "type": "rectangle",
+              "x": 532,
+              "y": 509,
+              "w": 64,
+              "h": 32,
+              "fill": "#FFFFFF",
+              "stroke": "1px #E4E4E0 inner",
+              "radius": 4
+            },
+            {
+              "name": "工具字｜連結",
+              "type": "text",
+              "x": 542,
+              "y": 513,
+              "w": 30,
+              "h": 24,
+              "fill": "#111111",
+              "text": "連結",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "內文框",
+              "type": "rectangle",
+              "x": 344,
+              "y": 547,
+              "w": 752,
+              "h": 224,
+              "fill": "#FFFFFF",
+              "stroke": "1px #8A8A8A inner",
+              "radius": 4
+            },
+            {
+              "name": "內文內容",
+              "type": "text",
+              "x": 356,
+              "y": 559,
+              "w": 556,
+              "h": 144,
+              "fill": "#111111",
+              "text": "各位同仁好：\n\n2027 春酒場地開放票選，候選：A 晶華酒店、B 圓山大飯店、C 台北國際會議中心。\n投票延長至 12/15，請尚未投票的同仁把握時間。\n\n業務部 陳志豪",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "按鈕列",
+          "type": "board",
+          "x": 344,
+          "y": 787,
+          "w": 752,
+          "h": 36,
+          "children": [
+            {
+              "name": "按鈕｜取消",
+              "type": "board",
+              "x": 950,
+              "y": 787,
+              "w": 54,
+              "h": 36,
+              "fill": "#FFFFFF",
+              "stroke": "1px #111111 inner",
+              "radius": 4,
+              "interactions": [
+                {
+                  "trigger": "click",
+                  "action": "navigate-to",
+                  "to": "6-1b 放棄變更確認"
+                }
+              ],
+              "component": "按鈕",
+              "variant": {
+                "層級": "secondary",
+                "尺寸": "36",
+                "狀態": "預設"
+              },
+              "texts": [
+                "取消"
+              ]
+            },
+            {
+              "name": "按鈕｜儲存變更",
+              "type": "board",
+              "x": 1012,
+              "y": 787,
+              "w": 84,
+              "h": 36,
+              "fill": "#111111",
+              "radius": 4,
+              "interactions": [
+                {
+                  "trigger": "click",
+                  "action": "navigate-to",
+                  "to": "6-1a 儲存成功"
+                }
+              ],
+              "component": "按鈕",
+              "variant": {
+                "層級": "primary",
+                "尺寸": "36",
+                "狀態": "預設"
+              },
+              "texts": [
+                "儲存變更"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 264,
+      "y": 962,
+      "w": 529,
+      "h": 15,
+      "fill": "#BD0808",
+      "text": "※ 在詳情彈窗按「編輯」→ 同一個彈窗切換成編輯模式；有修改時按取消／✕ 跳 6-1b 放棄變更確認",
+      "font": "sourcesanspro 400 12",
+      "lineHeight": "1.2"
+    }
+  ]
+}
