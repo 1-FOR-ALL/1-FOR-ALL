@@ -1,5 +1,5 @@
 import { FileQuestion } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, useSyncExternalStore } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -221,6 +221,16 @@ function PostDetail({ post }: { post: Post }) {
   )
 }
 
+function subscribeToPageVisibility(onChange: () => void) {
+  document.addEventListener('visibilitychange', onChange)
+  return () => document.removeEventListener('visibilitychange', onChange)
+}
+
+/** 這個瀏覽器分頁目前是不是顯示在畫面上（切到其他分頁或視窗最小化時為 false） */
+function usePageVisible(): boolean {
+  return useSyncExternalStore(subscribeToPageVisibility, () => document.visibilityState === 'visible')
+}
+
 /** 留言詳情（畫板「留言區打開」「確定刪除留言」「確定刪除回覆」） */
 export function PostDetailPage() {
   const { id = '' } = useParams()
@@ -232,9 +242,11 @@ export function PostDetailPage() {
   // 停在這一頁時有新回覆或內文被編輯（可能提及自己）也算看過，所以把這兩個值當成重新標記的條件。
   const replyCount = post?.replies.length
   const updatedAt = post?.updated_at
+  // 分頁在背景時使用者其實沒看到，不標已讀（新的提及提醒要留著）；切回這個分頁時再補標
+  const pageVisible = usePageVisible()
   useEffect(() => {
-    if (visible) markRead(id)
-  }, [visible, id, markRead, replyCount, updatedAt])
+    if (visible && pageVisible) markRead(id)
+  }, [visible, pageVisible, id, markRead, replyCount, updatedAt])
 
   if (!post || !visible) return <PostNotFound />
   // 以留言 id 當 key：切換到另一則留言時重建元件，回覆草稿、編輯中的回覆與對話框不會帶到新留言
