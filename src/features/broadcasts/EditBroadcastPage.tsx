@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
@@ -12,7 +12,18 @@ import type { TabId } from './tabs'
 import type { Broadcast } from './types'
 import { useBroadcastForm } from './useBroadcastForm'
 
-function EditForm({ broadcast, tabId, onUnavailable }: { broadcast: Broadcast; tabId: TabId; onUnavailable: () => void }) {
+function EditForm({
+  broadcast,
+  tabId,
+  onSaving,
+  onUnavailable,
+}: {
+  broadcast: Broadcast
+  tabId: TabId
+  /** 寫入進行中：這段時間即使廣播變成已下線，也先不關閉頁籤，等結果出來再決定 */
+  onSaving: (saving: boolean) => void
+  onUnavailable: () => void
+}) {
   const { now, updateBroadcast } = useBroadcasts()
   const { getDraft, getDraftBase, saveDraft, requestClose, closeTab } = useBroadcastTabs()
   // 跟著最新的廣播內容：其他分頁存過同一則時，表單沒改過的欄位會換成新的值
@@ -26,13 +37,22 @@ function EditForm({ broadcast, tabId, onUnavailable }: { broadcast: Broadcast; t
   })
   const [saved, setSaved] = useState(false)
 
-  const submit = () => {
+  /** 寫入進行中：避免連按兩次 */
+  const busy = useRef(false)
+
+  const submit = async () => {
+    if (busy.current) return
+    busy.current = true
+    onSaving(true)
     // 欄位檢查交給 Provider 在寫入當下做：畫面最多 30 秒才更新，這段時間廣播可能已開始播放或已下線，
     // 要用最新狀態決定開始時間是否鎖定；其他分頁存過同一則時，也只套用這份表單實際改過的欄位
-    const result = updateBroadcast(broadcast.id, form.values, form.base)
+    const result = await updateBroadcast(broadcast.id, form.values, form.base).finally(() => {
+      busy.current = false
+    })
     if (result.ok) setSaved(true)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
     else onUnavailable()
+    onSaving(false)
   }
 
   return (
@@ -49,7 +69,7 @@ function EditForm({ broadcast, tabId, onUnavailable }: { broadcast: Broadcast; t
         <Button variant="secondary" onClick={() => requestClose(tabId)}>
           取消
         </Button>
-        <Button onClick={submit}>儲存變更</Button>
+        <Button onClick={() => void submit()}>儲存變更</Button>
       </div>
       {saved && (
         <Dialog title="✓ 廣播已更新" onClose={() => closeTab(tabId)} actions={<Button onClick={() => closeTab(tabId)}>確定</Button>}>
@@ -71,10 +91,11 @@ export function EditBroadcastPage() {
   /** 按儲存時廣播已下線：先說明變更沒有儲存，按確定才關閉頁籤 */
   const [unavailableId, setUnavailableId] = useState<string | null>(null)
   const unavailable = unavailableId === id
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (!editable && !unavailable) closeTab(tabId)
-  }, [editable, unavailable, closeTab, tabId])
+    if (!editable && !unavailable && !saving) closeTab(tabId)
+  }, [editable, unavailable, saving, closeTab, tabId])
 
   if (unavailable) {
     return (
@@ -85,5 +106,5 @@ export function EditBroadcastPage() {
   }
   if (!broadcast || !editable) return null
   // 以 id 為 key：在兩個編輯頁籤之間切換時重新帶入各自的內容
-  return <EditForm key={id} broadcast={broadcast} tabId={tabId} onUnavailable={() => setUnavailableId(id)} />
+  return <EditForm key={id} broadcast={broadcast} tabId={tabId} onSaving={setSaving} onUnavailable={() => setUnavailableId(id)} />
 }

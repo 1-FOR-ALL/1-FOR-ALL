@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useBroadcasts } from './broadcastsContext'
 import type { Broadcast } from './types'
 import type { useBroadcastForm } from './useBroadcastForm'
@@ -24,13 +24,20 @@ export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish'
   /** 表單上的提示 */
   const [formNotice, setFormNotice] = useState<string | null>(null)
 
-  const publish = (replaceId?: string) => {
+  /** 寫入進行中：避免連按兩次發布成兩則 */
+  const busy = useRef(false)
+
+  const publish = async (replaceId?: string) => {
+    if (busy.current) return
     // 取代視窗可能開了一段時間：用當下時間重新檢查，時間已過就回到表單顯示欄位錯誤
     if (!form.validate({ now: new Date(), mode })) {
       setReplacing(false)
       return
     }
-    const result = publishBroadcast(form.values, replaceId)
+    busy.current = true
+    const result = await publishBroadcast(form.values, replaceId).finally(() => {
+      busy.current = false
+    })
     if (result.ok) {
       setReplacing(false)
       setFormNotice(null)
@@ -53,9 +60,9 @@ export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish'
     formNotice,
     submit: () => {
       setFormNotice(null)
-      publish()
+      void publish()
     },
-    confirmReplace: (replaceId: string) => publish(replaceId),
+    confirmReplace: (replaceId: string) => void publish(replaceId),
     cancelReplace: () => setReplacing(false),
   }
 }

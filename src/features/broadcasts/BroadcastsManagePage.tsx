@@ -143,9 +143,10 @@ export function BroadcastsManagePage() {
               </Button>
               <Button
                 variant="danger"
-                onClick={() => {
-                  const result = endBroadcast(ending.id)
+                onClick={async () => {
+                  // 先關閉確認視窗，避免寫入完成前連按兩次
                   setEnding(null)
+                  const result = await endBroadcast(ending.id)
                   setEnded(result.ok ? 'done' : 'already')
                 }}
               >

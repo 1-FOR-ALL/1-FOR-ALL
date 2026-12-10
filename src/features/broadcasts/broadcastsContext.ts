@@ -3,6 +3,9 @@ import type { EndResult, PublishResult, UpdateResult } from './store'
 import type { Broadcast } from './types'
 import type { BroadcastFormValues } from './validation'
 
+/**
+ * 寫入的操作都是非同步：跨分頁排隊完成「讀取 → 套用 → 寫回」後才回傳結果（之後串 API 也是非同步）。
+ */
 export interface BroadcastsContextValue {
   /** 目前時間，每 30 秒更新一次；畫面判斷狀態都用這個值 */
   now: Date
@@ -17,14 +20,14 @@ export interface BroadcastsContextValue {
    * 發布（建立或重新發布）：在寫入當下用最新清單檢查 3 則上限與取代對象。
    * 不帶 replaceId 為一般發布；帶 replaceId 為確認取代。成功才回傳新廣播。
    */
-  publishBroadcast: (values: BroadcastFormValues, replaceId?: string) => PublishResult
+  publishBroadcast: (values: BroadcastFormValues, replaceId?: string) => Promise<PublishResult>
   /**
    * 修改：在寫入當下用最新清單確認廣播仍可編輯，並用實際存入的開始時間檢查欄位。
    * base 是表單根據的原始值，只套用表單實際改過的欄位。
    */
-  updateBroadcast: (id: string, values: BroadcastFormValues, base: BroadcastFormValues) => UpdateResult
+  updateBroadcast: (id: string, values: BroadcastFormValues, base: BroadcastFormValues) => Promise<UpdateResult>
   /** 提前結束：在寫入當下用最新清單確認廣播仍有效，已下線時保留原下線紀錄 */
-  endBroadcast: (id: string) => EndResult
+  endBroadcast: (id: string) => Promise<EndResult>
 }
 
 export const BroadcastsContext = createContext<BroadcastsContextValue | null>(null)

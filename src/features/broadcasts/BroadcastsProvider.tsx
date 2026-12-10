@@ -4,6 +4,7 @@ import { BroadcastsContext, type BroadcastsContextValue } from './broadcastsCont
 import { createSeedBroadcasts } from './seed'
 import { readStorage, writeStorage } from './safeStorage'
 import { recordExpired } from './status'
+import { withStorageLock } from './storageLock'
 import * as store from './store'
 import type { Broadcast } from './types'
 
@@ -57,28 +58,32 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
   const synced = useRef(initial.raw)
 
   /**
-   * 套用一次變更並立即保存。存檔被其他分頁改過時，先讀出最新資料再套用，
+   * 套用一次變更並立即保存，回傳變更的結果。存檔被其他分頁改過時，先讀出最新資料再套用，
    * 只把這一次的變更寫回，避免用本分頁的舊清單整份蓋掉其他分頁的修改。
    * 存檔沒被改過時沿用記憶體的清單，上一次寫入失敗（例如容量已滿）的變更才不會被舊存檔蓋回。
+   * 整段「讀取 → 套用 → 寫回」在跨分頁的鎖內執行：兩個分頁同時儲存時依序完成，兩邊的變更都會保留。
    */
-  const apply = useCallback((change: (list: Broadcast[]) => Broadcast[]) => {
-    const raw = readStorage('localStorage', STORAGE_KEY)
-    const base = raw !== synced.current ? (parseBroadcasts(raw) ?? latest.current) : latest.current
-    const next = change(base)
-    latest.current = next
-    setBroadcasts(next)
-    const serialized = JSON.stringify(next)
-    if (serialized === raw) {
-      synced.current = raw
-      return
-    }
-    // 寫入失敗時維持原本的對照，下次操作仍會沿用記憶體的清單
-    synced.current = writeStorage('localStorage', STORAGE_KEY, serialized) ? serialized : raw
+  const apply = useCallback(<T,>(change: (list: Broadcast[], at: Date) => { list: Broadcast[]; result: T }): Promise<T> => {
+    return withStorageLock(STORAGE_KEY, () => {
+      const raw = readStorage('localStorage', STORAGE_KEY)
+      const base = raw !== synced.current ? (parseBroadcasts(raw) ?? latest.current) : latest.current
+      // 拿到鎖之後才取現在時間：判斷與寫入用同一個 now
+      const at = new Date()
+      const { list: next, result } = change(base, at)
+      latest.current = next
+      setBroadcasts(next)
+      setNow(at)
+      const serialized = JSON.stringify(next)
+      if (serialized === raw) synced.current = raw
+      // 寫入失敗時維持原本的對照，下次操作仍會沿用記憶體的清單
+      else synced.current = writeStorage('localStorage', STORAGE_KEY, serialized) ? serialized : raw
+      return result
+    })
   }, [])
 
   // 第一次載入時保存範例資料，或補記已到期的廣播
   useEffect(() => {
-    apply((list) => recordExpired(list, new Date()))
+    void apply((list, at) => ({ list: recordExpired(list, at), result: null }))
   }, [apply])
 
   // 其他分頁修改廣播時，同步成最新資料
@@ -101,9 +106,7 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const timer = setInterval(() => {
-      const next = new Date()
-      setNow(next)
-      apply((list) => recordExpired(list, next))
+      void apply((list, at) => ({ list: recordExpired(list, at), result: null }))
     }, TICK_MS)
     return () => clearInterval(timer)
   }, [apply])
@@ -115,39 +118,22 @@ export function BroadcastsProvider({ children }: { children: ReactNode }) {
       liveBroadcasts: store.selectLive(broadcasts, now),
       historyBroadcasts: store.selectHistory(broadcasts, now),
       getBroadcast: (id) => broadcasts.find((item) => item.id === id),
-      publishBroadcast: (values, replaceId) => {
-        // 上限與取代對象在 apply 回呼內判斷：用回呼收到的最新清單（含其他分頁的修改）與同一個 now
-        const at = new Date()
-        let result: store.PublishResult = { ok: false, reason: 'limit_reached' }
-        apply((list) => {
-          result = store.publishBroadcast(list, values, { now: at, userId: currentUser.id }, replaceId)
-          return result.ok ? result.list : list
-        })
-        setNow(at)
-        return result
-      },
-      updateBroadcast: (id, values, base) => {
-        // 是否仍可編輯、實際存入的開始時間與欄位規則，都在 apply 回呼內用最新清單與同一個 now 判斷
-        const at = new Date()
-        let result: store.UpdateResult = { ok: false, reason: 'not_editable' }
-        apply((list) => {
-          result = store.updateBroadcast(list, id, values, at, base)
-          return result.ok ? result.list : list
-        })
-        setNow(at)
-        return result
-      },
-      endBroadcast: (id) => {
-        // 是否仍有效在 apply 回呼內用最新清單判斷，已下線時保留原下線紀錄
-        const at = new Date()
-        let result: store.EndResult = { ok: false, reason: 'already_ended' }
-        apply((list) => {
-          result = store.endBroadcast(list, id, at)
-          return result.ok ? result.list : list
-        })
-        setNow(at)
-        return result
-      },
+      // 以下三個操作的判斷都在 apply 回呼內做：用回呼收到的最新清單（含其他分頁的修改）與同一個 now
+      publishBroadcast: (values, replaceId) =>
+        apply<store.PublishResult>((list, at) => {
+          const result = store.publishBroadcast(list, values, { now: at, userId: currentUser.id }, replaceId)
+          return { list: result.ok ? result.list : list, result }
+        }),
+      updateBroadcast: (id, values, base) =>
+        apply<store.UpdateResult>((list, at) => {
+          const result = store.updateBroadcast(list, id, values, at, base)
+          return { list: result.ok ? result.list : list, result }
+        }),
+      endBroadcast: (id) =>
+        apply<store.EndResult>((list, at) => {
+          const result = store.endBroadcast(list, id, at)
+          return { list: result.ok ? result.list : list, result }
+        }),
     }
   }, [broadcasts, now, currentUser.id, apply])
 
