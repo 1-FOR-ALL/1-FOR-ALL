@@ -1,4 +1,6 @@
 import { departmentLabels, type Department, type User } from '../../types'
+import { userNames } from './format'
+import { mentionsName } from './mentions'
 import type { BoardScope, Post, PostStatus, ReadMarks, ScopeFilter } from './types'
 
 /** 5 個部門 */
@@ -87,14 +89,17 @@ export interface MentionEvent {
   at: string
 }
 
-/** 別人在這則留言的內文或回覆中提及使用者的紀錄（自己寫的不算），由舊到新 */
-export function mentionEvents(post: Post, user: User): MentionEvent[] {
-  const tag = `@${user.name}`
+/**
+ * 別人在這則留言的內文或回覆中提及使用者的紀錄（自己寫的不算），由舊到新。
+ * names 是所有可被提及的姓名，判斷方式和畫面上的醒目標示一致（見 mentionsName）。
+ */
+export function mentionEvents(post: Post, user: User, names: string[] = userNames): MentionEvent[] {
+  const mentioned = (text: string) => mentionsName(text, user.name, names)
   const events: MentionEvent[] = []
-  if (post.author_id !== user.id && post.body.includes(tag)) events.push({ postId: post.id, by: post.author_id, at: post.updated_at })
+  if (post.author_id !== user.id && mentioned(post.body)) events.push({ postId: post.id, by: post.author_id, at: post.updated_at })
   // 已刪除的回覆（作者或管理員刪除）不算提及
   for (const reply of visibleReplies(post)) {
-    if (reply.author_id !== user.id && reply.body.includes(tag)) {
+    if (reply.author_id !== user.id && mentioned(reply.body)) {
       events.push({ postId: post.id, replyId: reply.id, by: reply.author_id, at: reply.created_at })
     }
   }

@@ -1,5 +1,5 @@
 import { FileQuestion } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, useSyncExternalStore } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -280,6 +280,25 @@ function PostDetail({ post }: { post: Post }) {
   )
 }
 
+function subscribeToPageAttention(onChange: () => void) {
+  document.addEventListener('visibilitychange', onChange)
+  window.addEventListener('focus', onChange)
+  window.addEventListener('blur', onChange)
+  return () => {
+    document.removeEventListener('visibilitychange', onChange)
+    window.removeEventListener('focus', onChange)
+    window.removeEventListener('blur', onChange)
+  }
+}
+
+/**
+ * 使用者是不是正在看這個分頁：分頁顯示在畫面上，而且視窗有焦點。
+ * 切到其他分頁、視窗最小化，或視窗還看得到但正在操作另一個視窗（例如並排兩個視窗）時為 false。
+ */
+function usePageAttended(): boolean {
+  return useSyncExternalStore(subscribeToPageAttention, () => document.visibilityState === 'visible' && document.hasFocus())
+}
+
 /** 留言詳情（畫板「留言區打開」「確定刪除留言」「確定刪除回覆」） */
 export function PostDetailPage() {
   const { id = '' } = useParams()
@@ -287,10 +306,15 @@ export function PostDetailPage() {
   const { posts, markRead } = useMessageBoard()
   const post = posts.find((item) => item.id === id)
   const visible = post !== undefined && canSeePost(currentUser, post)
-  // 顯示時標為目前使用者已讀；點擊數由 MessageBoardLayout 在新開頁籤時計算
+  // 顯示時標為目前使用者已讀；點擊數由 MessageBoardLayout 在新開頁籤時計算。
+  // 停在這一頁時有新回覆或內文被編輯（可能提及自己）也算看過，所以把這兩個值當成重新標記的條件。
+  const replyCount = post?.replies.length
+  const updatedAt = post?.updated_at
+  // 分頁在背景或視窗沒有焦點時，使用者其實沒在看，不標已讀（新的提及提醒要留著）；切回來時再補標
+  const attended = usePageAttended()
   useEffect(() => {
-    if (visible) markRead(id)
-  }, [visible, id, markRead])
+    if (visible && attended) markRead(id)
+  }, [visible, attended, id, markRead, replyCount, updatedAt])
 
   if (!post || !visible) return <PostNotFound />
   // 以留言 id 當 key：切換到另一則留言時重建元件，回覆草稿、編輯中的回覆與對話框不會帶到新留言

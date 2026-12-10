@@ -19,11 +19,15 @@ export const EMPTY_TABS: TabsState = { postIds: [], lastList: BASE_PATH }
 /** 子路徑中不是留言 id 的固定段落 */
 const RESERVED = new Set(['dept', 'new', 'manage'])
 
-/** /message-board/:id 與 /message-board/:id/edit 回傳留言 id，其他網址回傳 null */
+/** /message-board/:id 與 /message-board/:id/edit 回傳留言 id，其他網址（含編碼錯誤的網址，例如「%E0」）回傳 null */
 export function postIdFromPath(pathname: string): string | null {
   const match = /^\/message-board\/([^/]+)(?:\/edit)?\/?$/.exec(pathname)
   if (!match || RESERVED.has(match[1])) return null
-  return decodeURIComponent(match[1])
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
 }
 
 /** 列表頁網址回傳對應的 ListPath，其他網址回傳 null */
