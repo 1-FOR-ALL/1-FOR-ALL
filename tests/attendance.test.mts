@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { mockUsers } from '../src/mocks/users.ts'
 import { reviewRequest, submitCorrection, submitLeave } from '../src/features/attendance/actions.ts'
@@ -48,8 +49,10 @@ test('loads and preserves the most recently committed snapshot', async () => {
   unsubscribe()
   assert.deepEqual(observed, [edited])
   const reloaded = createAttendanceStore(storage)
-  await reloaded.refresh()
-  assert.deepEqual(reloaded.getState(), { snapshot: edited, error: '' })
+  const reading = reloaded.refresh()
+  assert.equal(reloaded.getState().loading, true)
+  await reading
+  assert.deepEqual(reloaded.getState(), { snapshot: edited, error: '', loading: false })
 })
 
 // spectra-scenario: attendance-management / Save failure leaves the request uncommitted
@@ -71,7 +74,8 @@ test('unreadable and unsupported snapshots fall back to fixtures with an error',
   for (const value of ['{', '{"version":2}', '{"version":1,"records":[null],"requests":[]}']) {
     const store = createAttendanceStore(memoryStorage(value))
     await store.refresh()
-    const { snapshot, error } = store.getState()
+    const { snapshot, error, loading } = store.getState()
+    assert.equal(loading, false)
     assert.equal(snapshot.records.length, 8)
     assert.ok(error)
   }
@@ -219,6 +223,13 @@ test('local proofs reject an oversized or mismatched file before decoding it', a
   bytes.set([137, 80, 78, 71, 13, 10, 26, 10])
   await assert.rejects(readProof(new File([bytes, 'x'], '證明.png', { type: 'image/png' })), /256 KiB/)
   await assert.rejects(readProof(new File([bytes], '證明.pdf', { type: 'application/pdf' })), /PDF、PNG 或 JPEG/)
+})
+
+// 單頁測試 PDF 的開啟密碼為 attendance-test。
+test('password-protected PDF proof prompts for an unprotected copy', async () => {
+  const bytes = await readFile(new URL('./fixtures/attendance-password-protected.pdf', import.meta.url))
+  const proof = new File([bytes], '加密證明.pdf', { type: 'application/pdf' })
+  await assert.rejects(readProof(proof), { message: '請選擇無密碼保護的 PDF。' })
 })
 
 test('previously stored large proofs remain readable and cannot be submitted with new requests', async () => {

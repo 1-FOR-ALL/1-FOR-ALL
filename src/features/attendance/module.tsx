@@ -13,7 +13,8 @@ function useAttendanceNotifications() {
   const { currentUser } = useCurrentUser()
   const store = useContext(AttendanceContext)
   const getState = store?.getState ?? getEmptyState
-  const snapshot = useSyncExternalStore(store?.subscribe ?? subscribeWithoutStore, getState, getState)?.snapshot
+  const state = useSyncExternalStore(store?.subscribe ?? subscribeWithoutStore, getState, getState)
+  const snapshot = state?.loading ? undefined : state?.snapshot
   return useMemo(() => (snapshot ? attendanceNotificationsForUser(snapshot, currentUser.id) : []), [snapshot, currentUser.id])
 }
 

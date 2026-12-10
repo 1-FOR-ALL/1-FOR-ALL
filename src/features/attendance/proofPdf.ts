@@ -1,13 +1,8 @@
-import { EncryptedPDFError, PDFDocument, PDFPageLeaf, PDFPageTree } from 'pdf-lib'
+import { PDFDocument, PDFPageLeaf, PDFPageTree } from 'pdf-lib'
 
 export async function validatePdfProof(bytes: Uint8Array) {
-  let document: PDFDocument
-  try {
-    document = await PDFDocument.load(bytes, { throwOnInvalidObject: true, updateMetadata: false })
-  } catch (error) {
-    if (error instanceof EncryptedPDFError) return 'encrypted'
-    throw error
-  }
+  const document = await PDFDocument.load(bytes, { ignoreEncryption: true, throwOnInvalidObject: true, updateMetadata: false })
+  if (document.isEncrypted) return 'encrypted'
 
   // 逐一檢查頁面索引，避免接受部分頁面遺失的 PDF。
   const pending = [document.catalog.Pages()]

@@ -223,11 +223,15 @@ const rejectedClockOut: AttendanceRequest = {
   decision: { ...decision, status: 'rejected', reason: '請核對實際時間。' },
 }
 
-async function reloadAttendance() {
+async function startAttendanceReload() {
   await evaluate(() => {
     Object.assign(window, { attendanceReloadMarker: true })
     location.reload()
   })
+}
+
+async function reloadAttendance() {
+  await startAttendanceReload()
   await waitFor(
     async () => evaluate(() => !('attendanceReloadMarker' in window) && Boolean(document.querySelector('main h1'))),
     'Attendance did not reload',
@@ -341,6 +345,43 @@ test('existing route opens the current role’s attendance view', { skip }, asyn
   await chooseUser(8)
   assert.equal(await mainHeading(), '出缺勤審核管理（主管）')
   assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
+})
+
+test('reload shows a loading status until the saved attendance is ready', { skip }, async () => {
+  await seedAttendance(leaveWithProof)
+  await chooseUser(9)
+  const holdAttendanceRead = () => {
+    const gate = Promise.withResolvers<void>()
+    Object.assign(window, { finishAttendanceRead: gate.resolve })
+    const open = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function (name, version) {
+      const request = open.call(this, name, version)
+      if (name === 'eip-attendance') {
+        Object.defineProperty(request, 'onsuccess', {
+          set(handler: (event: Event) => void) {
+            request.addEventListener('success', (event) => void gate.promise.then(() => handler.call(request, event)), { once: true })
+          },
+        })
+      }
+      return request
+    }
+  }
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${holdAttendanceRead})()` })
+  try {
+    await startAttendanceReload()
+    await waitFor(
+      () => evaluate(() => document.querySelector('main [role="status"]')?.textContent?.includes('正在讀取出缺勤資料')),
+      'Attendance did not show a loading status',
+    )
+    assert.equal(await evaluate(() => Boolean(document.querySelector('main table, main button[aria-label="待審核申請"]'))), false)
+  } finally {
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    await evaluate(() => (window as Window & { finishAttendanceRead?: () => void }).finishAttendanceRead?.())
+  }
+  await waitFor(
+    () => evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent?.includes('2 筆')),
+    'The saved pending count did not appear',
+  )
 })
 
 // spectra-scenario: attendance-management / Read a later page of attendance
@@ -526,6 +567,13 @@ test('leave rejects unreadable proof and preserves the draft when a file is repl
     )
     assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已附檔/)
   }
+  const encryptedPdf = await readFile(new URL('./fixtures/attendance-password-protected.pdf', import.meta.url))
+  await selectProof('加密證明.pdf', 'application/pdf', encryptedPdf.toString('base64'))
+  await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent?.includes('請選擇無密碼保護的 PDF。')),
+    'The password-protected PDF did not show its dedicated error',
+  )
+  assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已附檔/)
   await clickAttendanceButton('送出申請')
   assert.equal(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent), '請假申請')
   assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('input[name="start"]')?.value), '2026-11-27T13:00')
@@ -741,7 +789,7 @@ test('with localStorage blocked, another open tab receives and reviews the leave
     await waitFor(() => evaluate(() => Boolean(document.querySelector('label:has(select) select'))), 'Manager tab did not load')
     await blockLocalStorage()
     await chooseUser(8)
-    assert.match(await mainHeading(), /出缺勤審核管理/)
+    await waitFor(async () => /出缺勤審核管理/.test(await mainHeading()), 'Manager attendance did not finish loading')
     assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 1)
 
     socket = employeeTab

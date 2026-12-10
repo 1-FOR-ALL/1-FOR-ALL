@@ -37,6 +37,7 @@ function demoSnapshot(): AttendanceSnapshot {
 export interface AttendanceState {
   snapshot: AttendanceSnapshot
   error: string
+  loading: boolean
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -129,7 +130,7 @@ export function readStoredSnapshot(stored: unknown): AttendanceSnapshot {
 
 export function createAttendanceStore(persistence: AttendancePersistence) {
   const demo = demoSnapshot()
-  let state: AttendanceState = { snapshot: demo, error: '' }
+  let state: AttendanceState = { snapshot: demo, error: '', loading: true }
   let loaded = false
   const listeners = new Set<() => void>()
   function publish(next: AttendanceState) {
@@ -142,9 +143,11 @@ export function createAttendanceStore(persistence: AttendancePersistence) {
       try {
         const snapshot = await persistence.transact(readStoredSnapshot)
         loaded = true
-        publish({ snapshot, error: '' })
+        publish({ snapshot, error: '', loading: false })
       } catch {
-        publish(loaded ? { ...state, error: '無法重新讀取本機出缺勤資料，請重試。' } : { snapshot: demo, error: READ_ERROR })
+        publish(
+          loaded ? { ...state, error: '無法重新讀取本機出缺勤資料，請重試。' } : { snapshot: demo, error: READ_ERROR, loading: false },
+        )
       }
     },
     subscribe(listener: () => void) {
@@ -163,7 +166,7 @@ export function createAttendanceStore(persistence: AttendancePersistence) {
           return { snapshot: next, message: '' }
         })
         loaded = true
-        publish({ snapshot, error: '' })
+        publish({ snapshot, error: '', loading: false })
         return message
       } catch {
         publish({ ...state, error: SAVE_ERROR })
