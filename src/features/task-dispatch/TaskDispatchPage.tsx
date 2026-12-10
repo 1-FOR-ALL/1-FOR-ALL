@@ -139,8 +139,10 @@ function TaskWorkspaceView({
       {manager && overlay?.kind === 'review' && pendingReview && (
         <TaskReviewDialog
           task={overlay.task}
+          currentTask={currentTask}
           submission={pendingReview}
-          onClose={() => setOverlay({ kind: 'edit', task: overlay.task })}
+          onRefresh={(task) => setOverlay({ kind: 'review', task })}
+          onClose={() => setOverlay(currentTask ? { kind: 'edit', task: currentTask } : undefined)}
           onReview={(outcome, opinion) =>
             writeTask((signal) => reviewTask(store, actorId, { ...overlay.task, submissionId: pendingReview.id }, outcome, opinion, signal))
           }

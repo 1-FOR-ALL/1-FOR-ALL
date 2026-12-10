@@ -965,3 +965,67 @@ test('cancelling a stale submission after reassignment does not reopen task deta
     await reload()
   }
 })
+
+test('a stale review keeps its opinion and can only continue on the same pending submission', { skip }, async () => {
+  const original = await taskRecord()
+  const dialog = '[role="dialog"]'
+  const opinion = '請補上驗收截圖'
+
+  async function updateElsewhere(title: string, status: 'pendingReview' | 'inProgress') {
+    await evaluate(async (title, status) => {
+      const { updateTask } = await import('/src/features/task-dispatch/actions.ts')
+      const { indexedTaskStorage } = await import('/src/features/task-dispatch/indexedTaskStorage.ts')
+      const { createTaskStore } = await import('/src/features/task-dispatch/storage.ts')
+      const otherTab = createTaskStore(indexedTaskStorage)
+      await otherTab.reload()
+      const task = otherTab.getState().snapshot.tasks.find(task => task.title === title)!
+      const updated = await updateTask(otherTab, 8, task, {
+        ...task, deadline: '2027-01-15', projectId: task.projectId ?? '',
+      }, { status, reason: '' })
+      if (!updated.ok) throw new Error(updated.message)
+    }, title, status)
+  }
+
+  const draftOpinion = () =>
+    evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] [name="opinion"]')?.value)
+
+  try {
+    await taskRecord({ entry: null })
+    await reload()
+    await selectUser(8)
+    await openReview('檢查行動版導覽')
+    await field('opinion', opinion)
+    await click('退回修改', dialog)
+    await dialogTitle('確認退回修改？')
+    await updateElsewhere('檢查行動版導覽', 'pendingReview')
+    await click('確認退回', dialog)
+    await dialogTitle('任務成果審核')
+    assert.equal(await draftOpinion(), opinion)
+    await click('載入新版並保留意見', dialog)
+    await until(() => dialogTextIncludes('2027/01/15'), 'The review did not show the updated deadline')
+    assert.equal(await draftOpinion(), opinion)
+    await click('退回修改', dialog)
+    await dialogTitle('確認退回修改？')
+    assert.equal(await dialogTextIncludes(opinion), true)
+    await click('確認退回', dialog)
+    await dialogTitle('已退回修改')
+    await click('確定', dialog)
+
+    await openReview('產品頁文案撰寫')
+    await field('opinion', opinion)
+    await click('審核通過', dialog)
+    await updateElsewhere('產品頁文案撰寫', 'inProgress')
+    await click('確認通過', dialog)
+    await dialogTitle('任務成果審核')
+    assert.equal(await dialogTextIncludes('這份成果已無法審核'), true)
+    assert.equal(await draftOpinion(), opinion)
+    assert.equal(await evaluate(() => {
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      return ['審核通過', '退回修改'].every(label => buttons.find(button => button.textContent?.trim() === label)?.disabled)
+    }), true)
+    assert.equal(await dialogTextIncludes('載入新版並保留意見'), false)
+  } finally {
+    await taskRecord({ entry: original })
+    await reload()
+  }
+})
