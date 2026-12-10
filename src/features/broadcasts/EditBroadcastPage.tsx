@@ -25,7 +25,7 @@ function EditForm({
   onUnavailable: () => void
 }) {
   const { now, updateBroadcast } = useBroadcasts()
-  const { getDraft, getDraftBase, saveDraft, requestClose, closeTab } = useBroadcastTabs()
+  const { getDraft, getDraftBase, saveDraft, trackWrite, requestClose, closeTab } = useBroadcastTabs()
   // 跟著最新的廣播內容：其他分頁存過同一則時，表單沒改過的欄位會換成新的值
   const initial = useMemo(() => toFormValues(broadcast), [broadcast])
   const isLive = getBroadcastStatus(broadcast, now) === 'live'
@@ -51,6 +51,8 @@ function EditForm({
     // 要用最新狀態決定開始時間是否鎖定；其他分頁存過同一則時，也只套用這份表單實際改過的欄位
     const controller = new AbortController()
     pending.current = controller
+    // 登記到頁籤：確認「放棄變更」或關閉頁籤的當下就取消，不必等表單卸載
+    trackWrite(tabId, controller)
     const result = await updateBroadcast(broadcast.id, form.values, form.base, controller.signal).finally(() => {
       busy.current = false
     })

@@ -17,7 +17,7 @@ export function CreateBroadcastPage() {
     draft: getDraft('new'),
     onChange: (values, dirty) => saveDraft('new', values, dirty),
   })
-  const flow = usePublishFlow(form, 'create')
+  const flow = usePublishFlow(form, 'create', 'new')
 
   return (
     <section className="flex flex-col gap-6 px-8 py-8">

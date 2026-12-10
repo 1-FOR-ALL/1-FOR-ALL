@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { useBroadcastTabs } from './broadcastTabsContext'
 import { useBroadcasts } from './broadcastsContext'
+import type { TabId } from './tabs'
 import type { Broadcast } from './types'
 import type { useBroadcastForm } from './useBroadcastForm'
 
@@ -14,10 +16,12 @@ export const SLOT_AVAILABLE_NOTICE = '選擇的廣播已下線或被取代，目
  * 建立與重新發布共用的發布流程：
  * 送出與確認取代都先用當下時間檢查表單，再交給 Provider 在寫入當下重新檢查欄位、判斷 3 則上限與取代對象；
  * 只有寫入成功才回傳新廣播（顯示發布成功），失敗時保留表單內容並顯示提示。
- * 寫入還在排隊時離開表單（關閉頁籤或視窗），這次發布會取消。
+ * 寫入還在排隊時離開表單（關閉頁籤或視窗）或取消取代視窗，這次發布會在當下同步取消。
+ * tabId：表單所在的頁籤，關閉頁籤（含確認放棄變更）時由版面取消；視窗型的表單關閉時自行呼叫 cancelPending。
  */
-export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish') {
+export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish', tabId?: TabId) {
   const { publishBroadcast } = useBroadcasts()
+  const { trackWrite } = useBroadcastTabs()
   const [replacing, setReplacing] = useState(false)
   const [created, setCreated] = useState<Broadcast | null>(null)
   /** 取代視窗內的提示 */
@@ -41,6 +45,7 @@ export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish'
     busy.current = true
     const controller = new AbortController()
     pending.current = controller
+    if (tabId) trackWrite(tabId, controller)
     const result = await publishBroadcast(form.values, { mode, replaceId, signal: controller.signal }).finally(() => {
       busy.current = false
     })
@@ -75,6 +80,12 @@ export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish'
       void publish()
     },
     confirmReplace: (replaceId: string) => void publish(replaceId),
-    cancelReplace: () => setReplacing(false),
+    // 關閉取代視窗時，同步取消還在排隊的取代
+    cancelReplace: () => {
+      pending.current?.abort()
+      setReplacing(false)
+    },
+    /** 關閉表單視窗時呼叫：同步取消還在排隊的發布 */
+    cancelPending: () => pending.current?.abort(),
   }
 }

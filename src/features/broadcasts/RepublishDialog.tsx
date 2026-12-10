@@ -26,6 +26,11 @@ export function RepublishDialog({ original, onClose }: { original: Broadcast; on
     },
   })
   const flow = usePublishFlow(form, 'republish')
+  /** 關閉視窗：同步取消還在排隊的發布 */
+  const close = () => {
+    flow.cancelPending()
+    onClose()
+  }
 
   if (flow.created) return <PublishSuccessDialog broadcast={flow.created} now={new Date()} onConfirm={onClose} />
 
@@ -35,10 +40,10 @@ export function RepublishDialog({ original, onClose }: { original: Broadcast; on
         title="重新發布廣播"
         width={800}
         showClose
-        onClose={flow.replacing ? undefined : onClose}
+        onClose={flow.replacing ? undefined : close}
         actions={
           <>
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" onClick={close}>
               取消
             </Button>
             <Button onClick={flow.submit}>重新發布</Button>
