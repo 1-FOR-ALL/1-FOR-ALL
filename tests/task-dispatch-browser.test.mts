@@ -682,7 +682,7 @@ test('the desktop and narrow layouts keep the task controls reachable by keyboar
       const header = document.querySelector('main thead th:last-child')
       const cells = Array.from(document.querySelectorAll('main tbody td:last-child'))
       return (
-        header?.textContent?.trim() === '操作' &&
+        header?.textContent?.trim() === '刪除' &&
         cells.length > 0 &&
         cells.every((cell) => {
           const buttons = cell.querySelectorAll('button')

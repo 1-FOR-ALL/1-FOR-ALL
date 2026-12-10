@@ -109,7 +109,7 @@ export function TaskList({
               </th>
               {onDelete && (
                 <th scope="col" className="px-2">
-                  操作
+                  刪除
                 </th>
               )}
             </tr>
