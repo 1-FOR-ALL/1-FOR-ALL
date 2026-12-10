@@ -64,6 +64,7 @@ export function BroadcastsLayout() {
       getDraft: (id) => state.tabs.find((tab) => tab.id === id)?.draft,
       getDraftBase: (id) => state.tabs.find((tab) => tab.id === id)?.draftBase,
       saveDraft: (id, draft, dirty, draftBase) => setState((prev) => tabsLib.setTabDraft(prev, id, draft, dirty, draftBase)),
+      rebaseDraft: (id, draft, dirty, draftBase) => setState((prev) => tabsLib.rebaseTabDraft(prev, id, draft, dirty, draftBase)),
       trackWrite: (id, controller) => {
         pendingWrites.set(id, controller)
       },

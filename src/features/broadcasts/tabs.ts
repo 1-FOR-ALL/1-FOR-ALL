@@ -67,6 +67,21 @@ export function setTabDraft(
   return { tabs: base.tabs.map((tab) => (tab.id === id ? { ...tab, draft, draftBase, dirty } : tab)) }
 }
 
+/**
+ * 原始值被其他分頁改過後，把換好的草稿存回頁籤；頁籤已關閉時不動
+ *（關閉頁籤的瞬間剛好收到同步時，不能把頁籤加回來）。
+ */
+export function rebaseTabDraft(
+  state: TabsState,
+  id: TabId,
+  draft: BroadcastFormValues,
+  dirty: boolean,
+  draftBase: BroadcastFormValues,
+): TabsState {
+  if (!state.tabs.some((tab) => tab.id === id)) return state
+  return setTabDraft(state, id, draft, dirty, draftBase)
+}
+
 /** 讀取 sessionStorage 的存檔；格式不符時回傳空清單 */
 export function parseTabsState(raw: string | null): TabsState {
   if (!raw) return EMPTY_TABS

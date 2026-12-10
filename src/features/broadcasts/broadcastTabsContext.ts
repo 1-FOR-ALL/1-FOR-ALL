@@ -9,6 +9,8 @@ export interface BroadcastTabsContextValue {
   getDraftBase: (id: TabId) => BroadcastFormValues | undefined
   /** 保存表單頁籤的草稿與是否有變更；編輯頁籤一併保存草稿根據的原始值 */
   saveDraft: (id: TabId, draft: BroadcastFormValues, dirty: boolean, draftBase?: BroadcastFormValues) => void
+  /** 原始值被其他分頁改過後，把換好的草稿存回頁籤；頁籤已關閉時不動 */
+  rebaseDraft: (id: TabId, draft: BroadcastFormValues, dirty: boolean, draftBase: BroadcastFormValues) => void
   /**
    * 登記頁籤裡還在排隊的寫入：頁籤關閉（含確認「放棄變更」）的當下會同步取消它，
    * 不必等表單卸載，放棄的內容才不會在這段空檔被寫入。

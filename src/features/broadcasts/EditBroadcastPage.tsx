@@ -25,7 +25,7 @@ function EditForm({
   onUnavailable: () => void
 }) {
   const { now, updateBroadcast } = useBroadcasts()
-  const { getDraft, getDraftBase, saveDraft, trackWrite, requestClose, closeTab } = useBroadcastTabs()
+  const { getDraft, getDraftBase, saveDraft, rebaseDraft, trackWrite, requestClose, closeTab } = useBroadcastTabs()
   // 跟著最新的廣播內容：其他分頁存過同一則時，表單沒改過的欄位會換成新的值
   const initial = useMemo(() => toFormValues(broadcast), [broadcast])
   const isLive = getBroadcastStatus(broadcast, now) === 'live'
@@ -34,6 +34,7 @@ function EditForm({
     draft: getDraft(tabId),
     draftBase: getDraftBase(tabId),
     onChange: (values, dirty, base) => saveDraft(tabId, values, dirty, base),
+    onRebase: (values, dirty, base) => rebaseDraft(tabId, values, dirty, base),
   })
   const [saved, setSaved] = useState(false)
 
