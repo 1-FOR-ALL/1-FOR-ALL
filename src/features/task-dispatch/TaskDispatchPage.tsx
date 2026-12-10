@@ -1,0 +1,220 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Plus } from 'lucide-react'
+import { useCurrentUser } from '../../auth/currentUserContext'
+import { taskForActor, taskWorkspace, type TaskWorkspace } from './access'
+import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
+import { indexedTaskStorage, subscribeToTaskChanges } from './indexedTaskStorage'
+import type { Task } from './model'
+import { createTaskStore, type TaskStore } from './storage'
+import { TaskStorageRecovery } from './storageRecovery'
+import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
+import { CompletedTaskResult, TaskDetails } from './TaskDetails'
+import { TaskForm } from './TaskForm'
+import { TaskList } from './TaskList'
+import { TaskReviewDialog } from './TaskReviewDialog'
+import { TaskSubmissionForm } from './TaskSubmissionForm'
+import { useTaskWriter } from './write'
+
+type Overlay =
+  | { kind: 'create' }
+  | { kind: 'edit' | 'delete' | 'details' | 'submit' | 'review' | 'result'; task: Task }
+  | { kind: 'success'; title: string }
+
+export function TaskDispatchPage() {
+  const { currentUser } = useCurrentUser()
+  const [store] = useState(() => createTaskStore(indexedTaskStorage))
+  const { snapshot, error, readOnly } = useSyncExternalStore(store.subscribe, store.getState)
+  useEffect(() => {
+    const unsubscribe = subscribeToTaskChanges(store.reload)
+    void store.reload()
+    return unsubscribe
+  }, [store])
+  if (readOnly && !error) {
+    return (
+      <p className="px-4 pt-8 text-sm text-ink-2 sm:px-8" role="status">
+        正在讀取任務資料。
+      </p>
+    )
+  }
+  return (
+    <section className="max-w-[1208px] px-4 pt-8 pb-10 text-ink sm:px-8" aria-label="任務派發">
+      {error && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
+          <p role="alert">{error}</p>
+          {readOnly && <TaskButton onClick={store.reload}>重新讀取</TaskButton>}
+        </div>
+      )}
+      <TaskStorageRecovery.Provider value={readOnly ? { message: error, reload: store.reload } : null}>
+        <TaskWorkspaceView
+          key={currentUser.id}
+          workspace={taskWorkspace(snapshot, currentUser.id)}
+          store={store}
+          actorId={currentUser.id}
+          readOnly={readOnly}
+        />
+      </TaskStorageRecovery.Provider>
+    </section>
+  )
+}
+
+function TaskWorkspaceView({
+  workspace,
+  store,
+  actorId,
+  readOnly,
+}: {
+  workspace: TaskWorkspace
+  store: TaskStore
+  actorId: number
+  readOnly: boolean
+}) {
+  const [overlay, setOverlay] = useState<Overlay>()
+  const writeTask = useTaskWriter()
+  const close = () => setOverlay(undefined)
+  const title = workspace.role === 'manager' ? '任務管理' : workspace.role === 'employee' ? '我的任務' : '任務派發'
+  const manager = workspace.role === 'manager' ? workspace : undefined
+  const canManage = Boolean(manager) && !readOnly
+  const isEmployee = workspace.role === 'employee'
+  const canSubmit = isEmployee && !readOnly
+  const selected = overlay && 'task' in overlay ? overlay.task : undefined
+  const currentTask = readOnly || !selected ? undefined : workspace.tasks.find((task) => task.id === selected.id)
+  const details = overlay?.kind === 'details' ? (readOnly ? overlay.task : currentTask) : undefined
+  const pendingReview =
+    overlay?.kind === 'review'
+      ? overlay.task.submissions.find((submission) => submission.id === overlay.task.pendingSubmissionId)
+      : undefined
+  const completedResult = overlay?.kind === 'result' ? overlay.task.submissions.at(-1) : undefined
+  const editing = overlay?.kind === 'edit' ? overlay.task : undefined
+  const resultMode =
+    editing?.status === 'pendingReview'
+      ? 'review'
+      : editing?.status === 'completed' && editing.submissions.length > 0
+        ? 'result'
+        : undefined
+  const resultAction =
+    editing && resultMode
+      ? {
+          label: resultMode === 'review' ? '主管審核' : '檢視成果',
+          onOpen: () => setOverlay({ kind: resultMode, task: editing }),
+        }
+      : undefined
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[28px] leading-9 font-bold">{title}</h1>
+        {canManage && (
+          <TaskButton tone="primary" onClick={() => setOverlay({ kind: 'create' })}>
+            <Plus size={16} aria-hidden="true" />
+            新增任務
+          </TaskButton>
+        )}
+      </div>
+      {workspace.role === 'admin' ? (
+        <p className="text-sm text-ink-2">目前沒有任務。</p>
+      ) : (
+        <TaskList
+          tasks={workspace.tasks}
+          onOpen={(task) => setOverlay({ kind: canManage ? 'edit' : 'details', task })}
+          onDelete={canManage ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
+        />
+      )}
+      {manager && overlay?.kind === 'create' && (
+        <TaskForm
+          workspace={manager}
+          onClose={close}
+          onSave={(draft) => writeTask((signal) => createTask(store, actorId, draft, signal))}
+          onSaved={() => setOverlay({ kind: 'success', title: '任務已建立' })}
+        />
+      )}
+      {manager && overlay?.kind === 'edit' && (
+        <TaskForm
+          workspace={manager}
+          task={overlay.task}
+          currentTask={currentTask}
+          onRefresh={(task) => setOverlay({ kind: 'edit', task })}
+          onClose={close}
+          onSave={(draft, transition) => writeTask((signal) => updateTask(store, actorId, overlay.task, draft, transition, signal))}
+          onSaved={() => setOverlay({ kind: 'success', title: '儲存成功' })}
+          resultAction={resultAction}
+        />
+      )}
+      {manager && overlay?.kind === 'review' && pendingReview && (
+        <TaskReviewDialog
+          task={overlay.task}
+          currentTask={currentTask}
+          submission={pendingReview}
+          onRefresh={(task) => setOverlay({ kind: 'review', task })}
+          onClose={() => setOverlay(currentTask ? { kind: 'edit', task: currentTask } : undefined)}
+          onReview={(outcome, opinion) =>
+            writeTask((signal) => reviewTask(store, actorId, { ...overlay.task, submissionId: pendingReview.id }, outcome, opinion, signal))
+          }
+          onSuccess={(outcome) => setOverlay({ kind: 'success', title: outcome === 'returned' ? '已退回修改' : '審核已通過' })}
+        />
+      )}
+      {manager && overlay?.kind === 'result' && completedResult && (
+        <CompletedTaskResult
+          task={overlay.task}
+          submission={completedResult}
+          onClose={() => setOverlay({ kind: 'edit', task: overlay.task })}
+        />
+      )}
+      {manager && overlay?.kind === 'delete' && (
+        <TaskConfirmation
+          title="刪除任務？"
+          label="刪除"
+          tone="danger"
+          onCancel={close}
+          onConfirm={() => writeTask((signal) => deleteTask(store, actorId, overlay.task, signal))}
+          onSuccess={() => setOverlay({ kind: 'success', title: '任務已刪除' })}
+        >
+          <p className="text-sm">確定刪除「{overlay.task.title}」任務？</p>
+          <p className="mt-2 text-sm text-warning">刪除後無法復原。</p>
+        </TaskConfirmation>
+      )}
+      {details && (
+        <TaskDetails
+          task={details}
+          onClose={close}
+          onStart={
+            canSubmit
+              ? async () => {
+                  const result = await writeTask((signal) => startTask(store, actorId, details, signal))
+                  if (result.ok) {
+                    const task = taskForActor(store.getState().snapshot, actorId, result.taskId)
+                    setOverlay(task ? { kind: 'details', task } : undefined)
+                  }
+                  return result
+                }
+              : undefined
+          }
+          onSubmit={canSubmit ? () => setOverlay({ kind: 'submit', task: details }) : undefined}
+        />
+      )}
+      {isEmployee && overlay?.kind === 'submit' && (
+        <TaskSubmissionForm
+          task={overlay.task}
+          currentTask={currentTask}
+          onRefresh={(task) => setOverlay({ kind: 'submit', task })}
+          onCancel={() => setOverlay(currentTask ? { kind: 'details', task: currentTask } : undefined)}
+          onSubmit={(description, attachment) =>
+            writeTask((signal) => submitTask(store, actorId, overlay.task, description, attachment, signal))
+          }
+          onSuccess={() => setOverlay({ kind: 'success', title: overlay.task.status === 'returned' ? '已重新送審' : '成果已送審' })}
+        />
+      )}
+      {overlay?.kind === 'success' && (
+        <TaskDialog
+          title={overlay.title}
+          onClose={close}
+          footer={
+            <TaskButton tone="primary" onClick={close}>
+              確定
+            </TaskButton>
+          }
+        >
+          <p className="text-sm text-ink-2">任務清單已更新。</p>
+        </TaskDialog>
+      )}
+    </div>
+  )
+}

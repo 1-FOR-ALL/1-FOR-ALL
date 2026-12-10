@@ -1,0 +1,811 @@
+{
+  "name": "4-1a 已結束",
+  "type": "board",
+  "x": 5960,
+  "y": 2328,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#FFFFFF",
+  "children": [
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 36,
+      "w": 232,
+      "h": 988,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "廣播列",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 36,
+      "component": "廣播列",
+      "variant": {
+        "則數": "1"
+      },
+      "texts": [
+        "廣播通知",
+        "員工旅遊登記開放中，名額有限，額滿為止",
+        "廣播 1／2"
+      ]
+    },
+    {
+      "name": "按鈕｜跳轉",
+      "type": "board",
+      "x": 407,
+      "y": 4,
+      "w": 84,
+      "h": 28,
+      "fill": "#111111",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "前往登記"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 36,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 36,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 99,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜廣播管理",
+          "type": "board",
+          "x": 232,
+          "y": 58,
+          "w": 96,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "否",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "廣播管理"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "頁面標題",
+      "type": "text",
+      "x": 264,
+      "y": 132,
+      "w": 112,
+      "h": 36,
+      "fill": "#111111",
+      "text": "廣播管理",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.2857142857142858"
+    },
+    {
+      "name": "頁面說明",
+      "type": "text",
+      "x": 264,
+      "y": 172,
+      "w": 586,
+      "h": 20,
+      "fill": "#555555",
+      "text": "最多同時 3 則廣播；已滿 3 則時，發布新廣播需選一則取代。使用者端依開始時間排序，可收合／展開",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.5384615384615385"
+    },
+    {
+      "name": "按鈕｜建立廣播",
+      "type": "board",
+      "x": 1305,
+      "y": 132,
+      "w": 103,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "2 建立廣播表單（含 2-1 即時預覽）"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 建立廣播"
+      ]
+    },
+    {
+      "name": "按鈕｜歷史廣播",
+      "type": "board",
+      "x": 1194,
+      "y": 132,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "6 歷史廣播"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "歷史廣播 →"
+      ]
+    },
+    {
+      "name": "區塊標題｜目前廣播",
+      "type": "board",
+      "x": 264,
+      "y": 216,
+      "w": 1144,
+      "h": 36,
+      "component": "區塊標題",
+      "variant": {
+        "連結": "無"
+      },
+      "texts": [
+        "目前廣播（2/3）"
+      ]
+    },
+    {
+      "name": "廣播卡 #1",
+      "type": "group",
+      "x": 264,
+      "y": 268,
+      "w": 1144,
+      "h": 200,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 264,
+          "y": 268,
+          "w": 1144,
+          "h": 200,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          }
+        },
+        {
+          "name": "預覽列",
+          "type": "board",
+          "x": 288,
+          "y": 292,
+          "w": 1096,
+          "h": 36,
+          "component": "廣播列",
+          "variant": {
+            "則數": "1"
+          },
+          "texts": [
+            "廣播通知",
+            "員工旅遊登記開放中，名額有限，額滿為止"
+          ]
+        },
+        {
+          "name": "預覽按鈕",
+          "type": "board",
+          "x": 695,
+          "y": 296,
+          "w": 84,
+          "h": 28,
+          "fill": "#111111",
+          "radius": 4,
+          "component": "按鈕",
+          "variant": {
+            "層級": "primary",
+            "尺寸": "36",
+            "狀態": "預設"
+          },
+          "texts": [
+            "前往登記"
+          ]
+        },
+        {
+          "name": "順序",
+          "type": "text",
+          "x": 288,
+          "y": 352,
+          "w": 16,
+          "h": 20,
+          "fill": "#111111",
+          "text": "#1",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "狀態標籤｜播放中",
+          "type": "board",
+          "x": 320,
+          "y": 350,
+          "w": 72,
+          "h": 24,
+          "fill": "#ffffff",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "播放中"
+          ]
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 400,
+          "y": 350,
+          "w": 52,
+          "h": 24,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "按鈕｜編輯",
+          "type": "board",
+          "x": 1238,
+          "y": 344,
+          "w": 54,
+          "h": 36,
+          "fill": "#ffffff",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "按鈕",
+          "variant": {
+            "層級": "secondary",
+            "尺寸": "36",
+            "狀態": "預設"
+          },
+          "texts": [
+            "編輯"
+          ]
+        },
+        {
+          "name": "按鈕｜結束廣播",
+          "type": "board",
+          "x": 1300,
+          "y": 344,
+          "w": 84,
+          "h": 36,
+          "fill": "#c23a28",
+          "radius": 4,
+          "component": "按鈕",
+          "variant": {
+            "層級": "danger",
+            "尺寸": "36",
+            "狀態": "預設"
+          },
+          "texts": [
+            "結束廣播"
+          ]
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 288,
+          "y": 398,
+          "w": 52,
+          "h": 20,
+          "fill": "#555555",
+          "text": "開始時間",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "開始時間值",
+          "type": "text",
+          "x": 360,
+          "y": 398,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/25 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 653,
+          "y": 398,
+          "w": 52,
+          "h": 20,
+          "fill": "#555555",
+          "text": "結束時間",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間值",
+          "type": "text",
+          "x": 725,
+          "y": 398,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/12/10 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1018,
+          "y": 398,
+          "w": 39,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者值",
+          "type": "text",
+          "x": 1090,
+          "y": 396,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "陳志豪",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 288,
+          "y": 430,
+          "w": 52,
+          "h": 20,
+          "fill": "#555555",
+          "text": "按鈕文字",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "按鈕文字值",
+          "type": "text",
+          "x": 360,
+          "y": 428,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "前往登記",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 653,
+          "y": 430,
+          "w": 52,
+          "h": 20,
+          "fill": "#555555",
+          "text": "跳轉連結",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "跳轉連結值",
+          "type": "text",
+          "x": 725,
+          "y": 428,
+          "w": 260,
+          "h": 24,
+          "fill": "#111111",
+          "text": "https://forms.example.com/trip-2027",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "廣播卡 #2",
+      "type": "group",
+      "x": 264,
+      "y": 492,
+      "w": 1144,
+      "h": 200,
+      "children": [
+        {
+          "name": "卡片底",
+          "type": "board",
+          "x": 264,
+          "y": 492,
+          "w": 1144,
+          "h": 200,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 8,
+          "component": "卡片",
+          "variant": {
+            "類型": "白底"
+          }
+        },
+        {
+          "name": "預覽列",
+          "type": "board",
+          "x": 288,
+          "y": 516,
+          "w": 1096,
+          "h": 36,
+          "component": "廣播列",
+          "variant": {
+            "則數": "1"
+          },
+          "texts": [
+            "廣播通知",
+            "年底健康檢查開放預約，請於 12/15 前完成"
+          ]
+        },
+        {
+          "name": "預覽按鈕",
+          "type": "board",
+          "x": 701,
+          "y": 520,
+          "w": 84,
+          "h": 28,
+          "fill": "#111111",
+          "radius": 4,
+          "component": "按鈕",
+          "variant": {
+            "層級": "primary",
+            "尺寸": "36",
+            "狀態": "預設"
+          },
+          "texts": [
+            "立即預約"
+          ]
+        },
+        {
+          "name": "順序",
+          "type": "text",
+          "x": 288,
+          "y": 576,
+          "w": 16,
+          "h": 20,
+          "fill": "#111111",
+          "text": "#2",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "狀態標籤｜播放中",
+          "type": "board",
+          "x": 320,
+          "y": 574,
+          "w": 72,
+          "h": 24,
+          "fill": "#ffffff",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "已完成"
+          },
+          "texts": [
+            "播放中"
+          ]
+        },
+        {
+          "name": "範圍標籤｜全公司",
+          "type": "board",
+          "x": 400,
+          "y": 574,
+          "w": 52,
+          "h": 24,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "全公司"
+          ]
+        },
+        {
+          "name": "按鈕｜編輯",
+          "type": "board",
+          "x": 1238,
+          "y": 568,
+          "w": 54,
+          "h": 36,
+          "fill": "#ffffff",
+          "stroke": "1px #111111 inner",
+          "radius": 4,
+          "component": "按鈕",
+          "variant": {
+            "層級": "secondary",
+            "尺寸": "36",
+            "狀態": "預設"
+          },
+          "texts": [
+            "編輯"
+          ]
+        },
+        {
+          "name": "按鈕｜結束廣播",
+          "type": "board",
+          "x": 1300,
+          "y": 568,
+          "w": 84,
+          "h": 36,
+          "fill": "#c23a28",
+          "radius": 4,
+          "component": "按鈕",
+          "variant": {
+            "層級": "danger",
+            "尺寸": "36",
+            "狀態": "預設"
+          },
+          "texts": [
+            "結束廣播"
+          ]
+        },
+        {
+          "name": "開始時間",
+          "type": "text",
+          "x": 288,
+          "y": 622,
+          "w": 52,
+          "h": 20,
+          "fill": "#555555",
+          "text": "開始時間",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "開始時間值",
+          "type": "text",
+          "x": 360,
+          "y": 622,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/11/28 09:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間",
+          "type": "text",
+          "x": 653,
+          "y": 622,
+          "w": 52,
+          "h": 20,
+          "fill": "#555555",
+          "text": "結束時間",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "結束時間值",
+          "type": "text",
+          "x": 725,
+          "y": 622,
+          "w": 125,
+          "h": 20,
+          "fill": "#111111",
+          "text": "2026/12/15 18:00",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者",
+          "type": "text",
+          "x": 1018,
+          "y": 622,
+          "w": 39,
+          "h": 20,
+          "fill": "#555555",
+          "text": "建立者",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "建立者值",
+          "type": "text",
+          "x": 1090,
+          "y": 620,
+          "w": 45,
+          "h": 24,
+          "fill": "#111111",
+          "text": "林美華",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕文字",
+          "type": "text",
+          "x": 288,
+          "y": 654,
+          "w": 52,
+          "h": 20,
+          "fill": "#555555",
+          "text": "按鈕文字",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "按鈕文字值",
+          "type": "text",
+          "x": 360,
+          "y": 652,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "立即預約",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "跳轉連結",
+          "type": "text",
+          "x": 653,
+          "y": 654,
+          "w": 52,
+          "h": 20,
+          "fill": "#555555",
+          "text": "跳轉連結",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5384615384615385"
+        },
+        {
+          "name": "跳轉連結值",
+          "type": "text",
+          "x": 725,
+          "y": 652,
+          "w": 261,
+          "h": 24,
+          "fill": "#111111",
+          "text": "https://hr.example.com/health-check",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "遮罩",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1024,
+      "fill": "#111111@0.40"
+    },
+    {
+      "name": "彈窗",
+      "type": "board",
+      "x": 480,
+      "y": 441,
+      "w": 480,
+      "h": 178,
+      "fill": "#ffffff",
+      "radius": 8,
+      "component": "對話框",
+      "texts": [
+        "✓ 廣播已結束",
+        "已移到歷史廣播（下線原因：提前結束）",
+        "確定"
+      ],
+      "childInteractions": [
+        {
+          "name": "按鈕｜確定",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "註記底",
+      "type": "rectangle",
+      "x": 256,
+      "y": 968,
+      "w": 1160,
+      "h": 24,
+      "fill": "#ffffff@0.90"
+    },
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 264,
+      "y": 972,
+      "w": 1144,
+      "h": 15,
+      "fill": "#bd0808",
+      "text": "※ 結束後該則移到歷史廣播，其餘廣播照順序遞補（3/3 → 2/3），全站廣播列剩 2 則；全部結束才會回到 1a 空狀態",
+      "font": "sourcesanspro 400 12",
+      "lineHeight": "1.2"
+    }
+  ]
+}
