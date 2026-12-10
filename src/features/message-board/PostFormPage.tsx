@@ -85,7 +85,9 @@ function PostForm({
       }
     }
     setErrors(found)
-    if (Object.keys(found).length === 0 && onSubmit(values, department || undefined) === false) setErrors({ form: NOT_SAVED })
+    // 「發布到」只在顯示下拉時採用：表單開著時切換成非管理員，下拉會隱藏，先前選的部門不能再用
+    const target = pickDepartment && department ? department : undefined
+    if (Object.keys(found).length === 0 && onSubmit(values, target) === false) setErrors({ form: NOT_SAVED })
   }
 
   return (
@@ -200,7 +202,9 @@ export function NewPostPage() {
       initial={{ title: '', body: '' }}
       pickDepartment={pickDepartment}
       onSubmit={(values, department) => {
-        void navigate(`/message-board/${createPost(values, department ?? scope).id}`)
+        const created = createPost(values, department ?? scope)
+        if (!created) return false
+        void navigate(`/message-board/${created.id}`)
       }}
       onCancel={() => navigate(back)}
     />

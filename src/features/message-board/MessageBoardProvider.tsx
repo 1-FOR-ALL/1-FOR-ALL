@@ -4,7 +4,7 @@ import { MessageBoardContext, type MessageBoardContextValue } from './messageBoa
 import { readStorage, writeStorage } from './safeStorage'
 import { createSeed } from './seed'
 import * as store from './store'
-import { canArchiveAsManager, canDeleteOwn, canEdit, canSeePost, parseReadMarks } from './selectors'
+import { canArchiveAsManager, canDeleteOwn, canEdit, canSeePost, parseReadMarks, visibleScopes } from './selectors'
 import type { Post, ReadMarks } from './types'
 
 const POSTS_KEY = 'eip.messageBoard'
@@ -145,15 +145,17 @@ export function MessageBoardProvider({ children }: { children: ReactNode }) {
 
   const createPost = useCallback<MessageBoardContextValue['createPost']>(
     (values, scope) => {
-      let created: Post | undefined
+      // 只能發到自己看得到的留言板：表單開著時切換了身分，原本選的部門可能已經不在範圍內
+      if (!visibleScopes(currentUser).includes(scope)) return null
+      let created: Post | null = null
       updatePosts((list) => {
         const result = store.createPost(list, values, { scope, authorId: userId, now: new Date() })
         created = result.created
         return result.posts
       })
-      return created!
+      return created
     },
-    [updatePosts, userId],
+    [updatePosts, currentUser, userId],
   )
 
   const incrementView = useCallback((postId: string) => updatePosts((list) => store.incrementView(list, postId)), [updatePosts])

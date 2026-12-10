@@ -107,8 +107,11 @@ export function restorePost(posts: Post[], postId: string): Post[] {
   return mapPost(posts, postId, ({ status_before_delete: before, ...post }) => ({ ...post, status: before ?? 'normal' }))
 }
 
-/** 刪除（記錄刪除者）或還原一則回覆；保留內容，只切換標記 */
+/** 刪除（記錄刪除者）或還原一則回覆；保留內容，只切換標記。已經是目標狀態時不變更（回傳原陣列） */
 export function setReplyDeleted(posts: Post[], postId: string, replyId: string, deleted: boolean, by: ReplyDeleter = 'admin'): Post[] {
+  // 回覆不存在，或已經是目標狀態（例如別的分頁已先刪除）：不變更，保留第一次刪除時記下的刪除者
+  const target = posts.find((post) => post.id === postId)?.replies.find((reply) => reply.id === replyId)
+  if (!target || target.deleted === deleted) return posts
   return mapPost(posts, postId, (post) => ({
     ...post,
     replies: post.replies.map((reply) => {

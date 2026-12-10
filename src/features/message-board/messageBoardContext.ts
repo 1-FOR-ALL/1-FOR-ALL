@@ -8,8 +8,8 @@ import type { BoardScope, Post, PostFormValues, PostStatus, ReadMarks } from './
 export interface MessageBoardContextValue {
   posts: Post[]
   readMarks: ReadMarks
-  /** 以目前使用者發布留言，回傳新留言 */
-  createPost: (values: PostFormValues, scope: BoardScope) => Post
+  /** 以目前使用者發布留言，回傳新留言；寫入前確認目前使用者看得到這個留言板，看不到時不建立、回傳 null */
+  createPost: (values: PostFormValues, scope: BoardScope) => Post | null
   updatePost: (postId: string, values: PostFormValues) => boolean
   /** 作者刪除自己的留言：移到已刪除區（管理員可還原） */
   deletePost: (postId: string) => boolean
