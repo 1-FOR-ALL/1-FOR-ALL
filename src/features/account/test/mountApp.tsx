@@ -8,6 +8,7 @@ import { createAccountStore, setAccountStore, type AccountStore, type StorageLik
 import { featureModule } from '../module'
 export { memoryStorage } from './memoryStorage'
 import { createAccountTabsStore, setAccountTabsStore, type SessionStorageLike } from '../tabs/useAccountTabs'
+import { withModuleProviders } from './moduleProviders'
 
 /*
  * 瀏覽器環境（happy-dom）的測試工具：檔案開頭加上 `// @vitest-environment happy-dom` 再使用。
@@ -56,7 +57,7 @@ export async function mountAccount(path: string, userId: number, options: MountO
   const render = (id: number) =>
     root.render(
       <CurrentUserContext.Provider value={{ currentUser: mockUsers.find((user) => user.id === id)!, setCurrentUserId: () => {} }}>
-        <RouterProvider router={router} />
+        {withModuleProviders(<RouterProvider router={router} />)}
       </CurrentUserContext.Provider>,
     )
   await act(async () => render(userId))
