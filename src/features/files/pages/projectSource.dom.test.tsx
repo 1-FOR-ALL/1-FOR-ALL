@@ -34,9 +34,9 @@ afterEach(() => {
 const fileRows = () => visible('[role="table"] [role="row"]').filter((row) => row.querySelector('[role="cell"]'))
 const cards = () => visible<HTMLAnchorElement>('a[href^="/projects/"]').map((link) => link.textContent ?? '')
 const cardOf = (name: string) => cards().find((text) => text.startsWith(name))
-const change = (run: () => { ok: boolean }) =>
+const change = (run: () => { ok: boolean } | Promise<{ ok: boolean }>) =>
   act(async () => {
-    expect(run().ok).toBe(true)
+    expect((await run()).ok).toBe(true)
   })
 
 describe('Projects come from project management', () => {

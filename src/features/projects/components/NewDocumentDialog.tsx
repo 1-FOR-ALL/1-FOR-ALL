@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button } from '../../../components/ui/Button'
 import type { User } from '../../../types'
 import { DocumentForm, TemplateCards } from '../../files/components/DocumentForm'
+import { useSubmitting } from '../../files/components/useSubmitting'
 import { templateInfo } from '../../files/domain/docs'
 import { today } from '../../files/domain/format'
 import type { DocTemplate } from '../../files/domain/types'
@@ -42,6 +43,8 @@ export function NewDocumentDialog({
   const dirty = step === 2 && (form.title !== '' || form.date !== initialDate || form.body !== templateInfo(form.template).outline)
   const cancel = () => (dirty ? setConfirmingDiscard(true) : onClose())
 
+  const [saving, run] = useSubmitting()
+
   function goNext() {
     // 換了模板才重填大綱；回上一步再進來時保留已填的內容
     if (form.template !== template) setForm({ ...form, template, body: templateInfo(template).outline })
@@ -53,13 +56,16 @@ export function NewDocumentDialog({
     setErrors(validation)
     setFailure(null)
     if (validation.title || validation.date) return
-    const saved = createDocument(location.area, location.parentId, form, user.id)
-    if (saved.ok) {
-      onDone(`「${saved.value.name}」已儲存。`)
-      return onClose()
-    }
-    if (saved.saveFailed) return setFailure(saved.error)
-    setErrors({ title: saved.error })
+    // 寫入要等檔案管理的儲存完成；這段期間停用儲存按鈕，避免連點存兩份
+    void run(async () => {
+      const saved = await createDocument(location.area, location.parentId, form, user.id)
+      if (saved.ok) {
+        onDone(`「${saved.value.name}」已儲存。`)
+        return onClose()
+      }
+      if (saved.saveFailed) return setFailure(saved.error)
+      setErrors({ title: saved.error })
+    })
   }
 
   if (confirmingDiscard) {
@@ -134,6 +140,7 @@ export function NewDocumentDialog({
             setErrors({})
           }}
           onSave={save}
+          saving={saving}
         />
       </div>
       {failure && <ErrorNotice>{failure}您填寫的內容已保留，可以再試一次。</ErrorNotice>}

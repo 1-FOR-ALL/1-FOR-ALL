@@ -8,7 +8,7 @@ import { AppLayout } from '../../../layouts/AppLayout'
 import { mockUsers } from '../../../mocks/users'
 import { featureModule as filesModule } from '../../files/module'
 import { createMemoryBackend, setBlobBackend } from '../../files/store/blobStore'
-import { createFileStore, setFileStore, type FileStore } from '../../files/store/fileStore'
+import { createFileStore, createMemoryItemsBackend, setFileStore, type FileStore } from '../../files/store/fileStore'
 import { createFilesTabsStore, setFilesTabsStore } from '../../files/tabs/useFilesTabs'
 import { featureModule as projectsModule } from '../module'
 import { createProjectStore, setProjectStore, type ProjectStore } from '../projectStore'
@@ -56,7 +56,8 @@ export async function mountProjects(path: string, userId: number, options: { kee
   if (!files || !projects || !blobs) {
     localStorage.clear()
     sessionStorage.clear()
-    files = createFileStore(localStorage)
+    files = createFileStore(localStorage, createMemoryItemsBackend())
+    await files.ready
     let saved: string | null = null
     projects = createProjectStore({ available: () => true, read: () => saved, write: (value) => ((saved = value), true) })
     blobs = createMemoryBackend()

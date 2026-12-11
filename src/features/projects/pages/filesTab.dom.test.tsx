@@ -82,7 +82,7 @@ describe('專案頁的檔案分頁列出這個專案的檔案', () => {
     // 專案檔案區只有上傳者本人可以刪除：用那筆檔案的上傳者刪
     const target = projectItems('q4-campaign').find((item) => item.parentId === null)!
     await act(async () => {
-      expect(deleteItem(target.id, user(target.uploaderId)).ok).toBe(true)
+      expect((await deleteItem(target.id, user(target.uploaderId))).ok).toBe(true)
     })
     expect(pageText()).not.toContain(`${target.name}${target.ext}`)
     expect(pageText()).toContain('共 23 筆')
@@ -104,7 +104,7 @@ describe('檔案分頁提供到檔案管理的入口', () => {
     app = await mountProjects('/projects/website-refresh/files', 8)
     let folderId = ''
     await act(async () => {
-      const created = createFolder({ type: 'project', projectId: 'website-refresh' }, null, '設計稿', 8)
+      const created = await createFolder({ type: 'project', projectId: 'website-refresh' }, null, '設計稿', 8)
       if (!created.ok) throw new Error(created.error)
       folderId = created.value.id
     })
