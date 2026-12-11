@@ -53,7 +53,7 @@ export function getGroupAccent(group: NavGroup): TabAccent {
  * 依目前網址所屬的側欄群組決定色系（與側欄所在頁相同的最長路徑比對），
  * 用於頂部列頁籤色條與內容頁籤底線。
  * 請傳入完整的 navItems（不依角色過濾），顏色只跟網址有關；
- * 沒有相符項目（/account、找不到頁面）時回傳 'teal'。模組不需要自己設定。
+ * 沒有相符項目（standalonePages 的頁面例如 /account、找不到頁面）時回傳 'teal'。模組不需要自己設定。
  */
 export function getTabAccent(items: NavItem[], pathname: string): TabAccent {
   const activePath = getActiveNavPath(items, pathname)

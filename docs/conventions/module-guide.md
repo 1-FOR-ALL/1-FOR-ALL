@@ -29,7 +29,7 @@ import { UploadFilePage } from './UploadFilePage'
 
 export const featureModule: FeatureModule = {
   routes: {
-    // key 必須是 src/config/navItems.ts 已有的 path
+    // key 必須是 src/config/navItems.ts 的 navItems 或 standalonePages 已有的 path
     '/files': {
       element: <FilesLayout />,
       children: [
@@ -109,6 +109,23 @@ export function UploadFilePage() {
   )
 }
 ```
+
+## 不在側欄選單的頁面
+
+有些頁面不放在側欄選單，例如從側欄個人區齒輪進入的帳號資訊（`/account`）。這類頁面登記在 `src/config/navItems.ts` 的 `standalonePages`：
+
+```ts
+export const standalonePages: StandalonePage[] = [
+  // 帳號資訊：由側欄個人區的齒輪按鈕進入
+  { path: '/account', label: '帳號資訊', roles: ALL },
+]
+```
+
+- 模組註冊方式和選單頁面相同：在 `featureModule.routes` 用 `'/account'` 當 key，子路由一併生效。
+- 路由守衛依該項目的 `roles` 判斷；沒有模組註冊時顯示「建置中」。
+- 頂部列標題用 `label`（只比對完整路徑；子頁面標題請用 `useTopBarTabs()` 提供），頁籤色系固定為 teal。
+- 這類頁面不會出現在側欄，也不會有紅點。
+- 新增項目要修改共用檔案 `navItems.ts`，請另開小 PR。路徑不可和 `navItems` 重複。
 
 ## 需要全站狀態或橫幅時
 
