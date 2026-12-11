@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useProjects } from '../projects/api'
 import { taskForActor, type TaskWorkspace } from './access'
+import { ARCHIVED_TASK_NOTICE, taskLocked } from './directory'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
 import { indexedTaskStorage, subscribeToTaskChanges } from './indexedTaskStorage'
 import type { Task } from './model'
@@ -26,7 +27,7 @@ type Overlay =
  * projectId：放進專案頁的任務分頁時傳入，只列出該專案的任務，不顯示頁面自己的標題和外層留白，
  * 新增任務時類型和所屬專案固定為該專案。不傳時就是 /tasks 原本的頁面。
  */
-export function TaskDispatchPage({ projectId }: { projectId?: string } = {}) {
+export function TaskDispatchPage({ projectId, projectLabel }: { projectId?: string; projectLabel?: string } = {}) {
   const { currentUser } = useCurrentUser()
   // 訂閱專案變動：在專案管理（包含其他分頁）新增、改名、封存後，專案下拉和「所屬專案」欄不用重新整理就更新
   useProjects()
@@ -60,6 +61,7 @@ export function TaskDispatchPage({ projectId }: { projectId?: string } = {}) {
           actorId={currentUser.id}
           readOnly={readOnly}
           projectId={projectId}
+          projectLabel={projectLabel}
         />
       </TaskStorageRecovery.Provider>
     </section>
@@ -72,12 +74,15 @@ function TaskWorkspaceView({
   actorId,
   readOnly,
   projectId,
+  projectLabel,
 }: {
   workspace: TaskWorkspace
   store: TaskStore
   actorId: number
   readOnly: boolean
   projectId?: string
+  /** 專案頁傳入的專案名稱：專案已封存時任務派發查不到名稱，清單用這個顯示 */
+  projectLabel?: string
 }) {
   const [overlay, setOverlay] = useState<Overlay>()
   const writeTask = useTaskWriter()
@@ -124,14 +129,15 @@ function TaskWorkspaceView({
           {createButton}
         </div>
       )}
-      {workspace.role === 'admin' ? (
+      {workspace.role === 'admin' && !projectId ? (
         <p className="text-sm text-ink-2">目前沒有任務。</p>
       ) : (
         <TaskList
           tasks={workspace.tasks}
-          onOpen={(task) => setOverlay({ kind: canManage ? 'edit' : 'details', task })}
+          onOpen={(task) => setOverlay({ kind: canManage && !taskLocked(task) ? 'edit' : 'details', task })}
           onDelete={canManage ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
           actions={projectId ? createButton : undefined}
+          projectLabel={projectLabel}
         />
       )}
       {manager && overlay?.kind === 'create' && (
@@ -191,9 +197,10 @@ function TaskWorkspaceView({
       {details && (
         <TaskDetails
           task={details}
+          notice={taskLocked(details) ? ARCHIVED_TASK_NOTICE : undefined}
           onClose={close}
           onStart={
-            canSubmit
+            canSubmit && !taskLocked(details)
               ? async () => {
                   const result = await writeTask((signal) => startTask(store, actorId, details, signal))
                   if (result.ok) {
@@ -204,7 +211,7 @@ function TaskWorkspaceView({
                 }
               : undefined
           }
-          onSubmit={canSubmit ? () => setOverlay({ kind: 'submit', task: details }) : undefined}
+          onSubmit={canSubmit && !taskLocked(details) ? () => setOverlay({ kind: 'submit', task: details }) : undefined}
         />
       )}
       {isEmployee && overlay?.kind === 'submit' && (

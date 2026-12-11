@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { Pagination } from '../../components/ui/Pagination'
-import { findTaskUser, projectName } from './directory'
+import { findTaskUser, projectName, taskLocked } from './directory'
 import { taskDeadline, taskList, type SortDirection, type TaskFilter } from './list'
 import { TASK_KIND_LABELS, TASK_STATUSES, TASK_STATUS_LABELS, type Task, type TaskStatus } from './model'
 
@@ -33,10 +33,13 @@ export function TaskList({
   onOpen,
   onDelete,
   actions,
+  projectLabel,
 }: {
   tasks: Task[]
   onOpen: (task: Task) => void
   onDelete?: (task: Task) => void
+  /** 查不到專案名稱（已封存）時改顯示這個；只有專案頁會傳 */
+  projectLabel?: string
   /** 放在篩選鈕同一排右邊的按鈕（專案頁的任務分頁把「新增任務」放這裡） */
   actions?: ReactNode
 }) {
@@ -128,19 +131,22 @@ export function TaskList({
                   </button>
                 </td>
                 <td className="px-2">{TASK_KIND_LABELS[task.kind]}</td>
-                <td className="px-2">{projectName(task.projectId) ?? '—'}</td>
+                <td className="px-2">{projectName(task.projectId) ?? (task.projectId && projectLabel) ?? '—'}</td>
                 <td className="px-2">{findTaskUser(task.assigneeId)?.name}</td>
                 <td className="px-2 font-mono text-[13px] tabular-nums">{taskDeadline(task.deadline)}</td>
                 {onDelete && (
                   <td className="px-2">
-                    <button
-                      type="button"
-                      className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-paper-soft hover:text-warning"
-                      aria-label={`刪除「${task.title}」`}
-                      onClick={() => onDelete(task)}
-                    >
-                      <X size={15} aria-hidden="true" />
-                    </button>
+                    {/* 專案已封存的任務只能檢視，不能刪除 */}
+                    {!taskLocked(task) && (
+                      <button
+                        type="button"
+                        className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-paper-soft hover:text-warning"
+                        aria-label={`刪除「${task.title}」`}
+                        onClick={() => onDelete(task)}
+                      >
+                        <X size={15} aria-hidden="true" />
+                      </button>
+                    )}
                   </td>
                 )}
               </tr>

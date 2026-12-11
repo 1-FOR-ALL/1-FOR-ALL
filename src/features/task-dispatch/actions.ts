@@ -1,7 +1,7 @@
 import type { Department } from '../../types.ts'
 import { isSubmissionProof, type Proof } from './proof.ts'
 import { employeeTask, managerDepartment } from './access.ts'
-import { assignableEmployees, departmentProjects } from './directory.ts'
+import { ARCHIVED_TASK_NOTICE, assignableEmployees, departmentProjects, taskLocked } from './directory.ts'
 import { isDate, TASK_STATUSES, type ReviewOutcome, type Task, type TaskDraft, type TaskStatus, type TaskSubmission } from './model.ts'
 import type { TaskStore } from './storage.ts'
 
@@ -19,6 +19,7 @@ export interface ManagerStatusChange {
 }
 
 const denied: ActionError = { ok: false, code: 'permission', message: '你沒有執行這項操作的權限。' }
+const locked: ActionError = { ok: false, code: 'permission', message: ARCHIVED_TASK_NOTICE }
 const stale: ActionError = { ok: false, code: 'stale', message: '任務資料已更新，請重新開啟後再操作。' }
 type TaskTarget = Pick<Task, 'id' | 'revision'>
 
@@ -80,6 +81,7 @@ export async function createTask(store: TaskStore, actorId: number, draft: TaskD
 function managerTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   const task = store.getState().snapshot.tasks.find((candidate) => candidate.id === target.id)
   if (!task || managerDepartment(actorId) !== task.department) return denied
+  if (taskLocked(task)) return locked
   if (task.revision !== target.revision) return stale
   return { ok: true as const, task }
 }
@@ -134,6 +136,7 @@ export async function deleteTask(store: TaskStore, actorId: number, target: Task
 function assigneeTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   const task = store.getState().snapshot.tasks.find((candidate) => candidate.id === target.id)
   if (!task || !employeeTask(task, actorId)) return denied
+  if (taskLocked(task)) return locked
   if (task.revision !== target.revision) return stale
   return { ok: true as const, task }
 }

@@ -102,14 +102,14 @@ test('從專案頁新增任務時，草稿的類型和所屬專案已經固定',
   assert.equal(draft.title, general.title)
 })
 
-// spectra-scenario: project-tasks / 管理員打開任務分頁
+// spectra-scenario: project-tasks / 管理員看到這個專案的全部任務
 // spectra-scenario: project-tasks / 其他部門的成員打開任務分頁
 // spectra-scenario: project-tasks / 專案頁的任務分頁顯示這個專案的任務 / 示範資料下各使用者在「官網改版」任務分頁看到的內容
 test('誰在任務分頁看到任務清單、誰看到說明', () => {
   const website = project('website-refresh')
   assert.equal(canSeeProjectTasks(user(8), website), true, '業務部主管')
   assert.equal(canSeeProjectTasks(user(9), website), true, '業務部員工')
-  assert.equal(canSeeProjectTasks(user(1), website), false, '管理員看到說明')
+  assert.equal(canSeeProjectTasks(user(1), website), true, '管理員看得到')
   assert.equal(canSeeProjectTasks(user(12), website), true, '行銷部員工成員看得到清單（只有指派給自己的）')
   assert.equal(canSeeProjectTasks(user(13), website), false, '不是成員的行銷部員工看到說明')
   assert.equal(canSeeProjectTasks(user(11), { ...website, members: [...website.members, { userId: 11, role: 'member' }] }), false, '其他部門的主管成員看到說明')
@@ -117,6 +117,12 @@ test('誰在任務分頁看到任務清單、誰看到說明', () => {
   const snapshot = demoTaskSnapshot()
   assert.equal(projectWorkspace(snapshot, 8, 'website-refresh').tasks.length, 9)
   assert.equal(projectWorkspace(snapshot, 9, 'website-refresh').tasks.length, 3)
-  assert.equal(projectWorkspace(snapshot, 1, 'website-refresh').tasks.length, 0)
+  // 管理員：這個專案的全部任務，角色仍是 admin（畫面上只能查看，沒有新增、編輯、刪除）
+  const admin = projectWorkspace(snapshot, 1, 'website-refresh')
+  assert.equal(admin.role, 'admin')
+  assert.equal(admin.tasks.length, 9)
+  assert.ok(admin.tasks.every((task) => task.projectId === 'website-refresh'))
+  assert.equal(projectWorkspace(snapshot, 1, 'sales-materials').tasks.length, 0)
+  assert.equal(taskWorkspace(snapshot, 1).tasks.length, 0, '/tasks 不變')
   assert.equal(projectWorkspace(snapshot, 12, 'website-refresh').tasks.length, 0)
 })

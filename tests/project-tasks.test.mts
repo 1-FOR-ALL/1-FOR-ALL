@@ -3,7 +3,7 @@ import test from 'node:test'
 import { mockUsers } from '../src/mocks/users.ts'
 import { getProjects } from '../src/features/projects/api.ts'
 import { getProjectStore } from '../src/features/projects/projectStore.ts'
-import { createTask, validateTaskDraft } from '../src/features/task-dispatch/actions.ts'
+import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask, validateTaskDraft } from '../src/features/task-dispatch/actions.ts'
 import { taskWorkspace } from '../src/features/task-dispatch/access.ts'
 import { assignableEmployees, departmentProjects, projectName } from '../src/features/task-dispatch/directory.ts'
 import { createTaskStore, isStoredTasks, type StoredTasks, type TaskPersistence } from '../src/features/task-dispatch/storage.ts'
@@ -236,4 +236,61 @@ test('指派給其他部門成員的任務：對方看得到、資料可重新�
   } finally {
     assert.ok(projects.addMembers(salesManager, 'website-refresh', [12]).ok)
   }
+})
+
+// spectra-scenario: project-tasks / 封存專案的任務主管只能檢視
+// spectra-scenario: project-tasks / 封存專案的任務負責人不能開始或提交
+// spectra-scenario: project-tasks / 復原後可以異動
+test('專案封存後它的任務不能做任何異動，復原後可以；其他任務不受影響', async () => {
+  const ARCHIVED = '專案已封存，任務只能檢視；復原專案後才能異動。'
+  const store = await loadTasks(memoryStorage())
+  // 官網改版的示範任務：待執行（王小明 9）、待審核（林冠宇 10）
+  const find = (status: string, projectId: string | null = 'website-refresh') =>
+    store.getState().snapshot.tasks.find((task) => task.projectId === projectId && task.status === status)!
+  const todo = find('todo')
+  const pending = find('pendingReview')
+  const general = find('todo', null)
+  const edit = (task: typeof todo) => ({
+    title: task.title + ' 改',
+    description: task.description,
+    assigneeId: task.assigneeId,
+    deadline: task.deadline ?? '',
+    kind: task.kind,
+    projectId: task.projectId ?? '',
+  })
+  assert.ok(projects.archive(salesManager, 'website-refresh').ok)
+  try {
+    const before = JSON.stringify(store.getState().snapshot)
+    const results = [
+      await updateTask(store, 8, todo, edit(todo)),
+      await updateTask(store, 8, todo, edit(todo), { status: 'cancelled', reason: '' }),
+      await updateTask(store, 8, todo, { ...edit(todo), kind: 'general', projectId: '' }),
+      await deleteTask(store, 8, todo),
+      await reviewTask(store, 8, { ...pending, submissionId: pending.pendingSubmissionId! }, 'approved', ''),
+      await startTask(store, todo.assigneeId, todo),
+      await submitTask(store, todo.assigneeId, todo, '成果', null),
+    ]
+    for (const [index, result] of results.entries()) {
+      assert.equal(result.ok, false, `第 ${index + 1} 個動作應該被拒絕`)
+      assert.equal(result.ok ? '' : result.message, ARCHIVED)
+    }
+    assert.equal(JSON.stringify(store.getState().snapshot), before, '資料沒變')
+    // 一般任務照常
+    assert.ok((await startTask(store, general.assigneeId, general)).ok)
+  } finally {
+    assert.ok(projects.restore(admin, 'website-refresh').ok)
+  }
+  assert.ok((await startTask(store, todo.assigneeId, todo)).ok, '復原後可以開始')
+})
+
+// spectra-scenario: project-tasks / 專案狀態和任務派發的反應
+test('永久刪除的專案不套用封存的唯讀規則', async () => {
+  assert.ok(projects.create(salesManager, values('刪除後的任務'), [9]).ok)
+  const project = getProjects().find((candidate) => candidate.name === '刪除後的任務')!
+  const store = await loadTasks(memoryStorage())
+  assert.ok((await createTask(store, 8, draft(project.id, '孤兒任務'))).ok)
+  assert.ok(projects.archive(salesManager, project.id).ok)
+  assert.ok(projects.remove(admin, project.id).ok)
+  const task = store.getState().snapshot.tasks.find((candidate) => candidate.title === '孤兒任務')!
+  assert.ok((await startTask(store, 9, task)).ok)
 })

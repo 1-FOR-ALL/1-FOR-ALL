@@ -19,6 +19,16 @@ export function canSeeProject(user: User, project: Project): boolean {
   return user.role === 'admin' || isMember(user, project)
 }
 
+/** 已封存的專案只有管理員（能用歷史專案的人）可以打開來看，而且只能查看 */
+export function canViewArchivedProject(user: User, project: Project): boolean {
+  return isArchived(project) && canSeeHistory(user)
+}
+
+/** 能不能打開專案頁：看得到的未封存專案，或管理員查看已封存的專案 */
+export function canOpenProject(user: User, project: Project): boolean {
+  return canSeeProject(user, project) || canViewArchivedProject(user, project)
+}
+
 /** 管理員，或擁有者本人 */
 export function canManageProject(user: User, project: Project): boolean {
   return user.role === 'admin' || projectOwnerId(project) === user.id
@@ -48,10 +58,9 @@ export function projectPhase(project: Pick<Project, 'endDate'>, today: string = 
 /**
  * 能不能在專案頁的任務分頁看到任務清單：專案所屬部門的主管和員工，以及其他部門的員工成員
  * （專案任務可以指派給他們，他們只看得到指派給自己的）。
- * 管理員、其他部門的主管看到說明文字（任務派發不會給他們任何任務）。
+ * 管理員看得到這個專案的全部任務（只能查看）。其他部門的主管看到說明文字（任務派發不會給他們任何任務）。
  */
 export function canSeeProjectTasks(user: User, project: Pick<Project, 'department' | 'members'>): boolean {
-  if (user.role === 'admin') return false
-  if (user.department === project.department) return true
+  if (user.role === 'admin' || user.department === project.department) return true
   return user.role === 'employee' && project.members.some((member) => member.userId === user.id)
 }

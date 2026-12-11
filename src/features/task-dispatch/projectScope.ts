@@ -7,13 +7,15 @@ import type { Task, TaskDraft, TaskSnapshot } from './model.ts'
  */
 
 /**
- * 使用者在某個專案裡看得到的任務：照任務派發的規則（主管看部門的、員工看指派給自己的、管理員沒有任務），
- * 再只留下這個專案的任務。沒有 projectId 時就是 taskWorkspace（/tasks 的行為不變）。
+ * 使用者在某個專案裡看得到的任務。沒有 projectId 時就是 taskWorkspace（/tasks 的行為不變）。
+ * 主管、員工：照任務派發的規則，再只留下這個專案的任務。
+ * 管理員：看得到這個專案的全部任務，但只能查看（任務的新增、修改、審核仍由部門主管負責）。
  */
 export function projectWorkspace(snapshot: TaskSnapshot, actorId: number, projectId?: string): TaskWorkspace {
   const workspace = taskWorkspace(snapshot, actorId)
   if (!projectId) return workspace
-  return { ...workspace, tasks: workspace.tasks.filter((task) => task.projectId === projectId) } as TaskWorkspace
+  const source = workspace.role === 'admin' ? snapshot.tasks : workspace.tasks
+  return { ...workspace, tasks: source.filter((task) => task.projectId === projectId) } as TaskWorkspace
 }
 
 /** 表單的初始草稿；新增任務且有固定專案時，類型是專案任務、所屬專案是該專案 */

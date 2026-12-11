@@ -26,6 +26,15 @@ export function projectName(id: string | null): string | null {
   return getProjects().find((project) => project.id === id)?.name ?? null
 }
 
+/** 專案存在而且已封存；id 是 null、不存在（包含已永久刪除）時回傳 false */
+export function isProjectArchived(id: string | null): boolean {
+  if (id === null) return false
+  const project = getProjectStore()
+    .getAll()
+    .find((candidate) => candidate.id === id)
+  return project !== undefined && project.archivedAt !== null
+}
+
 /** 專案成員的使用者 id；id 是 null、不存在或已封存時是空陣列 */
 export function projectMemberIds(id: string | null): readonly number[] {
   return getProjects().find((project) => project.id === id)?.members.map((member) => member.userId) ?? []

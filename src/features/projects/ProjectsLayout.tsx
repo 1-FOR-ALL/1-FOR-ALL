@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
-import { canSeeProject } from './access'
+import { canOpenProject } from './access'
 import { projectPath } from './api'
 import { useAllProjects } from './hooks'
 import { PROJECTS_PATH } from './paths'
@@ -26,7 +26,7 @@ export function ProjectsLayout() {
   const [closedId, setClosedId] = useState<string | null>(null)
   const keepTab = useCallback(() => setClosedId(null), [])
 
-  const visible = useMemo(() => projects.filter((project) => canSeeProject(currentUser, project)), [projects, currentUser])
+  const visible = useMemo(() => projects.filter((project) => canOpenProject(currentUser, project)), [projects, currentUser])
   const currentId = currentProjectId(pathname)
   const leftClosed = closedId !== null && closedId !== currentId
   if (leftClosed) setClosedId(null)

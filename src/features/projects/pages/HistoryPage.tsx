@@ -12,7 +12,7 @@ import { ErrorNotice } from '../components/parts'
 import { userName } from '../directory'
 import { useAllProjects } from '../hooks'
 import { archivedProjects, formatLocalDate, formatPeriod } from '../listing'
-import { PROJECTS_PATH } from '../paths'
+import { PROJECTS_PATH, projectSectionPath } from '../paths'
 import { getProjectStore } from '../projectStore'
 import type { Project } from '../types'
 
@@ -85,7 +85,9 @@ export function HistoryPage() {
             {rows.map((project) => (
               <div key={project.id} role="row" className={`${columns} h-12 border-b border-line text-[15px] leading-6 text-ink`}>
                 <span role="cell" className="truncate">
-                  {project.name}
+                  <Link to={projectSectionPath(project.id, 'tasks')} className="hover:underline" title="查看這個專案的任務">
+                    {project.name}
+                  </Link>
                 </span>
                 <span role="cell">{departmentLabels[project.department]}</span>
                 <span role="cell" className="truncate font-mono text-[13px] leading-5 font-medium">
