@@ -13,20 +13,26 @@ import { Dialog } from './ModalDialog'
 import { ErrorNotice, PersonChip } from './parts'
 import { PeopleSearch } from './PeopleSearch'
 
+/** 管理員沒有部門：在「依部門挑選」的下拉另外給一個「管理員」選項，選了就列出管理員 */
+const ADMIN_GROUP = 'admin'
+const groupOptions = [...departmentOptions, { value: ADMIN_GROUP, label: '管理員' } as const]
+
 /**
  * 邀請成員對話框（設計稿 3-6 邀請系列）：640 寬。可以直接輸入姓名，或選部門後勾選；
  * 已經在專案裡的人顯示「已加入」不能選，「全選本部門」只勾還沒加入的人。
  */
 export function InviteDialog({ project, user, onClose }: { project: Project; user: User; onClose: () => void }) {
   const [selectedIds, setSelectedIds] = useState<number[]>([])
-  const [department, setDepartment] = useState<Department>(project.department)
+  const [department, setDepartment] = useState<Department | typeof ADMIN_GROUP>(project.department)
   const [error, setError] = useState('')
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
   const [invitedIds, setInvitedIds] = useState<number[] | null>(null)
 
   const joined = useMemo(() => new Map(project.members.map((member) => [member.userId, '已加入'])), [project.members])
-  const people = invitableUsers().filter((person) => person.department === department)
+  const people = invitableUsers().filter((person) =>
+    department === ADMIN_GROUP ? person.role === 'admin' : person.department === department,
+  )
   const selectable = people.filter((person) => !joined.has(person.id))
   const allSelected = selectable.length > 0 && selectable.every((person) => selectedIds.includes(person.id))
 
@@ -85,14 +91,7 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
         <span className="h-px flex-1 bg-line" />
       </div>
       <div className="flex items-end justify-between gap-4">
-        <Select
-          label="依部門挑選"
-          className="w-62"
-          value={department}
-          options={departmentOptions}
-          onChange={setDepartment}
-          disabled={saving}
-        />
+        <Select label="依部門挑選" className="w-62" value={department} options={groupOptions} onChange={setDepartment} disabled={saving} />
         <Checkbox className="mb-1.5" checked={allSelected} disabled={saving || selectable.length === 0} onChange={toggleAll}>
           全選本部門
         </Checkbox>

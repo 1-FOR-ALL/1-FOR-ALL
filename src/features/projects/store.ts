@@ -50,9 +50,9 @@ function departmentAllowed(actor: User, values: ProjectFormValues): boolean {
   return actor.role === 'admin' || (actor.role === 'manager' && actor.department === values.department)
 }
 
-/** 可以被邀請的人：全公司除了管理員 */
+/** 可以被邀請的人：全公司，包含管理員（管理員沒有部門，畫面上只能用輸入姓名挑選） */
 export function invitableUsers(): User[] {
-  return mockUsers.filter((user) => user.role !== 'admin')
+  return [...mockUsers]
 }
 
 function invitableIds(userIds: readonly number[], taken: ReadonlySet<number>): number[] {
@@ -68,7 +68,7 @@ export interface NewProjectInput {
   /** 新專案的 id，由呼叫端產生 */
   id: string
   values: ProjectFormValues
-  /** 邀請的初始成員；建立者和管理員會被略過 */
+  /** 邀請的初始成員；建立者會被略過 */
   memberIds: readonly number[]
   /** ISO 8601 */
   now: string

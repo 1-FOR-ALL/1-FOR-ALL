@@ -12,9 +12,15 @@ import {
   updateTask,
   validateTaskDraft,
 } from '../src/features/task-dispatch/actions.ts'
-import { taskWorkspace } from '../src/features/task-dispatch/access.ts'
+import { taskForActor, taskWorkspace } from '../src/features/task-dispatch/access.ts'
 import { projectWorkspace } from '../src/features/task-dispatch/projectScope.ts'
-import { assignableEmployees, canManageTask, departmentProjects, projectName } from '../src/features/task-dispatch/directory.ts'
+import {
+  assignableEmployees,
+  assigneeSuffix,
+  canManageTask,
+  departmentProjects,
+  projectName,
+} from '../src/features/task-dispatch/directory.ts'
 import { createTaskStore, isStoredTasks, type StoredTasks, type TaskPersistence } from '../src/features/task-dispatch/storage.ts'
 
 // 專案管理 ↔ 任務派發的串接測試。Node 沒有 localStorage，專案 store 用記憶體裡的種子資料；
@@ -232,7 +238,7 @@ test('專案任務的負責人候選是部門員工加上專案裡其他部門�
     assert.ok(projects.removeMember(salesManager, 'website-refresh', 11).ok)
   }
   assert.deepEqual(ids(assignableEmployees('sales', 'website-refresh')), [9, 10, 8, 12])
-  assert.ok(!assignableEmployees('sales', 'website-refresh').some((candidate) => candidate.role === 'admin'))
+  assert.ok(!assignableEmployees('sales', 'website-refresh').some((candidate) => candidate.role === 'admin'), '管理員不是成員時不在候選裡')
 })
 
 /** 邀請楊淑芬（11，行銷部主管）進官網改版，跑完後移出 */
@@ -490,4 +496,103 @@ test('永久刪除的專案不套用封存的唯讀規則', async () => {
   assert.ok(projects.remove(admin, project.id).ok)
   const task = store.getState().snapshot.tasks.find((candidate) => candidate.title === '孤兒任務')!
   assert.ok((await startTask(store, 9, task)).ok)
+})
+
+// spectra-scenario: project-management / 邀請管理員
+// spectra-scenario: project-tasks / 管理員看到全部任務
+// spectra-scenario: project-tasks / 管理員點開任務只能檢視
+test('管理員：可以當專案任務的負責人，/tasks 看得到全公司的任務但只能檢視，被指派的任務可以開始和提交', async () => {
+  const storage = memoryStorage()
+  const store = await loadTasks(storage)
+  const demo = store.getState().snapshot
+  // 所有任務：示範資料全部 16 筆（業務部 15 筆＋資訊部 1 筆），沒有指派給管理員的
+  const before = taskWorkspace(demo, 1)
+  assert.equal(before.role, 'admin')
+  assert.equal(before.tasks.length, 16)
+  assert.deepEqual([...new Set(before.tasks.map((candidate) => candidate.department))], ['sales', 'it'])
+  assert.equal(before.mine.length, 0)
+  // 只能檢視：別人的任務不能開始、編輯、刪除，也不能新增
+  const other = demo.tasks.find((candidate) => candidate.title === '響應式切版')!
+  assert.equal(taskForActor(demo, 1, other.id)?.title, '響應式切版')
+  for (const result of [
+    await startTask(store, 1, other),
+    await updateTask(store, 1, other, { ...draft('website-refresh', '改名'), assigneeId: 9 }),
+    await deleteTask(store, 1, other),
+    await createTask(store, 1, draft('website-refresh')),
+  ]) {
+    assert.ok(!result.ok && result.code === 'permission')
+  }
+  assert.equal(store.getState().snapshot, demo)
+
+  // 邀請管理員進官網改版後才出現在候選裡，排最後、標示「（管理員）」；一般任務不能選
+  assert.ok(projects.addMembers(salesManager, 'website-refresh', [1]).ok)
+  try {
+    const candidates = assignableEmployees('sales', 'website-refresh')
+    assert.deepEqual(ids(candidates), [9, 10, 8, 12, 1])
+    assert.deepEqual(
+      candidates.map((candidate) => assigneeSuffix(candidate, 'sales')),
+      ['', '', '', '（行銷部）', '（管理員）'],
+    )
+    assert.ok(!assignableEmployees('sales', null).some((candidate) => candidate.id === 1))
+    const general = validateTaskDraft({ ...draft(''), kind: 'general', assigneeId: 1 }, 'sales')
+    assert.ok(!general.ok && general.message === '請選擇同部門的負責人。')
+
+    const made = await createTask(store, 8, { ...draft('website-refresh', '給管理員'), assigneeId: 1 })
+    assert.ok(made.ok)
+    const task = () => store.getState().snapshot.tasks.find((candidate) => candidate.title === '給管理員')!
+    // 存檔重新載入不會變唯讀
+    assert.equal((await loadTasks(memoryStorage(storage.getSaved()))).getState().readOnly, false)
+    // 出現在管理員的「我的任務」和專案頁；由擁有者（陳志豪）管理，管理員自己不能編輯
+    const workspace = taskWorkspace(store.getState().snapshot, 1)
+    assert.equal(workspace.tasks.length, 17)
+    assert.deepEqual(
+      workspace.mine.map((mine) => mine.title),
+      ['給管理員'],
+    )
+    const inProject = projectWorkspace(store.getState().snapshot, 1, 'website-refresh')
+    assert.equal(inProject.tasks.length, 10)
+    assert.equal(inProject.mine.length, 1)
+    assert.equal(canManageTask(8, task()), true)
+    assert.equal(canManageTask(1, task()), false)
+    const edit = await updateTask(store, 1, task(), { ...draft('website-refresh', '改名'), assigneeId: 1 })
+    assert.ok(!edit.ok && edit.code === 'permission')
+    // 負責人的操作：開始、提交；擁有者審核
+    assert.ok((await startTask(store, 1, task())).ok)
+    assert.ok((await submitTask(store, 1, task(), '完成', null)).ok)
+    assert.equal(task().status, 'pendingReview')
+    assert.ok((await reviewTask(store, 8, { ...task(), submissionId: task().pendingSubmissionId! }, 'approved', '')).ok)
+    assert.equal(task().status, 'completed')
+    assert.ok(isStoredTasks(storage.getSaved()))
+  } finally {
+    assert.ok(projects.removeMember(salesManager, 'website-refresh', 1).ok)
+  }
+})
+
+// spectra-scenario: project-tasks / 不是擁有者的部門主管只能檢視
+test('擁有者是管理員：他管理指派給主管或管理員的任務，也可以直接把自己的任務改成已完成', async () => {
+  const made = projects.create(admin, values('管理員擁有的業務專案'), [8, 11])
+  assert.ok(made.ok)
+  const projectId = made.project.id
+  try {
+    const store = await loadTasks(memoryStorage())
+    // 擁有者（管理員）本來就在候選裡
+    assert.deepEqual(ids(assignableEmployees('sales', projectId)), [9, 10, 8, 11, 1])
+    assert.ok((await createTask(store, 8, { ...draft(projectId, '給擁有者'), assigneeId: 1 })).ok)
+    const task = () => store.getState().snapshot.tasks.find((candidate) => candidate.title === '給擁有者')!
+    assert.equal(canManageTask(1, task()), true)
+    assert.equal(canManageTask(8, task()), false)
+    // 部門主管建立後只能檢視；擁有者改派給主管成員、再改回自己並直接完成
+    const blocked = await updateTask(store, 8, task(), { ...draft(projectId, '給擁有者'), assigneeId: 11 })
+    assert.ok(!blocked.ok && blocked.code === 'permission')
+    assert.ok((await updateTask(store, 1, task(), { ...draft(projectId, '給擁有者'), assigneeId: 11 })).ok)
+    assert.equal(task().assigneeId, 11)
+    assert.ok((await updateTask(store, 1, task(), { ...draft(projectId, '給擁有者'), assigneeId: 1 })).ok)
+    const done = await updateTask(store, 1, task(), { ...draft(projectId, '給擁有者'), assigneeId: 1 }, { status: 'completed', reason: '' })
+    assert.ok(done.ok)
+    assert.equal(task().status, 'completed')
+    assert.ok((await deleteTask(store, 1, task())).ok)
+  } finally {
+    projects.archive(admin, projectId)
+    projects.remove(admin, projectId)
+  }
 })

@@ -118,7 +118,8 @@ test('主管建立專案：建立者是唯一擁有者，被邀請的人是成�
   const result = createProject(projects, salesManager, { id: 'p-1', values: values(), memberIds: [9, 9, 8, 1], now: NOW })
   assert.equal(result.ok, true)
   assert.equal(result.project.department, 'sales')
-  assert.deepEqual(result.project.members, [owner(8), member(9)])
+  // 重複的人和建立者本人被略過；管理員可以被邀請
+  assert.deepEqual(result.project.members, [owner(8), member(9), member(1)])
   assert.equal(result.projects.length, 4)
   assert.equal(projects.length, 3, '原本的清單沒有被改動')
   const view = workspaceView(result.projects, salesManager, { filter: 'all', sort: 'updated', keyword: '' }, TODAY)
@@ -153,11 +154,12 @@ test('修改設定會更新 updatedAt，沒有權限的人不能改', () => {
 })
 
 // spectra-scenario: project-management / 擁有者依部門邀請
-test('邀請成員：略過已加入的人和管理員；一個都沒有時回傳錯誤', () => {
+// spectra-scenario: project-management / 邀請管理員
+test('邀請成員：略過已加入的人，管理員也可以被邀請；一個都沒有時回傳錯誤', () => {
   const projects = fixture()
   const result = addMembers(projects, salesManager, 'website-refresh', [11, 13, 9, 1], NOW)
   assert.equal(result.ok, true)
-  assert.deepEqual(result.project.members.slice(4), [member(11), member(13)])
+  assert.deepEqual(result.project.members.slice(4), [member(11), member(13), member(1)])
   const none = addMembers(projects, salesManager, 'website-refresh', [], NOW)
   assert.deepEqual([none.ok, none.error], [false, '請至少選擇一位成員'])
   // 另一個分頁已經邀請過同一批人：訊息要說明原因，不是「沒選人」

@@ -88,8 +88,8 @@ test('任務分頁只留下這個專案的任務', () => {
   // 不帶 projectId 時原樣回傳（/tasks 不受影響）
   assert.deepEqual(projectWorkspace(snapshot, 8), taskWorkspace(snapshot, 8))
   assert.equal(projectWorkspace(snapshot, 8).tasks.length, 15)
-  // 管理員在 /tasks 仍照任務派發原本的規則（沒有任務）
-  assert.equal(projectWorkspace(snapshot, 1).tasks.length, 0)
+  // 管理員在 /tasks 看得到全公司的任務（業務部 15 筆＋資訊部 1 筆）
+  assert.equal(projectWorkspace(snapshot, 1).tasks.length, 16)
 })
 
 // spectra-scenario: project-tasks / 從專案頁新增任務
@@ -138,7 +138,7 @@ test('誰在任務分頁看到任務清單、誰看到說明', () => {
   assert.equal(admin.tasks.length, 9)
   assert.ok(admin.tasks.every((task) => task.projectId === 'website-refresh'))
   assert.equal(projectWorkspace(snapshot, 1, 'sales-materials').tasks.length, 0)
-  assert.equal(taskWorkspace(snapshot, 1).tasks.length, 0, '/tasks 不變')
+  assert.equal(taskWorkspace(snapshot, 1).tasks.length, 16, '/tasks 是全公司的任務')
   // 其他部門的員工成員：看得到全部 9 筆，沒有任何一筆是自己的；/tasks 仍是 0 筆
   const guest = projectWorkspace(snapshot, 12, 'website-refresh')
   assert.equal(guest.tasks.length, 9)
