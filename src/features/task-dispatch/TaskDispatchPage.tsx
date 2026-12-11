@@ -1,9 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Plus } from 'lucide-react'
 import { useCurrentUser } from '../../auth/currentUserContext'
+import { ContentTabs } from '../../components/ui/ContentTabs'
 import { useProjects } from '../projects/api'
-import { taskForActor, type TaskWorkspace } from './access'
-import { ARCHIVED_TASK_NOTICE, taskLocked } from './directory'
+import { assignedTask, taskForActor, type TaskWorkspace } from './access'
+import { ARCHIVED_TASK_NOTICE, canManageTask, taskLocked } from './directory'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
 import { indexedTaskStorage, subscribeToTaskChanges } from './indexedTaskStorage'
 import type { Task } from './model'
@@ -87,13 +88,20 @@ function TaskWorkspaceView({
   const [overlay, setOverlay] = useState<Overlay>()
   const writeTask = useTaskWriter()
   const close = () => setOverlay(undefined)
-  const title = workspace.role === 'manager' ? '任務管理' : workspace.role === 'employee' ? '我的任務' : '任務派發'
   const manager = workspace.role === 'manager' ? workspace : undefined
-  const canManage = Boolean(manager) && !readOnly
-  const isEmployee = workspace.role === 'employee'
-  const canSubmit = isEmployee && !readOnly
+  // 主管的 /tasks 可以切換「任務管理」（部門的任務）和「我的任務」（指派給自己的，只能做負責人的操作）
+  const [view, setView] = useState<'manage' | 'mine'>('manage')
+  const myTasks = Boolean(manager) && !projectId && view === 'mine'
+  const title = manager ? (myTasks ? '我的任務' : '任務管理') : workspace.role === 'employee' ? '我的任務' : '任務派發'
+  const tasks = manager && myTasks ? manager.mine : workspace.tasks
+  // 部門主管才有新增和刪除欄；放在專案頁時，專案要屬於他的部門（其他部門的主管成員只看得到指派給自己的任務）
+  const managing =
+    Boolean(manager) && !readOnly && !myTasks && (!projectId || manager!.projects.some((project) => project.id === projectId))
+  // 每一筆能不能異動另外判斷：指派給主管的任務只有專案擁有者能管理
+  const manages = (task: Task) => managing && canManageTask(actorId, task)
+  const performs = (task: Task) => !readOnly && assignedTask(task, actorId) && !taskLocked(task)
   const selected = overlay && 'task' in overlay ? overlay.task : undefined
-  const currentTask = readOnly || !selected ? undefined : workspace.tasks.find((task) => task.id === selected.id)
+  const currentTask = readOnly || !selected ? undefined : tasks.find((task) => task.id === selected.id)
   const details = overlay?.kind === 'details' ? (readOnly ? overlay.task : currentTask) : undefined
   const pendingReview =
     overlay?.kind === 'review'
@@ -114,7 +122,7 @@ function TaskWorkspaceView({
           onOpen: () => setOverlay({ kind: resultMode, task: editing }),
         }
       : undefined
-  const createButton = canManage && (
+  const createButton = managing && (
     <TaskButton tone="primary" onClick={() => setOverlay({ kind: 'create' })}>
       <Plus size={16} aria-hidden="true" />
       新增任務
@@ -129,13 +137,30 @@ function TaskWorkspaceView({
           {createButton}
         </div>
       )}
+      {manager && !projectId && (
+        <ContentTabs
+          label="任務範圍"
+          tabs={[
+            { value: 'manage', label: '任務管理' },
+            { value: 'mine', label: '我的任務' },
+          ]}
+          value={view}
+          onChange={(next) => {
+            setView(next)
+            close()
+          }}
+        />
+      )}
       {workspace.role === 'admin' && !projectId ? (
         <p className="text-sm text-ink-2">目前沒有任務。</p>
       ) : (
         <TaskList
-          tasks={workspace.tasks}
-          onOpen={(task) => setOverlay({ kind: canManage && !taskLocked(task) ? 'edit' : 'details', task })}
-          onDelete={canManage ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
+          // key：切換頁籤時篩選和頁碼從頭開始
+          key={myTasks ? 'mine' : 'manage'}
+          tasks={tasks}
+          onOpen={(task) => setOverlay({ kind: manages(task) && !taskLocked(task) ? 'edit' : 'details', task })}
+          onDelete={managing ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
+          deletable={manages}
           actions={projectId ? createButton : undefined}
           projectLabel={projectLabel}
         />
@@ -200,7 +225,7 @@ function TaskWorkspaceView({
           notice={taskLocked(details) ? ARCHIVED_TASK_NOTICE : undefined}
           onClose={close}
           onStart={
-            canSubmit && !taskLocked(details)
+            performs(details)
               ? async () => {
                   const result = await writeTask((signal) => startTask(store, actorId, details, signal))
                   if (result.ok) {
@@ -211,13 +236,14 @@ function TaskWorkspaceView({
                 }
               : undefined
           }
-          onSubmit={canSubmit && !taskLocked(details) ? () => setOverlay({ kind: 'submit', task: details }) : undefined}
+          onSubmit={performs(details) ? () => setOverlay({ kind: 'submit', task: details }) : undefined}
         />
       )}
-      {isEmployee && overlay?.kind === 'submit' && (
+      {overlay?.kind === 'submit' && (
         <TaskSubmissionForm
           task={overlay.task}
-          currentTask={currentTask}
+          // 提交到一半被改派給別人：任務還在清單上（變成別人的任務），但對提交表單來說已經不能用了
+          currentTask={currentTask && assignedTask(currentTask, actorId) ? currentTask : undefined}
           onRefresh={(task) => setOverlay({ kind: 'submit', task })}
           onCancel={() => setOverlay(currentTask ? { kind: 'details', task: currentTask } : undefined)}
           onSubmit={(description, attachment) =>

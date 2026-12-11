@@ -1,7 +1,7 @@
 import type { Department } from '../../types.ts'
 import { isSubmissionProof, type Proof } from './proof.ts'
-import { employeeTask, managerDepartment } from './access.ts'
-import { ARCHIVED_TASK_NOTICE, assignableEmployees, departmentProjects, taskLocked } from './directory.ts'
+import { assignedTask, managerDepartment } from './access.ts'
+import { ARCHIVED_TASK_NOTICE, assignableEmployees, canManageTask, departmentProjects, taskLocked } from './directory.ts'
 import { isDate, TASK_STATUSES, type ReviewOutcome, type Task, type TaskDraft, type TaskStatus, type TaskSubmission } from './model.ts'
 import type { TaskStore } from './storage.ts'
 
@@ -80,7 +80,7 @@ export async function createTask(store: TaskStore, actorId: number, draft: TaskD
 
 function managerTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   const task = store.getState().snapshot.tasks.find((candidate) => candidate.id === target.id)
-  if (!task || managerDepartment(actorId) !== task.department) return denied
+  if (!task || !canManageTask(actorId, task)) return denied
   if (taskLocked(task)) return locked
   if (task.revision !== target.revision) return stale
   return { ok: true as const, task }
@@ -135,7 +135,7 @@ export async function deleteTask(store: TaskStore, actorId: number, target: Task
 
 function assigneeTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   const task = store.getState().snapshot.tasks.find((candidate) => candidate.id === target.id)
-  if (!task || !employeeTask(task, actorId)) return denied
+  if (!task || !assignedTask(task, actorId)) return denied
   if (taskLocked(task)) return locked
   if (task.revision !== target.revision) return stale
   return { ok: true as const, task }

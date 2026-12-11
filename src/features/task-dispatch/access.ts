@@ -6,40 +6,47 @@ export function managerDepartment(actorId: number) {
   return actor?.role === 'manager' ? actor.department : null
 }
 
-export function employeeTask(task: Task, actorId: number) {
+/** 這筆任務指派給這個人（員工或主管）。不比對部門：專案任務可以指派給專案裡其他部門的成員 */
+export function assignedTask(task: Task, actorId: number) {
   const actor = findTaskUser(actorId)
-  // 不比對部門：專案任務可以指派給專案裡其他部門的員工成員
-  return actor?.role === 'employee' && task.assigneeId === actor.id
+  return actor !== undefined && actor.role !== 'admin' && task.assigneeId === actor.id
 }
 
 function employeeView(task: Task): Task {
   return { ...task, submissions: task.submissions.filter((submission) => submission.assigneeId === task.assigneeId) }
 }
 
+/** 專案成員看別人的任務：看得到任務本身和狀態，看不到對方提交的成果、審核意見和退回原因 */
+export function peerView(task: Task): Task {
+  return { ...task, submissions: [], returnReason: null }
+}
+
 export function taskForActor(snapshot: TaskSnapshot, actorId: number, id: string): Task | undefined {
   const task = snapshot.tasks.find((candidate) => candidate.id === id)
   if (!task) return undefined
   if (managerDepartment(actorId) === task.department) return task
-  return employeeTask(task, actorId) ? employeeView(task) : undefined
+  return assignedTask(task, actorId) ? employeeView(task) : undefined
 }
 
+/**
+ * 使用者在任務派發看得到的任務，分成兩組：
+ * tasks——主管是「任務管理」（自己部門的任務；能不能異動每一筆另外用 canManageTask 判斷），員工是指派給自己的任務；
+ * mine——「我的任務」：指派給自己的任務，不論任務屬於哪個部門，只能做負責人的操作。
+ */
 export function taskWorkspace(snapshot: TaskSnapshot, actorId: number) {
   const department = managerDepartment(actorId)
+  const mine = snapshot.tasks.filter((task) => assignedTask(task, actorId)).map(employeeView)
   if (department) {
     return {
       role: 'manager' as const,
       department,
       tasks: snapshot.tasks.filter((task) => task.department === department),
+      mine,
       employees: departmentEmployees(department),
       projects: departmentProjects(department),
     }
   }
-  if (findTaskUser(actorId)?.role === 'employee') {
-    return {
-      role: 'employee' as const,
-      tasks: snapshot.tasks.filter((task) => employeeTask(task, actorId)).map(employeeView),
-    }
-  }
+  if (findTaskUser(actorId)?.role === 'employee') return { role: 'employee' as const, tasks: mine, mine }
   return { role: 'admin' as const, tasks: [] }
 }
 

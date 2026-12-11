@@ -36,9 +36,22 @@ export function isProjectArchived(id: string | null): boolean {
   return project !== undefined && project.archivedAt !== null
 }
 
+/** 專案擁有者的使用者 id（已封存的專案也查得到）；id 是 null、不存在（包含已永久刪除）時回傳 null */
+export function projectOwnerId(id: string | null): number | null {
+  if (id === null) return null
+  const project = getProjectStore()
+    .getAll()
+    .find((candidate) => candidate.id === id)
+  return project?.members.find((member) => member.role === 'owner')?.userId ?? null
+}
+
 /** 專案成員的使用者 id；id 是 null、不存在或已封存時是空陣列 */
 export function projectMemberIds(id: string | null): readonly number[] {
-  return getProjects().find((project) => project.id === id)?.members.map((member) => member.userId) ?? []
+  return (
+    getProjects()
+      .find((project) => project.id === id)
+      ?.members.map((member) => member.userId) ?? []
+  )
 }
 
 /** 某個部門未封存的專案 */
