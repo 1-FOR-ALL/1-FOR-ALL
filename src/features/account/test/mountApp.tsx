@@ -1,18 +1,20 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { buildAppRoutes } from '../../../app/appRoutes'
+import { moduleRoutes } from '../../../app/featureModules'
 import { CurrentUserContext } from '../../../auth/currentUserContext'
+import { navItems, standalonePages } from '../../../config/navItems'
 import { AppLayout } from '../../../layouts/AppLayout'
 import { mockUsers } from '../../../mocks/users'
 import { createAccountStore, setAccountStore, type AccountStore, type StorageLike } from '../data/accountStore'
-import { featureModule } from '../module'
 export { memoryStorage } from './memoryStorage'
 import { createAccountTabsStore, setAccountTabsStore, type SessionStorageLike } from '../tabs/useAccountTabs'
 import { withModuleProviders } from './moduleProviders'
 
 /*
  * 瀏覽器環境（happy-dom）的測試工具：檔案開頭加上 `// @vitest-environment happy-dom` 再使用。
- * 和 src/router.tsx 一樣把模組路由掛在共用版面 AppLayout 底下（共用外框支援 /account 註冊前，正式路由還不會用到它）。
+ * 和 src/router.tsx 一樣用 buildAppRoutes 產生共用版面 AppLayout 底下的所有路由，/account 經由模組註冊（module.tsx）生效。
  */
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -28,26 +30,24 @@ export interface Mounted {
 let current: { root: Root; container: HTMLElement } | null = null
 
 export interface MountOptions {
-  /** 帳號資料的儲存位置；預設為清空的 localStorage */
-  storage?: StorageLike
+  /** 帳號資料的儲存位置；預設為清空的 localStorage，null 表示瀏覽器封鎖本機儲存 */
+  storage?: StorageLike | null
   /** 已開頁籤的儲存位置；預設不保存（每次掛載都是新的） */
   session?: SessionStorageLike | null
 }
 
-/** 以指定身分掛載 /account 路由 */
+/** 以指定身分掛載整個網站的路由，從 path 開始 */
 export async function mountAccount(path: string, userId: number, options: MountOptions = {}): Promise<Mounted> {
   current?.root.unmount()
   current?.container.remove()
   document.body.innerHTML = ''
-  if (!options.storage) localStorage.clear()
+  if (options.storage === undefined) localStorage.clear()
 
-  const store = createAccountStore(options.storage ?? localStorage)
+  const store = createAccountStore(options.storage === undefined ? localStorage : options.storage)
   setAccountStore(store)
   setAccountTabsStore(createAccountTabsStore(options.session ?? null))
 
-  const routes: RouteObject[] = [
-    { path: '/', element: <AppLayout />, children: [{ path: 'account', ...featureModule.routes['/account'] }] },
-  ]
+  const routes = [{ path: '/', element: <AppLayout />, children: buildAppRoutes({ navItems, standalonePages, moduleRoutes }) }]
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const container = document.createElement('div')
   document.body.appendChild(container)

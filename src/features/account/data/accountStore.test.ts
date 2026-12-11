@@ -124,11 +124,26 @@ describe('Blocked browser storage', () => {
     expect(getBrowserSessionStorage()).toBeNull()
   })
 
-  it('works in memory with the mock data when there is no storage', () => {
+  it('shows the mock data but refuses to save when there is no storage', () => {
     const store = createAccountStore(null)
     expect(store.get(9).email).toBe('xiaoming.wang@company.com')
-    store.update(9, { email: 'new@company.com' })
-    expect(store.get(9).email).toBe('new@company.com')
+    // 只改記憶體會讓畫面說「已更新」，重新整理後卻回到原值，所以要讓頁面顯示儲存失敗
+    expect(() => store.update(9, { email: 'new@company.com' })).toThrow('無法儲存，瀏覽器已封鎖本機儲存')
+    expect(store.get(9).email).toBe('xiaoming.wang@company.com')
+  })
+
+  it('tells a blocked write apart from a full storage', () => {
+    const blocked = createAccountStore(memoryStorage('blocked'))
+    expect(() => blocked.update(9, { phone: '0987-654-321' })).toThrow('無法儲存，瀏覽器已封鎖本機儲存')
+    const full = createAccountStore(memoryStorage(true))
+    expect(() => full.update(9, { phone: '0987-654-321' })).toThrow('無法儲存，瀏覽器儲存空間不足')
+  })
+
+  it('an empty patch writes nothing', () => {
+    const storage = memoryStorage()
+    createAccountStore(storage).update(9, {})
+    expect(storage.data.has(ACCOUNT_STORAGE_KEY)).toBe(false)
+    expect(() => createAccountStore(null).update(9, {})).not.toThrow()
   })
 
   it('falls back to the mock when getItem throws, and keeps in-memory changes', () => {
@@ -136,14 +151,6 @@ describe('Blocked browser storage', () => {
     const store = createAccountStore(storage)
     expect(store.get(9).email).toBe('xiaoming.wang@company.com')
     store.update(9, { phone: '0987-654-321' })
-    expect(store.get(9).phone).toBe('0987-654-321')
-  })
-
-  it('keeps every in-memory change across several updates when there is no storage', () => {
-    const store = createAccountStore(null)
-    store.update(9, { email: 'new@company.com' })
-    store.update(9, { phone: '0987-654-321' })
-    expect(store.get(9).email).toBe('new@company.com')
     expect(store.get(9).phone).toBe('0987-654-321')
   })
 

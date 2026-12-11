@@ -31,12 +31,28 @@ export interface StorageLike {
   setItem(key: string, value: string): void
 }
 
-/** localStorage 寫入失敗（通常是容量不足） */
+/** 寫入失敗的原因：full＝儲存空間不足，blocked＝瀏覽器封鎖本機儲存（或其他無法寫入的情況） */
+export type StorageFailure = 'full' | 'blocked'
+
+const STORAGE_FAILURE_MESSAGES: Record<StorageFailure, string> = {
+  full: '無法儲存，瀏覽器儲存空間不足',
+  blocked: '無法儲存，瀏覽器已封鎖本機儲存',
+}
+
+/** localStorage 無法寫入；message 是給使用者看的提示 */
 export class AccountStorageError extends Error {
-  constructor() {
-    super('無法儲存，瀏覽器儲存空間不足')
+  readonly reason: StorageFailure
+
+  constructor(reason: StorageFailure) {
+    super(STORAGE_FAILURE_MESSAGES[reason])
     this.name = 'AccountStorageError'
+    this.reason = reason
   }
+}
+
+/** 各瀏覽器表示容量不足的例外名稱 */
+function isQuotaError(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
 }
 
 const PASSWORD_HISTORY = 3
@@ -92,7 +108,10 @@ export function mergeAccount(userId: number, stored: StoredAccount | undefined):
 export interface AccountStore {
   /** 同一位使用者在資料沒變時回傳同一個物件（給 useSyncExternalStore 用） */
   get(userId: number): AccountData
-  /** 合併寫入一位使用者的修改；寫入失敗時丟出 AccountStorageError，記憶體與畫面不變 */
+  /**
+   * 合併寫入一位使用者的修改；patch 沒有任何欄位時不寫入。
+   * 沒有可用的儲存或寫入失敗時丟出 AccountStorageError，記憶體與畫面不變（不能只改記憶體，否則重新整理後修改就不見了）。
+   */
   update(userId: number, patch: StoredAccount): void
   subscribe(listener: () => void): () => void
 }
@@ -147,16 +166,18 @@ export function createAccountStore(storage: StorageLike | null): AccountStore {
       return data
     },
     update(userId, patch) {
+      if (Object.keys(patch).length === 0) return
+      if (!storage) throw new AccountStorageError('blocked')
       // 先合併其他分頁的最新資料，避免用舊資料蓋掉它們剛存的修改
       const changedElsewhere = refresh()
       const key = String(userId)
       const next = { ...stored, [key]: { ...stored[key], ...patch } }
       const text = JSON.stringify(next)
       try {
-        storage?.setItem(ACCOUNT_STORAGE_KEY, text)
-      } catch {
+        storage.setItem(ACCOUNT_STORAGE_KEY, text)
+      } catch (error) {
         if (changedElsewhere) emit()
-        throw new AccountStorageError()
+        throw new AccountStorageError(isQuotaError(error) ? 'full' : 'blocked')
       }
       raw = text
       stored = next
@@ -185,7 +206,7 @@ export function pushPassword(history: string[], password: string): string[] {
 
 let singleton: AccountStore | null = null
 
-/** 安全取得瀏覽器的 localStorage；瀏覽器封鎖本機儲存時，連讀取 localStorage 都會拋出例外，此時回傳 null 改用記憶體資料 */
+/** 安全取得瀏覽器的 localStorage；瀏覽器封鎖本機儲存時，連讀取 localStorage 都會拋出例外，此時回傳 null：畫面顯示 mock 資料，儲存時提示無法儲存 */
 export function getBrowserStorage(): StorageLike | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage

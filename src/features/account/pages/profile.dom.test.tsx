@@ -155,6 +155,16 @@ describe('Saving profile changes', () => {
     expect(banner().join()).toContain('無法儲存，瀏覽器儲存空間不足')
     expect(field('電話 *').value).toBe('0987654321')
   })
+
+  it('blocked browser storage shows a banner instead of 資料已更新 and keeps the input', async () => {
+    app = await mountAccount('/account/profile/edit', 9, { storage: null })
+    await type(field('Email *'), 'wang.new@company.com')
+    await click(byText('儲存'))
+    expect(dialog()).toBeNull()
+    expect(banner().join()).toContain('無法儲存，瀏覽器已封鎖本機儲存')
+    expect(field('Email *').value).toBe('wang.new@company.com')
+    expect(app.store.get(9).email).toBe('xiaoming.wang@company.com')
+  })
 })
 
 describe('Avatar file selection', () => {
