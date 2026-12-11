@@ -1,4 +1,4 @@
-import type { NavItem, Role } from '../types'
+import type { NavItem, Role, StandalonePage } from '../types'
 
 const ALL: Role[] = ['admin', 'manager', 'employee']
 const MANAGERS: Role[] = ['admin', 'manager']
@@ -24,4 +24,13 @@ export const navItems: NavItem[] = [
   { group: '個人作業', label: '任務派發', path: '/tasks', roles: ALL, dot: 'yellow-300' },
   { group: '個人作業', label: '專案管理', path: '/projects', roles: ALL, dot: 'yellow-300' },
   { group: '個人作業', label: '檔案管理', path: '/files', roles: ALL, dot: 'yellow-300' },
+]
+
+/**
+ * 不在側欄選單、但功能模組可以在 module.tsx 註冊的頁面；路由守衛同樣依 roles 判斷。
+ * 側欄、所在頁判斷與紅點都只讀 navItems，這裡的頁面不會出現在側欄。路徑不可與 navItems 重複。
+ */
+export const standalonePages: StandalonePage[] = [
+  // 帳號資訊：由側欄個人區的齒輪按鈕進入
+  { path: '/account', label: '帳號資訊', roles: ALL },
 ]
