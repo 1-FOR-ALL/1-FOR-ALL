@@ -60,7 +60,8 @@ test('任務資料還在讀取或讀不到時不拿來統計', () => {
 })
 
 // spectra-scenario: project-tasks / 主管看到這個專案的全部任務
-// spectra-scenario: project-tasks / 員工只看到自己的任務
+// spectra-scenario: project-tasks / 員工看到全部任務，別人的只能檢視
+// spectra-scenario: project-tasks / 員工的我的任務不變
 // spectra-scenario: project-tasks / 沒有任務的專案
 // spectra-scenario: project-management / 任務頁籤不再是提示
 test('任務分頁只留下這個專案的任務', () => {
@@ -70,9 +71,18 @@ test('任務分頁只留下這個專案的任務', () => {
   assert.ok(manager.tasks.every((task) => task.kind === 'project' && task.projectId === 'website-refresh'))
   assert.equal(manager.role, 'manager')
 
+  // 員工：任務分頁看得到這個專案的全部任務，其中指派給自己的在 mine；/tasks 的我的任務仍只有自己的
   const employee = projectWorkspace(snapshot, 9, 'website-refresh')
-  assert.equal(employee.tasks.length, 3)
-  assert.ok(employee.tasks.every((task) => task.assigneeId === 9))
+  assert.equal(employee.tasks.length, 9)
+  assert.ok(employee.role === 'employee' && employee.mine.length === 3)
+  assert.ok(employee.mine.every((task) => task.assigneeId === 9))
+  // 別人的任務看不到成果和退回原因；部門主管和管理員看得到完整內容
+  const others = employee.tasks.filter((task) => task.assigneeId !== 9)
+  assert.ok(others.every((task) => task.submissions.length === 0 && task.returnReason === null))
+  assert.ok(manager.tasks.some((task) => task.submissions.length > 0))
+  assert.ok(projectWorkspace(snapshot, 1, 'website-refresh').tasks.some((task) => task.submissions.length > 0))
+  assert.equal(taskWorkspace(snapshot, 9).tasks.length, 5)
+  assert.ok(taskWorkspace(snapshot, 9).tasks.every((task) => task.assigneeId === 9))
 
   assert.equal(projectWorkspace(snapshot, 8, 'sales-materials').tasks.length, 0)
   // 不帶 projectId 時原樣回傳（/tasks 不受影響）
@@ -103,20 +113,25 @@ test('從專案頁新增任務時，草稿的類型和所屬專案已經固定',
 })
 
 // spectra-scenario: project-tasks / 管理員看到這個專案的全部任務
-// spectra-scenario: project-tasks / 其他部門的成員打開任務分頁
+// spectra-scenario: project-tasks / 其他部門的成員看到全部任務但只能檢視
 // spectra-scenario: project-tasks / 專案頁的任務分頁顯示這個專案的任務 / 示範資料下各使用者在「官網改版」任務分頁看到的內容
 test('誰在任務分頁看到任務清單、誰看到說明', () => {
   const website = project('website-refresh')
   assert.equal(canSeeProjectTasks(user(8), website), true, '業務部主管')
   assert.equal(canSeeProjectTasks(user(9), website), true, '業務部員工')
   assert.equal(canSeeProjectTasks(user(1), website), true, '管理員看得到')
-  assert.equal(canSeeProjectTasks(user(12), website), true, '行銷部員工成員看得到清單（只有指派給自己的）')
+  assert.equal(canSeeProjectTasks(user(12), website), true, '行銷部員工成員看得到清單')
   assert.equal(canSeeProjectTasks(user(13), website), false, '不是成員的行銷部員工看到說明')
-  assert.equal(canSeeProjectTasks(user(11), { ...website, members: [...website.members, { userId: 11, role: 'member' }] }), false, '其他部門的主管成員看到說明')
-  // 能看清單的人實際拿到的任務數，和例子表格一致；管理員拿不到任務，其他部門的成員還沒被指派時是 0
+  assert.equal(canSeeProjectTasks(user(11), website), false, '不是成員的其他部門主管看到說明')
+  assert.equal(
+    canSeeProjectTasks(user(11), { ...website, members: [...website.members, { userId: 11, role: 'member' }] }),
+    true,
+    '其他部門的主管成員看得到清單',
+  )
+  // 能看清單的人實際拿到的任務數，和例子表格一致：成員和管理員都是這個專案的全部任務
   const snapshot = demoTaskSnapshot()
   assert.equal(projectWorkspace(snapshot, 8, 'website-refresh').tasks.length, 9)
-  assert.equal(projectWorkspace(snapshot, 9, 'website-refresh').tasks.length, 3)
+  assert.equal(projectWorkspace(snapshot, 9, 'website-refresh').tasks.length, 9)
   // 管理員：這個專案的全部任務，角色仍是 admin（畫面上只能查看，沒有新增、編輯、刪除）
   const admin = projectWorkspace(snapshot, 1, 'website-refresh')
   assert.equal(admin.role, 'admin')
@@ -124,5 +139,9 @@ test('誰在任務分頁看到任務清單、誰看到說明', () => {
   assert.ok(admin.tasks.every((task) => task.projectId === 'website-refresh'))
   assert.equal(projectWorkspace(snapshot, 1, 'sales-materials').tasks.length, 0)
   assert.equal(taskWorkspace(snapshot, 1).tasks.length, 0, '/tasks 不變')
-  assert.equal(projectWorkspace(snapshot, 12, 'website-refresh').tasks.length, 0)
+  // 其他部門的員工成員：看得到全部 9 筆，沒有任何一筆是自己的；/tasks 仍是 0 筆
+  const guest = projectWorkspace(snapshot, 12, 'website-refresh')
+  assert.equal(guest.tasks.length, 9)
+  assert.ok(guest.role === 'employee' && guest.mine.length === 0)
+  assert.equal(taskWorkspace(snapshot, 12).tasks.length, 0)
 })

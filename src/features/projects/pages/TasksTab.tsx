@@ -7,7 +7,7 @@ import { useProjectPage } from './projectPageContext'
 
 /**
  * 專案頁的任務分頁：放任務派發的畫面，只列出這個專案的任務。
- * 主管、員工看得到哪些任務照任務派發的規則；管理員看得到全部（只能查看）；其他人顯示說明。
+ * 成員和管理員都看得到這個專案的全部任務；能做什麼照任務派發的規則（管理的人編輯、負責人執行、其他人只能查看）。
  */
 export function TasksTab() {
   const { project } = useProjectPage()

@@ -32,12 +32,15 @@ export function TaskList({
   tasks,
   onOpen,
   onDelete,
+  deletable,
   actions,
   projectLabel,
 }: {
   tasks: Task[]
   onOpen: (task: Task) => void
   onDelete?: (task: Task) => void
+  /** 這一筆能不能刪除（例如指派給主管的任務只有專案擁有者能刪）；不傳時每一筆都可以 */
+  deletable?: (task: Task) => boolean
   /** 查不到專案名稱（已封存）時改顯示這個；只有專案頁會傳 */
   projectLabel?: string
   /** 放在篩選鈕同一排右邊的按鈕（專案頁的任務分頁把「新增任務」放這裡） */
@@ -137,7 +140,7 @@ export function TaskList({
                 {onDelete && (
                   <td className="px-2">
                     {/* 專案已封存的任務只能檢視，不能刪除 */}
-                    {!taskLocked(task) && (
+                    {!taskLocked(task) && (deletable?.(task) ?? true) && (
                       <button
                         type="button"
                         className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-paper-soft hover:text-warning"

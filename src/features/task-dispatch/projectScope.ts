@@ -1,4 +1,4 @@
-import { taskWorkspace, type TaskWorkspace } from './access.ts'
+import { peerView, taskWorkspace, type TaskWorkspace } from './access.ts'
 import type { Task, TaskDraft, TaskSnapshot } from './model.ts'
 
 /**
@@ -7,15 +7,25 @@ import type { Task, TaskDraft, TaskSnapshot } from './model.ts'
  */
 
 /**
- * 使用者在某個專案裡看得到的任務。沒有 projectId 時就是 taskWorkspace（/tasks 的行為不變）。
- * 主管、員工：照任務派發的規則，再只留下這個專案的任務。
- * 管理員：看得到這個專案的全部任務，但只能查看（任務的新增、修改、審核仍由部門主管負責）。
+ * 專案頁任務分頁的任務。沒有 projectId 時就是 taskWorkspace（/tasks 的行為不變）。
+ * 有 projectId 時，tasks 是這個專案的全部任務：能打開專案頁的人（成員、管理員）都看得到全部，
+ * 每一筆能做什麼另外判斷——能管理的人（canManageTask）可以編輯，負責人本人可以開始、提交，其他人只能檢視。
+ * mine 是其中指派給自己的。
+ * 專案所屬部門的主管和管理員看得到完整內容；其他成員看自己的任務和 /tasks 一樣（不含前一位負責人的成果），
+ * 看別人的任務只有任務本身和狀態（peerView）。
  */
 export function projectWorkspace(snapshot: TaskSnapshot, actorId: number, projectId?: string): TaskWorkspace {
   const workspace = taskWorkspace(snapshot, actorId)
   if (!projectId) return workspace
-  const source = workspace.role === 'admin' ? snapshot.tasks : workspace.tasks
-  return { ...workspace, tasks: source.filter((task) => task.projectId === projectId) } as TaskWorkspace
+  const inProject = (task: Task) => task.projectId === projectId
+  const all = snapshot.tasks.filter(inProject)
+  if (workspace.role === 'admin') return { ...workspace, tasks: all } as TaskWorkspace
+  const mine = workspace.mine.filter(inProject)
+  const tasks = all.map((task) => {
+    if (workspace.role === 'manager' && workspace.department === task.department) return task
+    return mine.find((own) => own.id === task.id) ?? peerView(task)
+  })
+  return { ...workspace, tasks, mine } as TaskWorkspace
 }
 
 /** 表單的初始草稿；新增任務且有固定專案時，類型是專案任務、所屬專案是該專案 */

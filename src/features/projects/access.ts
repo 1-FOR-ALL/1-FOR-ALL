@@ -56,11 +56,10 @@ export function projectPhase(project: Pick<Project, 'endDate'>, today: string = 
 }
 
 /**
- * 能不能在專案頁的任務分頁看到任務清單：專案所屬部門的主管和員工，以及其他部門的員工成員
- * （專案任務可以指派給他們，他們只看得到指派給自己的）。
- * 管理員看得到這個專案的全部任務（只能查看）。其他部門的主管看到說明文字（任務派發不會給他們任何任務）。
+ * 能不能在專案頁的任務分頁看到任務清單（這個專案的全部任務）：
+ * 管理員、專案所屬部門的人、專案成員。不是成員的其他部門同事看到說明文字。
  */
 export function canSeeProjectTasks(user: User, project: Pick<Project, 'department' | 'members'>): boolean {
   if (user.role === 'admin' || user.department === project.department) return true
-  return user.role === 'employee' && project.members.some((member) => member.userId === user.id)
+  return project.members.some((member) => member.userId === user.id)
 }
