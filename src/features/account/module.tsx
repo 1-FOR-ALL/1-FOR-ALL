@@ -4,7 +4,7 @@ import { AccountTabsOutlet } from './AccountTabsOutlet'
 
 /**
  * 帳號資訊：/account 不在側欄選單，從側欄個人區的齒輪進入。
- * 目前 featureModules 只接受 navItems 裡的路徑，/account 要等共用外框支援模組註冊後才會生效（見 PR 說明）。
+ * /account 登記在 src/config/navItems.ts 的 standalonePages，可進入的角色沿用那裡的設定。
  */
 export const featureModule: FeatureModule = {
   routes: {

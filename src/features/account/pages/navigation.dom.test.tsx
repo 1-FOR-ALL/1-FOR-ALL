@@ -22,6 +22,15 @@ afterEach(() => app?.unmount())
 const path = () => app.router.state.location.pathname
 
 describe('Account area entry and routes', () => {
+  it('the sidebar gear opens the account home through the module registration', async () => {
+    app = await mountAccount('/files', 9)
+    await click(document.querySelector('aside a[aria-label="帳號資訊"]')!)
+    expect(path()).toBe('/account')
+    expect(mainText()).toContain('個人資訊查看與編輯個人資料')
+    expect(mainText()).not.toContain('建置中')
+    expect(tabLabels()).toEqual(['帳號資訊'])
+  })
+
   it.each([
     ['/account', '個人資訊查看與編輯個人資料'],
     ['/account/profile', '基本資料'],
