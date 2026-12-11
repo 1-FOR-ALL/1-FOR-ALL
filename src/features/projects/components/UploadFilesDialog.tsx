@@ -1,5 +1,5 @@
 import { FileText, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { FieldError } from '../../../components/ui/FieldError'
 import { Pagination } from '../../../components/ui/Pagination'
@@ -128,6 +128,23 @@ export function UploadFilesDialog({
     setCardPage(1)
     validateAndUpload(remaining, send)
   }
+
+  // 卡片裡的下拉選單展開後可能超出對話框下緣（最後一張卡片、或最後一頁只有一張卡片時）而被裁掉：
+  // 選單一出現就把它捲進對話框的可視範圍，每個選項都點得到
+  const cardsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const cards = cardsRef.current
+    if (!cards) return
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement && node.getAttribute('role') === 'listbox') node.scrollIntoView?.({ block: 'nearest' })
+        }
+      }
+    })
+    observer.observe(cards, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  })
 
   const cancel = () => (selected.length > 0 ? setConfirmingDiscard(true) : onClose())
 
@@ -261,7 +278,7 @@ export function UploadFilesDialog({
       }
     >
       <p className="text-[15px] leading-6 font-bold text-ink-2">步驟 2／2</p>
-      <div className="flex flex-col gap-4">
+      <div ref={cardsRef} className="flex flex-col gap-4">
         {pageSlice(
           selected.map((entry, index) => ({ ...entry, index })),
           cardPage,
