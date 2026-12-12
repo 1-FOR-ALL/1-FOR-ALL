@@ -2,10 +2,9 @@ import { useContext, useId, useState, type ReactNode } from 'react'
 import { FieldError } from '../../components/ui/FieldError'
 import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
-import { departmentLabels } from '../../types'
 import type { TaskWorkspace } from './access'
 import { validateTaskDraft, type ActionField, type ManagerStatusChange, type TaskActionResult } from './actions'
-import { assignableEmployees } from './directory'
+import { assignableEmployees, assigneeSuffix } from './directory'
 import { TASK_KIND_LABELS, TASK_STATUSES, TASK_STATUS_LABELS, type Task, type TaskDraft, type TaskKind, type TaskStatus } from './model'
 import { taskDraftFor } from './projectScope'
 import { TaskStorageRecovery } from './storageRecovery'
@@ -13,7 +12,8 @@ import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
 import { TaskStatusTag } from './TaskList'
 import { usePendingTaskWrite } from './write'
 
-type ManagerWorkspace = Extract<TaskWorkspace, { role: 'manager' }>
+/** 表單需要的範圍：任務所屬的部門和這個部門可以選的專案（主管是自己的部門；管理員編輯時是任務的部門） */
+export type TaskFormScope = Pick<Extract<TaskWorkspace, { role: 'manager' }>, 'department' | 'projects'>
 export const taskInputClass = 'w-full min-w-0 rounded-sm border border-line bg-white px-3 py-1.5 text-sm text-ink'
 
 export function TaskField({
@@ -52,7 +52,7 @@ export function TaskForm({
   resultAction,
   lockedProjectId,
 }: {
-  workspace: ManagerWorkspace
+  workspace: TaskFormScope
   task?: Task
   /** 新增任務時把任務類型固定為專案任務、所屬專案固定為這個專案（專案頁的任務分頁用） */
   lockedProjectId?: string
@@ -98,7 +98,7 @@ export function TaskForm({
     onRefresh?.(latest)
   }
 
-  // 負責人候選：部門員工；專案任務再加上該專案裡其他部門的員工成員
+  // 負責人候選：部門員工；專案任務再加上該專案成員裡其他部門的員工、主管和管理員
   const employeesFor = (target: Pick<TaskDraft, 'kind' | 'projectId'>) =>
     assignableEmployees(workspace.department, target.kind === 'project' && target.projectId ? target.projectId : null)
   const employees = employeesFor(draft)
@@ -267,7 +267,7 @@ export function TaskForm({
               {employees.map((employee) => (
                 <option key={employee.id} value={employee.id}>
                   {employee.name}
-                  {employee.department && employee.department !== workspace.department && `（${departmentLabels[employee.department]}）`}
+                  {assigneeSuffix(employee, workspace.department)}
                 </option>
               ))}
             </select>

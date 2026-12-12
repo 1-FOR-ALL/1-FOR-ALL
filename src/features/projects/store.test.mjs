@@ -12,6 +12,7 @@ import {
   removeMember,
   restoreProject,
   updateProject,
+  remainingErrors,
   validateProjectForm,
 } from './store.ts'
 
@@ -96,6 +97,18 @@ test('結束日早於今天才算已結束', () => {
   assert.equal(projectPhase({ endDate: '2026-09-30' }, '2026-12-08'), 'ended')
 })
 
+test('改了欄位後，改好的錯誤消失、還沒改好的留著、不冒出新的錯誤', () => {
+  const shown = { name: '請輸入專案名稱', endDate: '結束日不能早於開始日' }
+  // 把結束日改到開始日之後：結束日的錯誤消失，名稱還是空的所以留著
+  assert.deepEqual(remainingErrors(shown, values({ name: '', startDate: '2026-12-12', endDate: '2026-12-25' })), { name: '請輸入專案名稱' })
+  // 改開始日也能解掉結束日的錯誤
+  assert.deepEqual(remainingErrors({ endDate: '結束日不能早於開始日' }, values({ startDate: '2026-11-01', endDate: '2026-11-20' })), {})
+  // 原本沒顯示的欄位（部門）就算現在不合格，也等按下建立才顯示
+  assert.deepEqual(remainingErrors({ name: '請輸入專案名稱' }, values({ name: '有名字', department: '' })), {})
+  // 還沒改好的，訊息跟著現在的狀況更新
+  assert.deepEqual(remainingErrors({ endDate: '結束日不能早於開始日' }, values({ endDate: '' })), { endDate: '請選擇結束日' })
+})
+
 // spectra-scenario: project-management / 驗證錯誤時不儲存
 test('欄位驗證訊息，有錯誤時不新增專案', () => {
   const bad = { name: ' ', department: '', description: '', startDate: '2026-12-01', endDate: '2026-11-20' }
@@ -118,7 +131,8 @@ test('主管建立專案：建立者是唯一擁有者，被邀請的人是成�
   const result = createProject(projects, salesManager, { id: 'p-1', values: values(), memberIds: [9, 9, 8, 1], now: NOW })
   assert.equal(result.ok, true)
   assert.equal(result.project.department, 'sales')
-  assert.deepEqual(result.project.members, [owner(8), member(9)])
+  // 重複的人和建立者本人被略過；管理員可以被邀請
+  assert.deepEqual(result.project.members, [owner(8), member(9), member(1)])
   assert.equal(result.projects.length, 4)
   assert.equal(projects.length, 3, '原本的清單沒有被改動')
   const view = workspaceView(result.projects, salesManager, { filter: 'all', sort: 'updated', keyword: '' }, TODAY)
@@ -153,11 +167,12 @@ test('修改設定會更新 updatedAt，沒有權限的人不能改', () => {
 })
 
 // spectra-scenario: project-management / 擁有者依部門邀請
-test('邀請成員：略過已加入的人和管理員；一個都沒有時回傳錯誤', () => {
+// spectra-scenario: project-management / 邀請管理員
+test('邀請成員：略過已加入的人，管理員也可以被邀請；一個都沒有時回傳錯誤', () => {
   const projects = fixture()
   const result = addMembers(projects, salesManager, 'website-refresh', [11, 13, 9, 1], NOW)
   assert.equal(result.ok, true)
-  assert.deepEqual(result.project.members.slice(4), [member(11), member(13)])
+  assert.deepEqual(result.project.members.slice(4), [member(11), member(13), member(1)])
   const none = addMembers(projects, salesManager, 'website-refresh', [], NOW)
   assert.deepEqual([none.ok, none.error], [false, '請至少選擇一位成員'])
   // 另一個分頁已經邀請過同一批人：訊息要說明原因，不是「沒選人」

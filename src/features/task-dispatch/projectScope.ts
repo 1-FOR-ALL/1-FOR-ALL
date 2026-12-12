@@ -19,8 +19,8 @@ export function projectWorkspace(snapshot: TaskSnapshot, actorId: number, projec
   if (!projectId) return workspace
   const inProject = (task: Task) => task.projectId === projectId
   const all = snapshot.tasks.filter(inProject)
-  if (workspace.role === 'admin') return { ...workspace, tasks: all } as TaskWorkspace
   const mine = workspace.mine.filter(inProject)
+  if (workspace.role === 'admin') return { ...workspace, tasks: all, mine } as TaskWorkspace
   const tasks = all.map((task) => {
     if (workspace.role === 'manager' && workspace.department === task.department) return task
     return mine.find((own) => own.id === task.id) ?? peerView(task)

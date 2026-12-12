@@ -1,5 +1,5 @@
 import { mockUsers } from '../../mocks/users.ts'
-import type { Department } from '../../types.ts'
+import { departmentLabels, type Department } from '../../types.ts'
 import {
   departmentProjects as managedProjects,
   isProjectArchived,
@@ -18,17 +18,15 @@ export function departmentEmployees(department: Department) {
 
 /**
  * 可以當任務負責人的人。一般任務：部門的員工。
- * 專案任務：部門的員工，加上這個專案的成員（包含擁有者）裡其他部門的員工和各部門的主管，排在部門員工後面。
- * 操作者本人只要是成員就可以選（擁有者可以指派任務給自己）。管理員還不能當負責人。
+ * 專案任務：部門的員工，加上這個專案的成員（包含擁有者）裡其他部門的員工、各部門的主管和管理員，
+ * 排在部門員工後面，管理員排最後。操作者本人只要是成員就可以選（擁有者可以指派任務給自己）。
  */
 export function assignableEmployees(department: Department, projectId: string | null) {
   const own = departmentEmployees(department)
   if (!projectId) return own
   const memberIds = new Set(projectMemberIds(projectId))
-  const members = mockUsers.filter(
-    (user) => memberIds.has(user.id) && (user.role === 'manager' || (user.role === 'employee' && user.department !== department)),
-  )
-  return [...own, ...members]
+  const members = mockUsers.filter((user) => memberIds.has(user.id) && !(user.role === 'employee' && user.department === department))
+  return [...own, ...members.filter((user) => user.role !== 'admin'), ...members.filter((user) => user.role === 'admin')]
 }
 
 /**
@@ -59,6 +57,12 @@ export function projectName(projectId: string | null) {
 export const ARCHIVED_TASK_NOTICE = '專案已封存，任務只能檢視；復原專案後才能異動。'
 
 /** 任務屬於已封存的專案：只能檢視，復原專案後才能異動。永久刪除的專案不算 */
+/** 負責人選項在姓名後面標示的身份：其他部門的人標部門，管理員標「管理員」，同部門的人不標 */
+export function assigneeSuffix(user: { role: string; department: Department | null }, department: Department) {
+  if (user.role === 'admin') return '（管理員）'
+  return user.department && user.department !== department ? `（${departmentLabels[user.department]}）` : ''
+}
+
 export function taskLocked(task: { kind: string; projectId: string | null }) {
   return task.kind === 'project' && isProjectArchived(task.projectId)
 }

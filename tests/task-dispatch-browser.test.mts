@@ -347,7 +347,8 @@ after(async () => {
 // spectra-scenario: task-dispatch / Employee cannot create a self-assigned task
 // spectra-scenario: task-dispatch / Switch identities with an open form
 test('role switching discards a manager draft and removes the create control', { skip }, async () => {
-  assert.equal(await mainTextIncludes('目前沒有任務'), true)
+  // 管理員（預設使用者）看到「所有任務」，只能檢視、沒有新增任務
+  assert.equal(await mainTextIncludes('所有任務'), true)
   await selectUser(8)
   await click('新增任務')
   await dialogTitle('新增任務')

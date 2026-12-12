@@ -1,13 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { departmentLabels } from '../../../types'
-import { userName } from '../directory'
+import { userDepartmentLabel, userName } from '../directory'
 import { invitableUsers } from '../store'
 import { PersonChip } from './parts'
 
 /**
  * 輸入姓名開頭挑人（設計稿「2-1. 新增專案（邀請成員下拉）」「3-6. 邀請成員（直接輸入）」）：
  * 選到的人以標籤顯示在欄位內，按 ✕ 移除；unavailable 裡的人（建立者、已加入）顯示成灰色不能選。
- * 人選是全公司除了管理員；共用的 User 沒有員工編號和 Email，所以只能用姓名搜尋。
+ * 人選是全公司（管理員的部門顯示「管理員」）；共用的 User 沒有員工編號和 Email，所以只能用姓名搜尋。
  */
 export function PeopleSearch({
   label,
@@ -28,7 +27,8 @@ export function PeopleSearch({
 }) {
   const id = useId()
   const [text, setText] = useState('')
-  const keyword = text.trim()
+  // 習慣用「@姓名」提人的使用者會先打 @（全形 ＠ 也算），比對前去掉
+  const keyword = text.trim().replace(/^[@＠]+\s*/, '')
   const candidates = keyword ? invitableUsers().filter((user) => user.name.startsWith(keyword) && !selectedIds.includes(user.id)) : []
   const box = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -122,9 +122,7 @@ export function PeopleSearch({
                 >
                   <span className="flex flex-col">
                     <span className={`text-[15px] leading-6 font-bold ${reason ? 'text-ink-3' : 'text-ink'}`}>{user.name}</span>
-                    <span className={`text-[13px] leading-5 ${reason ? 'text-ink-3' : 'text-ink-2'}`}>
-                      {user.department ? departmentLabels[user.department] : ''}
-                    </span>
+                    <span className={`text-[13px] leading-5 ${reason ? 'text-ink-3' : 'text-ink-2'}`}>{userDepartmentLabel(user)}</span>
                   </span>
                   {reason && <span className="text-[12px] leading-4 font-bold text-ink-3">{reason}</span>}
                 </button>

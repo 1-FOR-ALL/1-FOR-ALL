@@ -4,7 +4,7 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { ContentTabs } from '../../components/ui/ContentTabs'
 import { useProjects } from '../projects/api'
 import { assignedTask, taskForActor, type TaskWorkspace } from './access'
-import { ARCHIVED_TASK_NOTICE, canManageTask, taskLocked } from './directory'
+import { ARCHIVED_TASK_NOTICE, canManageTask, departmentProjects, taskLocked } from './directory'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
 import { indexedTaskStorage, subscribeToTaskChanges } from './indexedTaskStorage'
 import type { Task } from './model'
@@ -13,7 +13,7 @@ import { createTaskStore, type TaskStore } from './storage'
 import { TaskStorageRecovery } from './storageRecovery'
 import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
 import { CompletedTaskResult, TaskDetails } from './TaskDetails'
-import { TaskForm } from './TaskForm'
+import { TaskForm, type TaskFormScope } from './TaskForm'
 import { TaskList } from './TaskList'
 import { TaskReviewDialog } from './TaskReviewDialog'
 import { TaskSubmissionForm } from './TaskSubmissionForm'
@@ -89,17 +89,28 @@ function TaskWorkspaceView({
   const writeTask = useTaskWriter()
   const close = () => setOverlay(undefined)
   const manager = workspace.role === 'manager' ? workspace : undefined
-  // 主管的 /tasks 可以切換「任務管理」（部門的任務）和「我的任務」（指派給自己的，只能做負責人的操作）
+  const admin = workspace.role === 'admin'
+  // 主管和管理員的 /tasks 可以切換兩個範圍：主管是「任務管理」（部門的任務），管理員是「所有任務」（全公司，只能檢視）；
+  // 另一個都是「我的任務」（指派給自己的，只能做負責人的操作）
+  const scopeLabel = manager ? '任務管理' : admin ? '所有任務' : undefined
   const [view, setView] = useState<'manage' | 'mine'>('manage')
-  const myTasks = Boolean(manager) && !projectId && view === 'mine'
-  const title = manager ? (myTasks ? '我的任務' : '任務管理') : workspace.role === 'employee' ? '我的任務' : '任務派發'
-  const tasks = manager && myTasks ? manager.mine : workspace.tasks
-  // 部門主管才有新增和刪除欄；放在專案頁時，專案要屬於他的部門（其他部門的主管成員只看得到指派給自己的任務）
+  const myTasks = Boolean(scopeLabel) && !projectId && view === 'mine'
+  const title = myTasks ? '我的任務' : (scopeLabel ?? '我的任務')
+  const tasks = myTasks ? workspace.mine : workspace.tasks
+  // 部門主管才有新增任務；放在專案頁時，專案要屬於他的部門
   const managing =
     Boolean(manager) && !readOnly && !myTasks && (!projectId || manager!.projects.some((project) => project.id === projectId))
-  // 每一筆能不能異動另外判斷：指派給主管的任務只有專案擁有者能管理
-  const manages = (task: Task) => managing && canManageTask(actorId, task)
-  const performs = (task: Task) => !readOnly && assignedTask(task, actorId) && !taskLocked(task)
+  // 每一筆能不能異動另外判斷：指派給主管或管理員的任務只有專案擁有者能管理。
+  // 管理員只在專案頁管理（他擁有的專案裡這類任務）；/tasks 的「所有任務」一律只能檢視
+  const manages = (task: Task) => (managing || (admin && Boolean(projectId) && !readOnly)) && canManageTask(actorId, task)
+  // 主管每一列都有刪除欄；管理員只有在這個專案有他能管理的任務時才有
+  const deleteColumn = managing || tasks.some(manages)
+  const viewOnly = admin && !projectId && !myTasks
+  const performs = (task: Task) => !readOnly && !viewOnly && assignedTask(task, actorId) && !taskLocked(task)
+  // 編輯、審核、刪除的對話框只有主管和管理員會開（由 manages 決定開哪一種）
+  const editor = Boolean(manager) || admin
+  // 編輯表單的範圍：主管是自己的部門；管理員編輯時用任務所屬的部門
+  const formScope = (task: Task): TaskFormScope => manager ?? { department: task.department, projects: departmentProjects(task.department) }
   const selected = overlay && 'task' in overlay ? overlay.task : undefined
   const currentTask = readOnly || !selected ? undefined : tasks.find((task) => task.id === selected.id)
   const details = overlay?.kind === 'details' ? (readOnly ? overlay.task : currentTask) : undefined
@@ -137,11 +148,11 @@ function TaskWorkspaceView({
           {createButton}
         </div>
       )}
-      {manager && !projectId && (
+      {scopeLabel && !projectId && (
         <ContentTabs
           label="任務範圍"
           tabs={[
-            { value: 'manage', label: '任務管理' },
+            { value: 'manage', label: scopeLabel },
             { value: 'mine', label: '我的任務' },
           ]}
           value={view}
@@ -151,20 +162,16 @@ function TaskWorkspaceView({
           }}
         />
       )}
-      {workspace.role === 'admin' && !projectId ? (
-        <p className="text-sm text-ink-2">目前沒有任務。</p>
-      ) : (
-        <TaskList
-          // key：切換頁籤時篩選和頁碼從頭開始
-          key={myTasks ? 'mine' : 'manage'}
-          tasks={tasks}
-          onOpen={(task) => setOverlay({ kind: manages(task) && !taskLocked(task) ? 'edit' : 'details', task })}
-          onDelete={managing ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
-          deletable={manages}
-          actions={projectId ? createButton : undefined}
-          projectLabel={projectLabel}
-        />
-      )}
+      <TaskList
+        // key：切換頁籤時篩選和頁碼從頭開始
+        key={myTasks ? 'mine' : 'manage'}
+        tasks={tasks}
+        onOpen={(task) => setOverlay({ kind: manages(task) && !taskLocked(task) ? 'edit' : 'details', task })}
+        onDelete={deleteColumn ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
+        deletable={manages}
+        actions={projectId ? createButton : undefined}
+        projectLabel={projectLabel}
+      />
       {manager && overlay?.kind === 'create' && (
         <TaskForm
           workspace={manager}
@@ -174,9 +181,9 @@ function TaskWorkspaceView({
           onSaved={() => setOverlay({ kind: 'success', title: '任務已建立' })}
         />
       )}
-      {manager && overlay?.kind === 'edit' && (
+      {editor && overlay?.kind === 'edit' && (
         <TaskForm
-          workspace={manager}
+          workspace={formScope(overlay.task)}
           task={overlay.task}
           currentTask={currentTask}
           onRefresh={(task) => setOverlay({ kind: 'edit', task })}
@@ -186,7 +193,7 @@ function TaskWorkspaceView({
           resultAction={resultAction}
         />
       )}
-      {manager && overlay?.kind === 'review' && pendingReview && (
+      {editor && overlay?.kind === 'review' && pendingReview && (
         <TaskReviewDialog
           task={overlay.task}
           currentTask={currentTask}
@@ -199,14 +206,14 @@ function TaskWorkspaceView({
           onSuccess={(outcome) => setOverlay({ kind: 'success', title: outcome === 'returned' ? '已退回修改' : '審核已通過' })}
         />
       )}
-      {manager && overlay?.kind === 'result' && completedResult && (
+      {editor && overlay?.kind === 'result' && completedResult && (
         <CompletedTaskResult
           task={overlay.task}
           submission={completedResult}
           onClose={() => setOverlay({ kind: 'edit', task: overlay.task })}
         />
       )}
-      {manager && overlay?.kind === 'delete' && (
+      {editor && overlay?.kind === 'delete' && (
         <TaskConfirmation
           title="刪除任務？"
           label="刪除"
