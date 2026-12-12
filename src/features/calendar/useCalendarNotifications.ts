@@ -20,7 +20,7 @@ export function getCalendarNotifications(
   user: User,
 ): FeatureNotification[] {
   return notices.flatMap((notice) => {
-    if (notice.userId !== user.id || notice.kind === 'demo') return []
+    if (notice.userId !== user.id) return []
     const label = NOTICE_LABELS[notice.kind]
     if (!noticeMarksEvent(notice.kind)) return [{ id: notice.id, title: `${label}：${notice.title}`, time: notice.time }]
 

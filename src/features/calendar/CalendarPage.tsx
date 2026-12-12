@@ -1,6 +1,6 @@
 /** EIP 行事曆，提供月／週／日導覽、範圍篩選與示範行程。 */
 import { CalendarHolidayLabel } from './components/CalendarHolidayLabel'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { CalendarDatePicker } from './components/CalendarDatePicker'
 import { CalendarEventDetail } from './components/CalendarEventDetail'
@@ -9,10 +9,8 @@ import { CalendarExport } from './components/CalendarExport'
 import { CalendarTimeline } from './components/CalendarTimeline'
 import { canEditEvent, canViewEvent, WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventScope } from './calendar'
 import { useCalendarEvents } from './calendarEventsContext'
-import { noticeMarksEvent } from './calendarState'
 import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes } from './utils/calendarOccurrences'
-import { addReadInvitation, loadReadInvitations, saveReadInvitation, subscribeToReadInvitations } from './utils/calendarInvitations'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import './CalendarPage.css'
 
@@ -33,12 +31,7 @@ export function CalendarPage() {
   const { currentUser } = useCurrentUser()
   const [visibleDate, setVisibleDate] = useState(() => new Date())
   const [view, setView] = useState<CalendarView>('month')
-  const { events, notices, dispatch } = useCalendarEvents()
-  const [readInvitations, setReadInvitations] = useState(loadReadInvitations)
-  useEffect(
-    () => subscribeToReadInvitations((userId, eventId) => setReadInvitations((current) => addReadInvitation(current, userId, eventId))),
-    [],
-  )
+  const { events, dispatch, unreadNoticesByEvent, markEventRead } = useCalendarEvents()
   const [isCreateTabOpen, setIsCreateTabOpen] = useState(false)
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
@@ -76,12 +69,6 @@ export function CalendarPage() {
     from,
     to,
   )
-  const readNoticeIds = readInvitations[currentUser.id] ?? []
-  const unreadNoticesByEvent = new Map(
-    notices
-      .filter((notice) => notice.userId === currentUser.id && noticeMarksEvent(notice.kind) && !readNoticeIds.includes(notice.id))
-      .map((notice) => [notice.eventId, notice.id]),
-  )
   const unreadEventIds = new Set(unreadNoticesByEvent.keys())
   const hiddenUnreadScopes = new Set<EventScope>()
   if (view !== 'day' && filter !== 'all') {
@@ -97,11 +84,7 @@ export function CalendarPage() {
 
   // 打開行程詳情時，只清除目前使用者對該行程的紅點。
   function openEvent(event: CalendarEvent) {
-    const noticeId = unreadNoticesByEvent.get(event.id)
-    if (noticeId) {
-      setReadInvitations((current) => addReadInvitation(current, String(currentUser.id), noticeId))
-      saveReadInvitation(currentUser.id, noticeId)
-    }
+    markEventRead(event.id)
     setOpenedEvent(event)
   }
 

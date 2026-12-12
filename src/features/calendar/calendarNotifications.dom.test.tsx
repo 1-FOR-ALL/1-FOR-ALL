@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import { act, useState } from 'react'
+import { act, useContext, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
+import { PendingCountsProvider } from '../../app/PendingCountsProvider'
+import { PendingCountsContext } from '../../app/pendingCountsContext'
 import { CurrentUserContext } from '../../auth/currentUserContext'
 import { NotificationBell } from '../../components/sidebar/NotificationBell'
 import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
@@ -13,6 +15,11 @@ vi.mock('../../app/featureModules', async () => {
   return { featureModules: [{ ...featureModule, name: 'calendar' }] }
 })
 vi.mock('../../mocks/notifications', () => ({ mockNotifications: [] }))
+
+function CalendarPendingCount() {
+  const { moduleCounts } = useContext(PendingCountsContext)
+  return <output aria-label="行事曆未讀數">{moduleCounts.calendar?.['/calendar']}</output>
+}
 
 it('marks new and updated events in the bell and calendar, and reports cancellations only in the bell', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -30,10 +37,13 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
       <CurrentUserContext.Provider value={{ currentUser: mockUsers[userIndex], setCurrentUserId: setUserIndex }}>
         <TopBarTabsContext.Provider value={{ tabs: null, setTabs }}>
           <CalendarProvider>
-            <button onClick={() => setUserIndex(1)}>切換為收件人</button>
-            <button onClick={() => setUserIndex(0)}>切換為建立者</button>
-            <NotificationBell />
-            {featureModule.routes['/calendar'].element}
+            <PendingCountsProvider>
+              <CalendarPendingCount />
+              <button onClick={() => setUserIndex(1)}>切換為收件人</button>
+              <button onClick={() => setUserIndex(0)}>切換為建立者</button>
+              <NotificationBell />
+              {featureModule.routes['/calendar'].element}
+            </PendingCountsProvider>
           </CalendarProvider>
         </TopBarTabsContext.Provider>
       </CurrentUserContext.Provider>
@@ -49,9 +59,14 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
   }
   const click = async (target: HTMLButtonElement) => act(() => target.click())
   const activity = () => container.querySelector<HTMLButtonElement>('.timeline-event.company')!
+  const pendingCount = () => container.querySelector('output[aria-label="行事曆未讀數"]')?.textContent
 
   try {
     await act(() => root.render(<App />))
+    expect(container.querySelector('[title="月初公告"]')).toBeTruthy()
+    expect(container.querySelector('.calendar-invitation-dot')).toBeNull()
+    expect(pendingCount()).toBe('0')
+    expect(button('通知')).toBeTruthy()
     await click(button('新增行程'))
     const form = container.querySelector('form')!
     form.querySelector<HTMLInputElement>('input[name="title"]')!.value = title
@@ -64,6 +79,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
 
     await click(button('切換為收件人'))
     expect(activity().querySelector('.calendar-invitation-dot')).toBeTruthy()
+    expect(pendingCount()).toBe('1')
     await click(button('通知（有未讀）'))
     expect(container.querySelector('[aria-label="通知清單"]')?.textContent).toContain(`新增行程：${title}`)
     expect(activity().querySelector('.calendar-invitation-dot')).toBeTruthy()
@@ -73,6 +89,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     expect(container.querySelector('.calendar-detail')?.textContent).toContain(title)
     await click(button('返回日檢視'))
     expect(activity().querySelector('.calendar-invitation-dot')).toBeNull()
+    expect(pendingCount()).toBe('0')
 
     await click(button('切換為建立者'))
     await click(activity())
@@ -83,6 +100,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     await click(button('返回日檢視'))
     await click(button('切換為收件人'))
     expect(activity().querySelector('.calendar-invitation-dot')).toBeTruthy()
+    expect(pendingCount()).toBe('1')
     await click(button('通知（有未讀）'))
     expect(container.querySelector('[aria-label="通知清單"]')?.textContent).toContain(`行程已更新：${title}`)
 
@@ -96,6 +114,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     await click(button('切換為收件人'))
     expect(activity()).toBeNull()
     expect(container.querySelector('.calendar-invitation-dot')).toBeNull()
+    expect(pendingCount()).toBe('0')
     await click(button('通知（有未讀）'))
     const cancelledNotice = container.querySelector('[aria-label="通知清單"]')?.textContent
     expect(cancelledNotice).toContain(`行程已取消：${title}`)

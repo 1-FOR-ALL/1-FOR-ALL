@@ -3,7 +3,7 @@ import type { User } from '../../types'
 import { canEditEvent, type CalendarEvent, type CalendarEventDraft } from './calendar'
 import { canReceiveCalendarInvitation } from './utils/calendarInvitations'
 
-type NoticeKind = 'demo' | 'created' | 'updated' | 'added' | 'removed' | 'cancelled'
+type NoticeKind = 'created' | 'updated' | 'added' | 'removed' | 'cancelled'
 
 export interface CalendarNotice {
   id: string
@@ -30,18 +30,7 @@ function recipientIds(event: CalendarEvent) {
 }
 
 export function initializeCalendar(events: CalendarEvent[]): CalendarState {
-  // 示範行程沿用既有已讀鍵，只在行事曆顯示。
-  const notices = events.flatMap((event) =>
-    recipientIds(event).map((userId): CalendarNotice => ({
-      id: event.id,
-      eventId: event.id,
-      userId,
-      kind: 'demo',
-      title: event.title,
-      time: '',
-    })),
-  )
-  return { events, notices }
+  return { events, notices: [] }
 }
 
 export function hasImportantEventChange(before: CalendarEvent, after: CalendarEvent) {
