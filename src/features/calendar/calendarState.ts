@@ -12,6 +12,7 @@ export interface CalendarNotice {
   kind: NoticeKind
   title: string
   time: string
+  actor: Pick<User, 'name' | 'department' | 'role'>
 }
 
 export interface CalendarState {
@@ -53,6 +54,7 @@ export function noticeMarksEvent(kind: NoticeKind) {
 }
 
 export function calendarReducer(state: CalendarState, action: CalendarAction): CalendarState {
+  const { name, department, role } = action.actor
   const appendNotice = (event: CalendarEvent, userId: number, kind: NoticeKind): CalendarNotice => ({
     id: action.noticeId,
     eventId: event.id,
@@ -60,6 +62,7 @@ export function calendarReducer(state: CalendarState, action: CalendarAction): C
     kind,
     title: event.title,
     time: action.time,
+    actor: { name, department, role },
   })
 
   if (action.type === 'create') {

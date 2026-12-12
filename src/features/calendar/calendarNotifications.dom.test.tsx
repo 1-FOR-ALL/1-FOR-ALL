@@ -118,6 +118,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     await click(button('通知（有未讀）'))
     const cancelledNotice = container.querySelector('[aria-label="通知清單"]')?.textContent
     expect(cancelledNotice).toContain(`行程已取消：${title}`)
+    expect(cancelledNotice).toContain('由 管理員・張雅婷 取消')
     expect(cancelledNotice).not.toContain(`行程已更新：${title}`)
   } finally {
     await act(() => root.unmount())

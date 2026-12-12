@@ -1,17 +1,17 @@
 import { useMemo } from 'react'
 import type { FeatureNotification } from '../../app/featureModules'
 import { useCurrentUser } from '../../auth/currentUserContext'
-import type { User } from '../../types'
+import { departmentLabels, roleLabels, type User } from '../../types'
 import { EVENT_SCOPE_LABELS } from './calendar'
 import { useCalendarEvents } from './calendarEventsContext'
 import { noticeMarksEvent, type CalendarState } from './calendarState'
 
-const NOTICE_LABELS = {
-  created: '新增行程',
-  updated: '行程已更新',
-  added: '受邀參加行程',
-  removed: '已移出行程',
-  cancelled: '行程已取消',
+const NOTICE_COPY = {
+  created: { label: '新增行程', action: '建立' },
+  updated: { label: '行程已更新', action: '更新' },
+  added: { label: '受邀參加行程', action: '邀請你加入' },
+  removed: { label: '已移出行程', action: '將你移出' },
+  cancelled: { label: '行程已取消', action: '取消' },
 }
 
 export function getCalendarNotifications(
@@ -21,8 +21,11 @@ export function getCalendarNotifications(
 ): FeatureNotification[] {
   return notices.flatMap((notice) => {
     if (notice.userId !== user.id) return []
-    const label = NOTICE_LABELS[notice.kind]
-    if (!noticeMarksEvent(notice.kind)) return [{ id: notice.id, title: `${label}：${notice.title}`, time: notice.time }]
+    const { label, action } = NOTICE_COPY[notice.kind]
+    const { name, department, role } = notice.actor
+    const affiliation = department ? departmentLabels[department] : roleLabels[role]
+    const message = `由 ${affiliation}・${name} ${action}`
+    if (!noticeMarksEvent(notice.kind)) return [{ id: notice.id, title: `${label}：${notice.title}`, message, time: notice.time }]
 
     const event = events.find(({ id }) => id === notice.eventId)
     if (!event) return []
@@ -32,6 +35,7 @@ export function getCalendarNotifications(
         id: notice.id,
         title: `${label}：${event.title}`,
         detail: `${EVENT_SCOPE_LABELS[event.scope]}｜${dates} ${event.allDay ? '全天' : event.time}`,
+        message,
         time: notice.time,
       },
     ]
