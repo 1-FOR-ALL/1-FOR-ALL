@@ -8,7 +8,7 @@ import { ProjectFields } from '../components/ProjectFields'
 import { submitDelay, submitOnEnter } from '../hooks'
 import { PROJECTS_PATH, projectSectionPath } from '../paths'
 import { getProjectStore } from '../projectStore'
-import { validateProjectForm } from '../store'
+import { remainingErrors, validateProjectForm } from '../store'
 import type { Project, ProjectFormErrors, ProjectFormValues } from '../types'
 import { useProjectPage } from './projectPageContext'
 
@@ -52,6 +52,7 @@ export function SettingsTab() {
   function change(next: ProjectFormValues) {
     const touched = Object.fromEntries(fieldKeys.filter((key) => next[key] !== values[key]).map((key) => [key, next[key]]))
     setDraft((current) => ({ ...current, ...touched }))
+    setErrors((current) => remainingErrors(current, next))
   }
 
   function reset() {
