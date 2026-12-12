@@ -12,7 +12,7 @@ export const filePaths = {
   newDocument: `${FILES_PATH}/new-document`,
   editDocument: (id: string) => `${FILES_PATH}/documents/${encodeURIComponent(id)}/edit`,
   dispatch: `${FILES_PATH}/dispatch`,
-  /** 專案管理等待頁（專案管理完成後改連過去） */
+  /** 舊的專案連結：會轉到專案管理的專案頁「檔案」分頁（/projects/:id/files） */
   project: (id: string) => `${FILES_PATH}/projects/${encodeURIComponent(id)}`,
 }
 

@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { DocumentForm } from '../components/DocumentForm'
 import { MessageDialog } from '../components/MessageDialogs'
-import { demoProjects } from '../domain/demoData'
+import { useFileProjects } from '../domain/projects'
 import { templateInfo } from '../domain/docs'
 import { locationLabel } from '../domain/locations'
 import { can } from '../domain/permissions'
@@ -23,6 +23,7 @@ export function EditDocumentPage() {
   const { currentUser } = useCurrentUser()
   const { leave } = useFilesTabs()
   const items = useFileItems()
+  const projects = useFileProjects(currentUser)
   const item = items.find((candidate) => candidate.id === id)
 
   if (!item || item.kind !== 'doc' || !item.doc || !can(currentUser, 'edit', item.area, item).allowed) {
@@ -37,7 +38,7 @@ export function EditDocumentPage() {
       </section>
     )
   }
-  return <EditDocument key={item.id} item={item} label={locationLabel(items, demoProjects, item.area, item.parentId)} />
+  return <EditDocument key={item.id} item={item} label={locationLabel(items, projects, item.area, item.parentId)} />
 }
 
 function EditDocument({ item, label }: { item: FileItem; label: string }) {

@@ -127,7 +127,8 @@ describe('Upload result', () => {
   })
 
   it('All succeed', async () => {
-    app = await mountFiles('/files/upload?area=project&project=q4-campaign', 9)
+    // 林冠宇（10）是「Q4 行銷活動」的成員；專案檔案區只對看得到專案的人開放
+    app = await mountFiles('/files/upload?area=project&project=q4-campaign', 10)
     await choose(Array.from({ length: 10 }, (_, index) => fakeFile(`新檔${index + 1}.pdf`, 12)))
     await click(next())
     for (let page = 1; page <= 4; page++) {
@@ -148,7 +149,8 @@ describe('Upload result', () => {
   })
 
   it('uploads into the project the user came from and returns there', async () => {
-    app = await mountFiles('/files/upload?area=project&project=q4-campaign', 9)
+    // 林冠宇（10）是「Q4 行銷活動」的成員；專案檔案區只對看得到專案的人開放
+    app = await mountFiles('/files/upload?area=project&project=q4-campaign', 10)
     await choose([fakeFile('新企劃.pdf', 12, 'hello upload')])
     await click(next())
     expect(pageText()).toContain('專案檔案區／Q4 行銷活動')

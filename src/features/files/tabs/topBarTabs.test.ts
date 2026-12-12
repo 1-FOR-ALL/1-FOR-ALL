@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { EMPTY_TABS, closeTab, parseOpenTabs, visitTab, type FilesTabsState } from './openTabs'
 import { buildFilesTabs } from './topBarTabs'
 
+const projects = [{ id: 'q4-campaign', name: 'Q4 行銷活動' }]
+
 const open = (...paths: string[]) =>
   paths.reduce<FilesTabsState>((state, path) => {
     const [pathname, search = ''] = path.split('?')
     return visitTab(state, pathname, search ? `?${search}` : '')
   }, EMPTY_TABS)
 const summary = (state: FilesTabsState, activeKey: string | null) =>
-  buildFilesTabs(state, activeKey).map((tab) => `${tab.label}${tab.closable ? ' (closable)' : ''}`)
+  buildFilesTabs(state, activeKey, projects).map((tab) => `${tab.label}${tab.closable ? ' (closable)' : ''}`)
 
 describe('Module registration and top-bar tabs', () => {
   it.each([
@@ -29,7 +31,7 @@ describe('Module registration and top-bar tabs', () => {
 
   it('the home tab keeps its last location and sub-pages keep their query', () => {
     const state = open('/files?area=project&project=q4', '/files/upload?area=project&project=q4')
-    const [home, upload] = buildFilesTabs(state, '/files/upload')
+    const [home, upload] = buildFilesTabs(state, '/files/upload', projects)
     expect(home).toMatchObject({ selected: false, path: '/files?area=project&project=q4' })
     expect(upload).toMatchObject({ selected: true, path: '/files/upload?area=project&project=q4' })
   })

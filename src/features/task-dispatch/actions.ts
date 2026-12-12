@@ -1,7 +1,7 @@
 import type { Department } from '../../types.ts'
 import { isSubmissionProof, type Proof } from './proof.ts'
-import { employeeTask, managerDepartment } from './access.ts'
-import { departmentProjects, findTaskUser } from './directory.ts'
+import { assignedTask, managerDepartment } from './access.ts'
+import { ARCHIVED_TASK_NOTICE, assignableEmployees, canManageTask, departmentProjects, taskLocked } from './directory.ts'
 import { isDate, TASK_STATUSES, type ReviewOutcome, type Task, type TaskDraft, type TaskStatus, type TaskSubmission } from './model.ts'
 import type { TaskStore } from './storage.ts'
 
@@ -19,6 +19,7 @@ export interface ManagerStatusChange {
 }
 
 const denied: ActionError = { ok: false, code: 'permission', message: '你沒有執行這項操作的權限。' }
+const locked: ActionError = { ok: false, code: 'permission', message: ARCHIVED_TASK_NOTICE }
 const stale: ActionError = { ok: false, code: 'stale', message: '任務資料已更新，請重新開啟後再操作。' }
 type TaskTarget = Pick<Task, 'id' | 'revision'>
 
@@ -29,9 +30,10 @@ function invalid(field: ActionField, message: string): ActionError {
 export function validateTaskDraft(draft: TaskDraft, department: Department) {
   const title = draft.title.trim()
   if (!title) return invalid('title', '請輸入任務名稱。')
-  const assignee = findTaskUser(draft.assigneeId)
-  if (assignee?.role !== 'employee' || assignee.department !== department) {
-    return invalid('assigneeId', '請選擇同部門的負責人。')
+  const projectId = draft.kind === 'project' ? draft.projectId : null
+  const assignee = assignableEmployees(department, projectId).find((employee) => employee.id === draft.assigneeId)
+  if (!assignee) {
+    return invalid('assigneeId', projectId ? '請選擇同部門或專案成員中的負責人。' : '請選擇同部門的負責人。')
   }
   if (draft.deadline && !isDate(draft.deadline)) return invalid('deadline', '請輸入有效的截止日。')
   if (draft.kind !== 'general' && draft.kind !== 'project') return invalid('kind', '請選擇任務類型。')
@@ -78,7 +80,8 @@ export async function createTask(store: TaskStore, actorId: number, draft: TaskD
 
 function managerTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   const task = store.getState().snapshot.tasks.find((candidate) => candidate.id === target.id)
-  if (!task || managerDepartment(actorId) !== task.department) return denied
+  if (!task || !canManageTask(actorId, task)) return denied
+  if (taskLocked(task)) return locked
   if (task.revision !== target.revision) return stale
   return { ok: true as const, task }
 }
@@ -132,7 +135,8 @@ export async function deleteTask(store: TaskStore, actorId: number, target: Task
 
 function assigneeTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   const task = store.getState().snapshot.tasks.find((candidate) => candidate.id === target.id)
-  if (!task || !employeeTask(task, actorId)) return denied
+  if (!task || !assignedTask(task, actorId)) return denied
+  if (taskLocked(task)) return locked
   if (task.revision !== target.revision) return stale
   return { ok: true as const, task }
 }

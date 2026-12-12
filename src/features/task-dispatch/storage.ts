@@ -1,6 +1,7 @@
+import { departmentLabels } from '../../types.ts'
 import { isProof } from './proof.ts'
 import { demoTaskSnapshot } from './demo.ts'
-import { departmentProjects, findTaskUser } from './directory.ts'
+import { findTaskUser } from './directory.ts'
 import { isDate, TASK_STATUSES, type Task, type TaskSnapshot, type TaskStatus, type TaskSubmission } from './model.ts'
 
 export const TASK_STORAGE_KEY = 'eip.taskDispatch.v1'
@@ -33,7 +34,7 @@ function isTimestamp(value: unknown) {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
 }
 
-function isSubmission(value: unknown, department: Task['department']): value is TaskSubmission {
+function isSubmission(value: unknown): value is TaskSubmission {
   if (
     !isObject(value) ||
     !isNonblank(value.id) ||
@@ -43,14 +44,17 @@ function isSubmission(value: unknown, department: Task['department']): value is 
   )
     return false
   const assignee = typeof value.assigneeId === 'number' ? findTaskUser(value.assigneeId) : undefined
-  if (assignee?.role !== 'employee' || assignee.department !== department) return false
+  // 繳交的人不比對部門和角色：專案任務可以指派給專案裡其他部門的成員，也可以指派給主管
+  if (!assignee) return false
   const review = value.review
   if (review === null) return true
   if (!isObject(review) || !isTimestamp(review.reviewedAt) || typeof review.opinion !== 'string') return false
   const reviewer = typeof review.reviewerId === 'number' ? findTaskUser(review.reviewerId) : undefined
+  // 審核的人通常是任務所屬部門的主管；指派給主管的專案任務由專案擁有者審核，擁有者可能不在這個部門。
+  // 所以只要求不是員工；誰能審核在寫入時由 canManageTask 檢查。
   return (
-    reviewer?.role === 'manager' &&
-    reviewer.department === department &&
+    reviewer !== undefined &&
+    reviewer.role !== 'employee' &&
     (review.outcome === 'approved' || (review.outcome === 'returned' && isNonblank(review.opinion)))
   )
 }
@@ -69,16 +73,21 @@ function isTask(value: unknown): value is Task {
   )
     return false
   const assignee = typeof value.assigneeId === 'number' ? findTaskUser(value.assigneeId) : undefined
-  if (assignee?.role !== 'employee' || assignee.department === null || assignee.department !== value.department) return false
-  const department = assignee.department
+  if (!assignee || typeof value.department !== 'string' || !(value.department in departmentLabels)) return false
+  const department = value.department as Task['department']
+  // 一般任務的負責人必須是同部門的員工；專案任務可以是專案裡其他部門的成員，也可以是主管。
+  // 是不是成員不在載入時檢查（成員被移除後任務仍要能載入），新增、編輯時由 validateTaskDraft 檢查。
+  if (value.kind === 'general' && (assignee.role !== 'employee' || assignee.department !== department)) return false
   if (
     value.kind === 'general'
       ? value.projectId !== null
-      : value.kind !== 'project' || !departmentProjects(department).some((project) => project.id === value.projectId)
+      : // 專案是否還存在不在載入時檢查：專案被封存或刪除後，引用它的任務仍要能載入（清單顯示「—」），
+        // 否則整份任務資料會變成唯讀。新增、編輯時由 validateTaskDraft 檢查專案。
+        value.kind !== 'project' || !isNonblank(value.projectId)
   )
     return false
   if (value.status === 'returned' ? !isNonblank(value.returnReason) : value.returnReason !== null) return false
-  if (!value.submissions.every((submission) => isSubmission(submission, department))) return false
+  if (!value.submissions.every((submission) => isSubmission(submission))) return false
   const submissions = value.submissions as TaskSubmission[]
   if (new Set(submissions.map((submission) => submission.id)).size !== submissions.length) return false
   if (value.status !== 'pendingReview') return value.pendingSubmissionId === null

@@ -1,31 +1,41 @@
-import { FolderKanban } from 'lucide-react'
+import { useEffect } from 'react'
 import { useParams } from 'react-router'
+import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
-import { demoProjects } from '../domain/demoData'
+import { projectPath } from '../../projects/api'
+import { useFileProjects } from '../domain/projects'
 import { homeHref } from '../routes'
+import { useIsActiveTab } from '../tabs/activeTab'
 import { useFilesTabs } from '../tabs/useFilesTabs'
 
-/** 專案管理等待頁：專案卡片之後會連到專案管理；專案管理完成前先顯示說明 */
+/**
+ * 舊的專案連結（/files/projects/:id）：轉到專案管理的專案頁「檔案」分頁，並關掉這個頁籤。
+ * 專案看不到、已封存或不存在時顯示「找不到此專案」，不區分原因。
+ */
 export function ProjectLinkPage() {
   const { projectId = '' } = useParams()
+  const { currentUser } = useCurrentUser()
   const { leave } = useFilesTabs()
-  const project = demoProjects.find((candidate) => candidate.id === projectId)
-  const back = (
-    <Button variant="secondary" onClick={() => leave(homeHref({ area: 'project' }))}>
-      回到專案清單
-    </Button>
-  )
+  const found = useFileProjects(currentUser).some((candidate) => candidate.id === projectId)
+  // 子頁頁籤在背景會保持掛載：只有這個頁籤是目前顯示的頁面時才轉址，否則會把使用者從別的頁面拉走
+  const active = useIsActiveTab()
+
+  useEffect(() => {
+    if (found && active) leave(`${projectPath(projectId)}/files`, { replace: true })
+  }, [found, active, projectId, leave])
+
+  if (found) return null
   return (
     <section className="flex flex-col gap-6 p-8">
-      {project ? (
-        <>
-          <h1 className="text-[28px] leading-9 font-black text-ink">{project.name}</h1>
-          <EmptyState icon={FolderKanban} title="此專案將連接專案管理，待專案管理完成後進行連接。" action={back} />
-        </>
-      ) : (
-        <EmptyState title="找不到此專案" action={back} />
-      )}
+      <EmptyState
+        title="找不到此專案"
+        action={
+          <Button variant="secondary" onClick={() => leave(homeHref({ area: 'project' }))}>
+            回到專案清單
+          </Button>
+        }
+      />
     </section>
   )
 }

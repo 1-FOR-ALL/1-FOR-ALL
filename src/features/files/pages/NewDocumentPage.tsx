@@ -7,7 +7,7 @@ import { Select } from '../../../components/ui/Select'
 import { DocumentForm, TemplateCards } from '../components/DocumentForm'
 import { MessageDialog } from '../components/MessageDialogs'
 import { FooterActions, PageHeader } from '../components/ui'
-import { demoProjects } from '../domain/demoData'
+import { useFileProjects } from '../domain/projects'
 import { templateInfo } from '../domain/docs'
 import { today } from '../domain/format'
 import { defaultLocationKey, storageLocations, type StorageLocation } from '../domain/locations'
@@ -27,6 +27,7 @@ export function NewDocumentPage() {
   const { leave } = useFilesTabs()
   const { search } = useLocation()
   const items = useFileItems()
+  const projects = useFileProjects(currentUser)
 
   const fromLocation = parseLocation(search)
   const originArea = resolveArea(fromLocation, currentUser)
@@ -39,7 +40,7 @@ export function NewDocumentPage() {
   if (origin && !visited.some((place) => place.parentId === origin.parentId && sameArea(place.area, origin.area))) {
     setVisited([...visited, origin])
   }
-  const locations = storageLocations(currentUser, items, demoProjects, origin, visited)
+  const locations = storageLocations(currentUser, items, projects, origin, visited)
   const [locationKey, setLocationKey] = useState(() => defaultLocationKey(locations, origin))
   const [step, setStep] = useState<1 | 2>(1)
   const [template, setTemplate] = useState<DocTemplate>('blank')
