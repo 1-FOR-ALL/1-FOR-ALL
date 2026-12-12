@@ -11,7 +11,7 @@ import { DoneNotice } from '../../files/components/ui'
 import { availability } from '../../files/domain/availability'
 import { fullName } from '../../files/domain/format'
 import { clampPage, itemsIn, pageCountOf, pageSlice } from '../../files/domain/listing'
-import { menuEntries, type MenuAction } from '../../files/domain/menu'
+import { menuEntries, type MenuAction, type MenuEntry } from '../../files/domain/menu'
 import { canDeleteFolder, denialReason } from '../../files/domain/permissions'
 import type { FileItem } from '../../files/domain/types'
 import { copyItem } from '../../files/store/actions'
@@ -21,6 +21,7 @@ import { printItem } from '../../files/store/print'
 import { NewDocumentDialog } from '../components/NewDocumentDialog'
 import { UploadFilesDialog } from '../components/UploadFilesDialog'
 import { editDocumentHref, projectFileArea, projectFilesHref, projectFolderHref, projectStorageLocation } from '../fileLinks'
+import { isArchived } from '../access'
 import type { Project } from '../types'
 import { useProjectPage } from './projectPageContext'
 
@@ -36,6 +37,9 @@ export function FilesTab() {
   return <ProjectFiles key={project.id} project={project} />
 }
 
+const ARCHIVED_READ_ONLY = '專案已封存，檔案只能檢視'
+const WRITE_ACTIONS: ReadonlySet<MenuAction> = new Set(['edit', 'rename', 'copy', 'delete'])
+
 function ProjectFiles({ project }: { project: Project }) {
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
@@ -48,6 +52,10 @@ function ProjectFiles({ project }: { project: Project }) {
   const area = projectFileArea(project.id)
   const rows = itemsIn(items, area, null)
   const currentPage = clampPage(page, rows.length)
+  // 封存後只能檢視（預覽、下載、列印）：不能上傳、新增文件、編輯、重新命名、複製、刪除，和任務、成員一致
+  const archived = isArchived(project)
+  const locked = (entry: MenuEntry): MenuEntry =>
+    archived && WRITE_ACTIONS.has(entry.action) ? { ...entry, disabledReason: ARCHIVED_READ_ONLY } : entry
 
   /** 選單動作的分派，對應檔案管理首頁（FilesHomePage）的 runAction */
   function runAction(item: FileItem, action: MenuAction) {
@@ -98,20 +106,25 @@ function ProjectFiles({ project }: { project: Project }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-[13px] leading-5 text-ink-2">這裡顯示專案檔案區最上層的檔案；搜尋、資料夾、派發請到檔案管理。</p>
-        <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => navigate(projectFilesHref(project.id))}>
-            在檔案管理開啟
-          </Button>
-          <Button variant="secondary" onClick={() => setCreating('document')}>
-            ＋ 新增文件
-          </Button>
-          <Button onClick={() => setCreating('upload')}>上傳檔案</Button>
-        </div>
+        <p className="text-[13px] leading-5 text-ink-2">
+          {archived ? '專案已封存，檔案只能檢視；復原專案後才能異動。' : '這裡顯示專案檔案區最上層的檔案；搜尋、資料夾、派發請到檔案管理。'}
+        </p>
+        {/* 封存的專案在檔案管理看不到，所以連「在檔案管理開啟」也不顯示 */}
+        {!archived && (
+          <div className="flex items-center gap-3">
+            <Button variant="secondary" onClick={() => navigate(projectFilesHref(project.id))}>
+              在檔案管理開啟
+            </Button>
+            <Button variant="secondary" onClick={() => setCreating('document')}>
+              ＋ 新增文件
+            </Button>
+            <Button onClick={() => setCreating('upload')}>上傳檔案</Button>
+          </div>
+        )}
       </div>
       {notice && <DoneNotice>{notice}</DoneNotice>}
       {rows.length === 0 ? (
-        <EmptyState title="這個專案還沒有檔案" description="可以上傳檔案或新增文件。" />
+        <EmptyState title="這個專案還沒有檔案" description={archived ? '專案已封存，不能再新增檔案。' : '可以上傳檔案或新增文件。'} />
       ) : (
         <>
           <FileTable
@@ -124,7 +137,7 @@ function ProjectFiles({ project }: { project: Project }) {
                   item.kind === 'folder' && action === 'delete'
                     ? denialReason(canDeleteFolder(currentUser, items, item))
                     : availability(item, action),
-                )}
+                ).map(locked)}
                 onSelect={(action) => runAction(item, action)}
               />
             )}

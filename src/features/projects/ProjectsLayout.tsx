@@ -12,6 +12,8 @@ import { closeTab, currentProjectId, keepTabs, loadTabs, openTab, saveTabs, tabL
 export interface ProjectsLayoutContext {
   /** 取消「按 ✕ 關閉目前頁籤」（離開被擋下、使用者選擇留下來時呼叫） */
   keepTab: () => void
+  /** 離開這個專案時把它的頁籤關掉（管理員封存後仍看得到專案，頁籤不會自己消失） */
+  closeTabOnLeave: (projectId: string) => void
 }
 
 /** 專案管理的版面：提供頂部列頁籤（專案工作台＋打開的專案），頁面由子路由顯示 */
@@ -60,5 +62,5 @@ export function ProjectsLayout() {
   }, [ids, visible, currentId, navigate])
   useTopBarTabs(tabs)
 
-  return <Outlet context={{ keepTab } satisfies ProjectsLayoutContext} />
+  return <Outlet context={{ keepTab, closeTabOnLeave: setClosedId } satisfies ProjectsLayoutContext} />
 }

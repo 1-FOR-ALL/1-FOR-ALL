@@ -396,3 +396,53 @@ describe('在檔案分頁對單一檔案操作', () => {
     expect(location().pathname).toBe(`/files/documents/${stored.id}/edit`)
   })
 })
+
+describe('專案封存後檔案只能檢視', () => {
+  const locked = '停用：專案已封存，檔案只能檢視'
+
+  // spectra-scenario: project-files / 封存的專案在檔案分頁只能檢視
+  it('管理員打開封存的專案：沒有上傳、新增文件和檔案管理入口，選單只剩檢視', async () => {
+    app = await mountProjects('/projects/website-refresh/files', 8)
+    await uploadFile('規格書.pdf')
+    await click(button('＋ 新增文件'))
+    await click(button('下一步'))
+    await type(titleInput(), '封存前的會議記錄')
+    await click(button('儲存'))
+    await act(async () => {
+      app.projects.archive(user(1), 'website-refresh')
+    })
+
+    app = await mountProjects('/projects/website-refresh/files', 1, { keep: app })
+    expect(pageText()).toContain('專案已封存，檔案只能檢視；復原專案後才能異動。')
+    for (const label of ['上傳檔案', '＋ 新增文件', '在檔案管理開啟']) {
+      expect(visible('button').some((item) => item.textContent === label)).toBe(false)
+    }
+    expect(fileRows()).toHaveLength(2)
+
+    await openMenu('規格書.pdf')
+    expect([menuState('預覽'), menuState('下載'), menuState('列印')]).toEqual(['可以', '可以', '可以'])
+    expect([menuState('重新命名'), menuState('複製'), menuState('刪除檔案')]).toEqual([locked, locked, locked])
+    await press(document.activeElement ?? document.body, 'Escape')
+    await openMenu('封存前的會議記錄.docx')
+    expect(menuState('編輯')).toBe(locked)
+
+    // 復原後回到原本的樣子
+    await act(async () => {
+      app.projects.restore(user(1), 'website-refresh')
+    })
+    app = await mountProjects('/projects/website-refresh/files', 8, { keep: app })
+    expect(visible('button').some((item) => item.textContent === '上傳檔案')).toBe(true)
+    await openMenu('規格書.pdf')
+    expect([menuState('重新命名'), menuState('複製'), menuState('刪除檔案')]).toEqual(['可以', '可以', '可以'])
+  })
+
+  // spectra-scenario: project-management / 封存專案
+  it('管理員在設定分頁封存：回到專案工作台，不停在成員分頁', async () => {
+    app = await mountProjects('/projects/website-refresh/settings', 1)
+    await click(button('封存專案'))
+    await click(button('封存'))
+    await settle(10)
+    expect(location().pathname).toBe('/projects')
+    expect(visible('[role="tab"]').some((tab) => tab.textContent?.includes('官網改版'))).toBe(false)
+  })
+})

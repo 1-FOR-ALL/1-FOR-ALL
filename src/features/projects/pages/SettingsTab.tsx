@@ -26,7 +26,7 @@ const fieldKeys: (keyof ProjectFormValues)[] = ['name', 'department', 'descripti
 
 /** 專案設定（設計稿 3-5 系列）：只有擁有者和管理員看得到；危險區只有「封存專案」 */
 export function SettingsTab() {
-  const { project, canManage, keepTab } = useProjectPage()
+  const { project, canManage, keepTab, closeTabOnLeave } = useProjectPage()
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
   // draft 只記使用者改過的欄位；沒改過的欄位直接顯示已儲存的值（其他分頁改了也會跟著更新），
@@ -36,6 +36,8 @@ export function SettingsTab() {
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
   const [overlay, setOverlay] = useState<Overlay>(null)
+  // 剛在這裡封存成功、正要回工作台：管理員封存後還打得開專案，不能被下面「沒有管理權限就去成員分頁」搶先導走
+  const [leaving, setLeaving] = useState(false)
   // 有未儲存的修改時，切分頁、關頁籤或換頁都先問「確定放棄？」；封存後的換頁不用問
   const guard = useRef(false)
   const blocker = useBlocker(() => guard.current)
@@ -47,6 +49,7 @@ export function SettingsTab() {
     guard.current = dirty && canManage
   }, [dirty, canManage])
 
+  if (leaving) return null
   if (!canManage) return <Navigate to={projectSectionPath(project.id, 'members')} replace />
 
   function change(next: ProjectFormValues) {
@@ -88,6 +91,8 @@ export function SettingsTab() {
     setOverlay(null)
     if (result.ok) {
       guard.current = false
+      setLeaving(true)
+      closeTabOnLeave(project.id)
       return navigate(PROJECTS_PATH)
     }
     setFailure(result.error)

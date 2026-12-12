@@ -26,7 +26,7 @@ export function ProjectPage() {
   const projects = useAllProjects()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { keepTab } = useOutletContext<ProjectsLayoutContext>()
+  const { keepTab, closeTabOnLeave } = useOutletContext<ProjectsLayoutContext>()
   const project = projects.find((candidate) => candidate.id === id)
 
   if (!project || !canOpenProject(currentUser, project)) {
@@ -66,7 +66,7 @@ export function ProjectPage() {
         value={section}
         onChange={(value) => navigate(projectSectionPath(project.id, value))}
       />
-      <Outlet context={{ project, canManage, keepTab } satisfies ProjectPageContext} />
+      <Outlet context={{ project, canManage, keepTab, closeTabOnLeave } satisfies ProjectPageContext} />
     </section>
   )
 }
