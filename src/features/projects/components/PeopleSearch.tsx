@@ -27,7 +27,8 @@ export function PeopleSearch({
 }) {
   const id = useId()
   const [text, setText] = useState('')
-  const keyword = text.trim()
+  // 習慣用「@姓名」提人的使用者會先打 @（全形 ＠ 也算），比對前去掉
+  const keyword = text.trim().replace(/^[@＠]+\s*/, '')
   const candidates = keyword ? invitableUsers().filter((user) => user.name.startsWith(keyword) && !selectedIds.includes(user.id)) : []
   const box = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLUListElement>(null)

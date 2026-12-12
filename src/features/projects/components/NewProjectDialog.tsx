@@ -3,7 +3,7 @@ import { Button } from '../../../components/ui/Button'
 import type { User } from '../../../types'
 import { submitDelay, submitOnEnter } from '../hooks'
 import { getProjectStore } from '../projectStore'
-import { validateProjectForm } from '../store'
+import { remainingErrors, validateProjectForm } from '../store'
 import type { ProjectFormErrors, ProjectFormValues } from '../types'
 import { Dialog } from './ModalDialog'
 import { ErrorNotice } from './parts'
@@ -31,6 +31,11 @@ export function NewProjectDialog({ user, onClose }: { user: User; onClose: () =>
   const [step, setStep] = useState<Step>('form')
   const unavailable = useMemo(() => new Map([[user.id, '建立者']]), [user.id])
   const dirty = memberIds.length > 0 || (Object.keys(initial) as (keyof ProjectFormValues)[]).some((key) => values[key] !== initial[key])
+
+  function change(next: ProjectFormValues) {
+    setValues(next)
+    setErrors((current) => remainingErrors(current, next))
+  }
 
   async function submit() {
     const found = validateProjectForm(values)
@@ -88,7 +93,7 @@ export function NewProjectDialog({ user, onClose }: { user: User; onClose: () =>
     >
       {/* display: contents：不影響對話框的排版，只用來接欄位裡的 Enter */}
       <div className="contents" onKeyDown={submitOnEnter(submit)}>
-        <ProjectFields values={values} errors={errors} onChange={setValues} departmentLocked={user.role !== 'admin'} disabled={saving} />
+        <ProjectFields values={values} errors={errors} onChange={change} departmentLocked={user.role !== 'admin'} disabled={saving} />
       </div>
       <PeopleSearch
         label="邀請初始成員（選填）"

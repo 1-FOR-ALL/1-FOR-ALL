@@ -12,6 +12,7 @@ import {
   removeMember,
   restoreProject,
   updateProject,
+  remainingErrors,
   validateProjectForm,
 } from './store.ts'
 
@@ -94,6 +95,18 @@ test('結束日早於今天才算已結束', () => {
   assert.equal(projectPhase({ endDate: '2027-01-15' }, '2026-12-08'), 'active')
   // spectra-scenario: project-management / 階段依結束日決定
   assert.equal(projectPhase({ endDate: '2026-09-30' }, '2026-12-08'), 'ended')
+})
+
+test('改了欄位後，改好的錯誤消失、還沒改好的留著、不冒出新的錯誤', () => {
+  const shown = { name: '請輸入專案名稱', endDate: '結束日不能早於開始日' }
+  // 把結束日改到開始日之後：結束日的錯誤消失，名稱還是空的所以留著
+  assert.deepEqual(remainingErrors(shown, values({ name: '', startDate: '2026-12-12', endDate: '2026-12-25' })), { name: '請輸入專案名稱' })
+  // 改開始日也能解掉結束日的錯誤
+  assert.deepEqual(remainingErrors({ endDate: '結束日不能早於開始日' }, values({ startDate: '2026-11-01', endDate: '2026-11-20' })), {})
+  // 原本沒顯示的欄位（部門）就算現在不合格，也等按下建立才顯示
+  assert.deepEqual(remainingErrors({ name: '請輸入專案名稱' }, values({ name: '有名字', department: '' })), {})
+  // 還沒改好的，訊息跟著現在的狀況更新
+  assert.deepEqual(remainingErrors({ endDate: '結束日不能早於開始日' }, values({ endDate: '' })), { endDate: '請選擇結束日' })
 })
 
 // spectra-scenario: project-management / 驗證錯誤時不儲存
