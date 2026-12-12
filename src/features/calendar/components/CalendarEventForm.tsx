@@ -25,7 +25,7 @@ function openDateTimePicker({ currentTarget }: MouseEvent<HTMLInputElement>) {
     if (!(error instanceof DOMException)) throw error
   }
 }
-type FieldErrors = Partial<Record<'title' | 'date' | 'endDate' | 'time' | 'endTime' | 'repeatInterval', string>>
+type FieldErrors = Partial<Record<'title' | 'date' | 'endDate' | 'time' | 'endTime' | 'repeatInterval' | 'meetingLink', string>>
 const ORDINALS = ['一', '二', '三', '四', '五']
 
 // 當日期是今天，預填下一個半小時及其結束時間。
@@ -96,6 +96,8 @@ export function CalendarEventForm({
     const form = event.currentTarget
     const data = new FormData(form)
     const title = String(data.get('title') ?? '').trim()
+    const location = String(data.get('location') ?? '').trim()
+    const meetingLink = String(data.get('meetingLink') ?? '').trim()
     const date = String(data.get('date') ?? '')
     const endDate = String(data.get('endDate') ?? '')
     const time = allDay ? WORKDAY_HOURS.start : String(data.get('time') ?? '')
@@ -105,6 +107,9 @@ export function CalendarEventForm({
     const interval = frequency === 'custom' ? Number(data.get('repeatInterval')) : 1
     const nextErrors: FieldErrors = {}
     if (!title) nextErrors.title = '行程標題為必填'
+    if (meetingLink && (!/^https?:\/\//i.test(meetingLink) || !URL.canParse(meetingLink))) {
+      nextErrors.meetingLink = '請輸入有效的 HTTP 或 HTTPS 會議連結'
+    }
     if (!date) nextErrors.date = '請選擇開始日期'
     else if (!originalStartDate && date < getDateKey(now)) nextErrors.date = '開始日期不可早於今天'
     if (!endDate) nextErrors.endDate = '請選擇結束日期'
@@ -143,6 +148,8 @@ export function CalendarEventForm({
               custom: frequency === 'custom',
             },
       description: String(data.get('description') ?? '').trim(),
+      location: location || undefined,
+      meetingLink: meetingLink || undefined,
       department: scope === 'department' ? (selectedDepartments[0] ?? department) : undefined,
       participants: scope === 'department' ? participants : undefined,
     })
@@ -174,6 +181,25 @@ export function CalendarEventForm({
             <label>
               行程說明
               <textarea name="description" rows={2} defaultValue={editingEvent?.description} />
+            </label>
+            <label>
+              地點
+              <input name="location" defaultValue={editingEvent?.location} />
+            </label>
+            <label>
+              會議連結
+              <input
+                name="meetingLink"
+                type="url"
+                defaultValue={editingEvent?.meetingLink}
+                aria-invalid={Boolean(errors.meetingLink)}
+                aria-describedby={errors.meetingLink ? `${fieldId}-meeting-link-error` : undefined}
+              />
+              {errors.meetingLink && (
+                <span id={`${fieldId}-meeting-link-error`} role="alert">
+                  {errors.meetingLink}
+                </span>
+              )}
             </label>
             <label>
               開始日期 *

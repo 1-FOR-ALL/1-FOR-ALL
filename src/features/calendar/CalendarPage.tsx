@@ -7,29 +7,17 @@ import { CalendarEventDetail } from './components/CalendarEventDetail'
 import { CalendarEventForm } from './components/CalendarEventForm'
 import { CalendarExport } from './components/CalendarExport'
 import { CalendarTimeline } from './components/CalendarTimeline'
-import { WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventScope } from './calendar'
-import { MOCK_CALENDAR_EVENTS } from './data/mockEvents'
+import { canEditEvent, canViewEvent, WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventScope } from './calendar'
+import { useCalendarEvents } from './calendarEventsContext'
+import { noticeMarksEvent } from './calendarState'
 import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes } from './utils/calendarOccurrences'
-import {
-  addReadInvitation,
-  isUnreadInvitation,
-  loadReadInvitations,
-  saveReadInvitation,
-  subscribeToReadInvitations,
-} from './utils/calendarInvitations'
-import type { User } from '../../types'
+import { addReadInvitation, loadReadInvitations, saveReadInvitation, subscribeToReadInvitations } from './utils/calendarInvitations'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import './CalendarPage.css'
 
 type CalendarFilter = 'all' | EventScope
 
-// 全公司行程公開；個人行程限建立者，部門行程另開放給受邀者及管理員。
-function canViewEvent(event: CalendarEvent, user: User) {
-  if (event.scope === 'company' || event.creatorId === user.id) return true
-  if (event.scope !== 'department') return false
-  return user.role === 'admin' || (event.participants?.includes(user.name) ?? false)
-}
 const VIEW_LABELS = { month: '月', week: '週', day: '日' } as const
 type CalendarView = keyof typeof VIEW_LABELS
 
@@ -45,7 +33,7 @@ export function CalendarPage() {
   const { currentUser } = useCurrentUser()
   const [visibleDate, setVisibleDate] = useState(() => new Date())
   const [view, setView] = useState<CalendarView>('month')
-  const [events, setEvents] = useState(MOCK_CALENDAR_EVENTS)
+  const { events, notices, dispatch } = useCalendarEvents()
   const [readInvitations, setReadInvitations] = useState(loadReadInvitations)
   useEffect(
     () => subscribeToReadInvitations((userId, eventId) => setReadInvitations((current) => addReadInvitation(current, userId, eventId))),
@@ -55,16 +43,13 @@ export function CalendarPage() {
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
-  const canEditDraft = Boolean(
-    editingEvent && canViewEvent(editingEvent, currentUser) && (currentUser.role === 'admin' || editingEvent.creatorId === currentUser.id),
-  )
+  const canEditDraft = Boolean(editingEvent && canEditEvent(editingEvent, currentUser))
   const activeTab = selectedTab === 'edit' && !canEditDraft ? 'calendar' : selectedTab
   const [selectedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
   const visibleEvents = events.filter((event) => canViewEvent(event, currentUser))
   const originalEvent = visibleEvents.find((event) => event.id === selectedEvent?.id)
   const openedEvent = originalEvent ? selectedEvent : null
-  const ownedEvent = originalEvent?.creatorId === currentUser.id ? originalEvent : undefined
-  const editableEvent = currentUser.role === 'admin' ? originalEvent : ownedEvent
+  const editableEvent = originalEvent && canEditEvent(originalEvent, currentUser) ? originalEvent : undefined
   const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [filter, setFilter] = useState<CalendarFilter>('all')
@@ -91,12 +76,17 @@ export function CalendarPage() {
     from,
     to,
   )
-  const unreadEvents = visibleEvents.filter((event) => isUnreadInvitation(event, currentUser, readInvitations))
-  const unreadEventIds = new Set(unreadEvents.map(({ id }) => id))
+  const readNoticeIds = readInvitations[currentUser.id] ?? []
+  const unreadNoticesByEvent = new Map(
+    notices
+      .filter((notice) => notice.userId === currentUser.id && noticeMarksEvent(notice.kind) && !readNoticeIds.includes(notice.id))
+      .map((notice) => [notice.eventId, notice.id]),
+  )
+  const unreadEventIds = new Set(unreadNoticesByEvent.keys())
   const hiddenUnreadScopes = new Set<EventScope>()
   if (view !== 'day' && filter !== 'all') {
     const hiddenUnreadByDate = getCalendarOccurrences(
-      unreadEvents.filter((event) => event.scope !== filter),
+      visibleEvents.filter((event) => unreadEventIds.has(event.id) && event.scope !== filter),
       from,
       to,
     )
@@ -107,9 +97,10 @@ export function CalendarPage() {
 
   // 打開行程詳情時，只清除目前使用者對該行程的紅點。
   function openEvent(event: CalendarEvent) {
-    if (unreadEventIds.has(event.id)) {
-      setReadInvitations((current) => addReadInvitation(current, String(currentUser.id), event.id))
-      saveReadInvitation(currentUser.id, event.id)
+    const noticeId = unreadNoticesByEvent.get(event.id)
+    if (noticeId) {
+      setReadInvitations((current) => addReadInvitation(current, String(currentUser.id), noticeId))
+      saveReadInvitation(currentUser.id, noticeId)
     }
     setOpenedEvent(event)
   }
@@ -146,10 +137,15 @@ export function CalendarPage() {
     setOpenedEvent(null)
   }
 
-  // 建立本次頁面使用的示範行程，並回到可看到它的日檢視。
+  // 建立示範行程，並回到可看到它的日檢視。
   function createEvent(draft: CalendarEventDraft) {
-    const event = { ...draft, id: crypto.randomUUID(), creatorId: currentUser.id, creator: currentUser.name }
-    setEvents((current) => [...current, event])
+    const event = {
+      ...draft,
+      id: crypto.randomUUID(),
+      creatorId: currentUser.id,
+      creator: currentUser.name,
+    }
+    dispatch({ type: 'create', event, actor: currentUser, noticeId: event.id, time: new Date().toISOString() })
     setOpenedEvent(null)
     openDay(new Date(`${event.date}T00:00`))
     setReturnFocusId(event.id)
@@ -196,7 +192,14 @@ export function CalendarPage() {
   function updateEvent(draft: CalendarEventDraft) {
     if (!editingEvent || !canEditDraft) return
     const updated = { ...editingEvent, ...draft }
-    setEvents((current) => current.map((event) => (event.id === updated.id ? updated : event)))
+    dispatch({
+      type: 'update',
+      eventId: updated.id,
+      draft,
+      actor: currentUser,
+      noticeId: crypto.randomUUID(),
+      time: new Date().toISOString(),
+    })
     setOpenedEvent(updated)
     openDay(new Date(`${updated.date}T00:00`))
     closeEditTab()
@@ -205,7 +208,13 @@ export function CalendarPage() {
   // 移除原始行程後，從同一天的時間軸繼續瀏覽。
   function deleteEvent() {
     if (!editableEvent) return
-    setEvents((current) => current.filter((event) => event.id !== editableEvent.id))
+    dispatch({
+      type: 'cancel',
+      eventId: editableEvent.id,
+      actor: currentUser,
+      noticeId: crypto.randomUUID(),
+      time: new Date().toISOString(),
+    })
     if (editingEvent?.id === editableEvent.id) setEditingEvent(null)
     setOpenedEvent(null)
     setReturnFocusId(null)

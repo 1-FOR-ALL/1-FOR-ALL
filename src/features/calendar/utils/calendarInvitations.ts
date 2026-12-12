@@ -6,11 +6,10 @@ export type ReadInvitations = Record<string, string[]>
 const ENTRY_PREFIX = 'eip.calendar.readInvitation:'
 
 // 全公司行程通知所有同事，部門行程只通知受邀者，建立者不會收到自己的通知。
-export function isUnreadInvitation(event: CalendarEvent, user: User, read: ReadInvitations) {
+export function canReceiveCalendarInvitation(event: CalendarEvent, user: User) {
   return (
-    (event.scope === 'company' || (event.scope === 'department' && (event.participants?.includes(user.name) ?? false))) &&
     event.creatorId !== user.id &&
-    !(read[user.id]?.includes(event.id) ?? false)
+    (event.scope === 'company' || (event.scope === 'department' && (event.participants?.includes(user.name) ?? false)))
   )
 }
 
