@@ -18,8 +18,7 @@ const time = '2026-12-13T01:00:00.000Z'
 const changeTime = '2026-12-13T02:00:00.000Z'
 const create = (event: CalendarEvent) =>
   calendarReducer(initializeCalendar([]), { type: 'create', actor: manager, event, noticeId: event.id, time })
-const notifications = ({ events, notices }: CalendarState, user: (typeof mockUsers)[number]) =>
-  getCalendarNotifications(events, notices, user)
+const notifications = ({ notices }: CalendarState, user: (typeof mockUsers)[number]) => getCalendarNotifications(notices, user)
 const department: CalendarEvent = {
   ...company,
   id: 'department-event',
@@ -33,9 +32,7 @@ describe('calendar bell notifications', () => {
     const state = create(company)
     expect(notifications(state, manager)).toEqual([])
     for (const user of mockUsers.filter(({ id }) => id !== manager.id)) {
-      expect(notifications(state, user)).toEqual([
-        { id: company.id, title: '新增行程：全員會議', detail: '全公司｜2026-12-20 10:00', message: '由 人資部・李美玲 建立', time },
-      ])
+      expect(notifications(state, user)).toEqual([{ id: company.id, title: '人資部・李美玲新增 12/20 10:00–11:00', time }])
     }
   })
 
@@ -57,19 +54,9 @@ describe('calendar bell notifications', () => {
     const state = create(recurring)
     const edit = { type: 'update', eventId: recurring.id, noticeId: 'edit', time: changeTime, actor: manager } as const
     const typo = calendarReducer(state, { ...edit, draft: { ...recurring, title: '新標題', description: '文字修正' } })
-    expect(notifications(typo, invitee)).toEqual([
-      { id: recurring.id, title: '新增行程：新標題', detail: '部門｜2026-12-20 10:00', message: '由 人資部・李美玲 建立', time },
-    ])
+    expect(notifications(typo, invitee)).toEqual(notifications(state, invitee))
     const rescheduled = calendarReducer(typo, { ...edit, actor: admin, draft: { ...typo.events[0], allDay: true, endDate: '2026-12-21' } })
-    expect(notifications(rescheduled, invitee)).toEqual([
-      {
-        id: 'edit',
-        title: '行程已更新：新標題',
-        detail: '部門｜2026-12-20～2026-12-21 全天',
-        message: '由 管理員・張雅婷 更新',
-        time: changeTime,
-      },
-    ])
+    expect(notifications(rescheduled, invitee)).toEqual([{ id: 'edit', title: '管理員・張雅婷編輯 12/20–12/21 全天', time: changeTime }])
   })
 
   it('routes added, removed and remaining participants separately when the meeting link also changes', () => {
@@ -82,12 +69,11 @@ describe('calendar bell notifications', () => {
       time: changeTime,
       draft: { ...department, participants: [invitee.name, otherEmployee.name], meetingLink: 'https://example.com/meeting' },
     })
-    expect(notifications(state, otherEmployee)[0]?.title).toBe('受邀參加行程：跨部門會議')
-    expect(notifications(state, otherEmployee)[0]?.message).toBe('由 人資部・李美玲 邀請你加入')
+    expect(notifications(state, otherEmployee)[0]?.title).toBe('人資部・李美玲邀請你 12/20 10:00–11:00')
     expect(notifications(state, crossDepartmentInvitee)).toEqual([
-      { id: 'participants-change', title: '已移出行程：跨部門會議', message: '由 人資部・李美玲 將你移出', time: changeTime },
+      { id: 'participants-change', title: '人資部・李美玲將你移出 12/20 10:00–11:00', time: changeTime },
     ])
-    expect(notifications(state, invitee)[0]?.title).toBe('行程已更新：跨部門會議')
+    expect(notifications(state, invitee)[0]?.title).toBe('人資部・李美玲編輯 12/20 10:00–11:00')
     expect(notifications(state, admin)).toEqual([])
   })
 
@@ -98,10 +84,13 @@ describe('calendar bell notifications', () => {
     expect(cancelled.events).toEqual([])
     expect(notifications(cancelled, admin)).toEqual([])
     expect(notifications(cancelled, manager)).toEqual([])
-    expect(notifications(cancelled, invitee)).toEqual([
-      { id: 'cancel', title: '行程已取消：全員會議', message: '由 管理員・張雅婷 取消', time: changeTime },
-    ])
+    expect(notifications(cancelled, invitee)).toEqual([{ id: 'cancel', title: '管理員・張雅婷取消 12/20 10:00–11:00', time: changeTime }])
     expect(calendarReducer(cancelled, cancel)).toBe(cancelled)
     expect(calendarReducer(state, { ...cancel, actor: invitee })).toBe(state)
+  })
+
+  it('shows both dates for a timed event crossing midnight', () => {
+    const overnight = create({ ...company, time: '23:30', endDate: '2026-12-21', endTime: '00:30' })
+    expect(notifications(overnight, invitee)[0]?.title).toBe('人資部・李美玲新增 12/20 23:30–12/21 00:30')
   })
 })

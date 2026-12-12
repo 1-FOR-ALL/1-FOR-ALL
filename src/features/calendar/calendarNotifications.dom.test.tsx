@@ -60,6 +60,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
   const click = async (target: HTMLButtonElement) => act(() => target.click())
   const activity = () => container.querySelector<HTMLButtonElement>('.timeline-event.company')!
   const pendingCount = () => container.querySelector('output[aria-label="行事曆未讀數"]')?.textContent
+  const noticeRows = () => [...container.querySelectorAll('[aria-label="通知清單"] li p')].map((row) => row.textContent)
 
   try {
     await act(() => root.render(<App />))
@@ -81,7 +82,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     expect(activity().querySelector('.calendar-invitation-dot')).toBeTruthy()
     expect(pendingCount()).toBe('1')
     await click(button('通知（有未讀）'))
-    expect(container.querySelector('[aria-label="通知清單"]')?.textContent).toContain(`新增行程：${title}`)
+    expect(noticeRows()).toEqual(['管理員・張雅婷新增 12/13 10:30–11:00', expect.any(String)])
     expect(activity().querySelector('.calendar-invitation-dot')).toBeTruthy()
     expect(button('通知')).toBeTruthy()
 
@@ -102,7 +103,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     expect(activity().querySelector('.calendar-invitation-dot')).toBeTruthy()
     expect(pendingCount()).toBe('1')
     await click(button('通知（有未讀）'))
-    expect(container.querySelector('[aria-label="通知清單"]')?.textContent).toContain(`行程已更新：${title}`)
+    expect(noticeRows()).toEqual(['管理員・張雅婷編輯 12/13 10:30–11:00', expect.any(String)])
 
     await click(button('切換為建立者'))
     await click(activity())
@@ -116,10 +117,7 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     expect(container.querySelector('.calendar-invitation-dot')).toBeNull()
     expect(pendingCount()).toBe('0')
     await click(button('通知（有未讀）'))
-    const cancelledNotice = container.querySelector('[aria-label="通知清單"]')?.textContent
-    expect(cancelledNotice).toContain(`行程已取消：${title}`)
-    expect(cancelledNotice).toContain('由 管理員・張雅婷 取消')
-    expect(cancelledNotice).not.toContain(`行程已更新：${title}`)
+    expect(noticeRows()).toEqual(['管理員・張雅婷取消 12/13 10:30–11:00', expect.any(String)])
   } finally {
     await act(() => root.unmount())
     container.remove()

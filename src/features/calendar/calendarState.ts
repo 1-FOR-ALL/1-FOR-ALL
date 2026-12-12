@@ -10,7 +10,7 @@ export interface CalendarNotice {
   eventId: string
   userId: number
   kind: NoticeKind
-  title: string
+  schedule: Pick<CalendarEvent, 'date' | 'time' | 'endDate' | 'endTime' | 'allDay'>
   time: string
   actor: Pick<User, 'name' | 'department' | 'role'>
 }
@@ -60,7 +60,7 @@ export function calendarReducer(state: CalendarState, action: CalendarAction): C
     eventId: event.id,
     userId,
     kind,
-    title: event.title,
+    schedule: { date: event.date, time: event.time, endDate: event.endDate, endTime: event.endTime, allDay: event.allDay },
     time: action.time,
     actor: { name, department, role },
   })
