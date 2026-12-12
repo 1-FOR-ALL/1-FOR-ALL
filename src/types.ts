@@ -24,6 +24,15 @@ export interface NavItem {
   dot: NavDot
 }
 
+/** 不在側欄選單、但功能模組可以註冊的頁面（例如由個人區齒輪進入的帳號資訊） */
+export interface StandalonePage {
+  path: string
+  /** 頂部列標題，以及沒有模組註冊時建置中頁面的標題 */
+  label: string
+  /** 能進入這個路由的角色 */
+  roles: Role[]
+}
+
 export interface Notification {
   id: number
   title: string

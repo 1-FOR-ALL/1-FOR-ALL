@@ -1,6 +1,6 @@
 import { useContext, useMemo, type ComponentType, type ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
-import { navItems } from '../config/navItems'
+import { navItems, standalonePages } from '../config/navItems'
 import { mockPendingCounts } from '../mocks/pendingCounts'
 import { PendingCountsContext } from './pendingCountsContext'
 
@@ -18,7 +18,10 @@ export interface FeatureNotification {
  * router、main、AppLayout 會自動載入，新增模組不必修改這些共用檔案。
  */
 export interface FeatureModule {
-  /** key = navItems 的 path（例如 '/broadcasts'）；value = 該路徑的元素與子路由，角色守衛沿用該選單項目 */
+  /**
+   * key = navItems 或 standalonePages 的 path（例如 '/broadcasts'、'/account'）；value = 該路徑的元素與子路由。
+   * 角色守衛沿用該清單項目的 roles；兩份清單都沒有的路徑會被略過。
+   */
   routes: Record<string, Pick<RouteObject, 'element' | 'children'>>
   /** 選用：包在整個路由外層的 Provider，每一頁都讀得到它的狀態；不得依賴其他模組的 Provider */
   Provider?: ComponentType<{ children: ReactNode }>
@@ -41,7 +44,23 @@ export interface LoadedFeatureModule extends FeatureModule {
 }
 
 const files = import.meta.glob<{ featureModule?: FeatureModule }>('../features/*/module.tsx', { eager: true })
-const navPaths = new Set(navItems.map((item) => item.path))
+/** 模組可以註冊的路徑：側欄選單項目與不在側欄的頁面 */
+const registrablePaths: ReadonlySet<string> = new Set([...navItems, ...standalonePages].map((item) => item.path))
+
+/** 只保留 allowedPaths 裡的路由；其他路徑在開發模式下警告後略過，同模組的其他路由照常保留 */
+export function pickAllowedRoutes(
+  moduleName: string,
+  routes: FeatureModule['routes'],
+  allowedPaths: ReadonlySet<string>,
+): FeatureModule['routes'] {
+  return Object.fromEntries(
+    Object.entries(routes).filter(([path]) => {
+      if (allowedPaths.has(path)) return true
+      if (import.meta.env.DEV) console.warn(`[featureModules] ${moduleName} 註冊了不存在於 navItems 的路徑 ${path}，已略過`)
+      return false
+    }),
+  )
+}
 
 /** 依資料夾名稱字母序排列的已註冊模組；不合規的註冊在開發模式下警告並略過 */
 export const featureModules: LoadedFeatureModule[] = Object.entries(files)
@@ -53,17 +72,10 @@ export const featureModules: LoadedFeatureModule[] = Object.entries(files)
       if (import.meta.env.DEV) console.warn(`[featureModules] ${name}/module.tsx 沒有匯出 featureModule，已略過`)
       return []
     }
-    const routes = Object.fromEntries(
-      Object.entries(mod.routes).filter(([path]) => {
-        if (navPaths.has(path)) return true
-        if (import.meta.env.DEV) console.warn(`[featureModules] ${name} 註冊了不存在於 navItems 的路徑 ${path}，已略過`)
-        return false
-      }),
-    )
-    return [{ ...mod, routes, name }]
+    return [{ ...mod, routes: pickAllowedRoutes(name, mod.routes, registrablePaths), name }]
   })
 
-/** navItems 路徑 → 模組註冊的路由 */
+/** navItems／standalonePages 路徑 → 模組註冊的路由 */
 export const moduleRoutes: Record<string, Pick<RouteObject, 'element' | 'children'>> = Object.assign(
   {},
   ...featureModules.map((mod) => mod.routes),

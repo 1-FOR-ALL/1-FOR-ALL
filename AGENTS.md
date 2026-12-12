@@ -21,7 +21,7 @@
    import type { FeatureModule } from '../../app/featureModules'
 
    export const featureModule: FeatureModule = {
-     // key 必須是 src/config/navItems.ts 裡已有的 path；角色權限自動沿用該選單項目
+     // key 必須是 src/config/navItems.ts 的 navItems 或 standalonePages 裡已有的 path；角色權限自動沿用該項目
      routes: {
        '/calendar': {
          element: <CalendarLayout />, // 模組版面，內含 <Outlet />
@@ -36,6 +36,8 @@
      usePendingCount: useCalendarPendingCount, // 選用：回報側欄紅點，回傳 { '/calendar': 數量 }
    }
    ```
+
+   不在側欄選單的頁面（例如由個人區齒輪進入的帳號資訊 `/account`）登記在 `src/config/navItems.ts` 的 `standalonePages`（路徑、頁面名稱、可進入的角色），模組一樣用 `routes` 註冊；新增項目屬於共用檔案修改，請另開小 PR。詳見 `docs/conventions/module-guide.md`「不在側欄選單的頁面」。
 
    需要側欄紅點時用 `usePendingCount` 回報，**不要改 `src/mocks/pendingCounts.ts`**；沒回報的路徑沿用 mock 值，要隱藏紅點請回報 0。詳見 `docs/conventions/module-guide.md`「回報側欄紅點」。
 
