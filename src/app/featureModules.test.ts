@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { navItems, publicPages, standalonePages } from '../config/navItems'
-import { pickAllowedRoutes } from './featureModules'
+import { mergeModuleRoutes, pickAllowedRoutes } from './featureModules'
 
 describe('Shared standalone page list', () => {
   it('帳號資訊是不在側欄的頁面，所有角色都能進入', () => {
@@ -86,5 +86,33 @@ describe('Modules register public page routes', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(pickAllowedRoutes('login', { '/login': { element: 'login' } }, signedInPaths)).toEqual({})
     expect(warn).toHaveBeenCalledWith('[featureModules] login 註冊了不存在於 navItems 的路徑 /login，已略過')
+  })
+})
+
+describe('Merging routes from several modules', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('路徑不重複時全部保留，不警告', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const merged = mergeModuleRoutes([
+      { name: 'files', routes: { '/files': { element: 'files' } } },
+      { name: 'login', routes: { '/login': { element: 'login' } } },
+    ])
+    expect(Object.keys(merged)).toEqual(['/files', '/login'])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('兩個模組註冊同一路徑時沿用排序較後的模組，並警告路徑與兩個模組名稱', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const merged = mergeModuleRoutes([
+      { name: 'account', routes: { '/forgot-password': { element: 'account' } } },
+      { name: 'login', routes: { '/forgot-password': { element: 'login' }, '/login': { element: 'login' } } },
+    ])
+    expect(merged['/forgot-password']).toEqual({ element: 'login' })
+    expect(Object.keys(merged)).toEqual(['/forgot-password', '/login'])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('[featureModules] account 與 login 都註冊了路徑 /forgot-password，採用 login 的版本')
   })
 })

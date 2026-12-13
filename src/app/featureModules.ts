@@ -96,16 +96,34 @@ export const featureModules: LoadedFeatureModule[] = Object.entries(files)
     ]
   })
 
+/**
+ * 依序合併各模組的路由。多個模組註冊同一路徑時，沿用排序較後的模組（與原本的覆蓋順序相同），
+ * 並在開發模式下警告，列出路徑與兩個模組名稱。
+ */
+export function mergeModuleRoutes(entries: { name: string; routes: FeatureModule['routes'] }[]): FeatureModule['routes'] {
+  const merged: FeatureModule['routes'] = {}
+  const owners = new Map<string, string>()
+  for (const { name, routes } of entries) {
+    for (const [path, route] of Object.entries(routes)) {
+      const previous = owners.get(path)
+      if (previous !== undefined && import.meta.env.DEV) {
+        console.warn(`[featureModules] ${previous} 與 ${name} 都註冊了路徑 ${path}，採用 ${name} 的版本`)
+      }
+      owners.set(path, name)
+      merged[path] = route
+    }
+  }
+  return merged
+}
+
 /** navItems／standalonePages 路徑 → 模組註冊的路由 */
-export const moduleRoutes: Record<string, Pick<RouteObject, 'element' | 'children'>> = Object.assign(
-  {},
-  ...featureModules.map((mod) => mod.routes),
+export const moduleRoutes: FeatureModule['routes'] = mergeModuleRoutes(
+  featureModules.map((mod) => ({ name: mod.name, routes: mod.routes })),
 )
 
 /** publicPages 路徑 → 模組以 publicRoutes 註冊的路由 */
-export const modulePublicRoutes: Record<string, Pick<RouteObject, 'element' | 'children'>> = Object.assign(
-  {},
-  ...featureModules.map((mod) => mod.publicRoutes ?? {}),
+export const modulePublicRoutes: FeatureModule['routes'] = mergeModuleRoutes(
+  featureModules.map((mod) => ({ name: mod.name, routes: mod.publicRoutes ?? {} })),
 )
 
 /**
