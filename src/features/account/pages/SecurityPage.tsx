@@ -1,0 +1,67 @@
+import { useNavigate } from 'react-router'
+import { useCurrentUser } from '../../../auth/currentUserContext'
+import { Button } from '../../../components/ui/Button'
+import { StatusTag } from '../../../components/ui/StatusTag'
+import { Card, Page } from '../components/ui'
+import { loginRecordsOf, recentLoginRecords } from '../data/accountMock'
+import { useAccount } from '../data/useAccount'
+import { formatCompactDateTime, formatDate, formatDateTime, passwordDueDate } from '../dates'
+import { accountPaths } from '../routes'
+
+const columns = 'grid grid-cols-[280px_320px_240px_1fr] items-center gap-0 px-4'
+
+/** 密碼與隱私：密碼狀態與最近 7 筆登入紀錄 */
+export function SecurityPage() {
+  const navigate = useNavigate()
+  const { currentUser } = useCurrentUser()
+  const { account } = useAccount(currentUser.id)
+  const records = recentLoginRecords(loginRecordsOf(currentUser.id))
+
+  return (
+    <Page title="密碼與隱私">
+      <Card className="flex items-center gap-6">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[16px] leading-6 font-bold">密碼</h2>
+          <p className="mt-1 text-[15px] leading-6">上次變更時間：{formatDateTime(account.passwordChangedAt)}</p>
+          <p className="mt-1 text-[13px] leading-5 text-ink-2">
+            密碼每 3 個月須變更・下次到期日：{formatDate(passwordDueDate(account.passwordChangedAt))}
+          </p>
+        </div>
+        <Button className="h-11 px-4" onClick={() => navigate(accountPaths.password)}>
+          變更密碼
+        </Button>
+      </Card>
+
+      <Card>
+        <div className="flex items-center justify-between">
+          <h2 className="text-[16px] leading-6 font-bold">登入紀錄</h2>
+          <p className="text-[13px] leading-5 text-ink-2">顯示最近 7 筆</p>
+        </div>
+        <div role="table" aria-label="登入紀錄" className="mt-5">
+          <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
+            <span role="columnheader">登入時間</span>
+            <span role="columnheader">裝置 / 瀏覽器</span>
+            <span role="columnheader">IP 位址</span>
+            <span role="columnheader">狀態</span>
+          </div>
+          {records.map((record) => (
+            <div role="row" key={`${record.time}-${record.ip}`} className={`${columns} h-12 border-b border-line`}>
+              <span role="cell" className="font-mono text-[13px] font-medium">
+                {formatCompactDateTime(record.time)}
+              </span>
+              <span role="cell" className="text-[15px]">
+                {record.device}
+              </span>
+              <span role="cell" className="font-mono text-[13px] font-medium">
+                {record.ip}
+              </span>
+              <span role="cell">
+                {record.status === 'success' ? <StatusTag type="已完成">成功</StatusTag> : <StatusTag type="退回錯誤">失敗</StatusTag>}
+              </span>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </Page>
+  )
+}
