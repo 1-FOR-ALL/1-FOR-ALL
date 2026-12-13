@@ -7,12 +7,16 @@ import { getFileStore } from './fileStore'
 import type { User } from '../../../types'
 import { can, canDeleteFolder } from '../domain/permissions'
 import { folderExists } from '../domain/listing'
+import { areaArchived } from '../domain/projects'
 
 /** 派發的來源檔案已被刪除（例如其他分頁） */
 export const MISSING_SOURCE = '部分檔案已不存在，請重新選取要派發的檔案'
 
 /** 編輯中的文件已在其他地方存了新版本 */
 export const DOC_CONFLICT = '這份文件已在其他地方儲存了新版本'
+
+/** 文件所屬的專案已封存（例如文件編輯頁開著時，專案在其他分頁被封存） */
+export const PROJECT_ARCHIVED = '專案已封存，文件只能檢視；復原專案後才能儲存。'
 
 /** 存放位置的資料夾已被刪除（例如保持開著的上傳頁籤） */
 export const MISSING_FOLDER = '存放位置的資料夾已不存在，請重新選擇存放位置'
@@ -265,6 +269,8 @@ export function saveDocumentEdit(id: string, input: DocumentInput, baseVersion: 
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target || target.kind !== 'doc') return { ok: false, error: '找不到此文件' }
+    // 以專案的最新狀態為準：頁面開著時專案可能已在別處封存
+    if (areaArchived(target.area)) return { ok: false, error: PROJECT_ARCHIVED }
     if (target.version !== baseVersion) return { ok: false, error: DOC_CONFLICT }
     const title = input.title.trim()
     if (fileNameTaken(items, target.area, target.parentId, title, '.docx', id)) return { ok: false, error: '檔名已存在，請改用其他名稱' }

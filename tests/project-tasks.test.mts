@@ -486,6 +486,54 @@ test('專案封存後它的任務不能做任何異動，復原後可以；其�
   assert.ok((await startTask(store, todo.assigneeId, todo)).ok, '復原後可以開始')
 })
 
+// 回歸測試（PR #33 審查意見）：專案換部門後，既有任務保留原專案和負責人時仍可更新其他欄位
+test('專案換部門後，既有任務只改標題可以儲存，原部門、專案、負責人和審核權限都保留；換專案、改派、新增仍檢查資格', async () => {
+  const store = await loadTasks(memoryStorage())
+  assert.ok((await createTask(store, 8, draft('website-refresh', '換部門前的任務'))).ok)
+  const current = () => store.getState().snapshot.tasks.find((task) => task.title.startsWith('換部門前的任務'))!
+  const original = getProjects().find((project) => project.id === 'website-refresh')!
+  const form = {
+    name: original.name,
+    description: original.description,
+    department: original.department,
+    startDate: original.startDate,
+    endDate: original.endDate,
+  }
+  // 管理員把專案從業務部移到人資部
+  assert.ok(projects.update(admin, 'website-refresh', { ...form, department: 'hr' }).ok)
+  try {
+    assert.ok(!ids(departmentProjects('sales')).includes('website-refresh'))
+    const kept = { ...draft('website-refresh', '換部門前的任務'), description: '補上說明' }
+
+    // 只改標題和說明：原業務主管可以儲存
+    const saved = await updateTask(store, 8, current(), { ...kept, title: '換部門前的任務（改標題）' })
+    assert.deepEqual(saved.ok ? null : [saved.field, saved.message], null)
+    const after = current()
+    assert.deepEqual(
+      [after.title, after.description, after.department, after.kind, after.projectId, after.assigneeId, after.status],
+      ['換部門前的任務（改標題）', '補上說明', 'sales', 'project', 'website-refresh', 9, 'todo'],
+    )
+    // 審核權限不變：原部門（業務）主管管理，人資主管不能
+    assert.equal(canManageTask(8, after), true)
+    assert.equal(canManageTask(2, after), false)
+
+    // 換專案：仍檢查，其他部門的專案被拒絕
+    const otherProject = await updateTask(store, 8, current(), { ...kept, projectId: 'onboarding' })
+    assert.deepEqual(otherProject.ok ? null : otherProject.field, 'projectId')
+    // 改派：仍檢查，不是同部門也不是專案成員的人被拒絕；符合資格的人可以
+    const outsider = await updateTask(store, 8, current(), { ...kept, assigneeId: 3 })
+    assert.deepEqual(outsider.ok ? null : outsider.field, 'assigneeId')
+    assert.ok((await updateTask(store, 8, current(), { ...kept, assigneeId: 10 })).ok)
+    assert.equal(current().assigneeId, 10)
+    // 新增：專案已不屬於業務部，不能再替它建立任務
+    const created = await createTask(store, 8, draft('website-refresh', '換部門後新增'))
+    assert.deepEqual(created.ok ? null : created.field, 'projectId')
+    assert.equal(validateTaskDraft(draft('website-refresh'), 'sales').ok, false)
+  } finally {
+    assert.ok(projects.update(admin, 'website-refresh', form).ok)
+  }
+})
+
 // spectra-scenario: project-tasks / 專案狀態和任務派發的反應
 test('永久刪除的專案不套用封存的唯讀規則', async () => {
   assert.ok(projects.create(salesManager, values('刪除後的任務'), [9]).ok)

@@ -278,7 +278,7 @@ before(async () => {
   await once(socket, 'open', { signal: AbortSignal.timeout(4000) })
   await viewport(1440, 1024)
   try {
-    await until(() => mainTextIncludes('任務派發'), 'Task Dispatch did not load')
+    await until(() => mainTextIncludes('所有任務'), 'Task Dispatch did not load')
   } catch (error) {
     const page = await evaluate(() => ({ url: location.href, text: document.body?.innerText.slice(0, 500) }))
     throw new Error(`Task Dispatch did not load: ${JSON.stringify(page)}`, { cause: error })
@@ -304,7 +304,7 @@ test('unreadable task data leaves demo tasks read-only until a successful reload
     assert.equal(await taskRecord(), corrupt)
     await taskRecord({ entry: valid })
     await click('重新讀取')
-    assert.equal(await mainTextIncludes('新增任務'), true)
+    await until(() => mainTextIncludes('新增任務'), 'Create control did not return after reload')
     assert.equal(await mainTextIncludes('唯讀'), false)
     assert.deepEqual(await taskRecord(), valid)
 
@@ -873,7 +873,7 @@ test('blocked browser storage still allows task fallback, role selection and sid
   })
   try {
     await reload()
-    assert.equal(await evaluate(() => document.querySelector('main h1')?.textContent), '任務派發')
+    assert.equal(await evaluate(() => document.querySelector('main h1')?.textContent), '所有任務')
     assert.equal(await mainTextIncludes('唯讀'), true)
     await selectUser(8)
     await until(() => mainTextIncludes('任務管理'), 'In-memory role change did not take effect')

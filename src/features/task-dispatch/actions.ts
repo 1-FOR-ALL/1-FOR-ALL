@@ -1,7 +1,7 @@
 import type { Department } from '../../types.ts'
 import { isSubmissionProof, type Proof } from './proof.ts'
 import { assignedTask, managerDepartment } from './access.ts'
-import { ARCHIVED_TASK_NOTICE, assignableEmployees, canManageTask, departmentProjects, taskLocked } from './directory.ts'
+import { ARCHIVED_TASK_NOTICE, assignableEmployees, canManageTask, departmentProjects, findTaskUser, taskLocked } from './directory.ts'
 import { isDate, TASK_STATUSES, type ReviewOutcome, type Task, type TaskDraft, type TaskStatus, type TaskSubmission } from './model.ts'
 import type { TaskStore } from './storage.ts'
 
@@ -27,17 +27,26 @@ function invalid(field: ActionField, message: string): ActionError {
   return { ok: false, code: 'validation', field, message }
 }
 
-export function validateTaskDraft(draft: TaskDraft, department: Department) {
+/**
+ * 驗證任務草稿。existing 是編輯中的既有任務：
+ * 沒換專案時不再檢查專案資格，專案和負責人都沒換時也不再檢查負責人資格——
+ * 專案換部門、成員被移出後，既有任務仍要能更新標題等欄位。新增任務、換專案、改派照常檢查。
+ */
+export function validateTaskDraft(draft: TaskDraft, department: Department, existing?: Pick<Task, 'kind' | 'projectId' | 'assigneeId'>) {
   const title = draft.title.trim()
   if (!title) return invalid('title', '請輸入任務名稱。')
   const projectId = draft.kind === 'project' ? draft.projectId : null
-  const assignee = assignableEmployees(department, projectId).find((employee) => employee.id === draft.assigneeId)
+  const keepsProject = existing !== undefined && existing.kind === draft.kind && existing.projectId === projectId
+  const keepsAssignee = keepsProject && existing.assigneeId === draft.assigneeId
+  const assignee = keepsAssignee
+    ? findTaskUser(existing.assigneeId)
+    : assignableEmployees(department, projectId).find((employee) => employee.id === draft.assigneeId)
   if (!assignee) {
     return invalid('assigneeId', projectId ? '請選擇同部門或專案成員中的負責人。' : '請選擇同部門的負責人。')
   }
   if (draft.deadline && !isDate(draft.deadline)) return invalid('deadline', '請輸入有效的截止日。')
   if (draft.kind !== 'general' && draft.kind !== 'project') return invalid('kind', '請選擇任務類型。')
-  if (draft.kind === 'project' && !departmentProjects(department).some((project) => project.id === draft.projectId)) {
+  if (draft.kind === 'project' && !keepsProject && !departmentProjects(department).some((project) => project.id === draft.projectId)) {
     return invalid('projectId', '請選擇所屬專案。')
   }
   return {
@@ -103,7 +112,7 @@ export async function updateTask(
   const current = managerTarget(store, actorId, target)
   if (!current.ok) return current
   const { task } = current
-  const input = validateTaskDraft(draft, task.department)
+  const input = validateTaskDraft(draft, task.department, task)
   if (!input.ok) return input
   const selectedStatus = transition?.status ?? task.status
   const reassigned = input.details.assigneeId !== task.assigneeId

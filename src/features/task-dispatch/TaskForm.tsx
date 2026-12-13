@@ -4,7 +4,7 @@ import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
 import type { TaskWorkspace } from './access'
 import { validateTaskDraft, type ActionField, type ManagerStatusChange, type TaskActionResult } from './actions'
-import { assignableEmployees, assigneeSuffix } from './directory'
+import { assignableEmployees, assigneeSuffix, findTaskUser, projectName } from './directory'
 import { TASK_KIND_LABELS, TASK_STATUSES, TASK_STATUS_LABELS, type Task, type TaskDraft, type TaskKind, type TaskStatus } from './model'
 import { taskDraftFor } from './projectScope'
 import { TaskStorageRecovery } from './storageRecovery'
@@ -101,7 +101,19 @@ export function TaskForm({
   // 負責人候選：部門員工；專案任務再加上該專案成員裡其他部門的員工、主管和管理員
   const employeesFor = (target: Pick<TaskDraft, 'kind' | 'projectId'>) =>
     assignableEmployees(workspace.department, target.kind === 'project' && target.projectId ? target.projectId : null)
-  const employees = employeesFor(draft)
+  const candidates = employeesFor(draft)
+  // 既有任務沒換專案時，原負責人即使已不在候選裡（專案換部門、成員被移出）也保留在選單，才能只改其他欄位
+  const keepsProject =
+    task !== undefined && draft.kind === task.kind && (draft.kind === 'project' ? draft.projectId : null) === task.projectId
+  const currentAssignee = keepsProject ? findTaskUser(task.assigneeId) : undefined
+  const employees =
+    currentAssignee && !candidates.some((employee) => employee.id === currentAssignee.id) ? [...candidates, currentAssignee] : candidates
+  // 既有任務的專案換到其他部門後不在部門專案清單裡，仍要顯示在選單
+  const currentProjectName = task?.projectId ? projectName(task.projectId) : null
+  const projectOptions =
+    task?.projectId && currentProjectName && !workspace.projects.some((project) => project.id === task.projectId)
+      ? [...workspace.projects, { id: task.projectId, name: currentProjectName }]
+      : workspace.projects
 
   function update<K extends keyof TaskDraft>(field: K, value: TaskDraft[K]) {
     setDraft((previous) => {
@@ -342,7 +354,7 @@ export function TaskForm({
                 className={lockedSelectClass}
               >
                 <option value="">選擇所屬專案</option>
-                {workspace.projects.map((project) => (
+                {projectOptions.map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}
                   </option>

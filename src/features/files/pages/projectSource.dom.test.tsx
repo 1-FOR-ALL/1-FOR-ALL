@@ -5,8 +5,8 @@ import { mockUsers } from '../../../mocks/users'
 import { createProjectStore, setProjectStore, type ProjectStore } from '../../projects/projectStore'
 import { storageLocations } from '../domain/locations'
 import { fileProjects } from '../domain/projects'
-import { createFolder } from '../store/actions'
-import { mountFiles, pageText, visible, type Mounted } from '../test/mountApp'
+import { PROJECT_ARCHIVED, createDocument, createFolder, saveDocumentEdit } from '../store/actions'
+import { byText, click, dialog, mountFiles, pageText, settle, type, visible, type Mounted } from '../test/mountApp'
 
 /*
  * 檔案管理的專案清單來自專案管理：只列使用者看得到的未封存專案；
@@ -123,5 +123,53 @@ describe('Archived and deleted projects keep their files but are hidden', () => 
     expect(visible<HTMLButtonElement>('button').find((button) => button.textContent === '上傳檔案')?.disabled).toBe(false)
     app = await mountFiles('/files?area=project', 10)
     expect(cardOf('Q4 行銷活動')).toBeUndefined()
+  })
+})
+
+describe('An archived project cannot be written to from a page that was already open', () => {
+  // 回歸測試（PR #33 審查意見）：文件編輯頁開著時專案被封存，儲存要被擋下；復原後可以儲存
+  it('saving a document after its project was archived keeps the name, body and version', async () => {
+    app = await mountFiles('/files', 9)
+    let id = ''
+    await change(async () => {
+      const created = await createDocument(
+        { type: 'project', projectId: 'website-refresh' },
+        null,
+        { template: 'blank', title: '封存前的文件', date: '2026-12-13', body: '原內文' },
+        9,
+      )
+      if (created.ok) id = created.value.id
+      return created
+    })
+    await act(async () => {
+      await app.router.navigate(`/files/documents/${id}/edit`)
+    })
+    await settle()
+    const body = () => visible<HTMLTextAreaElement>('textarea')[0]
+    const stored = () => app.store.getSnapshot().find((item) => item.id === id)!
+    expect(pageText()).not.toContain('專案已封存')
+
+    // 另一個分頁的管理員封存了專案
+    await change(() => projects.archive(user(1), 'website-refresh'))
+    expect(pageText()).toContain('專案已封存')
+    await type(body(), '封存後才改的內文')
+    await click(byText('儲存'))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('專案已封存')
+    expect(stored()).toMatchObject({ name: '封存前的文件', version: 'v1.0', doc: { title: '封存前的文件', body: '原內文' } })
+    // 不經過頁面直接呼叫儲存也一樣被擋下
+    const direct = await saveDocumentEdit(id, { ...stored().doc!, body: '直接呼叫' }, stored().version)
+    expect(direct).toEqual({ ok: false, error: PROJECT_ARCHIVED })
+    expect(stored().doc?.body).toBe('原內文')
+    await click(byText('繼續檢視'))
+
+    // 復原後可以再次儲存，剛才填的內容還在
+    await change(() => projects.restore(user(1), 'website-refresh'))
+    expect(pageText()).not.toContain('專案已封存')
+    expect(body().value).toBe('封存後才改的內文')
+    await click(byText('儲存'))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('文件已儲存')
+    expect(stored()).toMatchObject({ version: 'v1.1', doc: { body: '封存後才改的內文' } })
   })
 })
