@@ -1,6 +1,6 @@
 import { useContext, useMemo, type ComponentType, type ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
-import { navItems, standalonePages } from '../config/navItems'
+import { navItems, publicPages, standalonePages } from '../config/navItems'
 import { mockPendingCounts } from '../mocks/pendingCounts'
 import { PendingCountsContext } from './pendingCountsContext'
 
@@ -23,7 +23,15 @@ export interface FeatureModule {
    * 角色守衛沿用該清單項目的 roles；兩份清單都沒有的路徑會被略過。
    */
   routes: Record<string, Pick<RouteObject, 'element' | 'children'>>
-  /** 選用：包在整個路由外層的 Provider，每一頁都讀得到它的狀態；不得依賴其他模組的 Provider */
+  /**
+   * 選用：不需登入的頁面（例如登入、忘記密碼），格式同 routes。key 必須是 src/config/navItems.ts 的 publicPages 路徑，其他路徑會被略過。
+   * 這些頁面顯示在共用版面之外，不包任何模組的 Provider，頁面裡不能呼叫 useCurrentUser()；要讀登入狀態請用 useAuth()。
+   */
+  publicRoutes?: Record<string, Pick<RouteObject, 'element' | 'children'>>
+  /**
+   * 選用：包住所有需登入頁面（navItems、standalonePages）的 Provider，這些頁面都讀得到它的狀態；不需登入的頁面（publicPages）不包它。
+   * 切換使用者時不會重新建立；離開需登入頁面（登出，或打開 publicPages 的頁面例如 /login）時會卸載，記憶體中的資料隨之清空。不得依賴其他模組的 Provider。
+   */
   Provider?: ComponentType<{ children: ReactNode }>
   /** 選用：顯示在整個版面最上方的橫幅（例如廣播列）；根元素需加 data-app-banner，不顯示時回傳 null */
   Banner?: ComponentType
@@ -46,17 +54,23 @@ export interface LoadedFeatureModule extends FeatureModule {
 const files = import.meta.glob<{ featureModule?: FeatureModule }>('../features/*/module.tsx', { eager: true })
 /** 模組可以註冊的路徑：側欄選單項目與不在側欄的頁面 */
 const registrablePaths: ReadonlySet<string> = new Set([...navItems, ...standalonePages].map((item) => item.path))
+/** 模組可以用 publicRoutes 註冊的不需登入頁面 */
+const publicPaths: ReadonlySet<string> = new Set(publicPages.map((page) => page.path))
 
-/** 只保留 allowedPaths 裡的路由；其他路徑在開發模式下警告後略過，同模組的其他路由照常保留 */
+/**
+ * 只保留 allowedPaths 裡的路由；其他路徑在開發模式下警告後略過，同模組的其他路由照常保留。
+ * listName 是警告裡顯示的清單名稱：routes 用 navItems，publicRoutes 用 publicPages。
+ */
 export function pickAllowedRoutes(
   moduleName: string,
   routes: FeatureModule['routes'],
   allowedPaths: ReadonlySet<string>,
+  listName: 'navItems' | 'publicPages' = 'navItems',
 ): FeatureModule['routes'] {
   return Object.fromEntries(
     Object.entries(routes).filter(([path]) => {
       if (allowedPaths.has(path)) return true
-      if (import.meta.env.DEV) console.warn(`[featureModules] ${moduleName} 註冊了不存在於 navItems 的路徑 ${path}，已略過`)
+      if (import.meta.env.DEV) console.warn(`[featureModules] ${moduleName} 註冊了不存在於 ${listName} 的路徑 ${path}，已略過`)
       return false
     }),
   )
@@ -72,13 +86,26 @@ export const featureModules: LoadedFeatureModule[] = Object.entries(files)
       if (import.meta.env.DEV) console.warn(`[featureModules] ${name}/module.tsx 沒有匯出 featureModule，已略過`)
       return []
     }
-    return [{ ...mod, routes: pickAllowedRoutes(name, mod.routes, registrablePaths), name }]
+    return [
+      {
+        ...mod,
+        routes: pickAllowedRoutes(name, mod.routes, registrablePaths),
+        publicRoutes: mod.publicRoutes && pickAllowedRoutes(name, mod.publicRoutes, publicPaths, 'publicPages'),
+        name,
+      },
+    ]
   })
 
 /** navItems／standalonePages 路徑 → 模組註冊的路由 */
 export const moduleRoutes: Record<string, Pick<RouteObject, 'element' | 'children'>> = Object.assign(
   {},
   ...featureModules.map((mod) => mod.routes),
+)
+
+/** publicPages 路徑 → 模組以 publicRoutes 註冊的路由 */
+export const modulePublicRoutes: Record<string, Pick<RouteObject, 'element' | 'children'>> = Object.assign(
+  {},
+  ...featureModules.map((mod) => mod.publicRoutes ?? {}),
 )
 
 /**

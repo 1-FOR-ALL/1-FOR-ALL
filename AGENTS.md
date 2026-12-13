@@ -31,7 +31,7 @@
          ],
        },
      },
-     Provider: CalendarProvider, // 選用：全站都要讀得到的狀態
+     Provider: CalendarProvider, // 選用：所有需登入頁面都要讀得到的狀態（不需登入的 publicPages 不會包它）
      Banner: undefined, // 選用：顯示在整個版面最上方的橫幅
      usePendingCount: useCalendarPendingCount, // 選用：回報側欄紅點，回傳 { '/calendar': 數量 }
    }

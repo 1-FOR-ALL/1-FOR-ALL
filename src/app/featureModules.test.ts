@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { navItems, standalonePages } from '../config/navItems'
+import { navItems, publicPages, standalonePages } from '../config/navItems'
 import { pickAllowedRoutes } from './featureModules'
 
 describe('Shared standalone page list', () => {
@@ -41,5 +41,50 @@ describe('Modules register standalone page routes', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(Object.keys(pickAllowedRoutes('account', { '/account': { element: 'account' } }, allowedPaths))).toEqual(['/account'])
     expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('Shared public page list', () => {
+  it('列出登入、忘記密碼、重設密碼三個不需登入頁面', () => {
+    expect(publicPages).toEqual([
+      { path: '/login', label: '登入' },
+      { path: '/forgot-password', label: '忘記密碼' },
+      { path: '/reset-password', label: '重設密碼' },
+    ])
+  })
+
+  it('路徑不與 navItems、standalonePages 重複', () => {
+    const signedInPaths = new Set([...navItems, ...standalonePages].map((item) => item.path))
+    expect(publicPages.filter((page) => signedInPaths.has(page.path))).toEqual([])
+  })
+})
+
+describe('Modules register public page routes', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const publicPaths = new Set(publicPages.map((page) => page.path))
+  const signedInPaths = new Set([...navItems, ...standalonePages].map((item) => item.path))
+
+  it('publicRoutes 只保留 publicPages 的路徑，其他路徑警告後略過', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const routes = {
+      '/login': { element: 'login', children: [{ path: 'change-password', element: 'change' }] },
+      '/files': { element: 'files' },
+    }
+
+    const picked = pickAllowedRoutes('login', routes, publicPaths, 'publicPages')
+
+    expect(Object.keys(picked)).toEqual(['/login'])
+    expect(picked['/login']).toBe(routes['/login'])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('[featureModules] login 註冊了不存在於 publicPages 的路徑 /files，已略過')
+  })
+
+  it('把 publicPages 的路徑寫在 routes 會以原本的 navItems 警告略過', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(pickAllowedRoutes('login', { '/login': { element: 'login' } }, signedInPaths)).toEqual({})
+    expect(warn).toHaveBeenCalledWith('[featureModules] login 註冊了不存在於 navItems 的路徑 /login，已略過')
   })
 })
