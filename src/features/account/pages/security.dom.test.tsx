@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { byText, click, dialog, field, mainText, memoryStorage, mountAccount, type, type Mounted } from '../test/mountApp'
+
+let app: Mounted
+afterEach(() => {
+  app?.unmount()
+  vi.useRealTimers()
+})
+
+const path = () => app.router.state.location.pathname
+const banners = () =>
+  [...document.querySelectorAll('main [role="alert"]')].map((element) => element.textContent?.replace(/\s+/g, ' ').trim()).join(' | ')
+const ruleStates = () =>
+  Object.fromEntries(
+    [...document.querySelectorAll<HTMLElement>('main [data-rule]')].map((element) => [element.dataset.rule, element.dataset.state]),
+  )
+
+async function fill(current: string, next: string, confirm = next) {
+  await type(field('舊密碼 *'), current)
+  await type(field('新密碼 *'), next)
+  await type(field('確認新密碼 *'), confirm)
+}
+
+describe('Password status', () => {
+  it('Default status', async () => {
+    app = await mountAccount('/account/security', 9)
+    expect(mainText()).toContain('上次變更時間：2026 / 09 / 15 14:32')
+    expect(mainText()).toContain('密碼每 3 個月須變更・下次到期日：2026 / 12 / 15')
+    await click(byText('變更密碼'))
+    expect(path()).toBe('/account/security/password')
+  })
+})
+
+describe('Login records', () => {
+  it('More than 7 records: 9 in the mock, only the 7 newest shown, newest first', async () => {
+    app = await mountAccount('/account/security', 9)
+    const rows = [...document.querySelectorAll('main [role="table"] [role="row"]')].slice(1)
+    expect(rows).toHaveLength(7)
+    expect(rows.map((row) => row.querySelector('[role="cell"]')?.textContent)).toEqual([
+      '2026/11/24 09:12',
+      '2026/11/23 18:40',
+      '2026/11/23 08:57',
+      '2026/11/22 22:05',
+      '2026/11/22 09:03',
+      '2026/11/21 08:49',
+      '2026/11/20 09:10',
+    ])
+    expect(rows[3].textContent).toContain('失敗')
+    expect(rows[0].textContent).toContain('成功')
+    expect(mainText()).toContain('顯示最近 7 筆')
+  })
+})
+
+describe('Password rules checklist', () => {
+  it('neutral bullets while the new password is empty', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    expect(Object.values(ruleStates())).toEqual(Array(6).fill('neutral'))
+  })
+
+  it('Live checklist', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await type(field('新密碼 *'), 'abc1234')
+    expect(ruleStates()).toEqual({ length: 'unmet', upper: 'unmet', lower: 'met', digit: 'met', symbol: 'unmet', history: 'met' })
+  })
+})
+
+describe('Change password validation', () => {
+  it('empty fields', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await click(byText('送出'))
+    for (const message of ['請輸入舊密碼', '請輸入新密碼', '請再次輸入新密碼']) expect(mainText()).toContain(message)
+  })
+
+  it('New password breaks rules', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await fill('Passw0rd!', 'abcdef1')
+    await click(byText('送出'))
+    expect(mainText()).toContain('新密碼未符合密碼規則，請參考右側說明')
+    expect(banners()).toContain('新密碼不符合規則尚未符合：至少 8 個字元、包含大寫英文字母、包含特殊符號')
+    expect(app.store.get(9).passwords).toEqual(['Passw0rd!'])
+  })
+
+  it('Wrong old password', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await fill('wrong-one', 'Abcdef1!')
+    await click(byText('送出'))
+    expect(mainText()).toContain('舊密碼錯誤，請重新輸入')
+    expect(banners()).toContain('舊密碼錯誤請確認舊密碼後重新輸入')
+    expect(dialog()).toBeNull()
+    expect(app.store.get(9).passwords).toEqual(['Passw0rd!'])
+    await type(field('舊密碼 *'), 'Passw0rd!')
+    expect(mainText()).not.toContain('舊密碼錯誤')
+  })
+
+  it('the banner only clears when its own field is edited', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await type(field('新密碼 *'), 'abc1234')
+    await type(field('確認新密碼 *'), 'abc1234')
+    await click(byText('送出'))
+    expect(banners()).toContain('新密碼不符合規則')
+    await type(field('舊密碼 *'), 'P')
+    expect(banners()).toContain('新密碼不符合規則')
+    await type(field('新密碼 *'), 'abc12345')
+    expect(banners()).not.toContain('新密碼不符合規則')
+  })
+
+  it('Confirmation mismatch', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await fill('Passw0rd!', 'Abcdef1!', 'Abcdef1?')
+    await click(byText('送出'))
+    expect(mainText()).toContain('兩次輸入的新密碼不一致')
+  })
+})
+
+describe('Successful password change', () => {
+  it('Change password', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 8, 14, 0))
+    app = await mountAccount('/account/security/password', 9)
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    expect(dialog()?.textContent).toContain('密碼已變更')
+    expect(dialog()?.textContent).toContain('新密碼已生效，下次須變更日期為 2027 / 03 / 08。')
+    expect(dialog()?.textContent).not.toContain('自動登出')
+    // 對話框後面的規則面板不可因為新密碼已寫入紀錄而顯示 ✕
+    expect(Object.values(ruleStates())).toEqual(Array(6).fill('met'))
+    await click(byText('確定', dialog()!))
+    expect(path()).toBe('/account/security')
+    expect(mainText()).toContain('上次變更時間：2026 / 12 / 08 14:00')
+    expect(mainText()).toContain('下次到期日：2027 / 03 / 08')
+  })
+
+  it('Old password reused / new password becomes the old password', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await click(byText('確定', dialog()!))
+    await click(byText('變更密碼'))
+    expect(field('新密碼 *').value).toBe('')
+    await type(field('新密碼 *'), 'Passw0rd!')
+    expect(ruleStates().history).toBe('unmet')
+    await fill('Abcdef1!', 'Bcdefg2@')
+    await click(byText('送出'))
+    expect(dialog()?.textContent).toContain('密碼已變更')
+    expect(app.store.get(9).passwords).toEqual(['Bcdefg2@', 'Abcdef1!', 'Passw0rd!'])
+  })
+
+  it('cancel clears the form without saving', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('取消'))
+    expect(path()).toBe('/account/security')
+    expect(app.store.get(9).passwords).toEqual(['Passw0rd!'])
+  })
+
+  it('a failed write shows a banner', async () => {
+    app = await mountAccount('/account/security/password', 9, { storage: memoryStorage(true) })
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    expect(dialog()).toBeNull()
+    expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
+  })
+})
