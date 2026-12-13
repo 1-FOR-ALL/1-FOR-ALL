@@ -5,7 +5,19 @@ import { mockUsers } from '../../../mocks/users'
 import { createProjectStore, setProjectStore, type ProjectStore } from '../../projects/projectStore'
 import { storageLocations } from '../domain/locations'
 import { fileProjects } from '../domain/projects'
-import { PROJECT_ARCHIVED, createDocument, createFolder, saveDocumentEdit } from '../store/actions'
+import {
+  PROJECT_ARCHIVED,
+  addItems,
+  copyItem,
+  createDocument,
+  createFolder,
+  deleteItem,
+  dispatchFiles,
+  renameItem,
+  saveDocumentEdit,
+  updateItem,
+} from '../store/actions'
+import type { FileArea, FileItem } from '../domain/types'
 import { byText, click, dialog, mountFiles, pageText, settle, type, visible, type Mounted } from '../test/mountApp'
 
 /*
@@ -171,5 +183,77 @@ describe('An archived project cannot be written to from a page that was already 
     await settle()
     expect(dialog()?.getAttribute('aria-label')).toBe('文件已儲存')
     expect(stored()).toMatchObject({ version: 'v1.1', doc: { body: '封存後才改的內文' } })
+  })
+
+  // 回歸測試（PR #33 審查意見）：封存後所有寫入專案檔案區的動作都要被擋下，不只儲存文件
+  it('every write to an archived project area is refused and nothing changes; restoring allows them again', async () => {
+    app = await mountFiles('/files', 9)
+    const area: FileArea = { type: 'project', projectId: 'website-refresh' }
+    const personal: FileArea = { type: 'personal', ownerId: 9 }
+    const input = { template: 'blank' as const, title: '封存前的文件', date: '2026-12-13', body: '原內文' }
+    const file = (id: string, name: string, target: FileArea = area): FileItem => ({
+      id,
+      kind: 'file',
+      area: target,
+      parentId: null,
+      name,
+      ext: '.pdf',
+      category: '其他',
+      version: 'v1.0',
+      date: '2026-12-13',
+      size: 10,
+      uploaderId: 9,
+      confidential: false,
+    })
+    let doc!: FileItem
+    let folder!: FileItem
+    await change(async () => {
+      const created = await createDocument(area, null, input, 9)
+      if (created.ok) doc = created.value
+      return created
+    })
+    await change(async () => {
+      const created = await createFolder(area, null, '封存前的資料夾', 9)
+      if (created.ok) folder = created.value
+      return created
+    })
+    await change(() => addItems([file('archived-test-file', '封存前的檔案'), file('archived-test-personal', '個人檔案', personal)]))
+    const snapshot = () => JSON.stringify(app.store.getSnapshot())
+    const before = snapshot()
+    const refused = { ok: false, error: PROJECT_ARCHIVED }
+
+    await change(() => projects.archive(user(1), 'website-refresh'))
+    const writes: Record<string, () => Promise<{ ok: boolean }>> = {
+      新增資料夾: () => createFolder(area, null, '封存後的資料夾', 9),
+      上傳檔案: () => addItems([file('archived-test-late', '封存後的檔案')]),
+      新增文件: () => createDocument(area, null, { ...input, title: '封存後的文件' }, 9),
+      重新命名檔案: () => renameItem('archived-test-file', '改名'),
+      重新命名資料夾: () => renameItem(folder.id, '改名'),
+      複製: () => copyItem('archived-test-file', 9),
+      刪除檔案: () => deleteItem('archived-test-file', user(9)),
+      刪除資料夾: () => deleteItem(folder.id, user(9)),
+      更新項目: () => updateItem({ ...file('archived-test-file', '封存前的檔案'), category: '合約' }),
+      把個人檔案移進專案: () => updateItem(file('archived-test-personal', '個人檔案')),
+      儲存文件: () => saveDocumentEdit(doc.id, { ...input, body: '封存後' }, doc.version),
+      派發: () => dispatchFiles(['archived-test-file'], [10], 9),
+    }
+    for (const [label, write] of Object.entries(writes)) {
+      expect(await write(), label).toEqual(refused)
+      expect(snapshot(), label).toBe(before)
+    }
+    // 同一批裡只要有一個檔案要寫進封存的專案，整批不寫入
+    expect(await addItems([file('archived-test-mixed', '另一個個人檔案', personal), file('archived-test-late', '封存後的檔案')])).toEqual(
+      refused,
+    )
+    expect(snapshot()).toBe(before)
+    // 其他檔案區不受影響
+    await change(() => renameItem('archived-test-personal', '個人檔案改名'))
+    await change(() => dispatchFiles(['archived-test-personal'], [10], 9))
+
+    // 復原後都可以做
+    await change(() => projects.restore(user(1), 'website-refresh'))
+    for (const label of ['新增資料夾', '上傳檔案', '新增文件', '重新命名檔案', '複製', '派發', '儲存文件', '刪除資料夾', '刪除檔案']) {
+      expect((await writes[label]()).ok, label).toBe(true)
+    }
   })
 })

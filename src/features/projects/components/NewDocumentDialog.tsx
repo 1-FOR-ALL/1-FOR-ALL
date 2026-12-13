@@ -6,7 +6,7 @@ import { useSubmitting } from '../../files/components/useSubmitting'
 import { templateInfo } from '../../files/domain/docs'
 import { today } from '../../files/domain/format'
 import type { DocTemplate } from '../../files/domain/types'
-import { createDocument, validateDocument, type DocumentInput } from '../../files/store/actions'
+import { PROJECT_ARCHIVED, createDocument, validateDocument, type DocumentInput } from '../../files/store/actions'
 import { projectStorageLocation } from '../fileLinks'
 import type { Project } from '../types'
 import { Dialog } from './ModalDialog'
@@ -63,7 +63,8 @@ export function NewDocumentDialog({
         onDone(`「${saved.value.name}」已儲存。`)
         return onClose()
       }
-      if (saved.saveFailed) return setFailure(saved.error)
+      // 對話框開著時專案在別處被封存：不是主題名稱的問題，和儲存失敗一樣顯示在表單下方的訊息條
+      if (saved.saveFailed || saved.error === PROJECT_ARCHIVED) return setFailure(saved.error)
       setErrors({ title: saved.error })
     })
   }
@@ -143,7 +144,13 @@ export function NewDocumentDialog({
           saving={saving}
         />
       </div>
-      {failure && <ErrorNotice>{failure}您填寫的內容已保留，可以再試一次。</ErrorNotice>}
+      {failure && (
+        <ErrorNotice>
+          {failure}
+          {/* 專案已封存時再試也存不了，不提示重試 */}
+          {failure !== PROJECT_ARCHIVED && '您填寫的內容已保留，可以再試一次。'}
+        </ErrorNotice>
+      )}
     </Dialog>
   )
 }
