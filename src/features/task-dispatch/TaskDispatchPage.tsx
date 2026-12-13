@@ -4,11 +4,11 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { ContentTabs } from '../../components/ui/ContentTabs'
 import { useProjects } from '../projects/api'
 import { assignedTask, taskForActor, type TaskWorkspace } from './access'
-import { ARCHIVED_TASK_NOTICE, canManageTask, departmentProjects, taskLocked } from './directory'
+import { ARCHIVED_TASK_NOTICE, departmentProjects, taskLocked } from './directory'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
 import { indexedTaskStorage, subscribeToTaskChanges } from './indexedTaskStorage'
 import type { Task } from './model'
-import { projectWorkspace } from './projectScope'
+import { createsTasks, managesTask, projectWorkspace } from './projectScope'
 import { createTaskStore, type TaskStore } from './storage'
 import { TaskStorageRecovery } from './storageRecovery'
 import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
@@ -98,19 +98,21 @@ function TaskWorkspaceView({
   const title = myTasks ? '我的任務' : (scopeLabel ?? '我的任務')
   const tasks = myTasks ? workspace.mine : workspace.tasks
   // 部門主管才有新增任務；放在專案頁時，專案要屬於他的部門
-  const managing =
-    Boolean(manager) && !readOnly && !myTasks && (!projectId || manager!.projects.some((project) => project.id === projectId))
-  // 每一筆能不能異動另外判斷：指派給主管或管理員的任務只有專案擁有者能管理。
-  // 管理員只在專案頁管理（他擁有的專案裡這類任務）；/tasks 的「所有任務」一律只能檢視
-  const manages = (task: Task) => (managing || (admin && Boolean(projectId) && !readOnly)) && canManageTask(actorId, task)
-  // 主管每一列都有刪除欄；管理員只有在這個專案有他能管理的任務時才有
+  const managing = !readOnly && createsTasks(workspace, { projectId, myTasks })
+  // 每一筆能不能異動另外判斷，和有沒有「新增任務」無關：指派給主管或管理員的任務只有專案擁有者能管理；
+  // 專案換部門後，擁有者在專案頁仍能管理既有任務。管理員只在專案頁管理；/tasks 的「所有任務」一律只能檢視
+  const manages = (task: Task) => !readOnly && managesTask(workspace, actorId, task, { projectId, myTasks })
+  // 有「新增任務」的主管每一列都有刪除欄；其他人（管理員、專案換部門後的擁有者）只有在這個專案有他能管理的任務時才有
   const deleteColumn = managing || tasks.some(manages)
   const viewOnly = admin && !projectId && !myTasks
   const performs = (task: Task) => !readOnly && !viewOnly && assignedTask(task, actorId) && !taskLocked(task)
   // 編輯、審核、刪除的對話框只有主管和管理員會開（由 manages 決定開哪一種）
   const editor = Boolean(manager) || admin
-  // 編輯表單的範圍：主管是自己的部門；管理員編輯時用任務所屬的部門
-  const formScope = (task: Task): TaskFormScope => manager ?? { department: task.department, projects: departmentProjects(task.department) }
+  // 編輯表單的範圍用任務所屬的部門：主管通常就是自己的部門；管理員、以及擁有者編輯其他部門的專案任務時是任務的部門
+  const formScope = (task: Task): TaskFormScope =>
+    manager && manager.department === task.department
+      ? manager
+      : { department: task.department, projects: departmentProjects(task.department) }
   const selected = overlay && 'task' in overlay ? overlay.task : undefined
   const currentTask = readOnly || !selected ? undefined : tasks.find((task) => task.id === selected.id)
   const details = overlay?.kind === 'details' ? (readOnly ? overlay.task : currentTask) : undefined

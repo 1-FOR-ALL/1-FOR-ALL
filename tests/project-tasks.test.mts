@@ -13,7 +13,7 @@ import {
   validateTaskDraft,
 } from '../src/features/task-dispatch/actions.ts'
 import { taskForActor, taskWorkspace } from '../src/features/task-dispatch/access.ts'
-import { projectWorkspace } from '../src/features/task-dispatch/projectScope.ts'
+import { createsTasks, managesTask, projectWorkspace } from '../src/features/task-dispatch/projectScope.ts'
 import {
   assignableEmployees,
   assigneeSuffix,
@@ -531,6 +531,66 @@ test('專案換部門後，既有任務只改標題可以儲存，原部門、�
     assert.equal(validateTaskDraft(draft('website-refresh'), 'sales').ok, false)
   } finally {
     assert.ok(projects.update(admin, 'website-refresh', form).ok)
+  }
+})
+
+// 回歸測試（PR #33 審查意見）：專案換部門後，擁有者在專案頁仍能管理既有任務
+test('專案換部門後，擁有者在專案頁仍可編輯、審核既有任務，看得到成果；不能新增；/tasks 不變', async () => {
+  const store = await loadTasks(memoryStorage())
+  assert.ok(projects.addMembers(salesManager, 'website-refresh', [11]).ok)
+  assert.ok((await createTask(store, 8, draft('website-refresh', '換部門前給員工'))).ok)
+  assert.ok((await createTask(store, 8, { ...draft('website-refresh', '換部門前給主管成員'), assigneeId: 11 })).ok)
+  const find = (title: string) => store.getState().snapshot.tasks.find((task) => task.title === title)!
+  // 主管成員開始並提交成果，等擁有者審核
+  assert.ok((await startTask(store, 11, find('換部門前給主管成員'))).ok)
+  assert.ok((await submitTask(store, 11, find('換部門前給主管成員'), '成果說明', null)).ok)
+  const original = getProjects().find((project) => project.id === 'website-refresh')!
+  const form = {
+    name: original.name,
+    description: original.description,
+    department: original.department,
+    startDate: original.startDate,
+    endDate: original.endDate,
+  }
+  assert.ok(projects.update(admin, 'website-refresh', { ...form, department: 'hr' }).ok)
+  try {
+    const page = { projectId: 'website-refresh', myTasks: false }
+    const workspace = projectWorkspace(store.getState().snapshot, 8, 'website-refresh')
+    const shown = (title: string) => workspace.tasks.find((task) => task.title === title)!
+    // 擁有者（業務主管）在專案頁：兩筆都能管理，待審的成果看得到
+    assert.equal(managesTask(workspace, 8, shown('換部門前給員工'), page), true)
+    assert.equal(managesTask(workspace, 8, shown('換部門前給主管成員'), page), true)
+    assert.equal(shown('換部門前給主管成員').submissions.length, 1)
+    // 專案已不屬於業務部：沒有「新增任務」
+    assert.equal(createsTasks(workspace, page), false)
+    // 實際審核可以完成
+    const pending = shown('換部門前給主管成員')
+    const reviewed = await reviewTask(store, 8, { ...pending, submissionId: pending.pendingSubmissionId! }, 'approved', '')
+    assert.deepEqual(reviewed.ok ? null : reviewed.message, null)
+
+    // 換部門後由人資主管在 /tasks 建立、指派給主管成員的任務（任務部門是人資）：擁有者能管理，也看得到成果
+    assert.ok((await createTask(store, 2, { ...draft('website-refresh', '換部門後給主管成員'), assigneeId: 11 })).ok)
+    assert.ok((await startTask(store, 11, find('換部門後給主管成員'))).ok)
+    assert.ok((await submitTask(store, 11, find('換部門後給主管成員'), '成果說明', null)).ok)
+    const later = projectWorkspace(store.getState().snapshot, 8, 'website-refresh')
+    const crossDepartment = later.tasks.find((task) => task.title === '換部門後給主管成員')!
+    assert.equal(managesTask(later, 8, crossDepartment, page), true)
+    assert.equal(crossDepartment.submissions.length, 1)
+
+    // 人資主管（新部門、不是成員）和被指派的主管成員都不能管理
+    const hr = projectWorkspace(store.getState().snapshot, 2, 'website-refresh')
+    assert.ok(hr.tasks.every((task) => !managesTask(hr, 2, task, page)))
+    const member = projectWorkspace(store.getState().snapshot, 11, 'website-refresh')
+    assert.ok(member.tasks.every((task) => !managesTask(member, 11, task, page)))
+
+    // /tasks：「任務管理」可以管理，「我的任務」只能做負責人的操作
+    const tasksPage = projectWorkspace(store.getState().snapshot, 8)
+    const listed = tasksPage.tasks.find((task) => task.title === '換部門前給員工')!
+    assert.equal(managesTask(tasksPage, 8, listed, { myTasks: false }), true)
+    assert.equal(managesTask(tasksPage, 8, listed, { myTasks: true }), false)
+  } finally {
+    assert.ok(projects.update(admin, 'website-refresh', form).ok)
+    assert.ok(projects.removeMember(salesManager, 'website-refresh', 11).ok)
   }
 })
 
