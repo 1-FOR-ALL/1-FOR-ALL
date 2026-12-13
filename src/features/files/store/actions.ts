@@ -5,9 +5,10 @@ import type { DocTemplate, FileArea, FileItem } from '../domain/types'
 import { releaseBlob } from './blobStore'
 import { getFileStore } from './fileStore'
 import type { User } from '../../../types'
-import { can, canDeleteFolder } from '../domain/permissions'
+import { NOT_PROJECT_MEMBER, can, canDeleteFolder } from '../domain/permissions'
 import { folderExists } from '../domain/listing'
-import { areaArchived } from '../domain/projects'
+import { areaArchived, canUseProjectArea } from '../domain/projects'
+import { findUser } from '../domain/users'
 
 /** 派發的來源檔案已被刪除（例如其他分頁） */
 export const MISSING_SOURCE = '部分檔案已不存在，請重新選取要派發的檔案'
@@ -62,11 +63,22 @@ function writesArchived(...areas: readonly FileArea[]): boolean {
   return areas.some(areaArchived)
 }
 
+/**
+ * 專案檔案區只有專案成員和管理員能寫入：同樣在交易裡用專案目前的成員檢查，
+ * 頁面或對話框開著時被移出專案也擋得住。個人、部門檔案區不在這裡判斷。
+ */
+const outsiderWrite = { ok: false as const, error: NOT_PROJECT_MEMBER }
+function writesAsOutsider(userId: number, ...areas: readonly FileArea[]): boolean {
+  const user = findUser(userId)
+  return areas.some((area) => area.type === 'project' && (!user || !canUseProjectArea(user, area)))
+}
+
 export function createFolder(area: FileArea, parentId: string | null, rawName: string, userId: number): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const name = rawName.trim()
     if (!name) return { ok: false, error: '請輸入資料夾名稱' }
     if (writesArchived(area)) return archivedWrite
+    if (writesAsOutsider(userId, area)) return outsiderWrite
     // 上層必須是這個檔案區裡還存在的資料夾（例如換帳號後打開前一個帳號的資料夾連結）
     if (!folderExists(items, area, parentId)) return { ok: false, error: MISSING_FOLDER }
     if (folderNameTaken(items, area, parentId, name)) return { ok: false, error: '此位置已有同名資料夾，請改用其他名稱' }
@@ -88,11 +100,12 @@ export function createFolder(area: FileArea, parentId: string | null, rawName: s
   })
 }
 
-export function renameItem(id: string, rawName: string): Promise<ActionResult<FileItem>> {
+export function renameItem(id: string, rawName: string, userId: number): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target) return { ok: false, error: '找不到此項目' }
     if (writesArchived(target.area)) return archivedWrite
+    if (writesAsOutsider(userId, target.area)) return outsiderWrite
     const name = rawName.trim()
     if (!name) return { ok: false, error: target.kind === 'folder' ? '請輸入資料夾名稱' : '請輸入檔案名稱' }
     const taken =
@@ -114,6 +127,7 @@ export function copyItem(id: string, userId: number): Promise<ActionResult<FileI
     const target = items.find((item) => item.id === id)
     if (!target || target.kind === 'folder') return { ok: false, error: '找不到此檔案' }
     if (writesArchived(target.area)) return archivedWrite
+    if (writesAsOutsider(userId, target.area)) return outsiderWrite
     const name = copyName(items, target.area, target.parentId, target.name, target.ext)
     const copy: FileItem = {
       ...target,
@@ -165,6 +179,8 @@ export async function deleteItem(id: string, user: User): Promise<ActionResult<n
 export function addItems(newItems: FileItem[]): Promise<ActionResult<{ added: FileItem[]; conflicts: FileItem[] }>> {
   return change((current) => {
     if (writesArchived(...newItems.map((item) => item.area))) return archivedWrite
+    // 新增的項目以上傳者為準
+    if (newItems.some((item) => writesAsOutsider(item.uploaderId, item.area))) return outsiderWrite
     if (newItems.some((item) => !folderExists(current, item.area, item.parentId))) return { ok: false, error: MISSING_FOLDER }
     const added: FileItem[] = []
     const conflicts: FileItem[] = []
@@ -206,6 +222,7 @@ export function dispatchFiles(
     if (sources.some((item) => !item)) return { ok: false, error: MISSING_SOURCE }
     // 封存的專案不能再派發裡面的檔案
     if (writesArchived(...(sources as FileItem[]).map((item) => item.area))) return archivedWrite
+    if (writesAsOutsider(senderId, ...(sources as FileItem[]).map((item) => item.area))) return outsiderWrite
     const next = [...items]
     const created: FileItem[] = []
     for (const recipientId of recipientIds) {
@@ -258,6 +275,7 @@ export function createDocument(
   return change((items) => {
     const title = input.title.trim()
     if (writesArchived(area)) return archivedWrite
+    if (writesAsOutsider(userId, area)) return outsiderWrite
     if (!folderExists(items, area, parentId)) return { ok: false, error: MISSING_FOLDER }
     if (fileNameTaken(items, area, parentId, title, '.docx')) return { ok: false, error: '檔名已存在，請改用其他名稱' }
     const doc: FileItem = {
@@ -284,12 +302,13 @@ export function createDocument(
  * baseVersion 為開始編輯時的版本：文件已被存成其他版本（例如另一個分頁）時不儲存，回傳 DOC_CONFLICT，
  * 避免用舊表單的內容蓋掉別人剛存的新內容。重新命名不改版本，不算衝突。
  */
-export function saveDocumentEdit(id: string, input: DocumentInput, baseVersion: string): Promise<ActionResult<FileItem>> {
+export function saveDocumentEdit(id: string, input: DocumentInput, baseVersion: string, userId: number): Promise<ActionResult<FileItem>> {
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target || target.kind !== 'doc') return { ok: false, error: '找不到此文件' }
     // 以專案的最新狀態為準：頁面開著時專案可能已在別處封存
     if (writesArchived(target.area)) return archivedWrite
+    if (writesAsOutsider(userId, target.area)) return outsiderWrite
     if (target.version !== baseVersion) return { ok: false, error: DOC_CONFLICT }
     const title = input.title.trim()
     if (fileNameTaken(items, target.area, target.parentId, title, '.docx', id)) return { ok: false, error: '檔名已存在，請改用其他名稱' }

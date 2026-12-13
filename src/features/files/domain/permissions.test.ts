@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
-import { allowed, can } from './permissions'
+import { NOT_PROJECT_MEMBER, allowed, can } from './permissions'
 import type { FileArea, FileItem } from './types'
 
 const user = (id: number) => mockUsers.find((candidate) => candidate.id === id)!
@@ -79,12 +79,27 @@ describe('Permission rules: personal and project areas', () => {
     expect(allowed(林冠宇, 'open', area, item(9, false, area))).toBe(false)
   })
 
-  it('project area: everyone opens and creates, only the uploader changes', () => {
-    const area: FileArea = { type: 'project', projectId: 'q4-campaign' }
-    expect(allowed(洪詩涵, 'open', area, item(9, false, area))).toBe(true)
-    expect(allowed(洪詩涵, 'createFolder', area)).toBe(true)
-    expect(allowed(洪詩涵, 'dispatch', area, item(9, false, area))).toBe(true)
-    expect(allowed(洪詩涵, 'rename', area, item(9, false, area))).toBe(false)
+  it('project area: members open and create, only the uploader changes', () => {
+    // 官網改版的成員：陳志豪（擁有者）、王小明、林冠宇
+    const area: FileArea = { type: 'project', projectId: 'website-refresh' }
+    expect(allowed(林冠宇, 'open', area, item(9, false, area))).toBe(true)
+    expect(allowed(林冠宇, 'createFolder', area)).toBe(true)
+    expect(allowed(林冠宇, 'dispatch', area, item(9, false, area))).toBe(true)
+    expect(allowed(林冠宇, 'rename', area, item(9, false, area))).toBe(false)
     expect(allowed(王小明, 'edit', area, item(9, false, area))).toBe(true)
+  })
+
+  it('project area: someone who is not a member can do nothing, even with their own uploads', () => {
+    const area: FileArea = { type: 'project', projectId: 'website-refresh' }
+    const reason = { allowed: false, reason: NOT_PROJECT_MEMBER }
+    for (const action of ['open', 'upload', 'createFolder', 'rename', 'delete', 'edit', 'dispatch'] as const) {
+      expect(can(洪詩涵, action, area, item(15, false, area)), action).toEqual(reason)
+    }
+    // 管理員不必是成員；專案不存在（例如已永久刪除）時誰都不能用
+    expect(allowed(user(1), 'open', area, item(9, false, area))).toBe(true)
+    expect(allowed(user(1), 'rename', area, item(9, false, area))).toBe(false)
+    const missing: FileArea = { type: 'project', projectId: 'no-such-project' }
+    expect(can(王小明, 'open', missing, item(9, false, missing))).toEqual(reason)
+    expect(can(user(1), 'open', missing, item(9, false, missing))).toEqual(reason)
   })
 })

@@ -1,6 +1,7 @@
 import type { User } from '../../../types'
 import { descendantsOf } from './listing'
 import { fullName } from './format'
+import { canUseProjectArea } from './projects'
 import type { FileArea, FileItem } from './types'
 
 /**
@@ -10,6 +11,9 @@ import type { FileArea, FileItem } from './types'
 export type FileAction = 'open' | 'upload' | 'createFolder' | 'rename' | 'delete' | 'edit' | 'dispatch'
 
 export type PermissionResult = { allowed: true } | { allowed: false; reason: string }
+
+/** 不是專案成員（或專案已不存在）時，專案檔案區的所有操作都用這個原因拒絕 */
+export const NOT_PROJECT_MEMBER = '只有專案成員可以使用這個專案的檔案'
 
 const ALLOWED: PermissionResult = { allowed: true }
 const deny = (reason: string): PermissionResult => ({ allowed: false, reason })
@@ -26,6 +30,8 @@ export function can(user: User, action: FileAction, area: FileArea, item?: FileI
   const isUploader = item !== undefined && item.uploaderId === user.id
 
   if (area.type === 'project') {
+    // 以專案目前的成員為準：被移出專案的人，連自己上傳過的檔案也不能再開啟或變更
+    if (!canUseProjectArea(user, area)) return deny(NOT_PROJECT_MEMBER)
     switch (action) {
       case 'rename':
       case 'delete':

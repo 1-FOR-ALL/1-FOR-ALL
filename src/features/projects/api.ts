@@ -1,7 +1,8 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Department, User } from '../../types.ts'
-import { canSeeProject } from './access.ts'
+import { canSeeProject, isMember } from './access.ts'
 import { getProjectStore } from './projectStore.ts'
+import { createSeedProjects } from './seed.ts'
 import type { Project } from './types.ts'
 
 /**
@@ -34,6 +35,29 @@ export function isProjectArchived(id: string | null): boolean {
     .getAll()
     .find((candidate) => candidate.id === id)
   return project !== undefined && project.archivedAt !== null
+}
+
+/**
+ * 使用者是不是這個專案的人：成員（含擁有者）或管理員。已封存的專案也查得到（封存另外用 isProjectArchived 判斷）。
+ * id 不存在（包含已永久刪除）時回傳 false。成員被移出後立刻變成 false。
+ */
+export function isProjectParticipant(user: User, id: string): boolean {
+  const project = getProjectStore()
+    .getAll()
+    .find((candidate) => candidate.id === id)
+  return project !== undefined && (user.role === 'admin' || isMember(user, project))
+}
+
+/**
+ * 示範專案一開始的成員（擁有者排第一），以 seed.ts 為準，不受之後在專案管理的異動影響；不是示範專案時是空陣列。
+ * 給其他模組產生示範資料用（例如檔案管理的示範檔案上傳者）。
+ */
+export function seedProjectMemberIds(id: string): readonly number[] {
+  return (
+    createSeedProjects()
+      .find((project) => project.id === id)
+      ?.members.map((member) => member.userId) ?? []
+  )
 }
 
 /** 專案擁有者的使用者 id（已封存的專案也查得到）；id 是 null、不存在（包含已永久刪除）時回傳 null */

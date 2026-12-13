@@ -1,6 +1,7 @@
 import { mockUsers } from '../../../mocks/users'
 import type { Department } from '../../../types'
 import { utf8Size } from './docs'
+import { demoProjectMemberIds } from './projects'
 import type { DocContent, FileItem, Project } from './types'
 
 /** 示範 DOCS（設計稿 5、5-2 的「11/18 產品週會會議記錄.docx」）：會議記錄模板，內文 45 行、預覽共 3 頁 */
@@ -169,8 +170,9 @@ export function createDemoItems(): FileItem[] {
     )
   }
 
-  const projectUploaders = mockUsers.filter((user) => user.role !== 'admin')
   for (const project of demoProjects) {
+    // 上傳者從這個專案的成員（含擁有者）輪流分配：專案檔案區只有成員能用，上傳者不是成員的檔案沒有人能變更
+    const projectUploaders = demoProjectMemberIds(project.id)
     const { count, latest } = projectCounts[project.id]
     for (let index = 0; index < count; index++) {
       const [name, ext, category] = projectSeeds[index % projectSeeds.length]
@@ -186,7 +188,7 @@ export function createDemoItems(): FileItem[] {
         version: `v1.${index % 4}`,
         date: addDays(latest, -index * 2),
         size: 150_000 + ((index * 7_919) % 40) * 120_000,
-        uploaderId: projectUploaders[(index * 5) % projectUploaders.length].id,
+        uploaderId: projectUploaders[index % projectUploaders.length],
         confidential: false,
       })
     }

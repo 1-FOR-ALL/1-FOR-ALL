@@ -17,6 +17,7 @@ import {
   saveDocumentEdit,
   updateItem,
 } from '../store/actions'
+import { NOT_PROJECT_MEMBER, can } from '../domain/permissions'
 import type { FileArea, FileItem } from '../domain/types'
 import { byText, click, dialog, mountFiles, pageText, settle, type, visible, type Mounted } from '../test/mountApp'
 
@@ -170,7 +171,7 @@ describe('An archived project cannot be written to from a page that was already 
     expect(dialog()?.getAttribute('aria-label')).toBe('專案已封存')
     expect(stored()).toMatchObject({ name: '封存前的文件', version: 'v1.0', doc: { title: '封存前的文件', body: '原內文' } })
     // 不經過頁面直接呼叫儲存也一樣被擋下
-    const direct = await saveDocumentEdit(id, { ...stored().doc!, body: '直接呼叫' }, stored().version)
+    const direct = await saveDocumentEdit(id, { ...stored().doc!, body: '直接呼叫' }, stored().version, 9)
     expect(direct).toEqual({ ok: false, error: PROJECT_ARCHIVED })
     expect(stored().doc?.body).toBe('原內文')
     await click(byText('繼續檢視'))
@@ -227,14 +228,14 @@ describe('An archived project cannot be written to from a page that was already 
       新增資料夾: () => createFolder(area, null, '封存後的資料夾', 9),
       上傳檔案: () => addItems([file('archived-test-late', '封存後的檔案')]),
       新增文件: () => createDocument(area, null, { ...input, title: '封存後的文件' }, 9),
-      重新命名檔案: () => renameItem('archived-test-file', '改名'),
-      重新命名資料夾: () => renameItem(folder.id, '改名'),
+      重新命名檔案: () => renameItem('archived-test-file', '改名', 9),
+      重新命名資料夾: () => renameItem(folder.id, '改名', 9),
       複製: () => copyItem('archived-test-file', 9),
       刪除檔案: () => deleteItem('archived-test-file', user(9)),
       刪除資料夾: () => deleteItem(folder.id, user(9)),
       更新項目: () => updateItem({ ...file('archived-test-file', '封存前的檔案'), category: '合約' }),
       把個人檔案移進專案: () => updateItem(file('archived-test-personal', '個人檔案')),
-      儲存文件: () => saveDocumentEdit(doc.id, { ...input, body: '封存後' }, doc.version),
+      儲存文件: () => saveDocumentEdit(doc.id, { ...input, body: '封存後' }, doc.version, 9),
       派發: () => dispatchFiles(['archived-test-file'], [10], 9),
     }
     for (const [label, write] of Object.entries(writes)) {
@@ -247,7 +248,7 @@ describe('An archived project cannot be written to from a page that was already 
     )
     expect(snapshot()).toBe(before)
     // 其他檔案區不受影響
-    await change(() => renameItem('archived-test-personal', '個人檔案改名'))
+    await change(() => renameItem('archived-test-personal', '個人檔案改名', 9))
     await change(() => dispatchFiles(['archived-test-personal'], [10], 9))
 
     // 復原後都可以做
@@ -255,5 +256,56 @@ describe('An archived project cannot be written to from a page that was already 
     for (const label of ['新增資料夾', '上傳檔案', '新增文件', '重新命名檔案', '複製', '派發', '儲存文件', '刪除資料夾', '刪除檔案']) {
       expect((await writes[label]()).ok, label).toBe(true)
     }
+  })
+
+  // 回歸測試（PR #33 審查意見）：被移出專案的人不能再開啟或異動自己上傳過的檔案，已開著的編輯頁也存不了
+  it('a removed member can no longer edit, rename, copy, delete or dispatch what they uploaded; adding them back restores it', async () => {
+    app = await mountFiles('/files', 9)
+    const area: FileArea = { type: 'project', projectId: 'website-refresh' }
+    const input = { template: 'blank' as const, title: '移出前的文件', date: '2026-12-13', body: '原內文' }
+    let doc!: FileItem
+    await change(async () => {
+      const created = await createDocument(area, null, input, 9)
+      if (created.ok) doc = created.value
+      return created
+    })
+    await act(async () => {
+      await app.router.navigate(`/files/documents/${doc.id}/edit`)
+    })
+    await settle()
+    expect(pageText()).not.toContain('找不到此文件')
+    const snapshot = () => JSON.stringify(app.store.getSnapshot())
+    const before = snapshot()
+    const refused = { ok: false, error: NOT_PROJECT_MEMBER }
+
+    // 擁有者把王小明移出專案：開著的編輯頁立刻變成找不到文件
+    await change(() => projects.removeMember(user(8), 'website-refresh', 9))
+    expect(pageText()).toContain('找不到此文件')
+    expect(can(user(9), 'edit', area, doc)).toEqual({ allowed: false, reason: NOT_PROJECT_MEMBER })
+    expect(can(user(9), 'open', area, doc).allowed).toBe(false)
+    const writes: Record<string, () => Promise<{ ok: boolean }>> = {
+      儲存文件: () => saveDocumentEdit(doc.id, { ...input, body: '移出後' }, doc.version, 9),
+      重新命名: () => renameItem(doc.id, '改名', 9),
+      複製: () => copyItem(doc.id, 9),
+      派發: () => dispatchFiles([doc.id], [10], 9),
+      新增資料夾: () => createFolder(area, null, '移出後的資料夾', 9),
+      新增文件: () => createDocument(area, null, { ...input, title: '移出後的文件' }, 9),
+      上傳檔案: () => addItems([{ ...doc, id: 'removed-member-upload', kind: 'file', name: '移出後的檔案', ext: '.pdf', doc: undefined }]),
+    }
+    for (const [label, write] of Object.entries(writes)) {
+      expect(await write(), label).toEqual(refused)
+      expect(snapshot(), label).toBe(before)
+    }
+    expect(await deleteItem(doc.id, user(9))).toEqual(refused)
+    expect(snapshot()).toBe(before)
+    // 還在專案裡的成員和管理員不受影響
+    await change(() => copyItem(doc.id, 10))
+    await change(() => createFolder(area, null, '管理員的資料夾', 1))
+
+    // 加回專案後恢復
+    await change(() => projects.addMembers(user(8), 'website-refresh', [9]))
+    expect(pageText()).not.toContain('找不到此文件')
+    await change(() => saveDocumentEdit(doc.id, { ...input, body: '加回後' }, doc.version, 9))
+    await change(() => renameItem(doc.id, '加回後改名', 9))
   })
 })

@@ -117,7 +117,7 @@ describe('Changes made in another tab while the form is open', () => {
     const opened = app.store.getSnapshot().find((item) => item.id === 'demo-u9-2')!
     // 分頁 A 改了內文並儲存
     await act(async () => {
-      const saved = await saveDocumentEdit('demo-u9-2', { ...opened.doc!, body: 'A 分頁的新內文' }, opened.version)
+      const saved = await saveDocumentEdit('demo-u9-2', { ...opened.doc!, body: 'A 分頁的新內文' }, opened.version, 9)
       expect(saved.ok).toBe(true)
     })
     // 這個分頁（B）只改標題

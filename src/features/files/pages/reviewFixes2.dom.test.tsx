@@ -17,7 +17,7 @@ describe('Edit a document in a kept-open tab', () => {
   it('a rename made elsewhere is kept when the title was not touched', async () => {
     app = await mountFiles('/files/documents/demo-u9-2/edit', 9)
     await act(async () => {
-      renameItem('demo-u9-2', '週會-final')
+      renameItem('demo-u9-2', '週會-final', 9)
     })
     expect(titleInput().value).toBe('週會-final')
     await type(bodyInput(), '改了內文')
@@ -32,7 +32,7 @@ describe('Edit a document in a kept-open tab', () => {
     app = await mountFiles('/files/documents/demo-u9-2/edit', 9)
     await type(titleInput(), '我自己取的名')
     await act(async () => {
-      renameItem('demo-u9-2', '別處改的名')
+      renameItem('demo-u9-2', '別處改的名', 9)
     })
     expect(titleInput().value).toBe('我自己取的名')
     await click(byText('儲存'))

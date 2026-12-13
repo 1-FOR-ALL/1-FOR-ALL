@@ -68,7 +68,7 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
       const validation = validateDocument(form)
       setErrors(validation)
       if (validation.title || validation.date) return
-      const saved = await saveDocumentEdit(item.id, form, baseVersion)
+      const saved = await saveDocumentEdit(item.id, form, baseVersion, currentUser.id)
       if (saved.ok) return setResult({ type: 'saved', saved: saved.value })
       if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
       if (saved.error === DOC_CONFLICT) return setResult({ type: 'conflict' })

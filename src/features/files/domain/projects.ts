@@ -1,5 +1,12 @@
 import type { User } from '../../../types'
-import { isProjectArchived, useProjects, useVisibleProjects, visibleProjects } from '../../projects/api'
+import {
+  isProjectArchived,
+  isProjectParticipant,
+  seedProjectMemberIds,
+  useProjects,
+  useVisibleProjects,
+  visibleProjects,
+} from '../../projects/api'
 import type { FileArea, Project } from './types'
 
 /**
@@ -23,6 +30,20 @@ export function fileProjects(user: User): readonly Project[] {
  */
 export function areaArchived(area: FileArea): boolean {
   return area.type === 'project' && isProjectArchived(area.projectId)
+}
+
+/**
+ * 使用者能不能使用這個檔案區所屬的專案：專案檔案區只對專案成員和管理員開放，
+ * 被移出專案後，自己上傳過的檔案也不能再開啟或異動。不看專案是否封存（封存由 areaArchived 另外判斷）。
+ * 個人、部門檔案區一律回傳 true（由各自的規則判斷）。
+ */
+export function canUseProjectArea(user: User, area: FileArea): boolean {
+  return area.type !== 'project' || isProjectParticipant(user, area.projectId)
+}
+
+/** 示範專案一開始的成員（擁有者排第一）：示範檔案的上傳者從這裡輪流分配，才會都是該專案的成員 */
+export function demoProjectMemberIds(projectId: string): readonly number[] {
+  return seedProjectMemberIds(projectId)
 }
 
 /** React hook：專案被封存或復原（包含其他分頁）時重新渲染 */
