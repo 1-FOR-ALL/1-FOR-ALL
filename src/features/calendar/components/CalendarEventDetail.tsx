@@ -62,7 +62,7 @@ export function CalendarEventDetail({
             <>
               <dt>會議連結</dt>
               <dd className="wrap-anywhere">
-                <a className="underline" href={event.meetingLink}>
+                <a className="underline" href={event.meetingLink} target="_blank" rel="noopener noreferrer">
                   {event.meetingLink}
                 </a>
               </dd>

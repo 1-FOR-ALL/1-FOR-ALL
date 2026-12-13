@@ -57,6 +57,8 @@ describe('calendar bell notifications', () => {
     expect(notifications(typo, invitee)).toEqual(notifications(state, invitee))
     const rescheduled = calendarReducer(typo, { ...edit, actor: admin, draft: { ...typo.events[0], allDay: true, endDate: '2026-12-21' } })
     expect(notifications(rescheduled, invitee)).toEqual([{ id: 'edit', title: '管理員・張雅婷編輯 12/20–12/21 全天', time: changeTime }])
+    expect(notifications(rescheduled, manager)).toEqual(notifications(rescheduled, invitee))
+    expect(notifications(rescheduled, admin)).toEqual([])
   })
 
   it('routes added, removed and remaining participants separately when the meeting link also changes', () => {
@@ -83,10 +85,11 @@ describe('calendar bell notifications', () => {
     const cancelled = calendarReducer(state, cancel)
     expect(cancelled.events).toEqual([])
     expect(notifications(cancelled, admin)).toEqual([])
-    expect(notifications(cancelled, manager)).toEqual([])
     expect(notifications(cancelled, invitee)).toEqual([{ id: 'cancel', title: '管理員・張雅婷取消 12/20 10:00–11:00', time: changeTime }])
+    expect(notifications(cancelled, manager)).toEqual(notifications(cancelled, invitee))
     expect(calendarReducer(cancelled, cancel)).toBe(cancelled)
     expect(calendarReducer(state, { ...cancel, actor: invitee })).toBe(state)
+    expect(notifications(calendarReducer(state, { ...cancel, actor: manager }), manager)).toEqual([])
   })
 
   it('shows both dates for a timed event crossing midnight', () => {

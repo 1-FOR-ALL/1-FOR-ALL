@@ -26,8 +26,10 @@ type CalendarAction = { actor: User; noticeId: string; time: string } & (
   | { type: 'cancel'; eventId: string }
 )
 
-function recipientIds(event: CalendarEvent) {
-  return mockUsers.filter((user) => canReceiveCalendarInvitation(event, user)).map(({ id }) => id)
+function recipientIds(event: CalendarEvent, includeCreator = false) {
+  return mockUsers
+    .filter((user) => (includeCreator && user.id === event.creatorId) || canReceiveCalendarInvitation(event, user))
+    .map(({ id }) => id)
 }
 
 export function initializeCalendar(events: CalendarEvent[]): CalendarState {
@@ -75,7 +77,8 @@ export function calendarReducer(state: CalendarState, action: CalendarAction): C
 
   const before = state.events.find(({ id }) => id === action.eventId)
   if (!before || !canEditEvent(before, action.actor)) return state
-  const beforeIds = recipientIds(before)
+  const includeCreator = action.actor.id !== before.creatorId
+  const beforeIds = recipientIds(before, includeCreator)
   const events = state.events.filter(({ id }) => id !== before.id)
 
   if (action.type === 'cancel') {
@@ -89,7 +92,7 @@ export function calendarReducer(state: CalendarState, action: CalendarAction): C
   }
 
   const after = { ...before, ...action.draft }
-  const afterIds = recipientIds(after)
+  const afterIds = recipientIds(after, includeCreator)
   const important = hasImportantEventChange(before, after)
   const removed = beforeIds.filter((id) => !afterIds.includes(id))
   const added = afterIds.filter((id) => !beforeIds.includes(id))

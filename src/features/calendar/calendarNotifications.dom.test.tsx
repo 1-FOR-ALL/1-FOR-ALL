@@ -97,7 +97,11 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     await click(button('編輯行程'))
     const editForm = container.querySelector('form')!
     editForm.querySelector<HTMLInputElement>('input[name="location"]')!.value = '第一會議室'
+    editForm.querySelector<HTMLInputElement>('input[name="meetingLink"]')!.value = 'https://example.com/meeting'
     await act(() => editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    const meetingLink = container.querySelector('a[href="https://example.com/meeting"]')
+    expect(meetingLink?.getAttribute('target')).toBe('_blank')
+    expect(meetingLink?.getAttribute('rel')).toBe('noopener noreferrer')
     await click(button('返回日檢視'))
     await click(button('切換為收件人'))
     expect(activity().querySelector('.calendar-invitation-dot')).toBeTruthy()
