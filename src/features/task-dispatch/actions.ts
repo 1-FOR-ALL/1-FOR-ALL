@@ -2,7 +2,16 @@ import type { Department } from '../../types.ts'
 import { isSubmissionProof, type Proof } from './proof.ts'
 import { assignedTask, managerDepartment } from './access.ts'
 import { ARCHIVED_TASK_NOTICE, assignableEmployees, canManageTask, departmentProjects, findTaskUser, taskLocked } from './directory.ts'
-import { isDate, TASK_STATUSES, type ReviewOutcome, type Task, type TaskDraft, type TaskStatus, type TaskSubmission } from './model.ts'
+import {
+  isDate,
+  pendingTaskSubmission,
+  TASK_STATUSES,
+  type ReviewOutcome,
+  type Task,
+  type TaskDraft,
+  type TaskStatus,
+  type TaskSubmission,
+} from './model.ts'
 import type { TaskStore } from './storage.ts'
 
 export type ActionField = keyof TaskDraft | 'status' | 'reason' | 'opinion' | 'attachment'
@@ -208,14 +217,8 @@ export async function reviewTask(
   const current = managerTarget(store, actorId, target)
   if (!current.ok) return current
   const { task } = current
-  const submission = task.submissions.at(-1)
-  if (
-    task.status !== 'pendingReview' ||
-    task.pendingSubmissionId !== target.submissionId ||
-    submission?.id !== target.submissionId ||
-    submission.review !== null
-  )
-    return stale
+  const submission = pendingTaskSubmission(task)
+  if (!submission || submission.id !== target.submissionId) return stale
   if (outcome !== 'approved' && outcome !== 'returned') return invalid('status', '請選擇有效的審核結果。')
   const description = opinion.trim()
   if (outcome === 'returned' && !description) return invalid('opinion', '請填寫退回原因。')

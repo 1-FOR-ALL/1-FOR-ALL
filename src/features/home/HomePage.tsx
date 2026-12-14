@@ -14,9 +14,12 @@ import { canViewEvent, EVENT_SCOPE_LABELS } from '../calendar/calendar'
 import { useCalendarEvents } from '../calendar/calendarEventsContext'
 import { getDateKey } from '../calendar/utils/calendarDates'
 import { getCalendarOccurrences } from '../calendar/utils/calendarOccurrences'
+import { useProjects } from '../projects/api'
 import { useTaskStats } from '../projects/useTaskStats'
 import { taskWorkspace } from '../task-dispatch/access'
 import { TASK_STATUS_LABELS } from '../task-dispatch/model'
+import { pendingTaskReviews } from '../task-dispatch/projectScope'
+import { taskPaths } from '../task-dispatch/routes'
 import { AnnouncementCarousel } from './AnnouncementCarousel'
 import { AttendanceCard } from './AttendanceCard'
 import { dailySchedule, latestTaskResult } from './dashboardData'
@@ -116,7 +119,9 @@ export function HomePage() {
       day,
     )[day] ?? []
   const taskSnapshot = useTaskStats()
+  useProjects()
   const workspace = taskWorkspace({ version: 1, tasks: [...taskSnapshot] }, currentUser.id)
+  const pendingReviews = pendingTaskReviews(workspace, currentUser.id).length
   const managedIds = new Set(workspace.tasks.map((task) => task.id))
   const latest = latestTaskResult([...workspace.tasks, ...workspace.mine.filter((task) => !managedIds.has(task.id))])
   const schedule = dailySchedule(day, dailyEvents, workspace.mine)
@@ -147,31 +152,54 @@ export function HomePage() {
           </Section>
 
           <Section id="home-schedule" title="今日行程與任務">
-            <Link
-              to={calendarDay}
-              aria-label="開啟今日行事曆"
-              className="group flex min-h-56 flex-1 flex-col gap-3 rounded-lg bg-paper-soft p-6 hover:bg-teal-50"
-            >
+            <div className="relative flex min-h-56 flex-1 flex-col gap-3 rounded-lg bg-paper-soft p-6">
+              <Link
+                to={calendarDay}
+                aria-label="開啟今日行事曆"
+                className="peer absolute inset-0 rounded-lg hover:bg-teal-50 focus-visible:bg-teal-50"
+              />
               {schedule.length > 0 ? (
-                <ol className="flex flex-col gap-4 border-s border-line-strong ps-4">
-                  {schedule.slice(0, 3).map(({ id, title, time, scope }) => (
-                    <li key={id} className="relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2">
-                      <span className="absolute -start-5 size-2 rounded-full bg-ink" aria-hidden="true" />
-                      <span className="font-mono text-xs">{time || (scope === 'task' ? '到期' : '全天')}</span>
-                      <span className={`rounded px-2 py-1 text-xs font-semibold ${scheduleColors[scope]}`}>
-                        {scope === 'task' ? '任務' : EVENT_SCOPE_LABELS[scope]}
-                      </span>
-                      <span className="wrap-break-word">{title}</span>
-                    </li>
-                  ))}
+                <ol className="pointer-events-none relative flex flex-col gap-4 border-s border-line-strong ps-4">
+                  {schedule.slice(0, 3).map((item) => {
+                    const { id, title, time, scope } = item
+                    const layout = 'grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2'
+                    const entry = (
+                      <>
+                        <span className="absolute -start-5 size-2 rounded-full bg-ink" aria-hidden="true" />
+                        <span className="font-mono text-xs">{time || (scope === 'task' ? '到期' : '全天')}</span>
+                        <span className={`rounded px-2 py-1 text-xs font-semibold ${scheduleColors[scope]}`}>
+                          {scope === 'task' ? '任務' : EVENT_SCOPE_LABELS[scope]}
+                        </span>
+                        <span className="wrap-break-word">{title}</span>
+                      </>
+                    )
+                    return (
+                      <li key={id} className="relative">
+                        {item.scope === 'task' ? (
+                          <Link
+                            to={taskPaths.details(item.taskId, true)}
+                            aria-label={`查看任務：${title}`}
+                            className={`${layout} pointer-events-auto rounded hover:bg-yellow-50 hover:underline`}
+                          >
+                            {entry}
+                          </Link>
+                        ) : (
+                          <span className={layout}>{entry}</span>
+                        )}
+                      </li>
+                    )
+                  })}
                 </ol>
               ) : (
-                <p className="text-sm text-ink-2">今日沒有行程或到期任務</p>
+                <p className="pointer-events-none relative text-sm text-ink-2">今日沒有行程或到期任務</p>
               )}
-              <span className="mt-auto inline-flex items-center gap-2 self-end font-semibold group-hover:underline">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none relative mt-auto inline-flex items-center gap-2 self-end font-semibold peer-hover:underline"
+              >
                 開啟今日行事曆 <ArrowRight size={16} aria-hidden="true" />
               </span>
-            </Link>
+            </div>
           </Section>
 
           <Section id="home-pending" title="待我處理">
@@ -190,13 +218,23 @@ export function HomePage() {
                 tone="需我處理"
                 empty="目前無待簽核文件"
               />
-              <PendingRow
-                label="任務成果"
-                to={latest && `/tasks?${new URLSearchParams({ task: latest.id })}`}
-                status={latest && TASK_STATUS_LABELS[latest.status]}
-                tone={latest?.status === 'returned' ? '退回錯誤' : latest?.status === 'completed' ? '已完成' : '等待他人'}
-                empty="暫無成果更新"
-              />
+              {pendingReviews > 0 ? (
+                <PendingRow
+                  label="任務成果"
+                  to={taskPaths.pendingReview}
+                  status={`待你審核 ${pendingReviews} 筆`}
+                  tone="需我處理"
+                  empty="暫無成果更新"
+                />
+              ) : (
+                <PendingRow
+                  label="任務成果"
+                  to={latest && taskPaths.details(latest.id)}
+                  status={latest && TASK_STATUS_LABELS[latest.status]}
+                  tone={latest?.status === 'returned' ? '退回錯誤' : latest?.status === 'completed' ? '已完成' : '等待他人'}
+                  empty="暫無成果更新"
+                />
+              )}
             </ul>
           </Section>
         </div>

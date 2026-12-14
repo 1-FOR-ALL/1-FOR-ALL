@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Plus } from 'lucide-react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { ContentTabs } from '../../components/ui/ContentTabs'
 import { useProjects } from '../projects/api'
@@ -8,8 +8,9 @@ import { assignedTask, taskForActor, type TaskWorkspace } from './access'
 import { ARCHIVED_TASK_NOTICE, departmentProjects, taskLocked } from './directory'
 import { createTask, deleteTask, reviewTask, startTask, submitTask, updateTask } from './actions'
 import { indexedTaskStorage, subscribeToTaskChanges } from './indexedTaskStorage'
-import type { Task } from './model'
-import { createsTasks, managesTask, projectWorkspace } from './projectScope'
+import { pendingTaskSubmission, type Task } from './model'
+import { createsTasks, managesTask, pendingTaskReviews, projectWorkspace } from './projectScope'
+import { taskPaths } from './routes'
 import { createTaskStore, type TaskStore } from './storage'
 import { TaskStorageRecovery } from './storageRecovery'
 import { TaskButton, TaskConfirmation, TaskDialog } from './TaskDialog'
@@ -95,6 +96,7 @@ function TaskWorkspaceView({
     if (linkedId) {
       const next = new URLSearchParams(params)
       next.delete('task')
+      next.delete('view')
       setParams(next, { replace: true })
     }
   }
@@ -104,12 +106,15 @@ function TaskWorkspaceView({
   // 另一個都是「我的任務」（指派給自己的，只能做負責人的操作）
   const scopeLabel = manager ? '任務管理' : admin ? '所有任務' : undefined
   const [view, setView] = useState<'manage' | 'mine'>(() =>
-    linkedId && !workspace.tasks.some((task) => task.id === linkedId) && workspace.mine.some((task) => task.id === linkedId)
+    linkedId &&
+    workspace.mine.some((task) => task.id === linkedId) &&
+    (params.get('view') === 'mine' || !workspace.tasks.some((task) => task.id === linkedId))
       ? 'mine'
       : 'manage',
   )
   const myTasks = Boolean(scopeLabel) && !projectId && view === 'mine'
-  const title = myTasks ? '我的任務' : (scopeLabel ?? '我的任務')
+  const reviewQueue = Boolean(manager) && !projectId && !myTasks && !linkedId && params.get('review') === 'pending'
+  const title = reviewQueue ? '待審核成果' : myTasks ? '我的任務' : (scopeLabel ?? '我的任務')
   const tasks = myTasks ? workspace.mine : workspace.tasks
   const linkedTask = linkedId ? tasks.find((task) => task.id === linkedId) : undefined
   const overlay: Overlay | undefined = localOverlay ?? (linkedTask ? { kind: 'details', task: linkedTask } : undefined)
@@ -132,14 +137,11 @@ function TaskWorkspaceView({
   const selected = overlay && 'task' in overlay ? overlay.task : undefined
   const currentTask = readOnly || !selected ? undefined : tasks.find((task) => task.id === selected.id)
   const details = overlay?.kind === 'details' ? (readOnly ? overlay.task : currentTask) : undefined
-  const pendingReview =
-    overlay?.kind === 'review'
-      ? overlay.task.submissions.find((submission) => submission.id === overlay.task.pendingSubmissionId)
-      : undefined
+  const pendingReview = overlay?.kind === 'review' ? pendingTaskSubmission(overlay.task) : undefined
   const completedResult = overlay?.kind === 'result' ? overlay.task.submissions.at(-1) : undefined
   const editing = overlay?.kind === 'edit' ? overlay.task : undefined
   const resultMode =
-    editing?.status === 'pendingReview'
+    editing && pendingTaskSubmission(editing)
       ? 'review'
       : editing?.status === 'completed' && editing.submissions.length > 0
         ? 'result'
@@ -163,10 +165,16 @@ function TaskWorkspaceView({
       {!projectId && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-[28px] leading-9 font-bold">{title}</h1>
-          {createButton}
+          {reviewQueue ? (
+            <Link className="font-semibold underline" to={taskPaths.home}>
+              返回任務管理
+            </Link>
+          ) : (
+            createButton
+          )}
         </div>
       )}
-      {scopeLabel && !projectId && (
+      {scopeLabel && !projectId && !reviewQueue && (
         <ContentTabs
           label="任務範圍"
           tabs={[
@@ -182,10 +190,11 @@ function TaskWorkspaceView({
       )}
       <TaskList
         // key：切換頁籤時篩選和頁碼從頭開始
-        key={myTasks ? 'mine' : 'manage'}
-        tasks={tasks}
-        onOpen={(task) => setOverlay({ kind: manages(task) && !taskLocked(task) ? 'edit' : 'details', task })}
-        onDelete={deleteColumn ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
+        key={reviewQueue ? 'pending-review' : myTasks ? 'mine' : 'manage'}
+        tasks={reviewQueue ? (readOnly ? [] : pendingTaskReviews(workspace, actorId)) : tasks}
+        hideStatusFilters={reviewQueue}
+        onOpen={(task) => setOverlay({ kind: reviewQueue ? 'review' : manages(task) && !taskLocked(task) ? 'edit' : 'details', task })}
+        onDelete={!reviewQueue && deleteColumn ? (task) => setOverlay({ kind: 'delete', task }) : undefined}
         deletable={manages}
         actions={projectId ? createButton : undefined}
         projectLabel={projectLabel}
@@ -217,7 +226,7 @@ function TaskWorkspaceView({
           currentTask={currentTask}
           submission={pendingReview}
           onRefresh={(task) => setOverlay({ kind: 'review', task })}
-          onClose={() => setOverlay(currentTask ? { kind: 'edit', task: currentTask } : undefined)}
+          onClose={() => setOverlay(!reviewQueue && currentTask ? { kind: 'edit', task: currentTask } : undefined)}
           onReview={(outcome, opinion) =>
             writeTask((signal) => reviewTask(store, actorId, { ...overlay.task, submissionId: pendingReview.id }, outcome, opinion, signal))
           }

@@ -28,7 +28,7 @@ const appearance: Partial<Record<string, { label?: string; detail?: string; Icon
   '/broadcasts': { Icon: Megaphone },
   '/message-board': { Icon: MessageSquare },
   '/attendance': { Icon: ClipboardCheck },
-  '/calendar': { Icon: CalendarDays, detail: '行程與到期任務' },
+  '/calendar': { Icon: CalendarDays, detail: '查看與管理行程' },
   '/messages': { Icon: Mail, detail: '站內信與留言板' },
   '/files': { Icon: Folder, detail: '個人專案檔案' },
   [approvalPaths.home]: { Icon: Check, label: '簽核中心', detail: '處理待簽核項目' },

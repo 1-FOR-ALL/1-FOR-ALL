@@ -27,6 +27,6 @@ export function dailySchedule(day: string, events: readonly CalendarEvent[], tas
     })),
     ...tasks
       .filter((task) => task.deadline === day && task.status !== 'cancelled' && task.status !== 'completed')
-      .map((task) => ({ id: `task-${task.id}`, title: task.title, time: '', scope: 'task' as const })),
+      .map((task) => ({ id: `task-${task.id}`, taskId: task.id, title: task.title, time: '', scope: 'task' as const })),
   ].sort((left, right) => left.time.localeCompare(right.time))
 }
