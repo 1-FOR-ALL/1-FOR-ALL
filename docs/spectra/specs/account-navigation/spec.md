@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how a signed-in user reaches the account information area from the sidebar, what the account home page shows, how the top bar tabs behave inside the area, and how the logout entry behaves before the login mechanism exists.
+Defines how a signed-in user reaches the account information area from the sidebar, what the account home page shows, how the top bar tabs behave inside the area, and how the logout entry signs the user out.
 
 ## Requirements
 
@@ -39,7 +39,6 @@ code:
   - src/features/account/components/ui.tsx
   - src/features/account/components/AvatarCropDialog.tsx
   - src/features/account/routes.ts
-  - src/features/account/logout.tsx
   - src/features/account/data/accountStore.ts
   - package.json
   - src/features/account/tabs/topBarTabs.ts
@@ -102,7 +101,6 @@ code:
   - src/features/account/components/ui.tsx
   - src/features/account/components/AvatarCropDialog.tsx
   - src/features/account/routes.ts
-  - src/features/account/logout.tsx
   - src/features/account/data/accountStore.ts
   - package.json
   - src/features/account/tabs/topBarTabs.ts
@@ -170,7 +168,6 @@ code:
   - src/features/account/components/ui.tsx
   - src/features/account/components/AvatarCropDialog.tsx
   - src/features/account/routes.ts
-  - src/features/account/logout.tsx
   - src/features/account/data/accountStore.ts
   - package.json
   - src/features/account/tabs/topBarTabs.ts
@@ -228,7 +225,6 @@ code:
   - src/features/account/components/ui.tsx
   - src/features/account/components/AvatarCropDialog.tsx
   - src/features/account/routes.ts
-  - src/features/account/logout.tsx
   - src/features/account/data/accountStore.ts
   - package.json
   - src/features/account/tabs/topBarTabs.ts
@@ -281,7 +277,6 @@ code:
   - src/features/account/components/ui.tsx
   - src/features/account/components/AvatarCropDialog.tsx
   - src/features/account/routes.ts
-  - src/features/account/logout.tsx
   - src/features/account/data/accountStore.ts
   - package.json
   - src/features/account/tabs/topBarTabs.ts
@@ -333,7 +328,6 @@ code:
   - src/features/account/components/ui.tsx
   - src/features/account/components/AvatarCropDialog.tsx
   - src/features/account/routes.ts
-  - src/features/account/logout.tsx
   - src/features/account/data/accountStore.ts
   - package.json
   - src/features/account/tabs/topBarTabs.ts
@@ -371,10 +365,10 @@ Clicking 登出 on account home SHALL call `useAuth().signOut()` and navigate wi
 source: account-real-logout
 updated: 2026-12-14
 code:
-  - src/features/account/logout.tsx
   - src/features/account/pages/AccountHomePage.tsx
   - src/features/account/pages/PasswordChangePage.tsx
 tests:
   - src/features/account/pages/navigation.dom.test.tsx
+  - src/features/account/pages/logout.dom.test.tsx
   - src/features/account/test/mountApp.tsx
 -->

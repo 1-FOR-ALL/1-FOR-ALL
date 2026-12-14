@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildRootRoutes } from '../../../app/appRoutes'
-import { modulePublicRoutes, moduleRoutes } from '../../../app/featureModules'
+import { moduleRoutes } from '../../../app/featureModules'
 import { AUTH_STORAGE_KEY, AuthProvider } from '../../../auth/AuthProvider'
 import { navItems, publicPages, standalonePages } from '../../../config/navItems'
 import { createAccountStore, setAccountStore } from '../data/accountStore'
@@ -31,7 +31,8 @@ async function mountSite(path: string, userId: number) {
   localStorage.setItem(AUTH_STORAGE_KEY, String(userId))
   setAccountStore(createAccountStore(localStorage))
   setAccountTabsStore(createAccountTabsStore(null))
-  const routes = buildRootRoutes({ navItems, standalonePages, publicPages, moduleRoutes, modulePublicRoutes })
+  // 不掛各模組的不需登入頁面：/login 固定是共用的備用登入頁，不受登入模組（#24）是否合併影響
+  const routes = buildRootRoutes({ navItems, standalonePages, publicPages, moduleRoutes, modulePublicRoutes: {} })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const container = document.createElement('div')
   document.body.appendChild(container)
@@ -57,7 +58,7 @@ describe('Logout signs the user out (site shell)', () => {
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull()
     expect(router.state.location.pathname).toBe('/login')
     expect((router.state.location.state as { from?: unknown } | null)?.from).toBeUndefined()
-    // 在登入頁登入（此分支沒有登入模組，顯示共用的備用登入頁）
+    // 在共用的備用登入頁登入；登入模組的實際表單由登入模組自己的測試涵蓋
     await act(async () => button('登入').click())
     expect(router.state.location.pathname).toBe('/')
   })
