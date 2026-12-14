@@ -11,6 +11,8 @@ const ADMIN: Role[] = ['admin']
 export const navItems: NavItem[] = [
   { group: '工作台', label: '首頁', path: '/', roles: ALL, dot: 'teal-200' },
 
+  { group: '系統管理', label: '人員帳號', path: '/admin', roles: ADMIN, dot: 'teal-300' },
+
   { group: '公司共用', label: '公告區', path: '/announcements', roles: ALL, dot: 'teal-200' },
   { group: '公司共用', label: '公告管理', path: '/announcements/manage', roles: MANAGERS, dot: 'teal-300' },
   { group: '公司共用', label: '廣播管理', path: '/broadcasts', roles: MANAGERS, dot: 'teal-300' },
@@ -24,8 +26,6 @@ export const navItems: NavItem[] = [
   { group: '個人作業', label: '任務派發', path: '/tasks', roles: ALL, dot: 'yellow-300' },
   { group: '個人作業', label: '專案管理', path: '/projects', roles: ALL, dot: 'yellow-300' },
   { group: '個人作業', label: '檔案管理', path: '/files', roles: ALL, dot: 'yellow-300' },
-
-  { group: '系統管理', label: '後臺管理', path: '/admin', roles: ADMIN, dot: 'teal-300' },
 ]
 
 /**
