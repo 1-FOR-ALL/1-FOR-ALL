@@ -26,6 +26,12 @@ const fieldKeys: (keyof ProjectFormValues)[] = ['name', 'department', 'descripti
 
 /** 專案設定（設計稿 3-5 系列）：只有擁有者和管理員看得到；危險區只有「封存專案」 */
 export function SettingsTab() {
+  const { project } = useProjectPage()
+  // 每個專案的設定頁共用同一個路由；key 讓草稿、錯誤和對話框跟著專案重新建立，不會帶到另一個專案
+  return <SettingsForm key={project.id} />
+}
+
+function SettingsForm() {
   const { project, canManage, keepTab, closeTabOnLeave } = useProjectPage()
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
@@ -53,8 +59,16 @@ export function SettingsTab() {
   if (!canManage) return <Navigate to={projectSectionPath(project.id, 'members')} replace />
 
   function change(next: ProjectFormValues) {
-    const touched = Object.fromEntries(fieldKeys.filter((key) => next[key] !== values[key]).map((key) => [key, next[key]]))
-    setDraft((current) => ({ ...current, ...touched }))
+    const touched = fieldKeys.filter((key) => next[key] !== values[key])
+    setDraft((current) => {
+      const draft: Partial<ProjectFormValues> = { ...current }
+      for (const key of touched) {
+        // 改回已儲存的值就不算改過：從草稿拿掉，之後跟著已儲存的值走（其他分頁改了會更新，儲存時也不會蓋回去）
+        if (next[key] === saved[key]) delete draft[key]
+        else Object.assign(draft, { [key]: next[key] })
+      }
+      return draft
+    })
     setErrors((current) => remainingErrors(current, next))
   }
 
@@ -174,7 +188,14 @@ export function SettingsTab() {
               >
                 返回編輯
               </Button>
-              <Button onClick={() => blocker.proceed()}>確定放棄</Button>
+              <Button
+                onClick={() => {
+                  reset()
+                  blocker.proceed()
+                }}
+              >
+                確定放棄
+              </Button>
             </>
           }
         >

@@ -50,3 +50,60 @@ describe('專案設定只儲存這次有改的欄位', () => {
     expect(visible<HTMLTextAreaElement>('textarea')[0].value).toBe('B 分頁存的描述')
   })
 })
+
+const nameInput = () => visible<HTMLInputElement>('input[placeholder="輸入專案名稱"]')[0]
+const descriptionInput = () => visible<HTMLTextAreaElement>('textarea')[0]
+
+describe('專案設定的草稿只屬於目前這個專案、只含真的改過的欄位', () => {
+  // 回歸測試（PR #33 審查意見）：兩個專案的設定頁共用同一個路由，草稿不能跟著換到另一個專案
+  it('從 A 的設定頁返回 B 的設定頁並確定放棄：B 顯示原本的值，再按儲存兩個專案都不變', async () => {
+    const app = await mountProjects('/projects/sales-materials/settings', 8)
+    await act(async () => {
+      await app.router.navigate('/projects/website-refresh/settings')
+    })
+    expect(nameInput().value).toBe('官網改版')
+    await type(nameInput(), '官網改版（草稿）')
+
+    // 用瀏覽器的上一頁直接回到另一個專案的設定頁
+    await act(async () => {
+      await app.router.navigate(-1)
+    })
+    expect(dialog()?.getAttribute('aria-label')).toBe('確定放棄？')
+    await click(byText('確定放棄'))
+    expect(app.router.state.location.pathname).toBe('/projects/sales-materials/settings')
+    expect(nameInput().value).toBe('銷售資料整理')
+
+    await click(byText('儲存'))
+    await wait(500)
+    const names = Object.fromEntries(app.projects.getAll().map((project) => [project.id, project.name]))
+    expect(names['sales-materials']).toBe('銷售資料整理')
+    expect(names['website-refresh']).toBe('官網改版')
+  })
+
+  // 回歸測試（PR #33 審查意見）：欄位改回原值後不算改過，之後要跟著其他分頁存的新值，儲存時也不能蓋回去
+  it('名稱改回原值後另一個分頁存了新名稱：表單顯示新名稱，只改描述儲存後兩者都保留', async () => {
+    let saved: string | null = null
+    const storage = { available: () => true, read: () => saved, write: (value: string) => ((saved = value), true) }
+    const first = await mountProjects('/projects', 8)
+    const tabA = createProjectStore(storage)
+    const tabB = createProjectStore(storage)
+    await mountProjects('/projects/website-refresh/settings', 8, { keep: { ...first, projects: tabA } })
+
+    await type(nameInput(), '官網改版（改到一半）')
+    await type(nameInput(), '官網改版')
+
+    expect(tabB.update(user(8), 'website-refresh', { name: 'B 分頁存的名稱' }).ok).toBe(true)
+    // A 收到其他分頁的變更（瀏覽器的 storage 事件）
+    await act(async () => tabA.reload())
+    expect(nameInput().value).toBe('B 分頁存的名稱')
+
+    await type(descriptionInput(), 'A 分頁存的描述')
+    await click(byText('儲存'))
+    await wait(500)
+    expect(dialog()?.getAttribute('aria-label')).toBe('✓ 變更已儲存')
+    const reloaded = createProjectStore(storage)
+      .getAll()
+      .find((project) => project.id === 'website-refresh')!
+    expect(reloaded).toMatchObject({ name: 'B 分頁存的名稱', description: 'A 分頁存的描述' })
+  })
+})
