@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Plus } from 'lucide-react'
+import { useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { ContentTabs } from '../../components/ui/ContentTabs'
 import { useProjects } from '../projects/api'
@@ -85,18 +86,33 @@ function TaskWorkspaceView({
   /** 專案頁傳入的專案名稱：專案已封存時任務派發查不到名稱，清單用這個顯示 */
   projectLabel?: string
 }) {
-  const [overlay, setOverlay] = useState<Overlay>()
+  const [params, setParams] = useSearchParams()
+  const linkedId = projectId ? null : params.get('task')
+  const [localOverlay, setOverlay] = useState<Overlay>()
   const writeTask = useTaskWriter()
-  const close = () => setOverlay(undefined)
+  function close() {
+    setOverlay(undefined)
+    if (linkedId) {
+      const next = new URLSearchParams(params)
+      next.delete('task')
+      setParams(next, { replace: true })
+    }
+  }
   const manager = workspace.role === 'manager' ? workspace : undefined
   const admin = workspace.role === 'admin'
   // 主管和管理員的 /tasks 可以切換兩個範圍：主管是「任務管理」（部門的任務），管理員是「所有任務」（全公司，只能檢視）；
   // 另一個都是「我的任務」（指派給自己的，只能做負責人的操作）
   const scopeLabel = manager ? '任務管理' : admin ? '所有任務' : undefined
-  const [view, setView] = useState<'manage' | 'mine'>('manage')
+  const [view, setView] = useState<'manage' | 'mine'>(() =>
+    linkedId && !workspace.tasks.some((task) => task.id === linkedId) && workspace.mine.some((task) => task.id === linkedId)
+      ? 'mine'
+      : 'manage',
+  )
   const myTasks = Boolean(scopeLabel) && !projectId && view === 'mine'
   const title = myTasks ? '我的任務' : (scopeLabel ?? '我的任務')
   const tasks = myTasks ? workspace.mine : workspace.tasks
+  const linkedTask = linkedId ? tasks.find((task) => task.id === linkedId) : undefined
+  const overlay: Overlay | undefined = localOverlay ?? (linkedTask ? { kind: 'details', task: linkedTask } : undefined)
   // 部門主管才有新增任務；放在專案頁時，專案要屬於他的部門
   const managing = !readOnly && createsTasks(workspace, { projectId, myTasks })
   // 每一筆能不能異動另外判斷，和有沒有「新增任務」無關：指派給主管或管理員的任務只有專案擁有者能管理；

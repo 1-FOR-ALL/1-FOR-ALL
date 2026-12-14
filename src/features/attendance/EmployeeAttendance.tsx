@@ -12,10 +12,14 @@ import { applicationPeriod, applicationTitle } from './format'
 import { DEMO_MONTH, type Punch } from './model'
 import { attendanceForEmployee } from './queries'
 
-export function EmployeeAttendance() {
+export function EmployeeAttendance({ showPending, onClosePending }: { showPending: boolean; onClosePending: () => void }) {
   const { currentUser } = useCurrentUser()
   const { snapshot } = useAttendance()
   const [pendingOpen, setPendingOpen] = useState(false)
+  const closePending = () => {
+    setPendingOpen(false)
+    if (showPending) onClosePending()
+  }
   const [correction, setCorrection] = useState<{ date: string; punch: Punch } | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
@@ -56,12 +60,12 @@ export function EmployeeAttendance() {
       <AttendanceRecords records={attendance.records} pending={pending} onCorrection={(date, punch) => setCorrection({ date, punch })} />
       {correction && <CorrectionDialog {...correction} onClose={() => setCorrection(null)} />}
       {leaveOpen && <LeaveDialog onClose={() => setLeaveOpen(false)} />}
-      {pendingOpen && (
+      {(pendingOpen || showPending) && (
         <AttendanceDialog
           title="待審核申請"
-          onClose={() => setPendingOpen(false)}
+          onClose={closePending}
           footer={
-            <Button variant="secondary" type="button" onClick={() => setPendingOpen(false)}>
+            <Button variant="secondary" type="button" onClick={closePending}>
               關閉
             </Button>
           }

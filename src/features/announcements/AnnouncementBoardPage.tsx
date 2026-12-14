@@ -1,5 +1,6 @@
 import { SearchX } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { ContentTabs } from '../../components/ui/ContentTabs'
@@ -28,14 +29,21 @@ export function AnnouncementBoardPage() {
   const [selectedTab, setTab] = useState<BoardTab>('company')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
-  const [openedId, setOpenedId] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+  const openedId = params.get('announcement')
+  function setOpenedId(id: string | null) {
+    const next = new URLSearchParams(params)
+    if (id === null) next.delete('announcement')
+    else next.set('announcement', id)
+    setParams(next, { replace: true })
+  }
 
   // 切換角色後：原本的部門頁籤不可見就回到全公司
-  const tab = tabs.includes(selectedTab) ? selectedTab : 'company'
   // 詳情只記公告 ID，每次從最新清單取資料並重算可見性：
   // 公告被下架、刪除（含其他分頁的操作）或超出目前使用者的可見範圍時，詳情直接關閉
   const latest = openedId === null ? undefined : announcements.find((item) => item.id === openedId)
   const opened = latest && canSeeOnBoard(currentUser, latest, now) ? latest : null
+  const tab = (opened && (opened.department_id ?? 'company')) || (tabs.includes(selectedTab) ? selectedTab : 'company')
 
   const filtered = filterBoard(announcements, now, tab, search)
   const paged = paginate(filtered, page, PAGE_SIZE)

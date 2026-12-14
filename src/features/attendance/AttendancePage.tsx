@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useAttendance } from './attendanceContext'
 import { EmployeeAttendance } from './EmployeeAttendance'
@@ -6,6 +7,13 @@ import { ManagerAttendance } from './ManagerAttendance'
 export function AttendancePage() {
   const { currentUser } = useCurrentUser()
   const { error, loading } = useAttendance()
+  const [params, setParams] = useSearchParams()
+  const showPending = params.get('show') === 'pending'
+  function closePending() {
+    const next = new URLSearchParams(params)
+    next.delete('show')
+    setParams(next, { replace: true })
+  }
   return (
     <section className="max-w-[1208px] px-4 pt-16 pb-10 text-ink sm:px-8">
       {error && (
@@ -20,7 +28,7 @@ export function AttendancePage() {
       ) : currentUser.role === 'manager' ? (
         <ManagerAttendance key={currentUser.id} />
       ) : (
-        <EmployeeAttendance key={currentUser.id} />
+        <EmployeeAttendance key={currentUser.id} showPending={showPending} onClosePending={closePending} />
       )}
     </section>
   )
