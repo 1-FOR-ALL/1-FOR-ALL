@@ -1,0 +1,665 @@
+{
+  "name": "3-5c. 封存專案確認",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "name": "部門標籤",
+      "type": "board",
+      "x": 388,
+      "y": 102,
+      "w": 52,
+      "h": 24,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "狀態標籤",
+      "variant": {
+        "類型": "範圍"
+      },
+      "texts": [
+        "業務部"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜專案工作台",
+          "type": "board",
+          "x": 232,
+          "y": 24,
+          "w": 107,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2. 專案工作台（有專案）"
+            }
+          ],
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "未選",
+            "可關閉": "否",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "專案工作台"
+          ]
+        },
+        {
+          "name": "資料夾頁籤｜官網改版",
+          "type": "board",
+          "x": 339,
+          "y": 22,
+          "w": 120,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "是",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "官網改版"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "專案名稱",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 112,
+      "h": 36,
+      "fill": "#111111",
+      "text": "官網改版",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.2857"
+    },
+    {
+      "name": "專案描述",
+      "type": "text",
+      "x": 264,
+      "y": 140,
+      "w": 210,
+      "h": 24,
+      "fill": "#555555",
+      "text": "重新設計公司官網首頁與產品頁",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "專案期間",
+      "type": "text",
+      "x": 264,
+      "y": 168,
+      "w": 180,
+      "h": 20,
+      "fill": "#555555",
+      "text": "2026/11/01 – 2026/12/31",
+      "font": "JetBrains Mono 500 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "整體進度",
+      "type": "text",
+      "x": 264,
+      "y": 196,
+      "w": 250,
+      "h": 22,
+      "text": "進行中任務總數：5｜已完成任務總數：1",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "進度條底",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 320,
+      "h": 8,
+      "fill": "#e4e4e0",
+      "radius": 4
+    },
+    {
+      "name": "進度條",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 53,
+      "h": 8,
+      "fill": "#ddbe52",
+      "radius": 4
+    },
+    {
+      "name": "按鈕｜新增任務",
+      "type": "board",
+      "x": 1305,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "3-1. 新增任務"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增任務"
+      ]
+    },
+    {
+      "name": "按鈕｜新增文件",
+      "type": "board",
+      "x": 1194,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "3-3. 新增文件"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增文件"
+      ]
+    },
+    {
+      "name": "按鈕｜上傳檔案",
+      "type": "board",
+      "x": 1082,
+      "y": 96,
+      "w": 104,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "3-4. 上傳檔案"
+        }
+      ],
+      "children": [
+        {
+          "name": "Icon｜upload",
+          "type": "board",
+          "x": 1094,
+          "y": 106,
+          "w": 16,
+          "h": 16,
+          "component": "upload",
+          "texts": []
+        },
+        {
+          "name": "文字",
+          "type": "text",
+          "x": 1114,
+          "y": 102,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "上傳檔案",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "內容頁籤",
+      "type": "group",
+      "x": 264,
+      "y": 232,
+      "w": 1144,
+      "h": 36,
+      "children": [
+        {
+          "name": "內容頁籤底線",
+          "type": "rectangle",
+          "x": 264,
+          "y": 267,
+          "w": 1144,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "內容頁籤｜任務",
+          "type": "board",
+          "x": 264,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            }
+          ],
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "任務"
+          ]
+        },
+        {
+          "name": "內容頁籤｜檔案",
+          "type": "board",
+          "x": 326,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（檔案分頁）"
+            }
+          ],
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "檔案"
+          ]
+        },
+        {
+          "name": "內容頁籤｜設定",
+          "type": "board",
+          "x": 388,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "選中",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "設定"
+          ]
+        },
+        {
+          "name": "內容頁籤｜成員",
+          "type": "board",
+          "x": 450,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-6. 成員與權限管理"
+            }
+          ],
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "成員"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "權限說明",
+      "type": "text",
+      "x": 264,
+      "y": 292,
+      "w": 143,
+      "h": 21,
+      "fill": "#8a8a8a",
+      "text": "僅專案管理者可見及編輯",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "專案設定表單",
+      "type": "board",
+      "x": 264,
+      "y": 324,
+      "w": 512,
+      "h": 316,
+      "children": [
+        {
+          "name": "輸入框｜專案名稱",
+          "type": "board",
+          "x": 264,
+          "y": 324,
+          "w": 512,
+          "h": 56,
+          "component": "輸入框",
+          "variant": {
+            "狀態": "已填寫"
+          },
+          "texts": [
+            "專案名稱 *",
+            "官網改版"
+          ]
+        },
+        {
+          "name": "輸入框｜描述",
+          "type": "board",
+          "x": 264,
+          "y": 468,
+          "w": 512,
+          "h": 100,
+          "component": "輸入框",
+          "variant": {
+            "狀態": "已填寫"
+          },
+          "texts": [
+            "描述",
+            "重新設計公司官網首頁與產品頁"
+          ]
+        },
+        {
+          "name": "輸入框｜開始日",
+          "type": "board",
+          "x": 264,
+          "y": 584,
+          "w": 248,
+          "h": 56,
+          "component": "輸入框",
+          "variant": {
+            "狀態": "已填寫"
+          },
+          "texts": [
+            "開始日",
+            "2026/11/01"
+          ]
+        },
+        {
+          "name": "輸入框｜結束日",
+          "type": "board",
+          "x": 528,
+          "y": 584,
+          "w": 248,
+          "h": 56,
+          "component": "輸入框",
+          "variant": {
+            "狀態": "已填寫"
+          },
+          "texts": [
+            "結束日",
+            "2026/12/31"
+          ]
+        },
+        {
+          "name": "欄位：隸屬部門",
+          "type": "group",
+          "x": 264,
+          "y": 396,
+          "w": 248,
+          "h": 56,
+          "children": [
+            {
+              "name": "欄位標題｜隸屬部門 *",
+              "type": "text",
+              "x": 264,
+              "y": 396,
+              "w": 57,
+              "h": 16,
+              "fill": "#111111",
+              "text": "隸屬部門 *",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.333"
+            },
+            {
+              "name": "下拉｜隸屬部門 *",
+              "type": "board",
+              "x": 264,
+              "y": 416,
+              "w": 248,
+              "h": 36,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "下拉",
+              "variant": {
+                "狀態": "預設"
+              },
+              "texts": [
+                "業務部"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "危險區",
+      "type": "board",
+      "x": 264,
+      "y": 664,
+      "w": 512,
+      "h": 128,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #c23a28 inner",
+      "children": [
+        {
+          "name": "危險區標題",
+          "type": "text",
+          "x": 284,
+          "y": 680,
+          "w": 45,
+          "h": 24,
+          "fill": "#c23a28",
+          "text": "危險區",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "危險區說明",
+          "type": "text",
+          "x": 284,
+          "y": 708,
+          "w": 449,
+          "h": 21,
+          "fill": "#555555",
+          "text": "封存後專案移到管理者的「歷史專案」，成員都看不到；管理者可以復原或刪除",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "按鈕｜封存專案",
+          "type": "board",
+          "x": 284,
+          "y": 740,
+          "w": 84,
+          "h": 36,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #111111 inner",
+          "component": "按鈕",
+          "variant": {
+            "層級": "secondary",
+            "尺寸": "36",
+            "狀態": "預設"
+          },
+          "texts": [
+            "封存專案"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "按鈕｜取消",
+      "type": "board",
+      "x": 660,
+      "y": 824,
+      "w": 54,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "3-5b. 取消變更"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "取消"
+      ]
+    },
+    {
+      "name": "按鈕｜儲存",
+      "type": "board",
+      "x": 722,
+      "y": 824,
+      "w": 54,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "3-5. 專案設定（儲存中 loading）"
+        }
+      ],
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "儲存"
+      ]
+    },
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "陳",
+        "陳志豪",
+        "業務部・主管"
+      ]
+    },
+    {
+      "name": "遮罩",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1024,
+      "fill": "#111111"
+    },
+    {
+      "name": "對話框",
+      "type": "board",
+      "x": 480,
+      "y": 411,
+      "w": 480,
+      "h": 202,
+      "fill": "#ffffff",
+      "radius": 8,
+      "component": "對話框",
+      "texts": [
+        "封存專案？",
+        "「官網改版」封存後會移到管理者的「歷史專案」，所有成員都看不到此專案；之後可由管理者復原。",
+        "取消",
+        "封存"
+      ]
+    }
+  ]
+}

@@ -73,6 +73,7 @@ export function FileDialogs({
       return (
         <RenameDialog
           item={dialog.item}
+          userId={user.id}
           onClose={close}
           onRenamed={(renamed) => done(`已將${renamed.kind === 'folder' ? '資料夾名稱' : '檔名'}改為「${fullName(renamed)}」。`)}
           onSaveFailed={saveFailed}

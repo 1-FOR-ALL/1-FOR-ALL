@@ -10,11 +10,14 @@ import { useSubmitting } from './useSubmitting'
 /** 重新命名（設計稿 5-3）：副檔名固定在欄位旁、不可修改 */
 export function RenameDialog({
   item,
+  userId,
   onClose,
   onRenamed,
   onSaveFailed,
 }: {
   item: FileItem
+  /** 改名的人：專案檔案區會用專案目前的成員再檢查一次 */
+  userId: number
   onClose: () => void
   onRenamed: (renamed: FileItem) => void
   onSaveFailed: (message: string) => void
@@ -26,7 +29,7 @@ export function RenameDialog({
   const [submitting, run] = useSubmitting()
   const submit = () =>
     run(async () => {
-      const result = await renameItem(item.id, name)
+      const result = await renameItem(item.id, name, userId)
       if (result.ok) return onRenamed(result.value)
       if (result.saveFailed) return onSaveFailed(result.error)
       setError(result.error)

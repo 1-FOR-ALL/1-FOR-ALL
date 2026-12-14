@@ -6,12 +6,12 @@ import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { DocumentForm } from '../components/DocumentForm'
 import { MessageDialog } from '../components/MessageDialogs'
-import { demoProjects } from '../domain/demoData'
+import { useAreaArchived, useFileProjects } from '../domain/projects'
 import { templateInfo } from '../domain/docs'
 import { locationLabel } from '../domain/locations'
 import { can } from '../domain/permissions'
 import type { FileItem } from '../domain/types'
-import { DOC_CONFLICT, saveDocumentEdit, validateDocument, type DocumentInput } from '../store/actions'
+import { DOC_CONFLICT, PROJECT_ARCHIVED, saveDocumentEdit, validateDocument, type DocumentInput } from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { FILES_PATH, locationHref } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
@@ -21,23 +21,28 @@ import { useSubmitting } from '../components/useSubmitting'
 export function EditDocumentPage() {
   const { id = '' } = useParams()
   const { currentUser } = useCurrentUser()
-  const { leave } = useFilesTabs()
   const items = useFileItems()
+  const projects = useFileProjects(currentUser)
   const item = items.find((candidate) => candidate.id === id)
 
   if (!item || item.kind !== 'doc' || !item.doc || !can(currentUser, 'edit', item.area, item).allowed) {
-    return (
-      <section className="p-8">
-        <EmptyState
-          icon={FileX}
-          title="找不到此文件"
-          description="文件可能已被刪除，或您沒有編輯權限。"
-          action={<Button onClick={() => leave(FILES_PATH)}>回到檔案管理</Button>}
-        />
-      </section>
-    )
+    return <DocumentNotFound />
   }
-  return <EditDocument key={item.id} item={item} label={locationLabel(items, demoProjects, item.area, item.parentId)} />
+  return <EditDocument key={item.id} item={item} label={locationLabel(items, projects, item.area, item.parentId)} />
+}
+
+function DocumentNotFound() {
+  const { leave } = useFilesTabs()
+  return (
+    <section className="p-8">
+      <EmptyState
+        icon={FileX}
+        title="找不到此文件"
+        description="文件可能已被刪除，或您沒有編輯權限。"
+        action={<Button onClick={() => leave(FILES_PATH)}>回到檔案管理</Button>}
+      />
+    </section>
+  )
 }
 
 function EditDocument({ item, label }: { item: FileItem; label: string }) {
@@ -55,9 +60,15 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
   // 開始編輯時的版本：儲存時用來確認文件沒有在別處（例如另一個分頁）存成新版本
   const [baseVersion, setBaseVersion] = useState(item.version)
   const [result, setResult] = useState<
-    { type: 'saved'; saved: FileItem } | { type: 'failed'; message: string } | { type: 'conflict' } | null
+    { type: 'saved'; saved: FileItem } | { type: 'failed'; message: string } | { type: 'conflict' } | { type: 'archived' } | null
   >(null)
   const back = locationHref(item, currentUser)
+  // 頁籤保持開著時，專案可能在別處被封存：提示只能檢視，儲存由 saveDocumentEdit 擋下
+  const archived = useAreaArchived(item.area)
+  // 專案封存後才打開編輯頁（例如舊連結）：非管理員看不到文件內文。
+  // 編輯頁開著時才被封存的不算：表單和填到一半的內容留著，復原專案後可以繼續儲存
+  const [opened, setOpened] = useState(!archived || currentUser.role === 'admin')
+  if (!opened && !archived) setOpened(true)
 
   const [saving, run] = useSubmitting()
   const save = () =>
@@ -65,10 +76,11 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
       const validation = validateDocument(form)
       setErrors(validation)
       if (validation.title || validation.date) return
-      const saved = await saveDocumentEdit(item.id, form, baseVersion)
+      const saved = await saveDocumentEdit(item.id, form, baseVersion, currentUser.id)
       if (saved.ok) return setResult({ type: 'saved', saved: saved.value })
       if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
       if (saved.error === DOC_CONFLICT) return setResult({ type: 'conflict' })
+      if (saved.error === PROJECT_ARCHIVED) return setResult({ type: 'archived' })
       setErrors({ title: saved.error })
     })
 
@@ -81,8 +93,15 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
     setResult(null)
   }
 
+  if (!opened) return <DocumentNotFound />
+
   return (
     <section className="flex min-h-full flex-col p-8">
+      {archived && (
+        <p role="alert" className="mb-4 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
+          {PROJECT_ARCHIVED}
+        </p>
+      )}
       <DocumentForm
         title={`編輯文件｜${templateInfo(form.template).label}`}
         value={form}
@@ -112,6 +131,16 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
         >
           <p>{result.message}</p>
           <p className="text-ink-2">您填寫的內容已保留，可以重回填寫文件後再試一次。</p>
+        </MessageDialog>
+      )}
+      {result?.type === 'archived' && (
+        <MessageDialog
+          title="專案已封存"
+          onClose={() => setResult(null)}
+          actions={<Button onClick={() => setResult(null)}>繼續檢視</Button>}
+        >
+          <p>「{item.name}」所屬的專案已封存，這次的修改尚未儲存。</p>
+          <p className="text-ink-2">您填寫的內容已保留；復原專案後可以再次儲存。</p>
         </MessageDialog>
       )}
       {result?.type === 'conflict' && (
