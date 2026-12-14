@@ -319,3 +319,13 @@ describe('ticket expires while the page is open', () => {
     expect(app.service.signIn('user016', 'Passw0rd!', new Date()).status).toBe('expired')
   })
 })
+
+describe('completion dialog focus', () => {
+  it('the 密碼已更新 dialog takes focus and the form behind it is inert', async () => {
+    await toForcedChange()
+    await fill('Abcdef1!')
+    await click(byText('變更密碼並登入'))
+    expect(document.activeElement).toBe(byText('進入系統', dialog()!))
+    expect(byText('變更密碼並登入').closest('[inert]')).not.toBeNull()
+  })
+})

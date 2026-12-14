@@ -6,10 +6,11 @@ export function AuthScreen({ children }: { children: ReactNode }) {
   return <main className="flex min-h-screen items-center justify-center bg-paper-soft p-6 text-ink">{children}</main>
 }
 
-/** 登入卡片：一般寬 440，表單較多的頁面寬 520 */
-export function AuthCard({ wide = false, children }: { wide?: boolean; children: ReactNode }) {
+/** 登入卡片：一般寬 440，表單較多的頁面寬 520；inert 時（例如完成對話框開啟）背景表單無法操作或取得焦點 */
+export function AuthCard({ wide = false, inert = false, children }: { wide?: boolean; inert?: boolean; children: ReactNode }) {
   return (
     <section
+      inert={inert}
       className={`flex w-full flex-col gap-6 rounded-lg border border-line bg-paper p-8 ${wide ? 'max-w-[520px]' : 'max-w-[440px]'}`}
     >
       {children}

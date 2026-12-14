@@ -21,6 +21,9 @@ export function ResetSentPage() {
 
   if (!isRequest(request)) return <Navigate to={loginPaths.forgot} replace />
 
+  // 每次顯示都重新檢查：超過 30 分鐘、被重新寄送取代或已使用的連結不能再開啟
+  const linkValid = service.resetInfo(request.token, new Date())?.status === 'valid'
+
   const resend = () => {
     try {
       const result = service.requestReset(request.email, new Date())
@@ -36,10 +39,14 @@ export function ResetSentPage() {
       <AuthCard>
         <CardTitle title="請查看您的信箱" />
         {saveError && <Notice tone="error" title={saveError} />}
-        <Notice tone="success" title="已寄出" message={`已寄至 ${request.maskedEmail}，連結 ${RESET_VALID_MINUTES} 分鐘內有效。`} />
+        {linkValid ? (
+          <Notice tone="success" title="已寄出" message={`已寄至 ${request.maskedEmail}，連結 ${RESET_VALID_MINUTES} 分鐘內有效。`} />
+        ) : (
+          <Notice tone="error" title="連結已失效" message="請重新寄送重設連結。" />
+        )}
         <p className="text-[13px] leading-5 text-ink-2">若幾分鐘內沒有收到，請檢查垃圾郵件匣，或重新寄送。</p>
         <div className="flex flex-col items-center gap-2">
-          <Button className="h-11 w-full" onClick={() => navigate(withToken(loginPaths.mail, request.token))}>
+          <Button className="h-11 w-full" disabled={!linkValid} onClick={() => navigate(withToken(loginPaths.mail, request.token))}>
             開啟重設信件（demo）
           </Button>
           <Button variant="secondary" className="h-11 w-full" onClick={resend}>

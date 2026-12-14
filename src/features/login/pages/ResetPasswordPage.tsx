@@ -23,7 +23,7 @@ export function ResetPasswordPage() {
 
   return (
     <AuthScreen>
-      <AuthCard wide>
+      <AuthCard wide inert={done}>
         <CardTitle title="設定新密碼" subtitle={`帳號：${info.username}`} />
         <NewPasswordForm
           history={service.passwordHistory(info.userId)}
@@ -41,7 +41,15 @@ export function ResetPasswordPage() {
         />
       </AuthCard>
       {done && (
-        <Dialog title="密碼已重設" actions={<Button onClick={() => navigate(loginPaths.signIn, { replace: true })}>返回登入</Button>}>
+        <Dialog
+          title="密碼已重設"
+          actions={
+            // 對話框開啟時焦點移到「返回登入」，按 Enter 即可回登入頁
+            <Button autoFocus onClick={() => navigate(loginPaths.signIn, { replace: true })}>
+              返回登入
+            </Button>
+          }
+        >
           <p className="text-[15px] leading-6">請使用新密碼重新登入。</p>
         </Dialog>
       )}

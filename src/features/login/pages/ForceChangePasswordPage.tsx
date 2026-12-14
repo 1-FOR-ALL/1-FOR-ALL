@@ -70,7 +70,7 @@ export function ForceChangePasswordPage() {
 
   return (
     <AuthScreen>
-      <AuthCard wide>
+      <AuthCard wide inert={dueDate !== null}>
         <CardTitle title="請變更密碼" subtitle={`帳號：${usernameOf(userId)}`} />
         {signOutError && !dueDate && <Notice tone="error" title={signOutError} />}
         <NewPasswordForm
@@ -95,7 +95,14 @@ export function ForceChangePasswordPage() {
         </NewPasswordForm>
       </AuthCard>
       {dueDate && (
-        <Dialog title="密碼已更新" actions={<Button onClick={enter}>進入系統</Button>}>
+        <Dialog
+          title="密碼已更新"
+          actions={
+            <Button autoFocus onClick={enter}>
+              進入系統
+            </Button>
+          }
+        >
           {enterError && <Notice tone="error" title={enterError} />}
           <p className="text-[15px] leading-6">新密碼已生效，下次須變更日期為 {formatDate(dueDate)}。</p>
         </Dialog>

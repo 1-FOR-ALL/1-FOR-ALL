@@ -262,3 +262,34 @@ describe('link expired page', () => {
     expect(path(page)).toBe('/forgot-password')
   })
 })
+
+describe('sent page after the link expires', () => {
+  it('going back to 已寄出 after 30 minutes shows 連結已失效 and only allows resending', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    const state = app.router.state.location.state
+    // 31 分鐘後按上一頁回到「已寄出」
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 31))
+    const back = await mountLogin('/forgot-password/sent', { service: app.service, state })
+    expect(banners()).toEqual(['連結已失效請重新寄送重設連結。'])
+    expect(pageText()).not.toContain('30 分鐘內有效')
+    expect((byText('開啟重設信件（demo）') as HTMLButtonElement).disabled).toBe(true)
+    // 重新寄送後可開啟新連結
+    await click(byText('重新寄送'))
+    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    await click(byText('開啟重設信件（demo）'))
+    expect(path(back)).toBe('/forgot-password/mail?token=t2')
+    expect(pageText()).not.toContain('連結已失效')
+  })
+})
+
+describe('completion dialog focus', () => {
+  it('the 密碼已重設 dialog takes focus and the form behind it is inert', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    await mountLogin('/reset-password?token=t1', { service: app.service })
+    await type(field('新密碼 *'), 'Abcdef1!')
+    await type(field('確認新密碼 *'), 'Abcdef1!')
+    await click(byText('確認重設'))
+    expect(document.activeElement).toBe(byText('返回登入', dialog()!))
+    expect(byText('確認重設').closest('[inert]')).not.toBeNull()
+  })
+})
