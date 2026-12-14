@@ -9,7 +9,8 @@ import { YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { approvalPaths } from '../approvals/routes'
 import { usePendingApprovalCount } from '../approvals/store/hooks'
 import { useAttendance } from '../attendance/attendanceContext'
-import { attendanceForEmployee, canReview } from '../attendance/queries'
+import { attendanceForEmployee, pendingLeaveRequests } from '../attendance/queries'
+import { pendingLeavePath } from '../attendance/routes'
 import { canViewEvent, EVENT_SCOPE_LABELS } from '../calendar/calendar'
 import { useCalendarEvents } from '../calendar/calendarEventsContext'
 import { getDateKey } from '../calendar/utils/calendarDates'
@@ -106,9 +107,7 @@ export function HomePage() {
   const today = index >= 0 ? attendance.records.slice(index, 1)[0] : undefined
   const manager = currentUser.role === 'manager'
   const admin = currentUser.role === 'admin'
-  const pendingAttendance = manager
-    ? snapshot.requests.filter((request) => !request.decision && canReview(currentUser, request)).length
-    : attendance.pending.length
+  const pendingLeaveCount = pendingLeaveRequests(snapshot, currentUser).length
   const pendingApprovals = usePendingApprovalCount(currentUser.id)
   const { events } = useCalendarEvents()
   const dailyEvents =
@@ -182,10 +181,10 @@ export function HomePage() {
             <ul className={`${cardClass} flex-1 overflow-hidden py-2`}>
               <PendingRow
                 label="請假申請"
-                to={admin ? undefined : '/attendance?show=pending'}
-                status={!admin && !attendanceStatus && pendingAttendance ? `待審核 ${pendingAttendance} 筆` : undefined}
+                to={admin ? undefined : pendingLeavePath}
+                status={!admin && !attendanceStatus && pendingLeaveCount ? `待審核 ${pendingLeaveCount} 筆` : undefined}
                 tone={manager ? '需我處理' : '等待他人'}
-                empty={attendanceStatus ?? '目前無待審核申請'}
+                empty={attendanceStatus ?? '目前無待審核請假'}
               />
               <PendingRow
                 label="文件簽核"

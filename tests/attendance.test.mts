@@ -6,7 +6,7 @@ import { reviewRequest, submitCorrection, submitLeave } from '../src/features/at
 import { PROOF_LIMIT, type AttendanceSnapshot } from '../src/features/attendance/model.ts'
 import { attendanceNotificationsForUser } from '../src/features/attendance/notifications.ts'
 import { readProof } from '../src/features/attendance/proof.ts'
-import { attendanceForEmployee } from '../src/features/attendance/queries.ts'
+import { attendanceForEmployee, pendingLeaveRequests } from '../src/features/attendance/queries.ts'
 import { createAttendanceStore } from '../src/features/attendance/storage.ts'
 
 function memoryStorage(initial: string | null = null) {
@@ -37,6 +37,25 @@ test('demo fixtures leave both missing punches available for submission', () => 
   assert.equal(records.find((record) => record.date === '2026-11-18')?.clockOut, null)
   assert.equal(requests.length, 1)
   assert.equal(requests[0].decision, null)
+})
+
+test('home leave counts exclude pending punch corrections and respect the viewer scope', async () => {
+  const store = createAttendanceStore(memoryStorage())
+  const employee = mockUsers.find((user) => user.id === 9)!
+  const manager = mockUsers.find((user) => user.id === 8)!
+  const otherManager = mockUsers.find((user) => user.id === 5)!
+  const correction = { type: 'correction', date: '2026-11-19', punch: 'clockIn', time: '09:00' } as const
+  assert.equal(await submitCorrection(store, employee, correction), '')
+
+  const snapshot = store.getState().snapshot
+  assert.equal(attendanceForEmployee(snapshot, employee.id).pending.length, 2)
+  const pendingLeave = pendingLeaveRequests(snapshot, employee)
+  assert.equal(pendingLeave.length, 1)
+  assert.deepEqual(pendingLeaveRequests(snapshot, manager), pendingLeave)
+  assert.deepEqual(pendingLeaveRequests(snapshot, otherManager), [])
+
+  assert.equal(await reviewRequest(store, manager, pendingLeave[0].id, { status: 'approved' }), '')
+  assert.deepEqual(pendingLeaveRequests(store.getState().snapshot, employee), [])
 })
 
 test('loads and preserves the most recently committed snapshot', async () => {

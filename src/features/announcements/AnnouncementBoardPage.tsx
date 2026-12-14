@@ -45,6 +45,14 @@ export function AnnouncementBoardPage() {
   const opened = latest && canSeeOnBoard(currentUser, latest, now) ? latest : null
   const tab = (opened && (opened.department_id ?? 'company')) || (tabs.includes(selectedTab) ? selectedTab : 'company')
 
+  function closeAnnouncement() {
+    if (tab !== selectedTab) {
+      setTab(tab)
+      setPage(1)
+    }
+    setOpenedId(null)
+  }
+
   const filtered = filterBoard(announcements, now, tab, search)
   const paged = paginate(filtered, page, PAGE_SIZE)
 
@@ -115,7 +123,7 @@ export function AnnouncementBoardPage() {
           )}
         </>
       )}
-      {opened && <BoardDetailDialog announcement={opened} onClose={() => setOpenedId(null)} />}
+      {opened && <BoardDetailDialog announcement={opened} onClose={closeAnnouncement} />}
     </section>
   )
 }

@@ -3,12 +3,15 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { useAttendance } from './attendanceContext'
 import { EmployeeAttendance } from './EmployeeAttendance'
 import { ManagerAttendance } from './ManagerAttendance'
+import { PENDING_LEAVE_VIEW } from './routes'
 
 export function AttendancePage() {
   const { currentUser } = useCurrentUser()
   const { error, loading } = useAttendance()
   const [params, setParams] = useSearchParams()
-  const showPending = params.get('show') === 'pending'
+  const pendingView = params.get('show')
+  const leaveOnly = pendingView === PENDING_LEAVE_VIEW
+  const showPending = pendingView === 'pending' || leaveOnly
   function closePending() {
     const next = new URLSearchParams(params)
     next.delete('show')
@@ -26,9 +29,9 @@ export function AttendancePage() {
           正在讀取出缺勤資料。
         </p>
       ) : currentUser.role === 'manager' ? (
-        <ManagerAttendance key={currentUser.id} />
+        <ManagerAttendance key={currentUser.id} leaveOnly={leaveOnly} onShowAll={closePending} />
       ) : (
-        <EmployeeAttendance key={currentUser.id} showPending={showPending} onClosePending={closePending} />
+        <EmployeeAttendance key={currentUser.id} showPending={showPending} leaveOnly={leaveOnly} onClosePending={closePending} />
       )}
     </section>
   )
