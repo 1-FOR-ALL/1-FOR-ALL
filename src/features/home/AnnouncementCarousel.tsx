@@ -57,20 +57,20 @@ export function AnnouncementCarousel({ items, loadFailed }: { items: Announcemen
         <Link
           to={`/announcements?${new URLSearchParams({ announcement: announcement.id })}`}
           aria-label={`查看公告：${announcement.title}`}
-          className={`group flex min-w-0 flex-1 flex-col items-start gap-3 rounded-lg p-6 hover:bg-teal-50 @xl:p-8 ${hasControls ? 'pb-14 @xl:pb-14' : ''}`}
+          className={`group flex min-w-0 flex-1 flex-col items-start gap-3 rounded-lg p-6 hover:bg-teal-50 @xl:p-8 ${hasControls ? 'pb-14 @sm:pb-6' : ''}`}
         >
           <StatusTag type="範圍">{scopeLabel(announcement)}</StatusTag>
           <h3 className="wrap-break-word text-2xl font-bold @xl:text-3xl">{announcement.title}</h3>
           {summary && <p className="line-clamp-3 max-w-prose whitespace-pre-line text-ink-2">{summary}</p>}
           <p className="text-sm text-ink-2">發布時間 {formatDate(announcement.publish_at)}</p>
-          <span className="mt-auto inline-flex items-center gap-2 self-end font-semibold text-teal-600 group-hover:underline">
+          <span className="mt-auto inline-flex h-9 items-center gap-2 self-end font-semibold text-teal-600 group-hover:underline">
             查看公告 <ArrowRight size={16} aria-hidden="true" />
           </span>
         </Link>
       </div>
       {hasControls && (
         <div
-          className="relative col-start-1 row-start-1 mb-2 flex items-center gap-1 self-end justify-self-center"
+          className="relative col-start-1 row-start-1 mb-2 flex items-center gap-1 self-end justify-self-center @sm:mb-6 @xl:mb-8"
           role="group"
           aria-label="公告輪播控制"
         >
