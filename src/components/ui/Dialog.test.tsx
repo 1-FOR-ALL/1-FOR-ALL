@@ -226,7 +226,7 @@ describe('Dialog stacked on another dialog', () => {
   })
 
   it('先關閉下層的對話框，上層仍開著時背景保持 inert', async () => {
-    const { container } = await mountStack()
+    const { container, opener } = await mountStack()
     // 第一層被設為 inert，按鈕點不到；直接用 React 的 onClick 模擬程式關閉
     await act(async () => byText('關閉第一層').dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(document.querySelector('[aria-label="第一層"]')).toBeNull()
@@ -236,6 +236,8 @@ describe('Dialog stacked on another dialog', () => {
 
     await act(async () => byText('關閉第二層').click())
     expect(container.inert).toBe(false)
+    // 第二層是從第一層開啟的；第一層已先移除，焦點回到最初開啟第一層的按鈕
+    expect(document.activeElement).toBe(opener)
   })
 
   it('依序關閉時，焦點回到各自開啟前的元素，背景恢復', async () => {
@@ -441,5 +443,177 @@ describe('Dialog keeps background added later inert', () => {
 
     await act(async () => byText('關閉').click())
     expect(late.inert).toBe(false)
+  })
+})
+
+describe('Dialog stacking: Escape and focus return', () => {
+  function pressEscape(target: Element = document.activeElement ?? document.body, prevent = false) {
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    if (prevent) event.preventDefault()
+    target.dispatchEvent(event)
+  }
+
+  /** 像「重新發布公告」：下層有 ✕，上層（放棄確認）開著時下層不傳 onClose，✕ 因此消失 */
+  function Stack({ upperCloses = true }: { upperCloses?: boolean }) {
+    const [lower, setLower] = useState(false)
+    const [upper, setUpper] = useState(false)
+    return (
+      <main>
+        <button type="button" onClick={() => setLower(true)}>
+          開啟
+        </button>
+        {lower && (
+          <Dialog
+            title="下層"
+            showClose
+            onClose={
+              upper
+                ? undefined
+                : () => {
+                    closeCounts.lower++
+                    setUpper(true)
+                  }
+            }
+            actions={
+              <button type="button" onClick={() => setLower(false)}>
+                關閉下層
+              </button>
+            }
+          >
+            <input aria-label="名稱" />
+          </Dialog>
+        )}
+        {upper && (
+          <Dialog
+            title="上層"
+            onClose={
+              upperCloses
+                ? () => {
+                    closeCounts.upper++
+                    setUpper(false)
+                  }
+                : undefined
+            }
+            actions={
+              <button type="button" onClick={() => setUpper(false)}>
+                繼續編輯
+              </button>
+            }
+          />
+        )}
+      </main>
+    )
+  }
+  /** 各層 onClose 被呼叫的次數；每次掛載時歸零 */
+  const closeCounts = { lower: 0, upper: 0 }
+  const closes = () => closeCounts
+
+  async function mountStack(upperCloses = true) {
+    closeCounts.lower = 0
+    closeCounts.upper = 0
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => root!.render(<Stack upperCloses={upperCloses} />))
+    byText('開啟').focus()
+    await act(async () => byText('開啟').click())
+    // 按 ✕ 開啟上層（✕ 因此從下層消失）
+    byLabel('關閉').focus()
+    await act(async () => byLabel('關閉').click())
+  }
+
+  it('疊開時 Esc 只關最上層', async () => {
+    await mountStack()
+    await act(async () => pressEscape())
+    expect(closes()).toEqual({ lower: 1, upper: 1 })
+    expect(document.querySelector('[aria-label="上層"]')).toBeNull()
+    expect(document.querySelector('[aria-label="下層"]')).not.toBeNull()
+  })
+
+  it('最上層沒有 onClose 時，Esc 也不會關下層', async () => {
+    await mountStack(false)
+    await act(async () => pressEscape())
+    expect(closes()).toEqual({ lower: 1, upper: 0 })
+    expect(document.querySelector('[aria-label="上層"]')).not.toBeNull()
+  })
+
+  it('內部元件已處理的 Esc 不關閉對話框', async () => {
+    await mountStack()
+    await act(async () => pressEscape(document.activeElement!, true))
+    expect(closes()).toEqual({ lower: 1, upper: 0 })
+  })
+
+  it('開啟上層的 ✕ 已消失時，關閉上層後焦點移到下層的第一個可操作元素', async () => {
+    await mountStack()
+    await act(async () => byText('繼續編輯').click())
+    expect(document.activeElement).toBe(byLabel('名稱'))
+  })
+})
+
+describe('Dialog changes inert only when needed', () => {
+  it('開啟期間加入新元素時，已設為 inert 的背景不會被反覆切換', async () => {
+    const { container } = await mountCustom((close) => (
+      <Dialog
+        title="確認"
+        actions={
+          <button type="button" onClick={close}>
+            關閉
+          </button>
+        }
+      />
+    ))
+    expect(container.inert).toBe(true)
+    const changes: string[] = []
+    const watcher = new MutationObserver((records) => records.forEach((record) => changes.push(record.attributeName ?? '')))
+    watcher.observe(container, { attributes: true, attributeFilter: ['inert'] })
+    await act(async () => {
+      document.body.appendChild(document.createElement('div'))
+    })
+    watcher.disconnect()
+    expect(changes).toEqual([])
+    expect(container.inert).toBe(true)
+  })
+})
+
+describe('Dialog stacking: both layers have onClose', () => {
+  it('Esc 只關最上層，下層仍開著', async () => {
+    const closed: string[] = []
+    function Both() {
+      const [lower, setLower] = useState(true)
+      const [upper, setUpper] = useState(true)
+      return (
+        <>
+          {lower && (
+            <Dialog
+              title="下層"
+              onClose={() => {
+                closed.push('下層')
+                setLower(false)
+              }}
+              actions={null}
+            />
+          )}
+          {upper && (
+            <Dialog
+              title="上層"
+              onClose={() => {
+                closed.push('上層')
+                setUpper(false)
+              }}
+              actions={null}
+            />
+          )}
+        </>
+      )
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => root!.render(<Both />))
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(closed).toEqual(['上層'])
+    expect(document.querySelector('[aria-label="下層"]')).not.toBeNull()
   })
 })

@@ -33,32 +33,49 @@ function focusFirst(dialog: HTMLElement) {
 
 const focusLost = () => !document.activeElement || document.activeElement === document.body
 
-/** 開啟中的對話框遮罩，依開啟順序排列；只有最後一個可以操作 */
-const openOverlays: HTMLElement[] = []
+/** 開啟中的一個對話框；opener 是關閉後要還原焦點的元素 */
+interface OpenDialog {
+  overlay: HTMLElement
+  dialog: HTMLElement
+  opener: HTMLElement | null
+}
+
+/** 開啟中的對話框，依開啟順序排列；只有最後一個可以操作 */
+const openDialogs: OpenDialog[] = []
 /** 由對話框設為 inert 的元素（原本就是 inert 的不在這裡，關閉後也不會被解除） */
 const inertedByDialogs = new Set<HTMLElement>()
 /** 對話框開啟期間監看 body：之後才加進來的元素也要設為 inert */
 let bodyObserver: MutationObserver | null = null
 
-/** 讓 body 底下最上層對話框以外的元素都是 inert；沒有開啟中的對話框時全部恢復 */
+const isTopDialog = (dialog: HTMLElement | null) => dialog !== null && openDialogs.at(-1)?.dialog === dialog
+
+/** 讓 body 底下最上層對話框以外的元素都是 inert；沒有開啟中的對話框時全部恢復。只改需要改的元素 */
 function syncInert() {
-  inertedByDialogs.forEach((element) => (element.inert = false))
-  inertedByDialogs.clear()
-  const top = openOverlays.at(-1)
-  if (!top) {
-    bodyObserver?.disconnect()
-    bodyObserver = null
-    return
-  }
-  for (const child of document.body.children) {
-    if (child instanceof HTMLElement && child !== top && !child.inert) {
-      child.inert = true
-      inertedByDialogs.add(child)
+  const top = openDialogs.at(-1)?.overlay
+  const shouldInert = new Set<HTMLElement>()
+  if (top) {
+    for (const child of document.body.children) {
+      if (child instanceof HTMLElement && child !== top && (inertedByDialogs.has(child) || !child.inert)) shouldInert.add(child)
     }
   }
-  if (!bodyObserver) {
+  for (const element of inertedByDialogs) {
+    if (!shouldInert.has(element)) {
+      element.inert = false
+      inertedByDialogs.delete(element)
+    }
+  }
+  for (const element of shouldInert) {
+    if (!inertedByDialogs.has(element)) {
+      element.inert = true
+      inertedByDialogs.add(element)
+    }
+  }
+  if (top && !bodyObserver) {
     bodyObserver = new MutationObserver(syncInert)
     bodyObserver.observe(document.body, { childList: true })
+  } else if (!top && bodyObserver) {
+    bodyObserver.disconnect()
+    bodyObserver = null
   }
 }
 
@@ -69,7 +86,7 @@ function syncInert() {
  * - 內容切換（例如同一個對話框換成另一個畫面）讓有焦點的元素消失時，焦點移到新內容的第一個可操作元素
  * - body 底下最上層對話框以外的元素設為 inert（包括開啟後才加進來的），背景不能點選或用 Tab 移過去；
  *   多個對話框疊開時，下層的也是 inert
- * - 關閉後恢復背景，焦點回到開啟前的元素
+ * - 關閉後恢復背景，焦點回到開啟前的元素；那個元素已不在畫面上時，改到仍開著的最上層對話框
  */
 function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
   // 在 render 時記下開啟前的焦點：子元素的 autoFocus 在 effect 執行前就會把焦點移進對話框
@@ -82,8 +99,9 @@ function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
     const overlay = [...document.body.children].find(
       (child): child is HTMLElement => child instanceof HTMLElement && child.contains(dialog),
     )
-    if (overlay) {
-      openOverlays.push(overlay)
+    const entry: OpenDialog | null = overlay ? { overlay, dialog, opener } : null
+    if (entry) {
+      openDialogs.push(entry)
       syncInert()
     }
 
@@ -108,7 +126,7 @@ function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
 
     // 只有最上層的對話框會把焦點拉回來，避免和上層對話框搶焦點
     const contentObserver = new MutationObserver(() => {
-      if (openOverlays.at(-1) === overlay && focusLost()) focusFirst(dialog)
+      if (isTopDialog(dialog) && focusLost()) focusFirst(dialog)
     })
     contentObserver.observe(dialog, {
       childList: true,
@@ -120,13 +138,22 @@ function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
     return () => {
       dialog.removeEventListener('keydown', onKeyDown)
       contentObserver.disconnect()
-      if (overlay) {
-        openOverlays.splice(openOverlays.lastIndexOf(overlay), 1)
+      const index = entry ? openDialogs.indexOf(entry) : -1
+      if (entry && index !== -1) {
+        openDialogs.splice(index, 1)
+        // 先關下層：從這個對話框裡開啟的上層對話框，改把焦點還給這個對話框的開啟者
+        for (const above of openDialogs.slice(index)) {
+          if (above.opener && dialog.contains(above.opener)) above.opener = entry.opener
+        }
         syncInert()
       }
       // StrictMode 開發模式會立刻重跑 effect，這時對話框還在畫面上，不要把焦點移走；
       // 焦點已在別處（例如上層還開著的對話框）時也不搶回來
-      if (!dialog.isConnected && focusLost() && opener?.isConnected) opener.focus()
+      if (dialog.isConnected || !focusLost()) return
+      const target = entry?.opener ?? opener
+      if (target?.isConnected && !target.closest('[inert]')) target.focus()
+      const top = openDialogs.at(-1)
+      if (focusLost() && top) focusFirst(top.dialog)
     }
   }, [dialogRef, opener])
 }
@@ -152,14 +179,18 @@ export function Dialog({
   /** 標題右側顯示 ✕（按下呼叫 onClose） */
   showClose?: boolean
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+
+  // Esc 只交給最上層的對話框：最上層沒有 onClose 時也不關下層；內部元件已處理（preventDefault）的 Esc 不再處理
   useEffect(() => {
     if (!onClose) return
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && isTopDialog(dialogRef.current)) onClose()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const dialogRef = useRef<HTMLDivElement>(null)
   useDialogFocus(dialogRef)
 
   return createPortal(
