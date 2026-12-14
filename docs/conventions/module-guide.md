@@ -127,9 +127,56 @@ export const standalonePages: StandalonePage[] = [
 - 這類頁面不會出現在側欄，也不會有紅點。
 - 新增項目要修改共用檔案 `navItems.ts`，請另開小 PR。路徑不可和 `navItems` 重複。
 
+## 不需登入的頁面（登入、忘記密碼）
+
+網站分成兩層：側欄選單與 `standalonePages` 的頁面都**需要登入**，未登入的人開這些頁面會被導到 `/login`；不需登入的頁面登記在 `src/config/navItems.ts` 的 `publicPages`：
+
+```ts
+export const publicPages: PublicPage[] = [
+  { path: '/login', label: '登入' },
+  { path: '/forgot-password', label: '忘記密碼' },
+  { path: '/reset-password', label: '重設密碼' },
+]
+```
+
+模組用 `featureModule.publicRoutes`（格式和 `routes` 相同）註冊這些頁面，子頁面放在 `children`：
+
+```tsx
+// src/features/login/module.tsx
+export const featureModule: FeatureModule = {
+  routes: {},
+  publicRoutes: {
+    '/login': {
+      element: <LoginLayout />, // 內含 <Outlet />
+      children: [
+        { index: true, element: <LoginPage /> },
+        { path: 'change-password', element: <ChangePasswordPage /> }, // /login/change-password
+      ],
+    },
+  },
+}
+```
+
+- 這些頁面不在共用版面裡（沒有側欄、頂部列、橫幅），也**不包任何模組的 Provider**，所以不能呼叫 `useCurrentUser()`。
+- 讀寫登入狀態用 `useAuth()`（`src/auth/authContext.ts`）：`userId`（未登入為 `null`）、`signIn(userId)`、`signOut()`。
+- 被導到 `/login` 時，原本要去的頁面放在 router location state 的 `from`。登入成功後用 `safeRedirectTarget(location.state)`（`src/auth/signInRedirect.ts`）取得要回去的路徑，它只接受站內路徑，沒有就回首頁：
+
+  ```tsx
+  const { signIn } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+  // 驗證成功後
+  signIn(user.id)
+  navigate(safeRedirectTarget(location.state), { replace: true })
+  ```
+
+- `publicPages` 以外的路徑寫在 `publicRoutes` 會被略過；`publicPages` 的路徑寫在 `routes` 也會被略過，開發模式下 console 會警告。
+- 沒有模組註冊 `/login` 時，共用外框顯示備用登入頁（「登入功能建置中」，選一位使用者登入）；其他沒註冊的頁面顯示「建置中」與登入連結。
+- 新增項目要修改共用檔案 `navItems.ts`，請另開小 PR。
+
 ## 需要全站狀態或橫幅時
 
-- **Provider**：在 `featureModule` 加 `Provider: FilesProvider`，它會包在整個路由外層，任何頁面都讀得到。不要依賴其他模組的 Provider。
+- **Provider**：在 `featureModule` 加 `Provider: FilesProvider`，它會包住所有需要登入的頁面（側欄選單與 `standalonePages`），這些頁面都讀得到；不需登入的頁面（`publicPages`）不會包它。切換使用者時 Provider 不會重新建立，記憶體中的資料會保留，請用 `useCurrentUser()` 依身分篩選。離開需登入的頁面時（登出，或打開 `/login` 等 `publicPages` 的頁面），Provider 會卸載，記憶體中的資料會被清掉。不要依賴其他模組的 Provider。
 - **Banner**：加 `Banner: FilesBanner`，會顯示在整個版面最上方。根元素加 `data-app-banner`、高度用 `h-(--spacing-banner)`，不顯示時回傳 `null`，側欄會自動排在它下方。
 
 ## 提供使用者通知

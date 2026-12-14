@@ -1,4 +1,4 @@
-import type { NavItem, Role, StandalonePage } from '../types'
+import type { NavItem, PublicPage, Role, StandalonePage } from '../types'
 
 const ALL: Role[] = ['admin', 'manager', 'employee']
 const MANAGERS: Role[] = ['admin', 'manager']
@@ -33,4 +33,15 @@ export const navItems: NavItem[] = [
 export const standalonePages: StandalonePage[] = [
   // 帳號資訊：由側欄個人區的齒輪按鈕進入
   { path: '/account', label: '帳號資訊', roles: ALL },
+]
+
+/**
+ * 不需登入就能開啟的頁面：不在共用版面（側欄、頂部列）裡，也不包模組的 Provider。
+ * 功能模組在 module.tsx 以 publicRoutes 註冊這些路徑（子頁面例如 /login/change-password 由模組在 children 宣告）。
+ * 路徑不可與 navItems、standalonePages 重複；沒有模組註冊 /login 時顯示共用外框的備用登入頁。
+ */
+export const publicPages: PublicPage[] = [
+  { path: '/login', label: '登入' },
+  { path: '/forgot-password', label: '忘記密碼' },
+  { path: '/reset-password', label: '重設密碼' },
 ]

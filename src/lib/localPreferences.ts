@@ -13,3 +13,11 @@ export function writeLocalPreference(key: string, value: string) {
     // Preferences remain usable in the current page without browser storage.
   }
 }
+
+export function removeLocalPreference(key: string) {
+  try {
+    window.localStorage.removeItem(key)
+  } catch {
+    // Same as writeLocalPreference: the in-page state still changes.
+  }
+}

@@ -35,6 +35,7 @@ export function Select<V extends string>({
 }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const id = useId()
   const current = options.find((option) => option.value === value)
 
@@ -47,6 +48,12 @@ export function Select<V extends string>({
     return () => document.removeEventListener('mousedown', close)
   }, [open])
 
+  /** 收起選單並把焦點還給下拉按鈕，避免焦點掉回頁面本體；下一次按 Tab 就能移到下一個欄位 */
+  const closeAndRefocus = () => {
+    setOpen(false)
+    buttonRef.current?.focus()
+  }
+
   const border = error ? 'border-warning' : current ? 'border-ink-3' : 'border-line'
 
   return (
@@ -58,6 +65,7 @@ export function Select<V extends string>({
       )}
       <div className="relative">
         <button
+          ref={buttonRef}
           type="button"
           disabled={disabled}
           aria-haspopup="listbox"
@@ -89,15 +97,15 @@ export function Select<V extends string>({
                   tabIndex={0}
                   onClick={() => {
                     onChange(option.value)
-                    setOpen(false)
+                    closeAndRefocus()
                   }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       onChange(option.value)
-                      setOpen(false)
+                      closeAndRefocus()
                     }
-                    if (event.key === 'Escape') setOpen(false)
+                    if (event.key === 'Escape') closeAndRefocus()
                   }}
                   className={`flex h-9 cursor-pointer items-center rounded px-2 text-[15px] leading-6 text-ink hover:bg-paper-soft ${selected ? 'bg-teal-50 font-bold hover:bg-teal-50' : ''}`}
                 >

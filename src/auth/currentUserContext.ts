@@ -11,7 +11,7 @@ export const CurrentUserContext = createContext<CurrentUserContextValue | null>(
 export function useCurrentUser(): CurrentUserContextValue {
   const value = useContext(CurrentUserContext)
   if (!value) {
-    throw new Error('useCurrentUser 必須在 <CurrentUserProvider> 裡使用')
+    throw new Error('useCurrentUser 只能在需登入的頁面使用')
   }
   return value
 }
