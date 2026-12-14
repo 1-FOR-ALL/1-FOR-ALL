@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Button } from '../../components/ui/Button'
@@ -6,12 +6,12 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { formatDate, scopeLabel } from '../announcements/format'
 import type { Announcement } from '../announcements/types'
 
-const ROTATION_DELAY = 8000
+const ROTATION_DELAY = 5000
 
 export function AnnouncementCarousel({ items, loadFailed }: { items: Announcement[]; loadFailed: boolean }) {
   const [selectedId, setSelectedId] = useState<string>()
-  const [autoRotate, setAutoRotate] = useState(
-    () => typeof window !== 'undefined' && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  const [reducedMotion] = useState(
+    () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
   )
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -21,7 +21,8 @@ export function AnnouncementCarousel({ items, loadFailed }: { items: Announcemen
   )
   const announcement = items[index]
   const nextId = items[(index + 1) % items.length]?.id
-  const rotating = items.length > 1 && autoRotate && !hovered && !focused
+  const hasControls = items.length > 1
+  const rotating = hasControls && !reducedMotion && !hovered && !focused
 
   useEffect(() => {
     if (!rotating) return
@@ -36,7 +37,6 @@ export function AnnouncementCarousel({ items, loadFailed }: { items: Announcemen
   }
 
   function move(offset: number) {
-    setAutoRotate(false)
     setSelectedId(items[(index + offset + items.length) % items.length].id)
   }
 
@@ -45,7 +45,7 @@ export function AnnouncementCarousel({ items, loadFailed }: { items: Announcemen
 
   return (
     <div
-      className="flex min-h-56 flex-col rounded-lg border border-line bg-paper @xl:min-h-80"
+      className="grid min-h-56 rounded-lg border border-line bg-paper @xl:min-h-80"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -53,11 +53,11 @@ export function AnnouncementCarousel({ items, loadFailed }: { items: Announcemen
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
       }}
     >
-      <div className="flex flex-1" aria-live={rotating ? 'off' : 'polite'}>
+      <div className="col-start-1 row-start-1 flex min-w-0" aria-live={rotating ? 'off' : 'polite'}>
         <Link
           to={`/announcements?${new URLSearchParams({ announcement: announcement.id })}`}
           aria-label={`查看公告：${announcement.title}`}
-          className="group flex flex-1 flex-col items-start gap-3 rounded-t-lg p-6 hover:bg-teal-50 @xl:p-8"
+          className={`group flex min-w-0 flex-1 flex-col items-start gap-3 rounded-lg p-6 hover:bg-teal-50 @xl:p-8 ${hasControls ? 'pb-14 @xl:pb-14' : ''}`}
         >
           <StatusTag type="範圍">{scopeLabel(announcement)}</StatusTag>
           <h3 className="wrap-break-word text-2xl font-bold @xl:text-3xl">{announcement.title}</h3>
@@ -68,9 +68,9 @@ export function AnnouncementCarousel({ items, loadFailed }: { items: Announcemen
           </span>
         </Link>
       </div>
-      {items.length > 1 && (
+      {hasControls && (
         <div
-          className="flex flex-wrap items-center justify-end gap-1 border-t border-line px-4 py-2"
+          className="relative col-start-1 row-start-1 mb-2 flex items-center gap-1 self-end justify-self-center"
           role="group"
           aria-label="公告輪播控制"
         >
@@ -82,9 +82,6 @@ export function AnnouncementCarousel({ items, loadFailed }: { items: Announcemen
           </span>
           <Button variant="text" aria-label="下一則公告" onClick={() => move(1)}>
             <ChevronRight size={16} aria-hidden="true" />
-          </Button>
-          <Button variant="text" aria-label={autoRotate ? '暫停公告輪播' : '播放公告輪播'} onClick={() => setAutoRotate(!autoRotate)}>
-            {autoRotate ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
           </Button>
         </div>
       )}

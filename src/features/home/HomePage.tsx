@@ -76,11 +76,11 @@ function PendingRow({
       {to && <ArrowRight size={16} className="shrink-0" aria-hidden="true" />}
     </>
   )
-  const layout = 'flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 py-2'
+  const layout = 'flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 @5xl:px-6'
   return (
-    <li>
+    <li className="relative not-last:after:pointer-events-none not-last:after:absolute not-last:after:inset-x-4 not-last:after:bottom-0 not-last:after:border-b not-last:after:border-line @5xl:not-last:after:inset-x-6">
       {to ? (
-        <Link className={`${layout} hover:bg-yellow-50`} to={to}>
+        <Link className={`${layout} hover:bg-paper-soft focus-visible:bg-paper-soft focus-visible:-outline-offset-2`} to={to}>
           {content}
         </Link>
       ) : (
@@ -143,7 +143,7 @@ export function HomePage() {
 
         <div className="grid items-stretch gap-6 @4xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,4fr)]">
           <Section id="home-attendance" title="今日出缺勤打卡狀況">
-            <AttendanceCard key={currentUser.id} today={today} status={attendanceStatus} />
+            <AttendanceCard today={today} status={attendanceStatus} />
           </Section>
 
           <Section id="home-schedule" title="今日行程與任務">
@@ -175,7 +175,7 @@ export function HomePage() {
           </Section>
 
           <Section id="home-pending" title="待我處理">
-            <ul className={`${cardClass} flex-1 divide-y divide-line px-4 py-2 @5xl:px-6`}>
+            <ul className={`${cardClass} flex-1 overflow-hidden py-2`}>
               <PendingRow
                 label="請假申請"
                 to={admin ? undefined : '/attendance?show=pending'}
