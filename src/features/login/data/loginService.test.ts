@@ -257,6 +257,44 @@ describe('password reset', () => {
   })
 })
 
+describe('password reset revokes forced change tickets', () => {
+  /** user016 的重設連結；另放一張別人的通行，確認不受影響 */
+  function setupWithTicket(changed: boolean) {
+    const { storage, service } = setup()
+    expect(service.signIn('user016', 'Passw0rd!', at(10)).status).toBe('expired')
+    if (changed) service.changeExpiredPassword('t1', 'Abcdef1!', at(10))
+    const data = JSON.parse(storage.data.get(LOGIN_STORAGE_KEY)!) as { tickets: Record<string, unknown> }
+    data.tickets.other = { userId: 1, changed: false, expiresAt: '2026-12-08T10:30:00' }
+    storage.setItem(LOGIN_STORAGE_KEY, JSON.stringify(data))
+    const reset = service.requestReset('pohan.tseng@company.com', at(10, 1))
+    if (!reset.ok) throw new Error('request failed')
+    return { storage, service, token: reset.token }
+  }
+
+  // spectra-scenario: login-password-reset / Reset revokes forced change tickets
+  it.each([
+    ['未完成', false],
+    ['已完成', true],
+  ])('重設成功後，該帳號%s強制改密碼的通行失效，其他帳號的通行保留', (_, changed) => {
+    const { service, token } = setupWithTicket(changed)
+    expect(service.resetPassword(token, 'Bcdefg2@', at(10, 2))).toEqual({ ok: true })
+    expect(service.ticketUserId('t1', at(10, 2))).toBeNull()
+    expect(service.changedTicketDueDate('t1', at(10, 2))).toBeNull()
+    expect(service.completeSignIn('t1', at(10, 2))).toBeNull()
+    expect(service.ticketUserId('other', at(10, 2))).toBe(1)
+  })
+
+  // spectra-scenario: login-password-reset / Reset revokes forced change tickets
+  it('重設寫入失敗時，密碼與通行都維持原樣', () => {
+    const { storage, service, token } = setupWithTicket(false)
+    storage.failWrites = true
+    expect(() => service.resetPassword(token, 'Bcdefg2@', at(10, 2))).toThrow(LoginStorageError)
+    storage.failWrites = false
+    expect(service.passwordHistory(16)).toEqual(['Passw0rd!'])
+    expect(service.ticketUserId('t1', at(10, 2))).toBe(16)
+  })
+})
+
 describe('keys that match built-in object properties', () => {
   it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('token or ticket %s is simply invalid', (key) => {
     const { service } = setup()
@@ -312,6 +350,32 @@ describe('storage failures', () => {
     storage.failWrites = failWrites
     // 成功登入時清除失敗次數只是整理資料，寫不進去也照常登入
     expect(service.signIn('user009', 'Passw0rd!', at(10, 1))).toEqual({ status: 'ok', userId: 9 })
+  })
+
+  // spectra-scenario: login-signin / Full storage does not block a correct password
+  it('a successful sign-in resets the failed attempts even when clearing them cannot be saved', () => {
+    const { storage, service } = setup()
+    for (let i = 0; i < 4; i++) service.signIn('user009', 'x', at(10))
+    storage.failWrites = true
+    expect(service.signIn('user009', 'Passw0rd!', at(10, 1))).toEqual({ status: 'ok', userId: 9 })
+    // 寫入還沒恢復：這個分頁已從零計算
+    expect(() => service.signIn('user009', 'x', at(10, 2))).toThrow(LoginStorageError)
+
+    storage.failWrites = false
+    expect(service.signIn('user009', 'x', at(10, 3))).toEqual({ status: 'invalid', remaining: 4 })
+    // 恢復後寫回的是清除後的結果，加上之後新記錄的失敗次數
+    expect(createLoginService({ storage }).signIn('user009', 'y', at(10, 4))).toEqual({ status: 'invalid', remaining: 3 })
+  })
+
+  it('the cleared count is saved by the next successful write of any kind', () => {
+    const { storage, service } = setup()
+    for (let i = 0; i < 4; i++) service.signIn('user009', 'x', at(10))
+    storage.failWrites = true
+    service.signIn('user009', 'Passw0rd!', at(10, 1))
+    storage.failWrites = false
+    // 別的帳號登入成功時一起寫回
+    service.signIn('user001', 'Passw0rd!', at(10, 2))
+    expect(createLoginService({ storage }).signIn('user009', 'x', at(10, 3))).toEqual({ status: 'invalid', remaining: 4 })
   })
 
   // spectra-scenario: login-signin / Error clears after a successful retry / failure classification

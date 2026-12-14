@@ -184,7 +184,13 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
   let blocked = !storage
   let local = storage ?? memoryStorage()
 
-  const read = () => {
+  /**
+   * 登入成功、但「清除失敗次數」沒能存下來的帳號：在這個頁面讀取時一律當作已清除，
+   * 下一次任何寫入成功時（儲存恢復後）就連同其他修改一起存回，之後新記錄的失敗次數也會保留。
+   */
+  const pendingClears = new Set<string>()
+
+  const parse = () => {
     try {
       return parseStoredLogin(local.getItem(LOGIN_STORAGE_KEY))
     } catch {
@@ -194,12 +200,19 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
       return parseStoredLogin(null)
     }
   }
+  const read = () => {
+    const data = parse()
+    for (const key of pendingClears) delete data.failures[key]
+    return data
+  }
   const write = (data: StoredLogin) => {
     try {
       local.setItem(LOGIN_STORAGE_KEY, JSON.stringify(data))
     } catch (error) {
       throw new LoginStorageError(isQuotaError(error) ? 'full' : 'blocked')
     }
+    // 寫入的資料是 read() 讀出來的，已套用待清除的帳號
+    pendingClears.clear()
   }
   /** 變更密碼必須真的存下來：沒有可用的 storage 時拒絕，不假裝成功 */
   const requirePersistence = () => {
@@ -285,7 +298,8 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
       try {
         write(data)
       } catch {
-        // 留下的失敗次數在下次成功寫入時一併清除
+        // 這個頁面先從零計算，下次寫入成功時一併存回
+        pendingClears.add(key)
       }
       return { status: 'ok', userId }
     },
@@ -375,6 +389,8 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
       savePassword(data, reset.userId, next, now)
       reset.used = true
       delete data.failures[usernameOf(reset.userId)]
+      // 已用新密碼重設：這個帳號還沒完成或已完成的強制改密碼通行都作廢（和新密碼同一次寫入，失敗時都不變）
+      for (const [key, ticket] of Object.entries(data.tickets)) if (ticket.userId === reset.userId) delete data.tickets[key]
       write(data)
       return { ok: true }
     },
