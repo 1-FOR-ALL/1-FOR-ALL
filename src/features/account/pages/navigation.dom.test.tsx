@@ -176,6 +176,31 @@ describe('Account data follows the current user', () => {
     expect(mainText()).toContain('xiaoming.wang@company.com')
   })
 
+  // spectra-scenario: account-navigation / Next user starts with fresh tabs
+  it('the next user in the same browser tab does not inherit the previous user’s tabs', async () => {
+    const session = memoryStorage()
+    app = await mountAccount('/account/profile/edit', 9, { session })
+    await go(app.router, '/account/security/password')
+    app.unmount()
+
+    app = await mountAccount('/account', 1, { session })
+    expect(tabLabels()).toEqual(['帳號資訊'])
+    await click(byText('個人資訊查看與編輯個人資料'))
+    expect(path()).toBe('/account/profile')
+    await selectTab('帳號資訊')
+    await click(byText('密碼與隱私變更密碼、查看登入紀錄'))
+    expect(path()).toBe('/account/security')
+  })
+
+  it('switching user drops the previous user’s tabs', async () => {
+    app = await mountAccount('/account/profile/edit', 9)
+    await go(app.router, '/account')
+    await app.setUser(10)
+    expect(tabLabels()).toEqual(['帳號資訊'])
+    await click(byText('個人資訊查看與編輯個人資料'))
+    expect(path()).toBe('/account/profile')
+  })
+
   it('switching user discards unsaved input', async () => {
     app = await mountAccount('/account/profile/edit', 9)
     await type(field('Email *'), 'typed@company.com')

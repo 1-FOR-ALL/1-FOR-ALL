@@ -7,12 +7,19 @@ export interface OpenTab {
 }
 
 export interface AccountTabsState {
+  /** 這些頁籤屬於哪位使用者；換人（登出後換人登入、切換身分）時不沿用。null 表示還沒有人開過 */
+  userId: number | null
   tabs: OpenTab[]
 }
 
 export const ACCOUNT_TABS_STORAGE_KEY = 'eip.account.openTabs.v1'
 
-export const EMPTY_TABS: AccountTabsState = { tabs: [] }
+export const EMPTY_TABS: AccountTabsState = { userId: null, tabs: [] }
+
+/** 指定使用者的頁籤：屬於別人（或還沒有人開過）時從空的開始 */
+export function tabsOf(state: AccountTabsState, userId: number): AccountTabsState {
+  return state.userId === userId ? state : { userId, tabs: [] }
+}
 
 /** 去掉結尾斜線 */
 export function normalizePath(pathname: string): string {
@@ -38,9 +45,9 @@ export function visitTab(state: AccountTabsState, pathname: string, closingKey: 
   const key = sectionOf(path)
   if (key === null || key === closingKey) return state
   const index = state.tabs.findIndex((tab) => tab.key === key)
-  if (index < 0) return { tabs: [...state.tabs, { key, path }] }
+  if (index < 0) return { ...state, tabs: [...state.tabs, { key, path }] }
   if (state.tabs[index].path === path) return state
-  return { tabs: state.tabs.map((tab, tabIndex) => (tabIndex === index ? { key, path } : tab)) }
+  return { ...state, tabs: state.tabs.map((tab, tabIndex) => (tabIndex === index ? { key, path } : tab)) }
 }
 
 /**
@@ -56,11 +63,11 @@ export function closeTab(
   if (index < 0) return { state, navigateTo: null }
   const tabs = state.tabs.filter((_, tabIndex) => tabIndex !== index)
   const navigateTo = key === activeKey ? (index > 0 ? state.tabs[index - 1].path : ACCOUNT_PATH) : null
-  return { state: { tabs }, navigateTo }
+  return { state: { ...state, tabs }, navigateTo }
 }
 
 /** 入口卡片的目的地：區段已開時回到它記住的路徑，否則前往區段首頁 */
-export function sectionTarget(state: AccountTabsState, key: SectionKey): string {
+export function sectionTarget(state: Pick<AccountTabsState, 'tabs'>, key: SectionKey): string {
   return state.tabs.find((tab) => tab.key === key)?.path ?? sectionRoots[key]
 }
 
@@ -77,7 +84,9 @@ export function parseOpenTabs(raw: string | null): AccountTabsState | null {
       if (key === null || key !== tab.key || tabs.some((existing) => existing.key === key)) return null
       tabs.push({ key, path: normalizePath(tab.path) })
     }
-    return { tabs }
+    // 舊版沒有 userId：視為不屬於任何人，下次開啟時從空的頁籤開始
+    const userId = (value as { userId?: unknown }).userId
+    return { userId: typeof userId === 'number' && Number.isInteger(userId) ? userId : null, tabs }
   } catch {
     return null
   }
