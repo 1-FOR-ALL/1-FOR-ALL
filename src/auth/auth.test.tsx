@@ -262,6 +262,62 @@ describe('Pages visited after signing out are not remembered', () => {
   })
 })
 
+describe('Signing out holds when the stored sign-in cannot be removed', () => {
+  /** 瀏覽器拒絕刪除 localStorage 的登入存檔；sessionStorage 正常 */
+  function failRemovingSignIn() {
+    const real = window.localStorage
+    const failing = {
+      getItem: (key: string) => real.getItem(key),
+      setItem: (key: string, value: string) => real.setItem(key, value),
+      removeItem: (key: string) => {
+        if (key === AUTH_STORAGE_KEY) throw new Error('blocked')
+        real.removeItem(key)
+      },
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    }
+    vi.spyOn(window, 'localStorage', 'get').mockReturnValue(failing)
+  }
+
+  it('登出時刪除存檔失敗，重新整理（含載入時的 pageshow）後仍是未登入', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failRemovingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBe('9')
+    act(() => root?.unmount())
+
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBeNull()
+  })
+
+  it('需登入頁面重新整理後導到 /login，不記住原頁', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failRemovingSignIn()
+    await mountGuarded('/files')
+    await act(async () => latest!.signOut())
+    act(() => root?.unmount())
+    const router = await mountGuarded('/files')
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toBeNull()
+  })
+
+  it('之後其他分頁登入時，這個分頁跟著登入', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failRemovingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    await changeInOtherTab('1')
+    expect(auth().userId).toBe(1)
+  })
+})
+
 describe('Pages restored from the back-forward cache', () => {
   it('按上一頁從往返快取還原登出前的頁面時，依存檔改為未登入並導到 /login，不記住原頁', async () => {
     localStorage.setItem(AUTH_STORAGE_KEY, '9')
