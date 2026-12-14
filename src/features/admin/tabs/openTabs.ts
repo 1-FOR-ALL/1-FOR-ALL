@@ -1,0 +1,86 @@
+import type { UserDraft } from '../data/types'
+
+/**
+ * 後臺頂部列可關閉頁籤的純函式。固定的「人員帳號」頁籤不在清單裡；
+ * 清單只有「新增人員」（new，最多一個）與每位人員一個編輯頁籤（edit:<id>），依開啟順序排列。
+ */
+export type AdminTabId = 'new' | `edit:${number}`
+
+export interface AdminTabEntry {
+  id: AdminTabId
+  /** 表單尚未儲存的內容；沒有時表單用人員目前資料（或空白） */
+  draft?: UserDraft
+  /** 草稿與原始資料不同（關閉時要確認） */
+  dirty: boolean
+}
+
+export interface AdminTabsState {
+  version: 1
+  tabs: AdminTabEntry[]
+}
+
+export const TABS_KEY = 'eip.admin.tabs.v1'
+export const LIST_PATH = '/admin/users'
+export const EMPTY_TABS: AdminTabsState = { version: 1, tabs: [] }
+
+export function tabPath(id: AdminTabId): string {
+  return id === 'new' ? `${LIST_PATH}/new` : `${LIST_PATH}/${id.slice('edit:'.length)}`
+}
+
+/** 網址對應的頁面：人員列表為 'list'，新增／編輯為頁籤 id，其他（含不是數字的人員 id）為 null */
+export function tabIdFromPath(pathname: string): AdminTabId | 'list' | null {
+  const path = pathname.replace(/\/+$/, '')
+  if (path === LIST_PATH) return 'list'
+  if (path === `${LIST_PATH}/new`) return 'new'
+  const match = /^\/admin\/users\/([1-9]\d*)$/.exec(path)
+  return match ? `edit:${Number(match[1])}` : null
+}
+
+export function userIdOfTab(id: AdminTabId): number | null {
+  return id === 'new' ? null : Number(id.slice('edit:'.length))
+}
+
+/** 開啟頁籤；已開啟時不重複新增，也不改變順序 */
+export function openTab(state: AdminTabsState, id: AdminTabId): AdminTabsState {
+  if (state.tabs.some((tab) => tab.id === id)) return state
+  return { version: 1, tabs: [...state.tabs, { id, dirty: false }] }
+}
+
+export function closeTab(state: AdminTabsState, id: AdminTabId): AdminTabsState {
+  if (!state.tabs.some((tab) => tab.id === id)) return state
+  return { version: 1, tabs: state.tabs.filter((tab) => tab.id !== id) }
+}
+
+/** 保存頁籤的草稿與未儲存旗標；頁籤已關閉時不動（不會把關掉的頁籤加回來） */
+export function setTabDraft(state: AdminTabsState, id: AdminTabId, draft: UserDraft, dirty: boolean): AdminTabsState {
+  if (!state.tabs.some((tab) => tab.id === id)) return state
+  return { version: 1, tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, draft, dirty } : tab)) }
+}
+
+const DRAFT_KEYS: (keyof UserDraft)[] = ['name', 'email', 'role', 'department', 'jobTitle', 'phone']
+
+function isEntry(value: unknown): value is AdminTabEntry {
+  if (!value || typeof value !== 'object') return false
+  const entry = value as Partial<AdminTabEntry>
+  if (typeof entry.id !== 'string' || tabIdFromPath(tabPath(entry.id)) !== entry.id || typeof entry.dirty !== 'boolean') return false
+  if (entry.draft === undefined) return true
+  const draft = entry.draft as unknown
+  return !!draft && typeof draft === 'object' && DRAFT_KEYS.every((key) => typeof (draft as Record<string, unknown>)[key] === 'string')
+}
+
+/** 讀取 sessionStorage 的存檔；格式不符或頁籤重複時回到沒有開啟任何頁籤 */
+export function parseTabsState(raw: string | null): AdminTabsState {
+  if (!raw) return EMPTY_TABS
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object') {
+      const { version, tabs } = parsed as { version?: unknown; tabs?: unknown }
+      if (version === 1 && Array.isArray(tabs) && tabs.every(isEntry) && new Set(tabs.map((tab) => tab.id)).size === tabs.length) {
+        return { version: 1, tabs }
+      }
+    }
+  } catch {
+    // 存檔壞掉時忽略
+  }
+  return EMPTY_TABS
+}

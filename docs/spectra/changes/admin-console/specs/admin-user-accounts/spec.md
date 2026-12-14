@@ -1,0 +1,187 @@
+## Purpose
+
+The admin console module at `/admin` lets an administrator manage personnel accounts: list and filter people, add and edit people, disable or enable accounts, and trigger a password reset. Until the backend user API exists, the data lives only in the module's own localStorage and does not change the shared mock users read by login, the sidebar or other modules.
+
+## ADDED Requirements
+
+### Requirement: Admin console routes
+
+The admin module SHALL register `/admin` through `featureModule.routes` in `src/features/admin/module.tsx`, with child routes `users` (person list), `users/new` (add person) and `users/:id` (edit person). Opening `/admin` SHALL redirect to `/admin/users`. The module SHALL NOT modify shared files.
+
+#### Scenario: Admin opens the console entry
+
+- **WHEN** an administrator opens `/admin`
+- **THEN** the URL becomes `/admin/users` and the person list with page title 人員帳號 is shown
+
+### Requirement: Closable top bar tabs with drafts
+
+The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab 人員帳號 that is not closable and navigates to `/admin/users`, then closable tabs in the order they were opened. Visiting `/admin/users/new` SHALL open or activate the single tab 新增人員; visiting `/admin/users/:id` for an existing person SHALL open or activate the tab 編輯：<name>, with the name taken from the current person data; this SHALL also apply when the URL is opened directly. Visiting the edit path of a person that does not exist SHALL NOT open a tab. Exactly one tab SHALL be active: the tab of the current path, with 人員帳號 active on the person list; on the edit path of a person that does not exist no tab SHALL be active. Each closable tab SHALL keep its form draft and unsaved flag in sessionStorage key `eip.admin.tabs.v1`, so switching tabs, leaving the admin console or reloading the page SHALL NOT lose the draft; an invalid stored value SHALL be treated as no open tabs. Closing a tab (its × button or the form 取消 button) with unsaved changes SHALL first show the dialog 放棄變更？ with buttons 繼續編輯 and 放棄; 放棄 SHALL close the tab and drop its draft, 繼續編輯 SHALL keep both. Closing the active tab SHALL navigate to the person list with its filters, search and page kept; closing another tab SHALL stay on the current page. A successful save SHALL close the tab of that form.
+
+#### Scenario: Open tabs for add and edit
+
+- **WHEN** an administrator presses 新增人員, returns to the list, and presses 編輯 on 王小明 and then on 林冠宇
+- **THEN** the top bar shows 人員帳號, 新增人員, 編輯：王小明, 編輯：林冠宇 in that order, with only 編輯：林冠宇 active and every tab except 人員帳號 showing ×
+
+##### Example: tab opening rules
+
+| Action | Tabs after (active in bold) |
+| --- | --- |
+| open `/admin/users` | **人員帳號** |
+| press 新增人員 | 人員帳號, **新增人員** |
+| press 人員帳號, then 新增人員 again | 人員帳號, **新增人員** (no second 新增人員 tab) |
+| open `/admin/users/9` directly | 人員帳號, 新增人員, **編輯：王小明** |
+| open `/admin/users/999` | 人員帳號, 新增人員, 編輯：王小明 (none of them active; page shows 找不到這位人員) |
+
+#### Scenario: Draft kept when switching tabs
+
+- **WHEN** an administrator types 周子涵 into 姓名 on the 新增人員 tab, switches to 人員帳號, reloads the page and presses the 新增人員 tab
+- **THEN** the 姓名 field still shows 周子涵
+
+#### Scenario: Close a tab with unsaved changes
+
+- **WHEN** an administrator changes 職稱 on the 編輯：王小明 tab and presses its ×
+- **THEN** the dialog 放棄變更？ appears; 繼續編輯 keeps the tab and the changed 職稱; 放棄 closes the tab, shows the person list, and the stored data of 王小明 is unchanged
+
+#### Scenario: Close an inactive tab without changes
+
+- **WHEN** the tabs are 人員帳號, 編輯：王小明, 編輯：林冠宇 with 編輯：林冠宇 active and no unsaved changes on 編輯：王小明, and the administrator presses × on 編輯：王小明
+- **THEN** the tab closes without a dialog and 編輯：林冠宇 stays active
+
+### Requirement: Person data seed and persistence
+
+The module SHALL keep its person list in localStorage key `eip.admin.users.v1` as `{ version: 1, users: AdminUser[] }`, where each person has id, name, role, department, job title, Email, phone and status (`active` or `disabled`). When the key is missing, is not valid JSON, has a version other than 1, or `users` is not an array, the module SHALL use the seed: the 16 people of the shared mock users with the same id, name, role and department, a job title, Email and phone for each, and status `active`. When storage is blocked, the module SHALL keep working with in-memory data. A new person SHALL get the current largest id plus 1. Changes in the admin console SHALL NOT change the shared mock users, the current user, the sidebar or other modules.
+
+#### Scenario: First visit uses the seed
+
+- **WHEN** an administrator opens `/admin/users` with no `eip.admin.users.v1` value stored
+- **THEN** the 啟用中 tab lists 16 people across 2 pages, starting with 張雅婷 (管理員, department —)
+
+#### Scenario: Corrupt storage falls back to the seed
+
+- **WHEN** `eip.admin.users.v1` holds `not json`
+- **THEN** the list shows the 16 seed people and the page does not crash
+
+#### Scenario: Changes survive a reload
+
+- **WHEN** an administrator disables 王小明 and reloads the page
+- **THEN** 王小明 is listed in the 已停用 tab and not in the 啟用中 tab
+
+### Requirement: Person list filtering and search
+
+The person list SHALL show content tabs 啟用中 and 已停用; the selected tab SHALL be kept in the URL query (`?status=disabled` for 已停用, no query for 啟用中). The list SHALL offer a role filter (全部角色, 管理員, 主管, 員工), a department filter (全部部門 and the 5 departments) and a search box applied by Enter or the 搜尋 button. Search SHALL match name, Email or job title, case-insensitively, after trimming spaces. Results SHALL be sorted by id ascending and shown in a table of 10 rows per page with columns 姓名, 角色, 部門, 職稱, Email and 操作, a total line 共 N 人 and pagination. A missing department or empty job title SHALL be shown as `—`. The row of the current user SHALL show （你） after the name. Changing a filter, the search or the tab SHALL return to page 1; switching tabs SHALL keep the role, department and search. Returning from the add or edit page SHALL keep the filters, search and page.
+
+#### Scenario: Filter by role and department
+
+- **WHEN** an administrator selects role 員工 and department 業務部 on the 啟用中 tab
+- **THEN** the table shows exactly 王小明 and 林冠宇 and the total line reads 共 2 人
+
+##### Example: search matches
+
+| Search text | Rows shown (啟用中, all roles and departments) | Notes |
+| --- | --- | --- |
+| `xiaoming` | 王小明 | Email match |
+| `業務` | 陳志豪, 王小明, 林冠宇 | job title match (業務經理, 業務專員) |
+| `  張雅婷 ` | 張雅婷 | spaces trimmed |
+| `XIAOMING` | 王小明 | case-insensitive |
+
+#### Scenario: Search with no result
+
+- **WHEN** an administrator searches `zzz`
+- **THEN** the empty state 查無符合「zzz」的人員 is shown with a 清除搜尋 button
+- **AND** pressing 清除搜尋 empties the search box and shows the unfiltered list
+
+#### Scenario: Empty disabled tab
+
+- **WHEN** no person is disabled and the administrator opens the 已停用 tab without search text
+- **THEN** the empty state 目前沒有已停用的人員 is shown
+
+#### Scenario: Filters with no result
+
+- **WHEN** the selected role and department match nobody and the search box is empty
+- **THEN** the empty state 沒有符合篩選條件的人員 is shown
+
+### Requirement: Add and edit a person
+
+The add page (`/admin/users/new`, title 新增人員) and the edit page (`/admin/users/:id`, title 編輯人員) SHALL show fields 姓名 (required), Email (required), 角色 (required), 部門, 職稱 and 電話, a 儲存 button, a 取消 button that closes the form's tab, and a 返回人員列表 link that switches to the person list without closing the tab or dropping the draft. When role is 管理員 the department field SHALL be disabled and show —, and the saved department SHALL be empty. Pressing 儲存 SHALL validate every field against the current person data and show each error under its field with `FieldError`, saving nothing while any error remains. After a successful save the form's tab SHALL close; the add page SHALL go to the 啟用中 list with the toast 已新增「<name>」, and the edit page SHALL go to the list tab of the person's status with the toast 已儲存「<name>」的資料. An edit page for an id that does not exist SHALL show the empty state 找不到這位人員 with a 返回人員列表 button.
+
+#### Scenario: Validation errors
+
+- **WHEN** an administrator saves the add form with the values in the example
+- **THEN** the shown errors match the example and no person is added
+
+##### Example: field rules
+
+| Field input | Error shown |
+| --- | --- |
+| 姓名 `   ` | 請輸入姓名 |
+| 姓名 of 21 characters | 姓名最多 20 字 |
+| Email empty | 請輸入 Email |
+| Email `abc@company` | Email 格式不正確 |
+| Email `XiaoMing.Wang@company.com` | 這個 Email 已有人使用 |
+| 角色 not chosen | 請選擇角色 |
+| 角色 員工, 部門 not chosen | 請選擇部門 |
+| 職稱 of 31 characters | 職稱最多 30 字 |
+| 電話 `0912-abc` | 電話只能包含數字與 - + |
+| 角色 主管, 部門 業務部 | 業務部已有主管陳志豪 |
+
+#### Scenario: Add a person
+
+- **WHEN** an administrator adds 周子涵, Email `zihan.chou@company.com`, role 員工, department 資訊部
+- **THEN** the 啟用中 list shows the toast 已新增「周子涵」 and 周子涵 has id 17
+
+#### Scenario: Edit keeps the same email
+
+- **WHEN** an administrator edits 王小明, changes only 職稱 to 資深業務專員 and saves
+- **THEN** no Email error is shown, the toast reads 已儲存「王小明」的資料 and the table shows 資深業務專員
+
+#### Scenario: Back to list keeps the draft
+
+- **WHEN** an administrator edits 姓名 on the edit page and presses 返回人員列表
+- **THEN** the person list is shown without a dialog and the 編輯 tab is still open with the edited 姓名
+
+### Requirement: One active manager per department
+
+A department SHALL have at most one person with role 主管 and status `active`. Disabled managers SHALL NOT count. Saving a person as an active manager of a department that already has another active manager SHALL be refused with the error <department>已有主管<name> under the department field. Enabling a disabled manager whose department already has an active manager SHALL be refused with the toast <department>已有主管<name>，請先調整後再啟用, and the person SHALL stay disabled.
+
+#### Scenario: Replace a manager after disabling the old one
+
+- **WHEN** an administrator disables 陳志豪 and then edits 王小明 to role 主管 in 業務部
+- **THEN** the save succeeds
+
+#### Scenario: Enabling blocked by an active manager
+
+- **WHEN** 陳志豪 is disabled, 王小明 is now the active manager of 業務部, and the administrator presses 啟用 on 陳志豪
+- **THEN** the toast reads 業務部已有主管王小明，請先調整後再啟用 and 陳志豪 stays in the 已停用 tab
+
+### Requirement: Disable, enable and reset password
+
+On the 啟用中 tab each row SHALL offer 編輯, 重設密碼 and 停用; on the 已停用 tab each row SHALL offer 編輯 and 啟用 and SHALL show a `StatusTag` of type 暫停取消 with text 已停用 next to the name. 停用 SHALL open the dialog 停用帳號 with text 停用後，<name> 將無法登入系統。 and buttons 取消 and 停用; confirming SHALL set the status to `disabled` and show the toast 已停用「<name>」. 啟用 SHALL set the status to `active` without a dialog and show the toast 已啟用「<name>」, subject to the one-active-manager rule. 重設密碼 SHALL open the dialog 重設密碼 with text 將寄送重設密碼信至 <Email>。 and buttons 取消 and 寄送; confirming SHALL show the toast 已寄送重設密碼信至 <Email> and SHALL NOT change any data. Toasts SHALL disappear after 2 seconds, and a new toast SHALL replace the current one.
+
+#### Scenario: Disable a person
+
+- **WHEN** an administrator presses 停用 on 林冠宇 and confirms
+- **THEN** the toast 已停用「林冠宇」 is shown and 林冠宇 moves to the 已停用 tab
+
+#### Scenario: Cancel disabling
+
+- **WHEN** an administrator presses 停用 on 林冠宇 and then 取消
+- **THEN** the dialog closes and 林冠宇 stays in the 啟用中 tab
+
+#### Scenario: Reset password
+
+- **WHEN** an administrator presses 重設密碼 on 王小明 and then 寄送
+- **THEN** the toast 已寄送重設密碼信至 xiaoming.wang@company.com is shown and the stored data is unchanged
+
+### Requirement: Self protection
+
+The person matching the current user SHALL NOT be disabled from the admin console: their row SHALL NOT offer 停用. On the edit page of the current user the role field SHALL be disabled with the hint 不能變更自己的角色.
+
+#### Scenario: Own row
+
+- **WHEN** 張雅婷 (the current user, 管理員) opens `/admin/users`
+- **THEN** her row shows 張雅婷（你） with 編輯 and 重設密碼 but no 停用
+
+#### Scenario: Own role locked
+
+- **WHEN** 張雅婷 opens her own edit page
+- **THEN** the role field is disabled and shows 不能變更自己的角色

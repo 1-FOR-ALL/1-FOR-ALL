@@ -1,0 +1,176 @@
+import { ChevronLeft, UserX } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { Button } from '../../../components/ui/Button'
+import { EmptyState } from '../../../components/ui/EmptyState'
+import { Select, type SelectOption } from '../../../components/ui/Select'
+import { TextField } from '../../../components/ui/TextField'
+import { departmentLabels, roleLabels, type Department, type Role } from '../../../types'
+import { useAdmin } from '../adminContext'
+import { draftFromUser, emptyDraft, sameDraft, validateUserDraft, type DraftErrors } from '../data/rules'
+import type { AdminUser, UserDraft } from '../data/types'
+import { LIST_PATH, tabIdFromPath, userIdOfTab, type AdminTabId } from '../tabs/openTabs'
+
+const roleOptions: SelectOption<Role>[] = (Object.entries(roleLabels) as [Role, string][]).map(([value, label]) => ({ value, label }))
+const departmentOptions: SelectOption<Department>[] = (Object.entries(departmentLabels) as [Department, string][]).map(
+  ([value, label]) => ({
+    value,
+    label,
+  }),
+)
+
+function BackLink() {
+  const { listPath } = useAdmin()
+  const navigate = useNavigate()
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(listPath)}
+      className="flex w-fit items-center gap-1 text-[13px] leading-5 font-bold text-ink-2 hover:text-ink"
+    >
+      <ChevronLeft className="size-4" strokeWidth={1.5} aria-hidden="true" />
+      返回人員列表
+    </button>
+  )
+}
+
+/**
+ * 新增／編輯人員的表單。內容一律以頁籤保存的草稿為準（沒有草稿時用人員目前資料或空白），
+ * 每次輸入都寫回頁籤，切換頁籤或重新整理都不會遺失。
+ */
+function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
+  const { users, currentUserId, getTab, saveDraft, requestCloseTab, closeTabNow, addUser, updateUser, showToast } = useAdmin()
+  const navigate = useNavigate()
+  const base = user ? draftFromUser(user) : emptyDraft()
+  const [draft, setDraft] = useState<UserDraft>(() => getTab(tabId)?.draft ?? base)
+  const [errors, setErrors] = useState<DraftErrors>({})
+  const isSelf = user?.id === currentUserId
+
+  const update = (patch: Partial<UserDraft>) => {
+    const next = { ...draft, ...patch }
+    if (next.role === 'admin') next.department = ''
+    if (isSelf && user) next.role = user.role
+    setDraft(next)
+    saveDraft(tabId, next, !sameDraft(next, base))
+    setErrors((prev) => {
+      const rest = { ...prev }
+      for (const key of Object.keys(patch) as (keyof UserDraft)[]) delete rest[key]
+      if (patch.role !== undefined) delete rest.department
+      return rest
+    })
+  }
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    const found = validateUserDraft(draft, users, user)
+    setErrors(found)
+    if (Object.keys(found).length > 0) return
+    if (user) {
+      const saved = updateUser(user.id, draft)
+      closeTabNow(tabId)
+      navigate(user.status === 'disabled' ? `${LIST_PATH}?status=disabled` : LIST_PATH)
+      showToast(`已儲存「${saved?.name ?? user.name}」的資料`)
+    } else {
+      const created = addUser(draft)
+      closeTabNow(tabId)
+      navigate(LIST_PATH)
+      showToast(`已新增「${created.name}」`)
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-6 px-8 py-8">
+      <div className="flex flex-col gap-2">
+        <BackLink />
+        <h1 className="text-[28px] leading-9 font-black text-ink">{user ? '編輯人員' : '新增人員'}</h1>
+      </div>
+
+      <form className="flex max-w-[720px] flex-col gap-6" onSubmit={save} noValidate>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-5">
+          <TextField label="姓名 *" value={draft.name} error={errors.name} onChange={(event) => update({ name: event.target.value })} />
+          <TextField
+            label="Email *"
+            type="email"
+            value={draft.email}
+            error={errors.email}
+            onChange={(event) => update({ email: event.target.value })}
+          />
+          <div className="flex flex-col gap-1">
+            <Select
+              label="角色 *"
+              className="w-full"
+              value={draft.role}
+              options={roleOptions}
+              error={errors.role}
+              disabled={isSelf}
+              onChange={(role) => update({ role })}
+            />
+            {isSelf && <p className="text-[13px] leading-5 text-ink-2">不能變更自己的角色</p>}
+          </div>
+          <Select
+            label="部門"
+            className="w-full"
+            value={draft.role === 'admin' ? '' : draft.department}
+            placeholder={draft.role === 'admin' ? '—' : '請選擇'}
+            options={departmentOptions}
+            error={errors.department}
+            disabled={draft.role === 'admin'}
+            onChange={(department) => update({ department })}
+          />
+          <TextField
+            label="職稱"
+            value={draft.jobTitle}
+            error={errors.jobTitle}
+            onChange={(event) => update({ jobTitle: event.target.value })}
+          />
+          <TextField
+            label="電話"
+            type="tel"
+            value={draft.phone}
+            error={errors.phone}
+            onChange={(event) => update({ phone: event.target.value })}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => requestCloseTab(tabId)}>
+            取消
+          </Button>
+          <Button type="submit">儲存</Button>
+        </div>
+      </form>
+    </section>
+  )
+}
+
+/** 新增人員 /admin/users/new */
+export function CreateUserPage() {
+  return <UserForm key="new" tabId="new" />
+}
+
+/** 編輯人員 /admin/users/:id；找不到人員時顯示空狀態（不開頁籤） */
+export function EditUserPage() {
+  const { id } = useParams()
+  const { users, listPath } = useAdmin()
+  const navigate = useNavigate()
+  const tabId = tabIdFromPath(`${LIST_PATH}/${id ?? ''}`)
+  const editTab = tabId && tabId !== 'list' && tabId !== 'new' ? tabId : null
+  const user = editTab ? users.find((item) => item.id === userIdOfTab(editTab)) : undefined
+
+  if (!editTab || !user) {
+    return (
+      <section className="flex flex-col gap-6 px-8 py-8">
+        <EmptyState
+          icon={UserX}
+          title="找不到這位人員"
+          description="這位人員可能不存在，請回到人員列表重新選擇。"
+          action={
+            <Button variant="secondary" onClick={() => navigate(listPath)}>
+              返回人員列表
+            </Button>
+          }
+        />
+      </section>
+    )
+  }
+  return <UserForm key={editTab} tabId={editTab} user={user} />
+}
