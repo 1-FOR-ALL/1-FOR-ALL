@@ -74,9 +74,13 @@ export function SettingsTab() {
       reset()
       return setOverlay('saved')
     }
+    // 只送出這次改過的欄位：等待期間其他分頁存好的欄位，由 store 在寫入當下合併，不會被這裡的舊值還原
+    const changes: Partial<ProjectFormValues> = Object.fromEntries(
+      fieldKeys.filter((key) => values[key] !== saved[key]).map((key) => [key, values[key]]),
+    )
     setSaving(true)
     await submitDelay()
-    const result = getProjectStore().update(currentUser, project.id, values)
+    const result = getProjectStore().update(currentUser, project.id, changes)
     setSaving(false)
     if (result.ok) {
       reset()

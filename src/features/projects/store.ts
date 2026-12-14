@@ -115,16 +115,27 @@ function manageable(projects: readonly Project[], actor: User, id: string): Proj
   return canManageProject(actor, project) ? project : { error: NOT_ALLOWED }
 }
 
-/** 修改名稱、部門、描述、起訖日；身為擁有者的主管不能把部門改成別的部門 */
+/**
+ * 修改名稱、部門、描述、起訖日；身為擁有者的主管不能把部門改成別的部門。
+ * changes 只放這次要改的欄位，沒放的欄位沿用清單裡目前的值：呼叫端等待儲存的期間，
+ * 其他分頁存好的欄位不會被還原。欄位驗證和部門權限檢查都對合併後的結果做。
+ */
 export function updateProject(
   projects: readonly Project[],
   actor: User,
   id: string,
-  values: ProjectFormValues,
+  changes: Partial<ProjectFormValues>,
   now: string,
 ): ProjectChange {
   const current = manageable(projects, actor, id)
   if ('error' in current) return { ok: false, error: current.error }
+  const values: ProjectFormValues = {
+    name: changes.name ?? current.name,
+    department: changes.department ?? current.department,
+    description: changes.description ?? current.description,
+    startDate: changes.startDate ?? current.startDate,
+    endDate: changes.endDate ?? current.endDate,
+  }
   const fields = validateProjectForm(values)
   if (Object.keys(fields).length > 0) return invalid(fields)
   if (values.department !== current.department && !departmentAllowed(actor, values)) {

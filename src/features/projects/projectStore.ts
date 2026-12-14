@@ -169,7 +169,9 @@ export function createProjectStore(storage: ProjectStorage, options: StoreOption
     },
     create: (actor: User, values: ProjectFormValues, memberIds: readonly number[]) =>
       apply((base) => createProject(base, actor, { id: newId(), values, memberIds, now: now() })),
-    update: (actor: User, id: string, values: ProjectFormValues) => apply((base) => updateProject(base, actor, id, values, now())),
+    /** changes 只放這次改的欄位；會合併到最新存檔裡的專案，再驗證 */
+    update: (actor: User, id: string, changes: Partial<ProjectFormValues>) =>
+      apply((base) => updateProject(base, actor, id, changes, now())),
     archive: (actor: User, id: string) => apply((base) => archiveProject(base, actor, id, now())),
     restore: (actor: User, id: string) => apply((base) => restoreProject(base, actor, id)),
     remove: (actor: User, id: string) => apply((base) => deleteProject(base, actor, id)),

@@ -147,6 +147,28 @@ test('兩個分頁：舊分頁的修改套用在最新存檔上', () => {
   assert.ok(ids(tabB.getAll()).includes(created.project.id), 'B 的記憶體也跟上了')
 })
 
+// 回歸測試（PR #33 審查意見）：只傳這次改的欄位，其他分頁剛存的欄位不會被還原
+test('兩個分頁：update 只蓋掉這次改的欄位，並對合併後的結果做驗證', () => {
+  const storage = fakeStorage()
+  const tabA = createProjectStore(storage)
+  const tabB = createProjectStore(storage)
+  // B 存了新的描述；A 沒有收到 storage 事件，記憶體裡還是舊的描述
+  assert.equal(tabB.update(salesManager, 'website-refresh', { description: 'B 存的描述' }).ok, true)
+  assert.equal(tabA.update(salesManager, 'website-refresh', { name: '官網改版 2.0' }).ok, true)
+  const saved = stored(storage).find((project) => project.id === 'website-refresh')
+  assert.equal(saved.name, '官網改版 2.0')
+  assert.equal(saved.description, 'B 存的描述')
+  assert.equal(tabA.getAll().find((project) => project.id === 'website-refresh').description, 'B 存的描述', 'A 的記憶體也跟上了')
+
+  // B 把開始日往後移；A 只改結束日，合併後結束日早於開始日，要被擋下而且不寫入
+  assert.equal(tabB.update(salesManager, 'website-refresh', { startDate: '2027-06-01', endDate: '2027-06-30' }).ok, true)
+  const writes = storage.state.writes
+  const refused = tabA.update(salesManager, 'website-refresh', { endDate: '2027-05-01' })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.fields.endDate, '結束日不能早於開始日')
+  assert.equal(storage.state.writes, writes)
+})
+
 // spectra-scenario: project-directory / 收到其他分頁的變更
 test('其他分頁寫入後 reload 會通知訂閱者；存檔被弄壞時保留記憶體清單', () => {
   const storage = fakeStorage()
