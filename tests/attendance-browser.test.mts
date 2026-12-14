@@ -12,6 +12,9 @@ import { readStoredSnapshot } from '../src/features/attendance/storage.ts'
 
 const browserExecutable = process.env.ATTENDANCE_BROWSER
 const appUrl = process.env.ATTENDANCE_URL ?? 'http://127.0.0.1:5173/attendance'
+// 未登入時需登入頁面會導到 /login，所以先開登入頁寫入登入者（管理員），再前往要測的頁面
+const signInUrl = new URL('/login', appUrl).href
+const AUTH_STORAGE_KEY = 'eip.auth.v1'
 let browser: ReturnType<typeof spawn>
 let profile: string
 let debugPort: string
@@ -116,7 +119,7 @@ before(async () => {
       '--no-first-run',
       '--no-default-browser-check',
       `--user-data-dir=${profile}`,
-      appUrl,
+      signInUrl,
     ],
     { stdio: 'ignore', windowsHide: true },
   )
@@ -126,7 +129,13 @@ before(async () => {
   }, 'Browser did not publish its debugging port')
   const version = await fetch(`http://127.0.0.1:${debugPort}/json/version`)
   browserSocket = await connect((await version.json()).webSocketDebuggerUrl)
-  socket = await connectToPage((tab) => tab.url === appUrl)
+  socket = await connectToPage((tab) => tab.url === signInUrl)
+  await waitFor(
+    async () => evaluate(() => location.pathname === '/login' && document.readyState !== 'loading'),
+    'Sign-in page did not load',
+  )
+  await send('Runtime.evaluate', { expression: `localStorage.setItem(${JSON.stringify(AUTH_STORAGE_KEY)}, '1')` })
+  await send('Page.navigate', { url: appUrl })
   await send('Emulation.setDeviceMetricsOverride', {
     width: 1440,
     height: 1024,
@@ -250,7 +259,7 @@ async function seedAttendance(...requests: AttendanceRequest[]) {
   const demo = readStoredSnapshot(undefined)
   const snapshot = JSON.stringify({ ...demo, requests: [...demo.requests, ...requests] })
   const response = await send('Runtime.evaluate', {
-    expression: `localStorage.removeItem('eip.devUserId');
+    expression: `localStorage.setItem(${JSON.stringify(AUTH_STORAGE_KEY)}, '1');
       localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(snapshot)});`,
   })
   if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))

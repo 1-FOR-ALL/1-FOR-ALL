@@ -33,6 +33,13 @@ export interface StandalonePage {
   roles: Role[]
 }
 
+/** 不需登入就能開啟的頁面（例如登入、忘記密碼），顯示在共用版面之外；功能模組以 publicRoutes 註冊 */
+export interface PublicPage {
+  path: string
+  /** 沒有模組註冊時建置中頁面的標題 */
+  label: string
+}
+
 export interface Notification {
   id: number
   title: string

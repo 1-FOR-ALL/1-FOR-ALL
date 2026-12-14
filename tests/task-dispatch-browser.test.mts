@@ -9,6 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const browserExecutable = process.env.TASK_DISPATCH_BROWSER
 const appUrl = process.env.TASK_DISPATCH_URL ?? 'http://127.0.0.1:5173/tasks'
+// 未登入時需登入頁面會導到 /login，所以先開登入頁寫入登入者（管理員），再前往要測的頁面
+const signInUrl = new URL('/login', appUrl).href
 const skip = browserExecutable ? false : 'Set TASK_DISPATCH_BROWSER and run the Vite dev server'
 let browser: ChildProcess
 let profile: string
@@ -261,7 +263,7 @@ before(async () => {
       '--no-first-run',
       '--no-default-browser-check',
       `--user-data-dir=${profile}`,
-      appUrl,
+      signInUrl,
     ],
     { stdio: 'ignore', windowsHide: true },
   )
@@ -272,10 +274,13 @@ before(async () => {
   const target = await until(async () => {
     const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) })
     const tabs = (await response.json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]
-    return tabs.find((tab) => tab.type === 'page' && tab.url === appUrl)
-  }, 'Task Dispatch did not open')
+    return tabs.find((tab) => tab.type === 'page' && tab.url === signInUrl)
+  }, 'Sign-in page did not open')
   socket = new WebSocket(target.webSocketDebuggerUrl)
   await once(socket, 'open', { signal: AbortSignal.timeout(4000) })
+  await until(() => evaluate(() => location.pathname === '/login' && document.readyState !== 'loading'), 'Sign-in page did not load')
+  await evaluate(() => localStorage.setItem('eip.auth.v1', '1'))
+  await send('Page.navigate', { url: appUrl })
   await viewport(1440, 1024)
   try {
     await until(() => mainTextIncludes('任務派發'), 'Task Dispatch did not load')
@@ -872,7 +877,14 @@ test('blocked browser storage still allows task fallback, role selection and sid
   })
   try {
     await reload()
-    assert.equal(await evaluate(() => document.querySelector('main h1')?.textContent), '任務派發')
+    // 封鎖本機儲存時讀不到登入者，會先到備用登入頁；登入後（只在這次開啟的頁面有效）回到任務派發
+    assert.equal(await evaluate(() => location.pathname), '/login')
+    await click('登入')
+    // 網址會比畫面先換，所以等到標題換成任務派發
+    await until(
+      () => evaluate(() => location.pathname === '/tasks' && document.querySelector('main h1')?.textContent === '任務派發'),
+      'Sign-in did not return to Task Dispatch',
+    )
     assert.equal(await mainTextIncludes('唯讀'), true)
     await selectUser(8)
     await until(() => mainTextIncludes('任務管理'), 'In-memory role change did not take effect')
@@ -882,7 +894,18 @@ test('blocked browser storage still allows task fallback, role selection and sid
     assert.equal(await evaluate(() => Boolean(document.querySelector('[aria-label="收合側欄"]'))), true)
   } finally {
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script.identifier })
-    await reload()
+    // 測試中途失敗時可能還停在登入頁，所以直接開任務派發，不用重新整理
+    await evaluate(() => {
+      Object.assign(window, { taskDispatchReloadMarker: true })
+    })
+    await send('Page.navigate', { url: appUrl })
+    await until(
+      () =>
+        evaluate(
+          () => !('taskDispatchReloadMarker' in window) && location.pathname === '/tasks' && Boolean(document.querySelector('main h1')),
+        ),
+      'Task Dispatch did not reload',
+    )
   }
 })
 
