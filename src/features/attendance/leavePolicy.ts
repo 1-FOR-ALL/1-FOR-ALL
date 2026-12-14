@@ -1,0 +1,105 @@
+import { CARE_PERSONAL_LEAVE, isPendingOrApproved, type Application, type AttendanceSnapshot, type LeaveType } from './model.ts'
+
+export const CHILDCARE_POLICY_START = '2027-01-01'
+const MINUTE_MS = 60_000
+const DAY_MS = 24 * 60 * MINUTE_MS
+const DEMO_WORK_INTERVALS = [
+  [9, 12],
+  [13, 18],
+] as const
+const WORKDAY_HOURS = DEMO_WORK_INTERVALS.reduce((hours, [from, to]) => hours + to - from, 0)
+export const PERSONAL_LEAVE_HOURS = 14 * WORKDAY_HOURS
+export const FAMILY_CARE_HOURS = 7 * WORKDAY_HOURS
+
+type LeaveApplication = Extract<Application, { type: 'leave' }>
+
+export function leavePolicyNote(leaveType: LeaveType | '') {
+  switch (leaveType) {
+    case '家庭照顧假':
+      return '按整小時申請，使用時數併入事假額度。'
+    case CARE_PERSONAL_LEAVE:
+      return '親自照顧家庭成員時可按整小時申請，使用時數計入事假額度。依法不得因此影響全勤獎金。'
+    case '補休':
+      return '請向人資確認可用的加班補休時數。'
+    case '婚假':
+      return '婚假自 2026/10/01 起由 8 日調整為 14 日，工資照給。跨新制案件請由人資依結婚登記日及已休日數確認。'
+    case '產假':
+      return '分娩產假預計自 2027/01/01 起由 8 週延長為 14 週。流產或跨新制的申請由人資確認適用規則。'
+    case '陪產檢及陪產假':
+      return '陪產檢及陪產合計預計自 2027/01/01 起由 7 日延長為 14 日，工資照給。跨新制的申請由人資確認適用規則。'
+    case '育兒假':
+      return '預計自 2027/01/01 起以日為單位申請，申請資格由人資確認。'
+    default:
+      return ''
+  }
+}
+
+export function usesPersonalLeaveQuota(leaveType: string) {
+  return leaveType === '事假' || leaveType === '家庭照顧假' || leaveType === CARE_PERSONAL_LEAVE
+}
+
+function localInstant(value: string) {
+  // 申請使用不含時區的本地日期時間。以 UTC 做純日曆運算，避免測試或瀏覽器時區影響時數。
+  return Date.parse(`${value}Z`)
+}
+
+function workMinutesOnDay(midnight: number, start: number, end: number) {
+  const weekday = new Date(midnight).getUTCDay()
+  if (weekday === 0 || weekday === 6) return 0
+  return DEMO_WORK_INTERVALS.reduce((minutes, [from, to]) => {
+    const first = Math.max(start, midnight + from * 60 * MINUTE_MS)
+    const last = Math.min(end, midnight + to * 60 * MINUTE_MS)
+    return minutes + Math.max(0, last - first) / MINUTE_MS
+  }, 0)
+}
+
+function demoWorkMinutes(start: string, end: string, year?: number) {
+  const yearBoundary = (value: number) => Date.parse(`${String(value).padStart(4, '0')}-01-01T00:00Z`)
+  const startMs = year === undefined ? localInstant(start) : Math.max(localInstant(start), yearBoundary(year))
+  const endMs = year === undefined || year === 9999 ? localInstant(end) : Math.min(localInstant(end), yearBoundary(year + 1))
+  if (startMs >= endMs) return 0
+
+  const firstDay = Math.floor(startMs / DAY_MS) * DAY_MS
+  const fullDaysStart = firstDay + DAY_MS
+  const fullWeeks = Math.max(0, Math.floor((endMs - fullDaysStart) / (7 * DAY_MS)))
+  let minutes = workMinutesOnDay(firstDay, startMs, endMs) + fullWeeks * 5 * WORKDAY_HOURS * 60
+  for (let midnight = fullDaysStart + fullWeeks * 7 * DAY_MS; midnight < endMs; midnight += DAY_MS) {
+    minutes += workMinutesOnDay(midnight, startMs, endMs)
+  }
+  return minutes
+}
+
+export function demoWorkHours(start: string, end: string) {
+  return demoWorkMinutes(start, end) / 60
+}
+
+export function validateLeaveQuota(snapshot: AttendanceSnapshot, employeeId: number, application: LeaveApplication) {
+  if (!usesPersonalLeaveQuota(application.leaveType)) return ''
+
+  const firstYear = Number(application.start.slice(0, 4))
+  const lastYear = Number(application.end.slice(0, 4))
+  for (let year = firstYear; year <= lastYear; year++) {
+    const requested = demoWorkMinutes(application.start, application.end, year)
+    if (requested === 0) continue
+
+    const requestedFamilyCare = application.leaveType === '家庭照顧假' ? requested : 0
+    let personalUsed = 0
+    let familyCareUsed = 0
+    for (const request of snapshot.requests) {
+      const leave = request.application
+      if (request.employeeId !== employeeId || !isPendingOrApproved(request.decision) || leave.type !== 'leave') continue
+      if (!usesPersonalLeaveQuota(leave.leaveType)) continue
+      const minutes = demoWorkMinutes(leave.start, leave.end, year)
+      personalUsed += minutes
+      if (leave.leaveType === '家庭照顧假') familyCareUsed += minutes
+    }
+
+    if (requestedFamilyCare > 0 && familyCareUsed + requestedFamilyCare > FAMILY_CARE_HOURS * 60) {
+      return `${year} 年的家庭照顧假時數超過示範額度。仍需親自照顧家人時，可選「${CARE_PERSONAL_LEAVE}」或洽人資。`
+    }
+    if (personalUsed + requested > PERSONAL_LEAVE_HOURS * 60) {
+      return `${year} 年的事假與家庭照顧假合計時數超過示範額度。`
+    }
+  }
+  return ''
+}

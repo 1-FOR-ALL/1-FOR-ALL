@@ -1,4 +1,6 @@
-import { useId, useRef, useState, useTransition } from 'react'
+import { ArrowRight, ChevronDown, List } from 'lucide-react'
+import { useEffect, useId, useRef, useState, useTransition } from 'react'
+import { Link } from 'react-router'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
@@ -10,19 +12,36 @@ import { AttendanceTag } from './AttendanceTag'
 import { ProofButton } from './ProofButton'
 import { submitLeave, validateLeave } from './actions'
 import { useAttendance } from './attendanceContext'
-import { applicationPeriod } from './format'
-import { LEAVE_TYPES, PROOF_LIMIT_KIB, type Application, type LeaveType, type Proof } from './model'
+import { applicationPeriod, formatDemoWorkHours } from './format'
+import { CHILDCARE_POLICY_START, leavePolicyNote, usesPersonalLeaveQuota } from './leavePolicy'
+import {
+  COMMON_LEAVE_TYPES,
+  OTHER_LEAVE_TYPES,
+  PROOF_LIMIT_KIB,
+  isDate,
+  isLocalDateTime,
+  offsetDate,
+  type Application,
+  type LeaveType,
+  type Proof,
+} from './model'
 import { readProof } from './proof'
 
-const leaveOptions = LEAVE_TYPES.map((value) => ({ value, label: value }))
+const commonLeaveOptions = COMMON_LEAVE_TYPES.map((value) => ({ value, label: value }))
 
 export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const { currentUser } = useCurrentUser()
   const { store } = useAttendance()
   const formId = useId()
+  const moreTypesId = useId()
+  const hrEntryId = useId()
   const leaveTypeField = useRef<HTMLDivElement>(null)
-  const [phase, setPhase] = useState<'form' | 'confirm' | 'success'>('form')
+  const moreTypesField = useRef<HTMLDivElement>(null)
+  const [phase, setPhase] = useState<'form' | 'confirm' | 'success' | 'hr'>('form')
+  const previousPhase = useRef(phase)
   const [leaveType, setLeaveType] = useState<LeaveType | ''>('')
+  const [commonMenuVersion, setCommonMenuVersion] = useState(0)
+  const [moreTypesOpen, setMoreTypesOpen] = useState(false)
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [reason, setReason] = useState('')
@@ -31,9 +50,38 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const [proofError, setProofError] = useState('')
   const [formError, setFormError] = useState('')
   const [saving, startSaving] = useTransition()
+  const fullDay = leaveType === '育兒假'
+  const startInput = fullDay ? start.slice(0, 10) : start
+  const endInput = fullDay ? end.slice(0, 10) : end
+  const endExclusive = fullDay && isDate(endInput) ? offsetDate(endInput, 1) : ''
+  const requestStart = fullDay ? `${startInput}T00:00` : start
+  const requestEnd = fullDay ? `${endExclusive}T00:00` : end
   const application: Extract<Application, { type: 'leave' }> | null = leaveType
-    ? { type: 'leave', leaveType, start, end, reason, proof }
+    ? { type: 'leave', leaveType, start: requestStart, end: requestEnd, reason, proof }
     : null
+  const leaveOptions: { value: LeaveType; label: string }[] =
+    commonLeaveOptions.some((option) => option.value === leaveType) || !leaveType
+      ? commonLeaveOptions
+      : [...commonLeaveOptions, { value: leaveType, label: leaveType }]
+  const policyNote = leavePolicyNote(leaveType)
+  const usesSharedQuota = usesPersonalLeaveQuota(leaveType)
+  const requestedHours =
+    usesSharedQuota && isLocalDateTime(start) && isLocalDateTime(end) && start < end ? formatDemoWorkHours(start, end) : undefined
+
+  useEffect(() => {
+    if (phase === 'form' && previousPhase.current === 'hr') document.getElementById(hrEntryId)?.focus()
+    previousPhase.current = phase
+  }, [hrEntryId, phase])
+
+  function selectLeaveType(type: LeaveType) {
+    setLeaveType(type)
+    setMoreTypesOpen(false)
+    setFormError('')
+  }
+
+  function focusMoreTypesButton() {
+    moreTypesField.current?.querySelector('button')?.focus()
+  }
 
   async function selectFile(file: File | undefined) {
     if (!file) return
@@ -46,6 +94,25 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
     } finally {
       setReadingFile(false)
     }
+  }
+
+  if (phase === 'hr') {
+    return (
+      <AttendanceDialog
+        title="育嬰留職停薪申請"
+        onClose={() => setPhase('form')}
+        footer={
+          <Button variant="secondary" type="button" onClick={() => setPhase('form')}>
+            返回請假表單
+          </Button>
+        }
+      >
+        <p className="text-sm text-ink-2">請先準備預計留停起訖日，再聯絡人資部確認申請資格及應備文件。人資會協助辦理留停和復職。</p>
+        <Link className="mt-3 inline-flex font-bold text-ink underline underline-offset-4" to="/messages" target="_blank" rel="noopener">
+          在新分頁開啟通訊管理
+        </Link>
+      </AttendanceDialog>
+    )
   }
 
   if (phase === 'success' && application) {
@@ -102,6 +169,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
       >
         <p className="font-bold">{application.leaveType}</p>
         <p className="font-mono tabular-nums mt-1 text-sm">{applicationPeriod(application)}</p>
+        {requestedHours !== undefined && <p className="mt-1 text-sm text-ink-2">示範扣帳時數 {requestedHours}</p>}
         <p className="mt-4 text-sm text-ink-2">送出後，申請將進入待審核。</p>
         {formError && <FieldError>{formError}</FieldError>}
       </AttendanceDialog>
@@ -129,41 +197,111 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
-          const error = validateLeave(leaveType, start, end)
+          const error =
+            fullDay && isDate(startInput) && isDate(endInput) && startInput > endInput
+              ? '結束日期不得早於開始日期。'
+              : validateLeave(leaveType, requestStart, requestEnd)
           setFormError(error)
           if (!error && !proofError && !readingFile) setPhase('confirm')
         }}
       >
-        <div
-          ref={leaveTypeField}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || !event.currentTarget.querySelector('[role="listbox"]')) return
-            event.stopPropagation()
-            event.currentTarget.querySelector('button')?.focus()
-          }}
-        >
-          <Select
-            label="假別 *"
-            aria-label="假別"
-            className="w-full"
-            placeholder="選擇假別"
-            value={leaveType}
-            options={leaveOptions}
-            onChange={(type) => {
-              leaveTypeField.current?.querySelector('button')?.focus()
-              setLeaveType(type)
-              setFormError('')
+        <div className="grid gap-2">
+          <div
+            ref={leaveTypeField}
+            onClick={() => setMoreTypesOpen(false)}
+            onBlur={(event) => {
+              if (!event.relatedTarget || event.currentTarget.contains(event.relatedTarget)) return
+              if (event.currentTarget.querySelector('[role="listbox"]')) setCommonMenuVersion((version) => version + 1)
             }}
-          />
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !event.currentTarget.querySelector('[role="listbox"]')) return
+              event.stopPropagation()
+              event.currentTarget.querySelector('button')?.focus()
+            }}
+          >
+            <Select
+              key={commonMenuVersion}
+              label="假別 *"
+              aria-label="假別"
+              className="w-full"
+              placeholder="選擇假別"
+              value={leaveType}
+              options={leaveOptions}
+              onChange={(type) => {
+                leaveTypeField.current?.querySelector('button')?.focus()
+                selectLeaveType(type)
+              }}
+            />
+          </div>
+          <div
+            ref={moreTypesField}
+            className="grid gap-2"
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !moreTypesOpen) return
+              event.stopPropagation()
+              setMoreTypesOpen(false)
+              focusMoreTypesButton()
+            }}
+          >
+            <Button
+              variant="text"
+              className="group h-11 w-full rounded-md border border-line bg-paper-soft transition-colors hover:border-teal-300 aria-expanded:border-teal-300 aria-expanded:bg-teal-50 sm:h-10"
+              aria-expanded={moreTypesOpen}
+              aria-controls={moreTypesId}
+              onClick={() => setMoreTypesOpen((open) => !open)}
+            >
+              <span className="flex w-full items-center justify-between gap-2.5 text-sm text-teal-800">
+                <span className="flex items-center gap-2.5">
+                  <List className="size-4" aria-hidden="true" />
+                  更多假別
+                </span>
+                <ChevronDown
+                  className="size-4 shrink-0 group-aria-expanded:rotate-180 motion-safe:transition-transform"
+                  aria-hidden="true"
+                />
+              </span>
+            </Button>
+            <div id={moreTypesId} hidden={!moreTypesOpen}>
+              <div className="grid grid-cols-2 gap-2 rounded border border-line p-2">
+                {OTHER_LEAVE_TYPES.map((type) => {
+                  const selected = leaveType === type
+                  return (
+                    <Button
+                      key={type}
+                      variant={selected ? 'primary' : 'text'}
+                      className="h-auto min-h-9 justify-start py-1 whitespace-normal text-left"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        selectLeaveType(type)
+                        focusMoreTypesButton()
+                      }}
+                    >
+                      {type}
+                    </Button>
+                  )
+                })}
+                <div className="col-span-2 border-t border-line pt-2">
+                  <Button id={hrEntryId} variant="text" className="w-full" onClick={() => setPhase('hr')}>
+                    <span className="flex w-full items-center justify-between gap-2">
+                      育嬰留職停薪申請
+                      <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+                    </span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+          {policyNote && <p className="text-sm text-ink-2">{policyNote}</p>}
         </div>
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <TextField
-            label="開始時間 *"
+            label={fullDay ? '開始日期 *' : '開始時間 *'}
             className="min-w-0"
             inputClassName="font-mono tabular-nums"
             name="start"
-            type="datetime-local"
-            value={start}
+            type={fullDay ? 'date' : 'datetime-local'}
+            min={fullDay ? CHILDCARE_POLICY_START : undefined}
+            value={startInput}
             onChange={(event) => {
               setStart(event.target.value)
               setFormError('')
@@ -171,12 +309,13 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
             required
           />
           <TextField
-            label="結束時間 *"
+            label={fullDay ? '結束日期（含當日）*' : '結束時間 *'}
             className="min-w-0"
             inputClassName="font-mono tabular-nums"
             name="end"
-            type="datetime-local"
-            value={end}
+            type={fullDay ? 'date' : 'datetime-local'}
+            min={fullDay ? startInput || CHILDCARE_POLICY_START : undefined}
+            value={endInput}
             onChange={(event) => {
               setEnd(event.target.value)
               setFormError('')
@@ -184,6 +323,12 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
             required
           />
         </div>
+        {usesSharedQuota && (
+          <div className="text-xs text-ink-2" aria-live="polite">
+            <p>示範扣帳依週一至週五 09:00–12:00、13:00–18:00 計算。</p>
+            {requestedHours !== undefined && <p className="mt-1">本次申請 {requestedHours}，計入事假額度。</p>}
+          </div>
+        )}
         {formError && <FieldError>{formError}</FieldError>}
         <TextArea
           label="請假原因（選填）"

@@ -47,6 +47,12 @@ export function newestApplicationFirst(left: AttendanceRequest, right: Attendanc
   return Date.parse(right.submittedAt) - Date.parse(left.submittedAt) || left.id.localeCompare(right.id)
 }
 
+export function newestDecisionFirst(left: AttendanceRequest, right: AttendanceRequest) {
+  const leftTime = left.decision?.decidedAt ?? left.submittedAt
+  const rightTime = right.decision?.decidedAt ?? right.submittedAt
+  return Date.parse(rightTime) - Date.parse(leftTime) || left.id.localeCompare(right.id)
+}
+
 export function canReview(user: User, request: AttendanceRequest) {
   if (user.role !== 'manager' || !user.department) return false
   const employee = mockUsers.find((person) => person.id === request.employeeId)
@@ -129,6 +135,7 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
   return {
     records,
     pending: applications.filter((request) => request.decision === null).sort(newestApplicationFirst),
+    withdrawn: applications.filter((request) => request.decision?.status === 'withdrawn').sort(newestDecisionFirst),
     completedDays: punches.filter((record) => record.date.startsWith(DEMO_MONTH) && record.clockIn !== null && record.clockOut !== null)
       .length,
     anomalies: punches.filter((record) => record.clockIn === null || record.clockOut === null).length,

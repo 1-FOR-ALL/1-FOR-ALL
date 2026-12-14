@@ -68,13 +68,13 @@ function isApplication(value: unknown) {
   )
 }
 
-function isDecision(value: unknown) {
+function isDecision(value: unknown, application: unknown) {
+  if (value === null) return true
+  if (!isObject(value) || !isTimestamp(value.decidedAt)) return false
+  if (value.status === 'withdrawn') return isObject(application) && application.type === 'leave'
   return (
-    value === null ||
-    (isObject(value) &&
-      isUserId(value.reviewerId) &&
-      isTimestamp(value.decidedAt) &&
-      (value.status === 'approved' || (value.status === 'rejected' && typeof value.reason === 'string' && Boolean(value.reason.trim()))))
+    isUserId(value.reviewerId) &&
+    (value.status === 'approved' || (value.status === 'rejected' && typeof value.reason === 'string' && Boolean(value.reason.trim())))
   )
 }
 
@@ -106,7 +106,7 @@ function isSnapshot(value: unknown): value is AttendanceSnapshot {
         !isUserId(item.employeeId) ||
         !isTimestamp(item.submittedAt) ||
         !isApplication(item.application) ||
-        !isDecision(item.decision)
+        !isDecision(item.decision, item.application)
       )
         return false
       ids.add(item.id)
