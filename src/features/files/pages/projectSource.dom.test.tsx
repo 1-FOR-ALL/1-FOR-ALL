@@ -186,6 +186,37 @@ describe('An archived project cannot be written to from a page that was already 
     expect(stored()).toMatchObject({ version: 'v1.1', doc: { body: '封存後才改的內文' } })
   })
 
+  // 回歸測試（PR #33 審查意見）：專案封存後，非管理員從舊連結重新打開文件編輯頁，看不到文件內文
+  it('opening the edit page of a document after its project was archived shows not found without the body', async () => {
+    app = await mountFiles('/files', 9)
+    let id = ''
+    await change(async () => {
+      const created = await createDocument(
+        { type: 'project', projectId: 'website-refresh' },
+        null,
+        { template: 'blank', title: '封存前的文件', date: '2026-12-13', body: '不該被看到的內文' },
+        9,
+      )
+      if (created.ok) id = created.value.id
+      return created
+    })
+    await change(() => projects.archive(user(1), 'website-refresh'))
+
+    await act(async () => {
+      await app.router.navigate(`/files/documents/${id}/edit`)
+    })
+    await settle()
+    const bodies = () => visible<HTMLTextAreaElement>('textarea').map((field) => field.value)
+    expect(pageText()).toContain('找不到此文件')
+    expect(pageText()).not.toContain('封存前的文件')
+    expect(bodies()).toEqual([])
+
+    // 復原後，同一個頁面不用重新整理就能編輯
+    await change(() => projects.restore(user(1), 'website-refresh'))
+    expect(pageText()).not.toContain('找不到此文件')
+    expect(bodies()).toContain('不該被看到的內文')
+  })
+
   // 回歸測試（PR #33 審查意見）：封存後所有寫入專案檔案區的動作都要被擋下，不只儲存文件
   it('every write to an archived project area is refused and nothing changes; restoring allows them again', async () => {
     app = await mountFiles('/files', 9)

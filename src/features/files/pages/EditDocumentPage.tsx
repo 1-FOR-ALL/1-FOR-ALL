@@ -21,24 +21,28 @@ import { useSubmitting } from '../components/useSubmitting'
 export function EditDocumentPage() {
   const { id = '' } = useParams()
   const { currentUser } = useCurrentUser()
-  const { leave } = useFilesTabs()
   const items = useFileItems()
   const projects = useFileProjects(currentUser)
   const item = items.find((candidate) => candidate.id === id)
 
   if (!item || item.kind !== 'doc' || !item.doc || !can(currentUser, 'edit', item.area, item).allowed) {
-    return (
-      <section className="p-8">
-        <EmptyState
-          icon={FileX}
-          title="找不到此文件"
-          description="文件可能已被刪除，或您沒有編輯權限。"
-          action={<Button onClick={() => leave(FILES_PATH)}>回到檔案管理</Button>}
-        />
-      </section>
-    )
+    return <DocumentNotFound />
   }
   return <EditDocument key={item.id} item={item} label={locationLabel(items, projects, item.area, item.parentId)} />
+}
+
+function DocumentNotFound() {
+  const { leave } = useFilesTabs()
+  return (
+    <section className="p-8">
+      <EmptyState
+        icon={FileX}
+        title="找不到此文件"
+        description="文件可能已被刪除，或您沒有編輯權限。"
+        action={<Button onClick={() => leave(FILES_PATH)}>回到檔案管理</Button>}
+      />
+    </section>
+  )
 }
 
 function EditDocument({ item, label }: { item: FileItem; label: string }) {
@@ -61,6 +65,10 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
   const back = locationHref(item, currentUser)
   // 頁籤保持開著時，專案可能在別處被封存：提示只能檢視，儲存由 saveDocumentEdit 擋下
   const archived = useAreaArchived(item.area)
+  // 專案封存後才打開編輯頁（例如舊連結）：非管理員看不到文件內文。
+  // 編輯頁開著時才被封存的不算：表單和填到一半的內容留著，復原專案後可以繼續儲存
+  const [opened, setOpened] = useState(!archived || currentUser.role === 'admin')
+  if (!opened && !archived) setOpened(true)
 
   const [saving, run] = useSubmitting()
   const save = () =>
@@ -84,6 +92,8 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
     setErrors({})
     setResult(null)
   }
+
+  if (!opened) return <DocumentNotFound />
 
   return (
     <section className="flex min-h-full flex-col p-8">
