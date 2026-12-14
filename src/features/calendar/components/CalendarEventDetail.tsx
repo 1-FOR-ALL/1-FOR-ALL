@@ -52,6 +52,22 @@ export function CalendarEventDetail({
           <dd>{event.participants?.join('、') || '未提供'}</dd>
           <dt>行程說明</dt>
           <dd>{event.description || '無行程說明'}</dd>
+          {event.location && (
+            <>
+              <dt>地點</dt>
+              <dd>{event.location}</dd>
+            </>
+          )}
+          {event.meetingLink && (
+            <>
+              <dt>會議連結</dt>
+              <dd className="wrap-anywhere">
+                <a className="underline" href={event.meetingLink} target="_blank" rel="noopener noreferrer">
+                  {event.meetingLink}
+                </a>
+              </dd>
+            </>
+          )}
           {event.repeat && (
             <>
               <dt>重複</dt>
