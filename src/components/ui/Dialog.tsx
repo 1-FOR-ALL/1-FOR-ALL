@@ -1,6 +1,38 @@
 import { X } from 'lucide-react'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+
+const FOCUSABLE = 'input, select, textarea, button, a[href], [tabindex]:not([tabindex="-1"])'
+
+/**
+ * 對話框開啟期間的焦點：
+ * - 開啟時焦點移進對話框（內容裡已有 autoFocus 的元素就保留它，否則移到第一個可操作的元素，都沒有則移到對話框本身）
+ * - body 底下對話框以外的元素設為 inert，背景不能點選或用 Tab 移過去
+ * - 關閉後恢復背景，焦點回到開啟前的元素
+ */
+function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+    const overlay = [...document.body.children].find((child) => child.contains(dialog))
+    const background = [...document.body.children].filter(
+      (child): child is HTMLElement => child instanceof HTMLElement && child !== overlay && !child.inert,
+    )
+    background.forEach((element) => (element.inert = true))
+
+    if (!dialog.contains(document.activeElement)) {
+      const first = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].find((element) => !element.hasAttribute('disabled'))
+      ;(first ?? dialog).focus()
+    }
+
+    return () => {
+      background.forEach((element) => (element.inert = false))
+      if (previous?.isConnected) previous.focus()
+    }
+  }, [dialogRef])
+}
 
 /**
  * Design System「對話框」：預設寬 480、白底、圓角 8、內距 24、區塊間距 16；
@@ -30,13 +62,18 @@ export function Dialog({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useDialogFocus(dialogRef)
+
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-full flex-col gap-4 overflow-y-auto rounded-lg bg-white p-6 text-ink"
+        className="flex max-h-full flex-col gap-4 overflow-y-auto rounded-lg bg-white p-6 text-ink outline-none"
         style={{ width }}
       >
         <div className="flex flex-col gap-2">
