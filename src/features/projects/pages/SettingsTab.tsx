@@ -49,6 +49,11 @@ function SettingsForm() {
   const blocker = useBlocker(() => guard.current)
 
   const saved = fromProject(project)
+  // 草稿裡和已儲存的值相同的欄位不算改過，馬上拿掉：使用者自己改回原值，或其他分頁剛好存了一樣的值都算。
+  // 拿掉之後這個欄位跟著已儲存的值走，其他分頁再改會更新，儲存時也不會把它蓋回去；仍然不同的欄位留在草稿
+  const settled = fieldKeys.filter((key) => key in draft && draft[key] === saved[key])
+  if (settled.length > 0)
+    setDraft(Object.fromEntries(Object.entries(draft).filter(([key]) => !settled.includes(key as keyof ProjectFormValues))))
   const values: ProjectFormValues = { ...saved, ...draft }
   const dirty = fieldKeys.some((key) => values[key] !== saved[key])
   useEffect(() => {
@@ -59,16 +64,9 @@ function SettingsForm() {
   if (!canManage) return <Navigate to={projectSectionPath(project.id, 'members')} replace />
 
   function change(next: ProjectFormValues) {
-    const touched = fieldKeys.filter((key) => next[key] !== values[key])
-    setDraft((current) => {
-      const draft: Partial<ProjectFormValues> = { ...current }
-      for (const key of touched) {
-        // 改回已儲存的值就不算改過：從草稿拿掉，之後跟著已儲存的值走（其他分頁改了會更新，儲存時也不會蓋回去）
-        if (next[key] === saved[key]) delete draft[key]
-        else Object.assign(draft, { [key]: next[key] })
-      }
-      return draft
-    })
+    // 只記這次輸入改到的欄位；改回已儲存的值時，上面的比對會把它從草稿拿掉
+    const touched = Object.fromEntries(fieldKeys.filter((key) => next[key] !== values[key]).map((key) => [key, next[key]]))
+    setDraft((current) => ({ ...current, ...touched }))
     setErrors((current) => remainingErrors(current, next))
   }
 

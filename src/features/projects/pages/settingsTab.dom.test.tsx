@@ -106,4 +106,40 @@ describe('專案設定的草稿只屬於目前這個專案、只含真的改過�
       .find((project) => project.id === 'website-refresh')!
     expect(reloaded).toMatchObject({ name: 'B 分頁存的名稱', description: 'A 分頁存的描述' })
   })
+
+  // 回歸測試（PR #33 審查意見）：其他分頁存了和草稿一樣的值，這個欄位就不再是草稿，之後要跟著其他分頁的新值
+  it('另一個分頁存了和草稿相同的名稱、又改成別的：表單跟著顯示新名稱，只改描述儲存後不會蓋回去', async () => {
+    let saved: string | null = null
+    const storage = { available: () => true, read: () => saved, write: (value: string) => ((saved = value), true) }
+    const first = await mountProjects('/projects', 8)
+    const tabA = createProjectStore(storage)
+    const tabB = createProjectStore(storage)
+    await mountProjects('/projects/website-refresh/settings', 8, { keep: { ...first, projects: tabA } })
+    const cancel = () => byText('取消') as HTMLButtonElement
+    /** B 存入新名稱，A 收到跨分頁更新 */
+    const otherTabSaves = async (name: string) => {
+      expect(tabB.update(user(8), 'website-refresh', { name }).ok).toBe(true)
+      await act(async () => tabA.reload())
+    }
+
+    await type(nameInput(), '新版')
+    expect(cancel().disabled).toBe(false)
+
+    await otherTabSaves('新版')
+    expect(nameInput().value).toBe('新版')
+    expect(cancel().disabled).toBe(true)
+
+    await otherTabSaves('正式版')
+    expect(nameInput().value).toBe('正式版')
+    expect(cancel().disabled).toBe(true)
+
+    await type(descriptionInput(), 'A 最後存的描述')
+    await click(byText('儲存'))
+    await wait(500)
+    expect(dialog()?.getAttribute('aria-label')).toBe('✓ 變更已儲存')
+    const reloaded = createProjectStore(storage)
+      .getAll()
+      .find((project) => project.id === 'website-refresh')!
+    expect(reloaded).toMatchObject({ name: '正式版', description: 'A 最後存的描述' })
+  })
 })
