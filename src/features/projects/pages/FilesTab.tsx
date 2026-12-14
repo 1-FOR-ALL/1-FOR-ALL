@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
@@ -29,6 +30,7 @@ import { useProjectPage } from './projectPageContext'
  * 專案頁的檔案分頁：這個專案在檔案管理「專案檔案區」最上層的檔案。
  * 上傳、新增文件和單筆操作（預覽、下載、重新命名、複製、列印、刪除）在這裡完成，資料和檔案管理共用；
  * 編輯文件、進入資料夾、搜尋、新增資料夾、派發到檔案管理做。
+ * 封存的專案在檔案管理看不到，所以封存後改成在這個分頁裡進入資料夾，只能檢視。
  * 表格、選單、對話框、權限和寫入都用檔案管理的元件和函式，這裡只把它們組起來。
  */
 export function FilesTab() {
@@ -45,15 +47,36 @@ function ProjectFiles({ project }: { project: Project }) {
   const navigate = useNavigate()
   const items = useFileItems()
   const [page, setPage] = useState(1)
+  const [folderId, setFolderId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [dialog, setDialog] = useState<FileDialogState | null>(null)
   const [creating, setCreating] = useState<'upload' | 'document' | null>(null)
 
   const area = projectFileArea(project.id)
-  const rows = itemsIn(items, area, null)
-  const currentPage = clampPage(page, rows.length)
   // 封存後只能檢視（預覽、下載、列印）：不能上傳、新增文件、編輯、重新命名、複製、刪除，和任務、成員一致
   const archived = isArchived(project)
+  // 目前所在的資料夾，由外到內；只有封存的專案會在這個分頁裡進入資料夾。資料夾不見了（例如被別的分頁刪除）就退回還在的那一層
+  const path: FileItem[] = []
+  for (let id = archived ? folderId : null; id !== null; ) {
+    const folder = items.find(
+      (item) => item.id === id && item.kind === 'folder' && item.area.type === 'project' && item.area.projectId === project.id,
+    )
+    if (!folder) {
+      path.length = 0
+      break
+    }
+    path.unshift(folder)
+    id = folder.parentId
+  }
+  const parentId = path.at(-1)?.id ?? null
+  const rows = itemsIn(items, area, parentId)
+  const currentPage = clampPage(page, rows.length)
+
+  function openFolder(id: string | null) {
+    setFolderId(id)
+    setPage(1)
+    setNotice(null)
+  }
   const locked = (entry: MenuEntry): MenuEntry =>
     archived && WRITE_ACTIONS.has(entry.action) ? { ...entry, disabledReason: ARCHIVED_READ_ONLY } : entry
 
@@ -123,13 +146,39 @@ function ProjectFiles({ project }: { project: Project }) {
         )}
       </div>
       {notice && <DoneNotice>{notice}</DoneNotice>}
+      {path.length > 0 && (
+        <nav aria-label="目前位置" className="flex flex-wrap items-center gap-1 text-[15px] leading-6 text-ink-2">
+          <button type="button" onClick={() => openFolder(null)} className="hover:text-ink hover:underline">
+            專案檔案
+          </button>
+          {path.map((folder, index) => (
+            <span key={folder.id} className="flex items-center gap-1">
+              <ChevronRight className="size-4 text-ink-3" strokeWidth={1.5} aria-hidden="true" />
+              <span className="sr-only">/</span>
+              {index === path.length - 1 ? (
+                <span aria-current="location" className="font-bold text-ink">
+                  {fullName(folder)}
+                </span>
+              ) : (
+                <button type="button" onClick={() => openFolder(folder.id)} className="hover:text-ink hover:underline">
+                  {fullName(folder)}
+                </button>
+              )}
+            </span>
+          ))}
+        </nav>
+      )}
       {rows.length === 0 ? (
-        <EmptyState title="這個專案還沒有檔案" description={archived ? '專案已封存，不能再新增檔案。' : '可以上傳檔案或新增文件。'} />
+        path.length > 0 ? (
+          <EmptyState title="這個資料夾沒有檔案" description="專案已封存，不能再新增檔案。" />
+        ) : (
+          <EmptyState title="這個專案還沒有檔案" description={archived ? '專案已封存，不能再新增檔案。' : '可以上傳檔案或新增文件。'} />
+        )
       ) : (
         <>
           <FileTable
             rows={pageSlice(rows, currentPage)}
-            onOpenFolder={(folder) => navigate(projectFolderHref(project.id, folder.id))}
+            onOpenFolder={(folder) => (archived ? openFolder(folder.id) : navigate(projectFolderHref(project.id, folder.id)))}
             menu={(item) => (
               <RowMenu
                 label={`${fullName(item)} 的操作`}
@@ -154,8 +203,8 @@ function ProjectFiles({ project }: { project: Project }) {
         setDialog={setDialog}
         onDone={setNotice}
         area={area}
-        parentId={null}
-        locationLabel={`${projectStorageLocation(project).label} / 根目錄`}
+        parentId={parentId}
+        locationLabel={`${projectStorageLocation(project).label} / ${path.length > 0 ? path.map(fullName).join(' / ') : '根目錄'}`}
         user={currentUser}
         onDownload={(item, format) => void runDownload(item, format)}
         onPrint={(item) => void runPrint(item)}

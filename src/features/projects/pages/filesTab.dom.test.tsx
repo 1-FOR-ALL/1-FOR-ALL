@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { byLabel, byText, click, dialog, pageText, press, settle, type, visible } from '../../files/test/mountApp'
-import { createFolder, deleteItem } from '../../files/store/actions'
+import { createDocument, createFolder, deleteItem } from '../../files/store/actions'
 import { mockUsers } from '../../../mocks/users'
 import { mountProjects, unmountProjects, type MountedProjects } from '../test/mountProjects'
 
@@ -434,6 +434,46 @@ describe('專案封存後檔案只能檢視', () => {
     expect(visible('button').some((item) => item.textContent === '上傳檔案')).toBe(true)
     await openMenu('規格書.pdf')
     expect([menuState('重新命名'), menuState('複製'), menuState('刪除檔案')]).toEqual(['可以', '可以', '可以'])
+  })
+
+  // 回歸測試（PR #33 審查意見）：封存專案的資料夾要能在檔案分頁裡唯讀瀏覽，不跳到看不到封存專案的檔案管理
+  it('管理員在封存專案的檔案分頁進入資料夾：列出裡面的檔案、可以預覽、可以回上層，寫入仍被擋', async () => {
+    app = await mountProjects('/projects/website-refresh/files', 8)
+    const area = { type: 'project' as const, projectId: 'website-refresh' }
+    await act(async () => {
+      const folder = await createFolder(area, null, '設計稿', 8)
+      if (!folder.ok) throw new Error(folder.error)
+      const inner = await createFolder(area, folder.value.id, '第二版', 8)
+      const doc = await createDocument(area, folder.value.id, { template: 'blank', title: '首頁文案', date: '2026-12-13', body: '內文' }, 8)
+      if (!inner.ok || !doc.ok) throw new Error('建立測試資料失敗')
+      app.projects.archive(user(1), 'website-refresh')
+    })
+
+    app = await mountProjects('/projects/website-refresh/files', 1, { keep: app })
+    const names = () => fileRows().map((row) => row.querySelector('[role="cell"]')?.textContent?.trim())
+    expect(names()).toEqual(['設計稿'])
+
+    await click(button('設計稿'))
+    expect(location().pathname).toBe('/projects/website-refresh/files')
+    expect(pageText()).not.toContain('找不到此專案')
+    expect(names()).toEqual(['第二版', '首頁文案.docx'])
+    expect(pageText()).toContain('共 2 筆')
+
+    // 裡面的檔案只能檢視
+    await openMenu('首頁文案.docx')
+    expect([menuState('預覽'), menuState('列印')]).toEqual(['可以', '可以'])
+    expect([menuState('編輯'), menuState('重新命名'), menuState('複製'), menuState('刪除檔案')]).toEqual([locked, locked, locked, locked])
+    await click(button('預覽'))
+    expect(dialog()?.textContent).toContain('首頁文案')
+    await press(document.activeElement ?? document.body, 'Escape')
+
+    // 再往下一層，用麵包屑回到上層和最上層
+    await click(button('第二版'))
+    expect(pageText()).toContain('這個資料夾沒有檔案')
+    await click(button('設計稿'))
+    expect(names()).toEqual(['第二版', '首頁文案.docx'])
+    await click(button('專案檔案'))
+    expect(names()).toEqual(['設計稿'])
   })
 
   // spectra-scenario: project-management / 封存專案
