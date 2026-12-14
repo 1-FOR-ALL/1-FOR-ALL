@@ -23,10 +23,10 @@ export function dailySchedule(day: string, events: readonly CalendarEvent[], tas
       id: `event-${event.id}-${event.date}`,
       title: event.title,
       time: event.allDay ? '' : getEventDayTimes(event, day).start,
-      kind: '行程' as const,
+      scope: event.scope,
     })),
     ...tasks
       .filter((task) => task.deadline === day && task.status !== 'cancelled' && task.status !== 'completed')
-      .map((task) => ({ id: `task-${task.id}`, title: task.title, time: '', kind: '任務' as const })),
+      .map((task) => ({ id: `task-${task.id}`, title: task.title, time: '', scope: 'task' as const })),
   ].sort((left, right) => left.time.localeCompare(right.time))
 }

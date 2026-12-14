@@ -1,32 +1,33 @@
-import { ArrowRight, CalendarDays, Check, FileText, Folder, Mail } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { StatusTag, type StatusTagType } from '../../components/ui/StatusTag'
 import { useAnnouncements } from '../announcements/announcementsContext'
-import { formatDate, scopeLabel } from '../announcements/format'
-import { canSeeOnBoard } from '../announcements/logic'
+import { canSeeOnBoard, sortForList } from '../announcements/logic'
 import { YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { approvalPaths } from '../approvals/routes'
 import { usePendingApprovalCount } from '../approvals/store/hooks'
 import { useAttendance } from '../attendance/attendanceContext'
 import { attendanceForEmployee, canReview } from '../attendance/queries'
-import { canViewEvent } from '../calendar/calendar'
+import { canViewEvent, EVENT_SCOPE_LABELS } from '../calendar/calendar'
 import { useCalendarEvents } from '../calendar/calendarEventsContext'
 import { getDateKey } from '../calendar/utils/calendarDates'
 import { getCalendarOccurrences } from '../calendar/utils/calendarOccurrences'
 import { useTaskStats } from '../projects/useTaskStats'
 import { taskWorkspace } from '../task-dispatch/access'
 import { TASK_STATUS_LABELS } from '../task-dispatch/model'
+import { AnnouncementCarousel } from './AnnouncementCarousel'
+import { AttendanceCard } from './AttendanceCard'
 import { dailySchedule, latestTaskResult } from './dashboardData'
+import { Shortcuts } from './Shortcuts'
 
-const shortcuts = [
-  { label: '我的申請', detail: '查看本人申請進度', to: approvalPaths.mine, Icon: FileText, personal: true },
-  { label: '行事曆', detail: '行程與到期任務', to: '/calendar', Icon: CalendarDays, personal: false },
-  { label: '簽核中心', detail: '處理待簽核項目', to: approvalPaths.home, Icon: Check, personal: true },
-  { label: '通訊管理', detail: '站內信與留言板', to: '/messages', Icon: Mail, personal: false },
-  { label: '檔案管理', detail: '個人專案檔案', to: '/files', Icon: Folder, personal: true },
-]
+const scheduleColors = {
+  personal: 'bg-yellow-200 text-ink',
+  department: 'bg-teal-200 text-ink',
+  company: 'bg-teal-300 text-ink',
+  task: 'bg-yellow-100 text-yellow-800',
+} as const
 
 const cardClass = 'min-w-0 rounded-lg border border-line'
 
@@ -92,11 +93,10 @@ function PendingRow({
 export function HomePage() {
   const { currentUser } = useCurrentUser()
   const { announcements, now, loadFailed } = useAnnouncements()
-  const announcement = announcements.find((item) => item.id === YEAR_END_PARTY_ANNOUNCEMENT_ID && canSeeOnBoard(currentUser, item, now))
-  const summary = announcement?.content
-    .trim()
-    .split(/\r?\n\s*\r?\n/)
-    .find((paragraph) => !paragraph.endsWith('：'))
+  const visibleAnnouncements = sortForList(announcements.filter((item) => canSeeOnBoard(currentUser, item, now)))
+  // 置頂公告內優先顯示首頁主打的尾牙，其餘維持公告區排序。
+  const featured = visibleAnnouncements.find((item) => item.id === YEAR_END_PARTY_ANNOUNCEMENT_ID && item.is_pinned)
+  const carouselItems = featured ? [featured, ...visibleAnnouncements.filter((item) => item !== featured)] : visibleAnnouncements
   const { snapshot, loading: attendanceLoading, error: attendanceError } = useAttendance()
   const day = getDateKey(new Date())
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
@@ -136,76 +136,14 @@ export function HomePage() {
             </DetailLink>
           }
         >
-          {announcement ? (
-            <Link
-              to={`/announcements?${new URLSearchParams({ announcement: announcement.id })}`}
-              aria-label={`查看公告：${announcement.title}`}
-              className={`${cardClass} group flex min-h-56 flex-col items-start gap-3 bg-paper p-6 hover:bg-teal-50 @xl:min-h-80 @xl:p-8`}
-            >
-              <StatusTag type="範圍">{scopeLabel(announcement)}</StatusTag>
-              <h3 className="text-2xl font-bold @xl:text-3xl">{announcement.title}</h3>
-              {summary && <p className="max-w-prose whitespace-pre-line text-ink-2">{summary}</p>}
-              <p className="text-sm text-ink-2">發布時間 {formatDate(announcement.publish_at)}</p>
-              <span className="mt-auto inline-flex items-center gap-2 self-end font-semibold text-teal-600 group-hover:underline">
-                查看公告 <ArrowRight size={16} aria-hidden="true" />
-              </span>
-            </Link>
-          ) : (
-            <p className={`${cardClass} p-6 text-sm text-ink-2`}>{loadFailed ? '暫時無法讀取重要公告' : '目前沒有重要公告'}</p>
-          )}
+          <AnnouncementCarousel key={currentUser.id} items={carouselItems} loadFailed={loadFailed} />
         </Section>
 
-        <Section id="home-shortcuts" title="常用功能">
-          <ul className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @2xl:grid-cols-3 @5xl:grid-cols-5 @5xl:gap-6">
-            {shortcuts.map(({ label, detail, to, Icon, personal }) => (
-              <li key={label} className="min-w-0">
-                <Link
-                  to={to}
-                  className={`${cardClass} flex h-full min-h-19 items-center gap-3 p-3 ${personal ? 'hover:bg-yellow-50' : 'hover:bg-teal-50'}`}
-                >
-                  <span
-                    className={`grid size-10 shrink-0 place-items-center rounded ${personal ? 'bg-yellow-100 text-yellow-800' : 'bg-teal-100 text-teal-800'}`}
-                  >
-                    <Icon size={20} aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">{label}</span>
-                    <span className="block text-sm text-ink-2">{detail}</span>
-                  </span>
-                  <ArrowRight size={16} className="shrink-0" aria-hidden="true" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Section>
+        <Shortcuts key={currentUser.id} user={currentUser} />
 
         <div className="grid items-stretch gap-6 @4xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,4fr)]">
           <Section id="home-attendance" title="今日出缺勤打卡狀況">
-            <div className="flex min-h-56 flex-1 flex-col gap-3 rounded-lg bg-paper-soft p-6">
-              {today && !attendanceStatus ? (
-                <dl className="divide-y divide-line">
-                  <div className="py-2 first:pt-0">
-                    <dt className="font-semibold">上班打卡</dt>
-                    <dd className="text-sm text-ink-2">{today.clockIn ?? '尚未打卡'}</dd>
-                  </div>
-                  <div className="py-2">
-                    <dt className="font-semibold">下班打卡</dt>
-                    <dd className="text-sm text-ink-2">{today.clockOut ?? '尚未打卡'}</dd>
-                  </div>
-                  <div className="pt-2">
-                    <dt className="font-semibold">出勤狀況</dt>
-                    <dd className="text-sm text-ink-2">
-                      {today.leave.length ? '請假' : today.clockIn && today.clockOut ? '正常出勤' : '打卡未齊'}
-                    </dd>
-                  </div>
-                </dl>
-              ) : (
-                <p className="text-sm text-ink-2">{attendanceStatus ?? '今日尚無打卡紀錄'}</p>
-              )}
-              <div className="mt-auto self-end">
-                <DetailLink to="/attendance">查看出缺勤明細</DetailLink>
-              </div>
-            </div>
+            <AttendanceCard key={currentUser.id} today={today} status={attendanceStatus} />
           </Section>
 
           <Section id="home-schedule" title="今日行程與任務">
@@ -216,14 +154,12 @@ export function HomePage() {
             >
               {schedule.length > 0 ? (
                 <ol className="flex flex-col gap-4 border-s border-line-strong ps-4">
-                  {schedule.slice(0, 3).map(({ id, title, time, kind }) => (
+                  {schedule.slice(0, 3).map(({ id, title, time, scope }) => (
                     <li key={id} className="relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2">
                       <span className="absolute -start-5 size-2 rounded-full bg-ink" aria-hidden="true" />
-                      <span className="font-mono text-xs">{time || (kind === '任務' ? '到期' : '全天')}</span>
-                      <span
-                        className={`rounded px-2 py-1 text-xs font-semibold ${kind === '任務' ? 'bg-yellow-100 text-yellow-800' : 'bg-teal-100 text-teal-800'}`}
-                      >
-                        {kind}
+                      <span className="font-mono text-xs">{time || (scope === 'task' ? '到期' : '全天')}</span>
+                      <span className={`rounded px-2 py-1 text-xs font-semibold ${scheduleColors[scope]}`}>
+                        {scope === 'task' ? '任務' : EVENT_SCOPE_LABELS[scope]}
                       </span>
                       <span className="wrap-break-word">{title}</span>
                     </li>
