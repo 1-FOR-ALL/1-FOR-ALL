@@ -37,6 +37,7 @@ async function mountAuth() {
 }
 
 beforeEach(() => {
+  sessionStorage.clear()
   localStorage.clear()
 })
 
@@ -180,5 +181,107 @@ describe('Current user is available only on pages that require sign-in', () => {
     const container = document.createElement('div')
     root = createRoot(container)
     expect(() => act(() => root!.render(<CurrentUserProbe onUserId={captureUserId} />))).toThrow('useCurrentUser 只能在需登入的頁面使用')
+  })
+})
+
+/** 模擬另一個分頁改了登入者：寫入 localStorage 並送出 storage 事件 */
+async function changeInOtherTab(value: string | null) {
+  if (value === null) localStorage.removeItem(AUTH_STORAGE_KEY)
+  else localStorage.setItem(AUTH_STORAGE_KEY, value)
+  await act(async () => {
+    window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, newValue: value }))
+  })
+}
+
+describe('Sign-in state follows other tabs', () => {
+  it('其他分頁換人登入或登出時，這個分頁跟著更新', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const auth = await mountAuth()
+    expect(auth().userId).toBe(9)
+    await changeInOtherTab('1')
+    expect(auth().userId).toBe(1)
+    await changeInOtherTab(null)
+    expect(auth().userId).toBeNull()
+  })
+
+  it('舊分頁跟著換人後再按登出，登出的是目前的登入者，其他分頁也一起登出', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const auth = await mountAuth()
+    await changeInOtherTab('1')
+    await act(async () => auth().signOut())
+    expect(auth().userId).toBeNull()
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull()
+  })
+
+  it('其他鍵的 storage 事件不影響登入狀態', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const auth = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'eip.files.v1', newValue: '{}' }))
+    })
+    expect(auth().userId).toBe(9)
+  })
+})
+
+describe('Pages visited after signing out are not remembered', () => {
+  it('在這個分頁登出後，上一頁回到需登入頁面 → /login 但不記住原頁', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const router = await mountGuarded('/files')
+    await act(async () => latest!.signOut())
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toBeNull()
+  })
+
+  it('其他分頁登出時，這個分頁導到 /login 也不記住原頁', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const router = await mountGuarded('/files')
+    await changeInOtherTab(null)
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toBeNull()
+  })
+
+  it('重新整理後仍記得這個分頁已登出', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    await mountGuarded('/files')
+    await act(async () => latest!.signOut())
+    act(() => root?.unmount())
+    const router = await mountGuarded('/files')
+    expect(router.state.location.state).toBeNull()
+  })
+
+  it('再次登入後清掉標記，之後未登入時又會記住原頁', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    await mountGuarded('/files')
+    await act(async () => latest!.signOut())
+    await act(async () => latest!.signIn(1))
+    act(() => root?.unmount())
+    // 登入狀態在別處被清掉（不是在這個分頁登出），例如登入資料過期
+    localStorage.removeItem(AUTH_STORAGE_KEY)
+    const router = await mountGuarded('/files?folder=3')
+    expect(router.state.location.state).toEqual({ from: '/files?folder=3' })
+  })
+})
+
+describe('Pages restored from the back-forward cache', () => {
+  it('按上一頁從往返快取還原登出前的頁面時，依存檔改為未登入並導到 /login，不記住原頁', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const router = await mountGuarded('/files')
+    // 還原前已在這個分頁登出（頁面狀態仍是登出前）
+    localStorage.removeItem(AUTH_STORAGE_KEY)
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(latest!.userId).toBeNull()
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toBeNull()
+  })
+
+  it('一般載入頁面（登入狀態沒變）不會被當成登出', async () => {
+    const router = await mountGuarded('/files')
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(router.state.location.state).toEqual({ from: '/files' })
+    expect(sessionStorage.getItem('eip.auth.signedOut.v1')).toBeNull()
   })
 })
