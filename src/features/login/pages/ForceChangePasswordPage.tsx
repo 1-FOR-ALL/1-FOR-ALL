@@ -32,7 +32,13 @@ export function ForceChangePasswordPage() {
   const [signOutError, setSignOutError] = useState<string | null>(null)
   const [enterError, setEnterError] = useState<string | null>(null)
 
-  if (typeof ticket !== 'string' || userId === null) return <Navigate to={loginPaths.signIn} replace />
+  if (typeof ticket !== 'string') return <Navigate to={loginPaths.signIn} replace />
+  if (userId === null) {
+    // 臨時通行已失效（例如過期後重新整理）：和頁面開著時失效一樣，說明原因並保留原本要去的頁面。
+    // 已完成密碼變更時（記在網址的 state，重新整理仍在）提醒改用新密碼登入
+    const state: SignInPageState = { from: flow?.from, notice: flow?.changed === true ? 'passwordChanged' : 'timeout' }
+    return <Navigate to={loginPaths.signIn} replace state={state} />
+  }
 
   /** 臨時通行在頁面開著時失效：回登入頁說明原因，並保留原本要去的頁面 */
   const backToSignIn = (notice: SignInNotice) =>
@@ -82,6 +88,8 @@ export function ForceChangePasswordPage() {
             const result = service.changeExpiredPassword(ticket, next, new Date())
             if (result.ok) {
               setDueDate(result.dueDate)
+              // 記下「已完成密碼變更」：之後臨時通行過期再重新整理，登入頁仍提示「密碼已更新」
+              navigate(loginPaths.changePassword, { replace: true, state: { ...flow, ticket, changed: true } satisfies SignInFlowState })
               return 'ok'
             }
             if (result.reason === 'history') return 'history'

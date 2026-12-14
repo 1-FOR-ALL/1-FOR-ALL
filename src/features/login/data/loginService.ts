@@ -248,6 +248,16 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
     return null
   }
 
+  /**
+   * 刪除鎖定已到期的失敗紀錄（只改記憶體中的資料，隨下一次寫入保存）。
+   * 任何帳號名稱（包含不存在的帳號）都會留下失敗紀錄，鎖定到期後就不再需要，不讓它一直累積。
+   */
+  const purgeExpiredLocks = (data: StoredLogin, now: Date) => {
+    for (const [key, entry] of Object.entries(data.failures)) {
+      if (entry.lockedUntil && now.getTime() >= parseLocal(entry.lockedUntil).getTime()) delete data.failures[key]
+    }
+  }
+
   const savePassword = (data: StoredLogin, userId: number, next: string, now: Date) => {
     const passwords = passwordsOf(data, userId)
     data.accounts[String(userId)] = {
@@ -268,6 +278,7 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
       const key = normalizeUsername(username)
       const lockedUntil = activeLock(data, key, now)
       if (lockedUntil) return { status: 'locked', lockedUntil }
+      purgeExpiredLocks(data, now)
 
       const userId = userIdOfUsername(username)
       const account = userId === null ? null : accountOf(data, userId, now)

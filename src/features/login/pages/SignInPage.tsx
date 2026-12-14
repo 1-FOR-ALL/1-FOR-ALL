@@ -8,7 +8,7 @@ import { AuthCard, AuthScreen, Brand, Notice } from '../components/ui'
 import { LOCK_MINUTES, LoginStorageError, MAX_ATTEMPTS, type SignInResult } from '../data/loginService'
 import { useLoginService } from '../data/loginServiceContext'
 import { parseLocal } from '../dates'
-import { loginPaths, type SignInFlowState, type SignInNotice, type SignInPageState } from '../paths'
+import { loginPaths, type FromState, type SignInFlowState, type SignInNotice, type SignInPageState } from '../paths'
 
 /** storage：儲存失敗的提示，下一次送出時就清掉（其他提示，例如剩餘次數，留到有新結果再換） */
 type Banner = { title: string; message?: string; storage?: true }
@@ -33,11 +33,18 @@ export function SignInPage() {
   const pageState = location.state as SignInPageState | null
   const from = pageState?.from
   const notice = pageState?.notice && Object.hasOwn(NOTICES, pageState.notice) ? NOTICES[pageState.notice] : null
-  const [username, setUsername] = useState('')
+  // 在這一頁被鎖定後重新整理：鎖定仍有效時直接顯示鎖定畫面，不先顯示可輸入的表單
+  const [restored] = useState(() => {
+    const lockedUsername = pageState?.lockedUsername
+    if (typeof lockedUsername !== 'string') return null
+    const lock = service.lockState(lockedUsername, new Date())
+    return lock ? { username: lockedUsername, lockedUntil: lock.lockedUntil } : null
+  })
+  const [username, setUsername] = useState(restored?.username ?? '')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ username?: string; password?: string }>({})
-  const [banner, setBanner] = useState<Banner | null>(null)
-  const [lockedUntil, setLockedUntil] = useState<string | null>(null)
+  const [banner, setBanner] = useState<Banner | null>(restored ? LOCKED_BANNER : null)
+  const [lockedUntil, setLockedUntil] = useState<string | null>(restored?.lockedUntil ?? null)
   const locked = lockedUntil !== null
 
   // 鎖定期間每秒檢查一次，到期後恢復可輸入
@@ -51,6 +58,9 @@ export function SignInPage() {
     }, 1000)
     return () => clearInterval(timer)
   }, [lockedUntil])
+
+  // 忘記密碼流程帶著原本要去的頁面，重設後用新密碼登入仍回到那一頁
+  const toForgot = () => navigate(loginPaths.forgot, { state: { from } satisfies FromState })
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -91,6 +101,8 @@ export function SignInPage() {
       setErrors({})
       setLockedUntil(result.lockedUntil)
       setBanner(LOCKED_BANNER)
+      // 記在網址的 state（重新整理仍在），原本要去的頁面與說明照樣保留
+      navigate(loginPaths.signIn, { replace: true, state: { ...pageState, lockedUsername: username } satisfies SignInPageState })
     }
   }
 
@@ -132,7 +144,7 @@ export function SignInPage() {
             />
             {!locked && (
               <div className="flex justify-end">
-                <Button variant="text" onClick={() => navigate(loginPaths.forgot)}>
+                <Button variant="text" onClick={toForgot}>
                   忘記密碼？
                 </Button>
               </div>
@@ -143,7 +155,7 @@ export function SignInPage() {
               登入
             </Button>
             {locked && (
-              <Button variant="secondary" className="h-11 w-full" onClick={() => navigate(loginPaths.forgot)}>
+              <Button variant="secondary" className="h-11 w-full" onClick={toForgot}>
                 改用 Email 重設密碼
               </Button>
             )}

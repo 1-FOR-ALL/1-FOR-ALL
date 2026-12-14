@@ -1,19 +1,19 @@
-import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Button } from '../../../components/ui/Button'
 import { LinkExpired } from '../components/LinkExpired'
 import { AuthScreen } from '../components/ui'
 import { nameOf } from '../data/accounts'
 import { RESET_VALID_MINUTES } from '../data/loginService'
-import { useLoginService } from '../data/loginServiceContext'
-import { loginPaths, withToken } from '../paths'
+import { useResetLink } from '../data/useResetLink'
+import { fromOf, loginPaths, withToken, type FromState } from '../paths'
 
 /** 重設密碼信件的預覽（demo，不會真的寄信） */
 export function ResetMailPage() {
-  const service = useLoginService()
   const navigate = useNavigate()
+  const from = fromOf(useLocation().state)
   const token = useSearchParams()[0].get('token') ?? ''
-  const [info] = useState(() => service.resetInfo(token, new Date()))
+  // 停在信件上直到連結到期、或連結在其他分頁被取代或使用時，改顯示「連結已失效」，不能再按「重設密碼」
+  const info = useResetLink(token)
 
   // 已成功重設過的連結在信件裡也視為失效
   if (!info || info.status === 'used') return <LinkExpired />
@@ -30,7 +30,7 @@ export function ResetMailPage() {
         <div className="flex flex-col items-start gap-4 p-6 text-[15px] leading-6">
           <p>{nameOf(info.userId)} 您好：</p>
           <p>我們收到您重設 1 FOR ALL 帳號（{info.username}）密碼的申請，請點選下方按鈕設定新密碼。</p>
-          <Button className="h-11" onClick={() => navigate(withToken(loginPaths.reset, token))}>
+          <Button className="h-11" onClick={() => navigate(withToken(loginPaths.reset, token), { state: { from } satisfies FromState })}>
             重設密碼
           </Button>
           <p className="text-[13px] leading-5 text-ink-2">

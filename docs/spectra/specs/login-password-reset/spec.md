@@ -8,7 +8,7 @@ Defines the forgot-password flow: requesting a reset link by company email, the 
 
 ### Requirement: Request a reset link
 
-The forgot password page at `/forgot-password` SHALL show the title 忘記密碼, the text 輸入帳號綁定的公司 Email，我們會寄送重設密碼連結給您。, a 公司 Email * field, a primary button 寄送重設連結, and a text button 返回登入. An empty email SHALL show 請輸入 Email; a malformed email SHALL show Email 格式不正確，例：name@company.com; a well-formed email not bound to any account SHALL show 此 Email 未綁定任何帳號. Account emails come from the login module mock keyed by user id (user 9 is `xiaoming.wang@company.com`), matched case-insensitively. A known email SHALL create a reset token valid for 30 minutes, invalidate earlier tokens of that account, and navigate to `/forgot-password/sent`.
+The forgot password page at `/forgot-password` SHALL show the title 忘記密碼, the text 輸入帳號綁定的公司 Email，我們會寄送重設密碼連結給您。, a 公司 Email * field, a primary button 寄送重設連結, and a text button 返回登入. An empty email SHALL show 請輸入 Email; a malformed email SHALL show Email 格式不正確，例：name@company.com; a well-formed email not bound to any account SHALL show 此 Email 未綁定任何帳號. Account emails come from the login module mock keyed by user id (user 9 is `xiaoming.wang@company.com`), matched case-insensitively. A known email SHALL create a reset token valid for 30 minutes, invalidate earlier tokens of that account, and navigate to `/forgot-password/sent`. When the sign-in page carries an original page (`from`), the 忘記密碼？ and 改用 Email 重設密碼 buttons SHALL pass it on, and the forgot password, sent, mail preview, reset and 連結已失效 pages SHALL keep passing it through their navigation (including 返回登入 and 重新申請, and across reloads), so that signing in with the new password returns to that page.
 
 #### Scenario: Known email
 
@@ -19,6 +19,11 @@ The forgot password page at `/forgot-password` SHALL show the title 忘記密碼
 
 - **WHEN** requesting a reset link fails with 無法儲存，瀏覽器儲存空間不足 and the user submits again with `abc`
 - **THEN** the field shows Email 格式不正確，例：name@company.com and no 無法儲存 banner is shown
+
+#### Scenario: Reset keeps the original page
+
+- **WHEN** a visitor sent to `/login` from `/approvals` presses 忘記密碼？, requests a link for user 9, reloads the sent page, opens the mail, resets the password to `Abcdef1!`, presses 返回登入 and signs in with `Abcdef1!`
+- **THEN** the app navigates to `/approvals`
 
 #### Scenario: Unknown email
 
@@ -64,12 +69,17 @@ tests:
 ---
 ### Requirement: Link sent page
 
-The sent page SHALL show the title 請查看您的信箱, a banner 已寄出 with 已寄至 <masked email>，連結 30 分鐘內有效。, the text 若幾分鐘內沒有收到，請檢查垃圾郵件匣，或重新寄送。, a primary button 開啟重設信件（demo） that navigates to `/forgot-password/mail?token=<token>`, a secondary button 重新寄送 that issues a new token (invalidating the previous one), and a text button 返回登入. The masked email SHALL keep the first character of the local part, replace the rest of the local part with *, and keep the domain. Opening the sent page without a pending request SHALL redirect to `/forgot-password`. Each time the sent page is shown it SHALL check the request's token with `resetInfo(token, now)`; when the token is not valid (expired, replaced by 重新寄送, or used), the page SHALL show the error banner 連結已失效 with 請重新寄送重設連結。 instead of the 已寄出 banner, SHALL disable 開啟重設信件（demo）, and SHALL keep 重新寄送 and 返回登入 available. While the page stays open, it SHALL switch to 連結已失效 when the shown token reaches its expiry time, without any user action; after 重新寄送 it SHALL time the new token instead. Pressing 重新寄送 SHALL clear a 無法儲存 banner left by an earlier failed attempt.
+The sent page SHALL show the title 請查看您的信箱, a banner 已寄出 with 已寄至 <masked email>，連結 30 分鐘內有效。, the text 若幾分鐘內沒有收到，請檢查垃圾郵件匣，或重新寄送。, a primary button 開啟重設信件（demo） that navigates to `/forgot-password/mail?token=<token>`, a secondary button 重新寄送 that issues a new token (invalidating the previous one), and a text button 返回登入. The masked email SHALL keep the first character of the local part, replace the rest of the local part with *, and keep the domain. Opening the sent page without a pending request SHALL redirect to `/forgot-password`. Each time the sent page is shown it SHALL check the request's token with `resetInfo(token, now)`; when the token is not valid (expired, replaced by 重新寄送, or used), the page SHALL show the error banner 連結已失效 with 請重新寄送重設連結。 instead of the 已寄出 banner, SHALL disable 開啟重設信件（demo）, and SHALL keep 重新寄送 and 返回登入 available. While the page stays open, it SHALL switch to 連結已失效 when the shown token reaches its expiry time, without any user action; after 重新寄送 it SHALL time the new token instead. It SHALL also check the token again when another browser tab changes the login data (a `storage` event for `eip.login.v1`) and when the page is restored from the back-forward cache, so a token replaced by 重新寄送 in another tab switches to 連結已失效. Pressing 重新寄送 SHALL clear a 無法儲存 banner left by an earlier failed attempt.
 
 #### Scenario: Resend invalidates the old link
 
 - **WHEN** the user presses 重新寄送 on the sent page and then opens the mail preview with the previous token
 - **THEN** the preview shows 連結已失效 while the new token opens the mail
+
+#### Scenario: Another tab resends while the sent page is open
+
+- **WHEN** user 9's sent page is open with token `t1` and another tab of the same browser presses 重新寄送 for the same email
+- **THEN** the open page switches to 連結已失效 and disables 開啟重設信件（demo） without any user action
 
 #### Scenario: Sent page without a request
 
@@ -112,7 +122,12 @@ tests:
 ---
 ### Requirement: Reset mail preview
 
-The mail preview at `/forgot-password/mail?token=<token>` SHALL show the label 信件預覽（demo）, the subject 【1 FOR ALL】重設您的密碼, 寄件者：1 FOR ALL 企業資訊入口 <no-reply@company.com>, 收件者：<email>, the greeting <name> 您好：, the body 我們收到您重設 1 FOR ALL 帳號（userNNN）密碼的申請，請點選下方按鈕設定新密碼。, a 重設密碼 button that navigates to `/reset-password?token=<token>`, and the note 此連結將於 30 分鐘後失效。若您沒有申請重設密碼，請忽略此信，您的密碼不會變更。
+The mail preview at `/forgot-password/mail?token=<token>` SHALL show the label 信件預覽（demo）, the subject 【1 FOR ALL】重設您的密碼, 寄件者：1 FOR ALL 企業資訊入口 <no-reply@company.com>, 收件者：<email>, the greeting <name> 您好：, the body 我們收到您重設 1 FOR ALL 帳號（userNNN）密碼的申請，請點選下方按鈕設定新密碼。, a 重設密碼 button that navigates to `/reset-password?token=<token>`, and the note 此連結將於 30 分鐘後失效。若您沒有申請重設密碼，請忽略此信，您的密碼不會變更。 While the preview stays open it SHALL check the token again when the token reaches its expiry time, when another browser tab changes the login data, and when the page is restored from the back-forward cache; once the token is expired, replaced or used it SHALL show 連結已失效 instead of the mail, so 重設密碼 can no longer be pressed.
+
+#### Scenario: Mail preview expires while open
+
+- **WHEN** user 9 requests a reset at 10:00, opens the mail preview and stays on it until 10:30
+- **THEN** the preview switches to 連結已失效 without any user action and no 重設密碼 button is shown; the same happens when another tab resets the password with that token
 
 #### Scenario: Preview for user 9
 
