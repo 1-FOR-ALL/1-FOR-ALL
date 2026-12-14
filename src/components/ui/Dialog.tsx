@@ -31,6 +31,13 @@ function focusFirst(dialog: HTMLElement) {
   if (!dialog.contains(document.activeElement)) dialog.focus()
 }
 
+/** 焦點移到 from 之後的下一個可操作元素；後面沒有時從頭找（見 focusFirst） */
+function focusNext(dialog: HTMLElement, from: HTMLElement) {
+  const next = tabbablesIn(dialog).find((element) => from.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
+  if (next) next.focus()
+  if (!next || document.activeElement !== next) focusFirst(dialog)
+}
+
 const focusLost = () => !document.activeElement || document.activeElement === document.body
 
 /** 開啟中的一個對話框；opener 是關閉後要還原焦點的元素 */
@@ -125,8 +132,13 @@ function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
     dialog.addEventListener('keydown', onKeyDown)
 
     // 只有最上層的對話框會把焦點拉回來，避免和上層對話框搶焦點
+    // 有焦點的元素被隱藏或停用時，瀏覽器可能在這個回呼之後才把焦點移到 body，所以直接檢查它還能不能取得焦點
     const contentObserver = new MutationObserver(() => {
-      if (isTopDialog(dialog) && focusLost()) focusFirst(dialog)
+      if (!isTopDialog(dialog)) return
+      const active = document.activeElement
+      if (focusLost()) focusFirst(dialog)
+      else if (active instanceof HTMLElement && active !== dialog && dialog.contains(active) && !isTabbable(active))
+        focusNext(dialog, active)
     })
     contentObserver.observe(dialog, {
       childList: true,

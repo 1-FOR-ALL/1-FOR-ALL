@@ -617,3 +617,37 @@ describe('Dialog stacking: both layers have onClose', () => {
     expect(document.querySelector('[aria-label="下層"]')).not.toBeNull()
   })
 })
+
+describe('Dialog moves focus when the focused element can no longer take it', () => {
+  function Fields({ change }: { change: 'hide' | 'disable' }) {
+    const [gone, setGone] = useState(false)
+    return (
+      <Dialog
+        title="確認"
+        actions={
+          <button type="button" onClick={() => setGone(true)}>
+            套用
+          </button>
+        }
+      >
+        <input
+          aria-label="名稱"
+          style={change === 'hide' && gone ? { visibility: 'hidden' } : undefined}
+          disabled={change === 'disable' && gone}
+        />
+        <input aria-label="備註" />
+      </Dialog>
+    )
+  }
+
+  it.each([
+    ['visibility: hidden', 'hide'],
+    ['停用', 'disable'],
+  ] as const)('有焦點的欄位變成%s時，焦點移到下一個可操作的元素', async (_, change) => {
+    await mountCustom(() => <Fields change={change} />)
+    expect(document.activeElement).toBe(byLabel('名稱'))
+    // 按鈕列的「套用」不移動焦點：直接觸發 React 的 onClick，焦點仍在「名稱」
+    await act(async () => byText('套用').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(document.activeElement).toBe(byLabel('備註'))
+  })
+})
