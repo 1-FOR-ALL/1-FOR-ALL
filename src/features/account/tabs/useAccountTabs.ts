@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
-import type { SectionKey } from '../routes'
+import { sectionRoots, type SectionKey } from '../routes'
 import {
   ACCOUNT_TABS_STORAGE_KEY,
   EMPTY_TABS,
   closeTab,
+  normalizePath,
   parseOpenTabs,
   sectionOf,
   tabsOf,
@@ -120,6 +121,15 @@ export function useAccountTabs({ track = false }: { track?: boolean } = {}): Acc
   useEffect(() => {
     if (track) store.set(visited, stillClosing)
   }, [track, store, visited, stillClosing])
+
+  // 停在區段子頁時換人（開發用角色切換、其他分頁換人登入）：回到該區段首頁。
+  // 子頁是上一位開的，留在原地會被記成新登入者的頁籤，入口卡片就會直接進到編輯資料或變更密碼
+  const trackedUserId = useRef(currentUser.id)
+  useEffect(() => {
+    if (!track || trackedUserId.current === currentUser.id) return
+    trackedUserId.current = currentUser.id
+    if (activeKey !== null && normalizePath(pathname) !== sectionRoots[activeKey]) navigate(sectionRoots[activeKey], { replace: true })
+  }, [track, currentUser.id, activeKey, pathname, navigate])
 
   const close = useCallback(
     (key: SectionKey) => {

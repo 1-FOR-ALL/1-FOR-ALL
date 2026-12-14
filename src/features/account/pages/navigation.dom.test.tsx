@@ -205,6 +205,20 @@ describe('Account data follows the current user', () => {
     app = await mountAccount('/account/profile/edit', 9)
     await type(field('Email *'), 'typed@company.com')
     await app.setUser(10)
+    await click(byText('編輯資料'))
     expect(field('Email *').value).toBe('kuanyu.lin@company.com')
+  })
+
+  // spectra-scenario: account-navigation / Switch user on a section sub-page
+  it.each([
+    ['/account/profile/edit', '/account/profile', '個人資訊查看與編輯個人資料'],
+    ['/account/security/password', '/account/security', '密碼與隱私變更密碼、查看登入紀錄'],
+  ])('switching user on %s goes to the section root and the card no longer points to the sub-page', async (url, root, card) => {
+    app = await mountAccount(url, 9)
+    await app.setUser(10)
+    expect(path()).toBe(root)
+    await selectTab('帳號資訊')
+    await click(byText(card))
+    expect(path()).toBe(root)
   })
 })

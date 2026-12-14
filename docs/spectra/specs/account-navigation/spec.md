@@ -127,7 +127,7 @@ tests:
 ---
 ### Requirement: Account top bar tabs
 
-Inside the account area the top bar SHALL show a 帳號資訊 tab first, without a close button. Visiting a page under `/account/profile` SHALL open a 個人資訊 tab and visiting a page under `/account/security` SHALL open a 密碼與隱私 tab; each section tab SHALL have a close button and SHALL appear to the right in the order it was first opened. Each section tab SHALL remember the last page visited inside its section and selecting it SHALL return to that page. The open section tabs SHALL be kept in sessionStorage key `eip.account.openTabs.v1` so they survive a page reload. The stored tabs SHALL record the user who opened them; when a different user is current (after signing out and another user signing in in the same browser tab, or after switching user), the area SHALL start with no section tabs and the cards SHALL go to the section roots. Stored tabs without a user SHALL be treated as belonging to no one.
+Inside the account area the top bar SHALL show a 帳號資訊 tab first, without a close button. Visiting a page under `/account/profile` SHALL open a 個人資訊 tab and visiting a page under `/account/security` SHALL open a 密碼與隱私 tab; each section tab SHALL have a close button and SHALL appear to the right in the order it was first opened. Each section tab SHALL remember the last page visited inside its section and selecting it SHALL return to that page. The open section tabs SHALL be kept in sessionStorage key `eip.account.openTabs.v1` so they survive a page reload. The stored tabs SHALL record the user who opened them; when a different user is current (after signing out and another user signing in in the same browser tab, or after switching user), the area SHALL start with no section tabs and the cards SHALL go to the section roots. When the current user changes while a section sub-page is shown, the area SHALL replace it with that section's root, so the sub-page opened by the previous user is not recorded for the new user. Stored tabs without a user SHALL be treated as belonging to no one.
 
 #### Scenario: Open both sections
 
@@ -153,6 +153,11 @@ Inside the account area the top bar SHALL show a 帳號資訊 tab first, without
 
 - **WHEN** user 9 has the 個人資訊 tab at `/account/profile/edit` and the 密碼與隱私 tab at `/account/security/password`, and user 1 then opens `/account` in the same browser tab
 - **THEN** the top bar shows only 帳號資訊, the 個人資訊 card goes to `/account/profile`, and the 密碼與隱私 card goes to `/account/security`
+
+#### Scenario: Switch user on a section sub-page
+
+- **WHEN** user 9 is on `/account/profile/edit` (or `/account/security/password`) and the current user changes to user 10 without leaving the page
+- **THEN** the browser replaces the page with the section root `/account/profile` (or `/account/security`), and after going back to 帳號資訊 the card for that section goes to the section root
 
 
 <!-- @trace
