@@ -59,7 +59,7 @@ tests:
 ---
 ### Requirement: Link sent page
 
-The sent page SHALL show the title 請查看您的信箱, a banner 已寄出 with 已寄至 <masked email>，連結 30 分鐘內有效。, the text 若幾分鐘內沒有收到，請檢查垃圾郵件匣，或重新寄送。, a primary button 開啟重設信件（demo） that navigates to `/forgot-password/mail?token=<token>`, a secondary button 重新寄送 that issues a new token (invalidating the previous one), and a text button 返回登入. The masked email SHALL keep the first character of the local part, replace the rest of the local part with *, and keep the domain. Opening the sent page without a pending request SHALL redirect to `/forgot-password`. Each time the sent page is shown it SHALL check the request's token with `resetInfo(token, now)`; when the token is not valid (expired, replaced by 重新寄送, or used), the page SHALL show the error banner 連結已失效 with 請重新寄送重設連結。 instead of the 已寄出 banner, SHALL disable 開啟重設信件（demo）, and SHALL keep 重新寄送 and 返回登入 available.
+The sent page SHALL show the title 請查看您的信箱, a banner 已寄出 with 已寄至 <masked email>，連結 30 分鐘內有效。, the text 若幾分鐘內沒有收到，請檢查垃圾郵件匣，或重新寄送。, a primary button 開啟重設信件（demo） that navigates to `/forgot-password/mail?token=<token>`, a secondary button 重新寄送 that issues a new token (invalidating the previous one), and a text button 返回登入. The masked email SHALL keep the first character of the local part, replace the rest of the local part with *, and keep the domain. Opening the sent page without a pending request SHALL redirect to `/forgot-password`. Each time the sent page is shown it SHALL check the request's token with `resetInfo(token, now)`; when the token is not valid (expired, replaced by 重新寄送, or used), the page SHALL show the error banner 連結已失效 with 請重新寄送重設連結。 instead of the 已寄出 banner, SHALL disable 開啟重設信件（demo）, and SHALL keep 重新寄送 and 返回登入 available. While the page stays open, it SHALL switch to 連結已失效 when the shown token reaches its expiry time, without any user action; after 重新寄送 it SHALL time the new token instead. Pressing 重新寄送 SHALL clear a 無法儲存 banner left by an earlier failed attempt.
 
 #### Scenario: Resend invalidates the old link
 
@@ -83,6 +83,16 @@ The sent page SHALL show the title 請查看您的信箱, a banner 已寄出 wit
 
 - **WHEN** user 9 requests a reset at 10:00 and goes back to the sent page at 10:31
 - **THEN** the page shows 連結已失效 請重新寄送重設連結。 and not 30 分鐘內有效, 開啟重設信件（demo） is disabled, and after 重新寄送 the page shows the 已寄出 banner again and 開啟重設信件（demo） opens the mail preview for the new token
+
+#### Scenario: Staying on the sent page until the link expires
+
+- **WHEN** user 9 requests a reset at 10:00 and stays on the sent page until 10:30
+- **THEN** the page switches to 連結已失效 and disables 開啟重設信件（demo）; after 重新寄送 at 10:30 it stays 已寄出 until 11:00 and then switches to 連結已失效 again
+
+#### Scenario: Resend error clears after a successful retry
+
+- **WHEN** 重新寄送 fails with 無法儲存，瀏覽器儲存空間不足 and the user presses 重新寄送 again after storage recovers
+- **THEN** the 無法儲存 banner disappears, the page shows 已寄出, and 開啟重設信件（demo） opens the mail preview for the new token
 
 
 <!-- @trace

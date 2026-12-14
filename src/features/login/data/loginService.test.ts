@@ -224,6 +224,7 @@ describe('password reset', () => {
       userId: 9,
       username: 'user009',
       email: 'xiaoming.wang@company.com',
+      expiresAt: '2026-12-08T10:30:00',
     })
     expect(service.resetInfo('t1', at(10, 30))).toBeNull()
 
@@ -237,6 +238,7 @@ describe('password reset', () => {
       userId: 9,
       username: 'user009',
       email: 'xiaoming.wang@company.com',
+      expiresAt: '2026-12-08T10:35:00',
     })
     expect(service.resetPassword('t2', 'Bcdefg2@', at(10, 10))).toEqual({ ok: false, reason: 'token' })
     // 重新申請後，已用過的舊連結也失效

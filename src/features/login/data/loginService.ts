@@ -38,7 +38,17 @@ export interface LoginService {
   discardTicket(ticket: string): void
   requestReset(email: string, now: Date): { ok: true; token: string; maskedEmail: string } | { ok: false; reason: 'unknown' }
   /** 重設連結的資訊：valid＝可以設定新密碼，used＝已成功重設過；不存在、被重新寄送取代或過期時回傳 null */
-  resetInfo(token: string, now: Date): { status: 'valid' | 'used'; userId: number; username: string; email: string } | null
+  resetInfo(
+    token: string,
+    now: Date,
+  ): {
+    status: 'valid' | 'used'
+    userId: number
+    username: string
+    email: string
+    /** 連結到期時間（本地時間 ISO，到秒） */
+    expiresAt: string
+  } | null
   resetPassword(token: string, next: string, now: Date): { ok: true } | { ok: false; reason: 'token' | 'history' }
   /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
   passwordHistory(userId: number): string[]
@@ -347,7 +357,13 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
       const used = data.resets[token]?.used ? data.resets[token] : null
       const reset = used ?? validReset(data, token, now)
       if (!reset) return null
-      return { status: used ? 'used' : 'valid', userId: reset.userId, username: usernameOf(reset.userId), email: emailOf(reset.userId) }
+      return {
+        status: used ? 'used' : 'valid',
+        userId: reset.userId,
+        username: usernameOf(reset.userId),
+        email: emailOf(reset.userId),
+        expiresAt: reset.expiresAt,
+      }
     },
 
     resetPassword(token, next, now) {

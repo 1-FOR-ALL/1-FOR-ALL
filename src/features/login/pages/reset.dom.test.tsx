@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLoginService } from '../data/loginService'
 import {
@@ -295,5 +296,53 @@ describe('completion dialog focus', () => {
     await click(byText('確認重設'))
     expect(document.activeElement).toBe(byText('返回登入', dialog()!))
     expect(byText('確認重設').closest('[inert]')).not.toBeNull()
+  })
+})
+
+describe('staying on the sent page', () => {
+  // spectra-scenario: login-password-reset / Staying on the sent page until the link expires
+  it('停在「已寄出」直到連結過期，提示與按鈕自動更新；重新寄送後依新連結重新計時', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 0))
+    await requestFor('xiaoming.wang@company.com')
+    const openMail = () => byText('開啟重設信件（demo）') as HTMLButtonElement
+
+    await act(async () => vi.advanceTimersByTime(29 * 60_000))
+    expect(openMail().disabled).toBe(false)
+    await act(async () => vi.advanceTimersByTime(61_000))
+    expect(banners()).toEqual(['連結已失效請重新寄送重設連結。'])
+    expect(openMail().disabled).toBe(true)
+
+    await click(byText('重新寄送'))
+    expect(openMail().disabled).toBe(false)
+    await act(async () => vi.advanceTimersByTime(29 * 60_000))
+    expect(openMail().disabled).toBe(false)
+    await act(async () => vi.advanceTimersByTime(61_000))
+    expect(openMail().disabled).toBe(true)
+  })
+
+  // spectra-scenario: login-password-reset / Resend error clears after a successful retry
+  it('重新寄送失敗後恢復儲存再重寄，舊的「無法儲存」提示會消失', async () => {
+    const storage = memoryStorage()
+    const app = await requestFor(
+      'xiaoming.wang@company.com',
+      createLoginService({
+        storage,
+        createToken: (() => {
+          let n = 0
+          return () => `t${++n}`
+        })(),
+      }),
+    )
+    storage.failWrites = true
+    await click(byText('重新寄送'))
+    expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
+
+    storage.failWrites = false
+    await click(byText('重新寄送'))
+    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    await click(byText('開啟重設信件（demo）'))
+    // 寫入失敗的那次已產生 t2（沒有存下來），成功重寄的是 t3
+    expect(path(app)).toBe('/forgot-password/mail?token=t3')
   })
 })
