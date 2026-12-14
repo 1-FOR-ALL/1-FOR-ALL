@@ -1,37 +1,68 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 const FOCUSABLE = 'input, select, textarea, button, a[href], [tabindex]:not([tabindex="-1"])'
 
+/** 開啟中的對話框遮罩，依開啟順序排列；只有最後一個可以操作 */
+const openOverlays: HTMLElement[] = []
+/** 由對話框設為 inert 的元素（原本就是 inert 的不在這裡，關閉後也不會被解除） */
+const inertedByDialogs = new Set<HTMLElement>()
+
+/** 讓 body 底下最上層對話框以外的元素都是 inert；沒有開啟中的對話框時全部恢復 */
+function syncInert() {
+  inertedByDialogs.forEach((element) => (element.inert = false))
+  inertedByDialogs.clear()
+  const top = openOverlays.at(-1)
+  if (!top) return
+  for (const child of document.body.children) {
+    if (child instanceof HTMLElement && child !== top && !child.inert) {
+      child.inert = true
+      inertedByDialogs.add(child)
+    }
+  }
+}
+
 /**
  * 對話框開啟期間的焦點：
- * - 開啟時焦點移進對話框（內容裡已有 autoFocus 的元素就保留它，否則移到第一個可操作的元素，都沒有則移到對話框本身）
- * - body 底下對話框以外的元素設為 inert，背景不能點選或用 Tab 移過去
+ * - 開啟時焦點移進對話框（內容裡已有 autoFocus 的元素就保留它；否則依序找內容、按鈕列的第一個可操作元素，
+ *   再來是標題旁的 ✕，都沒有則移到對話框本身）
+ * - body 底下最上層對話框以外的元素設為 inert，背景不能點選或用 Tab 移過去；多個對話框疊開時，下層的也是 inert
  * - 關閉後恢復背景，焦點回到開啟前的元素
  */
 function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
+  // 在 render 時記下開啟前的焦點：子元素的 autoFocus 在 effect 執行前就會把焦點移進對話框
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
+
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
 
-    const overlay = [...document.body.children].find((child) => child.contains(dialog))
-    const background = [...document.body.children].filter(
-      (child): child is HTMLElement => child instanceof HTMLElement && child !== overlay && !child.inert,
+    const overlay = [...document.body.children].find(
+      (child): child is HTMLElement => child instanceof HTMLElement && child.contains(dialog),
     )
-    background.forEach((element) => (element.inert = true))
+    if (overlay) {
+      openOverlays.push(overlay)
+      syncInert()
+    }
 
     if (!dialog.contains(document.activeElement)) {
-      const first = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].find((element) => !element.hasAttribute('disabled'))
+      const focusable = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => !element.hasAttribute('disabled'))
+      const first = focusable.find((element) => !element.hasAttribute('data-dialog-close')) ?? focusable[0]
       ;(first ?? dialog).focus()
     }
 
     return () => {
-      background.forEach((element) => (element.inert = false))
-      if (previous?.isConnected) previous.focus()
+      if (overlay) {
+        openOverlays.splice(openOverlays.lastIndexOf(overlay), 1)
+        syncInert()
+      }
+      // StrictMode 開發模式會立刻重跑 effect，這時對話框還在畫面上，不要把焦點移走；
+      // 焦點已在別處（例如上層還開著的對話框）時也不搶回來
+      const focusLost = !document.activeElement || document.activeElement === document.body
+      if (!dialog.isConnected && focusLost && opener?.isConnected) opener.focus()
     }
-  }, [dialogRef])
+  }, [dialogRef, opener])
 }
 
 /**
@@ -80,7 +111,7 @@ export function Dialog({
           <div className="flex items-start justify-between gap-4">
             <h2 className="text-[20px] leading-7 font-bold">{title}</h2>
             {showClose && onClose && (
-              <button type="button" onClick={onClose} aria-label="關閉" className="rounded p-1 hover:bg-black/5">
+              <button type="button" onClick={onClose} aria-label="關閉" data-dialog-close className="rounded p-1 hover:bg-black/5">
                 <X className="size-5" strokeWidth={1.5} aria-hidden="true" />
               </button>
             )}
