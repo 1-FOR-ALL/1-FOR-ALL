@@ -66,6 +66,7 @@ describe('Request a reset link', () => {
 })
 
 describe('Link sent page', () => {
+  // spectra-scenario: login-password-reset / Resend invalidates the old link
   it('Resend invalidates the old link', async () => {
     const app = await requestFor('xiaoming.wang@company.com')
     await click(byText('重新寄送'))
@@ -77,6 +78,7 @@ describe('Link sent page', () => {
     expect(pageText()).toContain('連結已失效')
   })
 
+  // spectra-scenario: login-password-reset / Sent page without a request
   it('Sent page without a request', async () => {
     const app = await mountLogin('/forgot-password/sent')
     expect(path(app)).toBe('/forgot-password')
@@ -264,6 +266,7 @@ describe('link expired page', () => {
 })
 
 describe('sent page after the link expires', () => {
+  // spectra-scenario: login-password-reset / Returning to the sent page after the link expires
   it('going back to 已寄出 after 30 minutes shows 連結已失效 and only allows resending', async () => {
     const app = await requestFor('xiaoming.wang@company.com')
     const state = app.router.state.location.state
@@ -283,6 +286,7 @@ describe('sent page after the link expires', () => {
 })
 
 describe('completion dialog focus', () => {
+  // spectra-scenario: login-password-reset / Reset completion dialog takes focus
   it('the 密碼已重設 dialog takes focus and the form behind it is inert', async () => {
     const app = await requestFor('xiaoming.wang@company.com')
     await mountLogin('/reset-password?token=t1', { service: app.service })

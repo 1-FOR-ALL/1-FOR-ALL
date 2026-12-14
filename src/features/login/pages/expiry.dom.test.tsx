@@ -321,6 +321,7 @@ describe('ticket expires while the page is open', () => {
 })
 
 describe('completion dialog focus', () => {
+  // spectra-scenario: login-password-reset / Forced change completion dialog takes focus
   it('the 密碼已更新 dialog takes focus and the form behind it is inert', async () => {
     await toForcedChange()
     await fill('Abcdef1!')

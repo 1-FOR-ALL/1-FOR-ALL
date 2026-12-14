@@ -34,6 +34,7 @@ describe('new password form', () => {
 })
 
 describe('email', () => {
+  // spectra-scenario: login-password-reset / Sent page without a request / email masking
   it.each([
     ['xiaoming.wang@company.com', 'x************@company.com'],
     ['ab@company.com', 'a*@company.com'],
