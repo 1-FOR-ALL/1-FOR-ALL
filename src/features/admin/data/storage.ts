@@ -72,8 +72,13 @@ export function loadUsers(storage: StorageLike | null): AdminUser[] {
   return parseUsers(readItem(storage, USERS_KEY))
 }
 
+/** 存檔字串 { version: 1, users } */
+export function serializeUsers(users: AdminUser[]): string {
+  return JSON.stringify({ version: 1, users })
+}
+
 export function saveUsers(storage: StorageLike | null, users: AdminUser[]): boolean {
-  return writeItem(storage, USERS_KEY, JSON.stringify({ version: 1, users }))
+  return writeItem(storage, USERS_KEY, serializeUsers(users))
 }
 
 /** 新增人員的 id：目前最大 id + 1 */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
@@ -6,8 +6,8 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { AdminContext, type AdminContextValue, type ListState } from './adminContext'
 import { useToast } from './useToast'
-import { applyDraft } from './data/rules'
-import { browserStorage, loadUsers, nextUserId, readItem, saveUsers, writeItem } from './data/storage'
+import { applyDraft, canEnable, draftFromUser, mergeDraft, validateUserDraft } from './data/rules'
+import { browserStorage, loadUsers, nextUserId, parseUsers, readItem, serializeUsers, USERS_KEY, writeItem } from './data/storage'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
 import * as tabsLib from './tabs/openTabs'
 
@@ -47,9 +47,50 @@ export function AdminLayout() {
     else if (current && userExists(current)) setTabs(tabsLib.openTab(tabs, current))
   }
 
+  // 人員資料的寫入一律以最新資料為底，檢查規則後寫回並更新畫面。
+  // syncedRaw 是這個分頁最後一次讀到或成功寫入的存檔字串：儲存裡的值與它相同，代表其他分頁沒改過，
+  // 以記憶體中的資料為底（寫入失敗後也是如此，記憶體才有最新的修改）；不同時改用儲存裡的值。
+  const usersRef = useRef(users)
+  const syncedRaw = useRef<string | null>(null)
+  const latestUsers = useCallback(() => {
+    const raw = readItem(local, USERS_KEY)
+    if (raw === null || raw === syncedRaw.current) return usersRef.current
+    syncedRaw.current = raw
+    usersRef.current = parseUsers(raw)
+    return usersRef.current
+  }, [local])
+  const commitUsers = useCallback(
+    (next: AdminUser[]) => {
+      const serialized = serializeUsers(next)
+      if (writeItem(local, USERS_KEY, serialized)) syncedRaw.current = serialized
+      usersRef.current = next
+      setUsers(next)
+    },
+    [local],
+  )
+  /** 沒有寫入時把畫面更新成 latestUsers 讀到的最新資料 */
+  const showLatest = useCallback((latest: AdminUser[]) => setUsers(latest), [])
+
+  // 記下開啟時讀到的存檔；儲存裡還沒有資料（第一次開啟）時先存一份種子資料，讓其他分頁讀到同一份
   useEffect(() => {
-    saveUsers(local, users)
-  }, [local, users])
+    const raw = readItem(local, USERS_KEY)
+    if (raw === null) commitUsers(usersRef.current)
+    else syncedRaw.current = raw
+  }, [local, commitUsers])
+
+  // 其他分頁寫入時同步（storage 事件只會在「其他」分頁觸發）
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== USERS_KEY || event.newValue === null) return
+      syncedRaw.current = event.newValue
+      const next = parseUsers(event.newValue)
+      usersRef.current = next
+      setUsers(next)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
   useEffect(() => {
     writeItem(session, tabsLib.TABS_KEY, JSON.stringify(tabs))
   }, [session, tabs])
@@ -76,29 +117,56 @@ export function AdminLayout() {
       users,
       currentUserId: currentUser.id,
       addUser: (draft: UserDraft) => {
-        const user = applyDraft(draft, { id: nextUserId(users), status: 'active' })
-        setUsers((prev) => [...prev, user])
-        return user
+        const base = latestUsers()
+        const errors = validateUserDraft(draft, base)
+        if (Object.keys(errors).length > 0) {
+          showLatest(base)
+          return { ok: false, errors }
+        }
+        const user = applyDraft(draft, { id: nextUserId(base), status: 'active' })
+        commitUsers([...base, user])
+        return { ok: true, user }
       },
-      updateUser: (id: number, draft: UserDraft) => {
-        const existing = users.find((user) => user.id === id)
-        if (!existing) return undefined
-        const user = applyDraft(draft, existing)
-        setUsers((prev) => prev.map((item) => (item.id === id ? user : item)))
-        return user
+      updateUser: (id: number, draft: UserDraft, original: UserDraft) => {
+        const base = latestUsers()
+        const existing = base.find((user) => user.id === id)
+        if (!existing) {
+          showLatest(base)
+          return { ok: false, errors: {} }
+        }
+        const merged = mergeDraft(original, draft, draftFromUser(existing))
+        const errors = validateUserDraft(merged, base, existing)
+        if (Object.keys(errors).length > 0) {
+          showLatest(base)
+          return { ok: false, errors }
+        }
+        const user = applyDraft(merged, existing)
+        commitUsers(base.map((item) => (item.id === id ? user : item)))
+        return { ok: true, user }
       },
-      setUserStatus: (id: number, status: AdminUserStatus) =>
-        setUsers((prev) => prev.map((user) => (user.id === id ? { ...user, status } : user))),
+      setUserStatus: (id: number, status: AdminUserStatus) => {
+        const base = latestUsers()
+        const user = base.find((item) => item.id === id)
+        if (user && status === 'active') {
+          const result = canEnable(user, base)
+          if (!result.ok) {
+            showLatest(base)
+            return result
+          }
+        }
+        commitUsers(base.map((item) => (item.id === id ? { ...item, status } : item)))
+        return { ok: true }
+      },
       list,
       setList: (patch) => setListState((prev) => ({ ...prev, ...patch })),
       listPath,
       showToast,
       getTab: (id) => tabs.tabs.find((tab) => tab.id === id),
-      saveDraft: (id, draft, dirty) => setTabs((prev) => tabsLib.setTabDraft(prev, id, draft, dirty)),
+      saveDraft: (id, draft, dirty, base) => setTabs((prev) => tabsLib.setTabDraft(prev, id, draft, dirty, base)),
       requestCloseTab,
       closeTabNow: (id) => setTabs((prev) => tabsLib.closeTab(prev, id)),
     }),
-    [users, currentUser.id, list, listPath, showToast, tabs, requestCloseTab],
+    [users, currentUser.id, latestUsers, commitUsers, showLatest, list, listPath, showToast, tabs, requestCloseTab],
   )
 
   const topBarTabs = useMemo<TopBarTab[]>(() => {

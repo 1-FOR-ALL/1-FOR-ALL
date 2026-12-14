@@ -4,7 +4,7 @@ import { AdminLayout } from './AdminLayout'
 import { CreateUserPage, EditUserPage } from './pages/UserFormPage'
 import { UserListPage } from './pages/UserListPage'
 
-/** 後臺管理：/admin 只有管理員能進（角色沿用 navItems）；第一版只有人員帳號管理 */
+/** 後臺管理：/admin（側欄「系統管理／人員帳號」）只有管理員能進，角色沿用 navItems；第一版只有人員帳號管理 */
 export const featureModule: FeatureModule = {
   routes: {
     '/admin': {

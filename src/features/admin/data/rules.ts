@@ -67,6 +67,19 @@ export function validateUserDraft(draft: UserDraft, users: AdminUser[], editing?
   return errors
 }
 
+/**
+ * 編輯時只套用使用者改過的欄位：original 是開始編輯時的資料，latest 是儲存裡的最新資料。
+ * 其他分頁在這段期間改過、但這次沒動的欄位保留最新值。
+ */
+export function mergeDraft(original: UserDraft, draft: UserDraft, latest: UserDraft): UserDraft {
+  const merged = { ...latest }
+  for (const key of Object.keys(draft) as (keyof UserDraft)[]) {
+    if (draft[key] !== original[key]) (merged as Record<keyof UserDraft, string>)[key] = draft[key]
+  }
+  if (merged.role === 'admin') merged.department = ''
+  return merged
+}
+
 /** 把通過檢查的表單內容套到人員資料上（去掉前後空白；管理員沒有部門） */
 export function applyDraft(draft: UserDraft, base: Pick<AdminUser, 'id' | 'status'>): AdminUser {
   const role = draft.role || 'employee'

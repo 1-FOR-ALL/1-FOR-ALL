@@ -23,4 +23,4 @@
 ## 5. 驗收
 
 - [x] 5.1 [after: 3.2, 4.2] 全套檢查：`npm run build`、`npm run lint`、`npm test` 通過，`npx prettier --no-semi --single-quote --print-width 140 --check src/features/admin` 通過，`git diff --name-only origin/dev` 只列出 `src/features/admin/` 與 `docs/spectra/` 底下的檔案（沒有共用檔案）。
-- [ ] 5.2 [after: 5.1] 共用 PR #45 合併後，rebase 到最新 `dev`（共用檔案衝突採用 `dev` 版本），在瀏覽器手動確認：管理員側欄最下方有「系統管理／後臺管理」、點進去到人員列表；切成員工後開 `/admin/users` 顯示「沒有權限」頁；開發模式主控台沒有「略過 /admin」的警告。結果記錄在 PR 說明的驗證段落。
+- [x] 5.2 [after: 5.1] 共用 PR #45 合併後，rebase 到最新 `dev`（共用檔案衝突採用 `dev` 版本），在瀏覽器手動確認：管理員側欄在「首頁」下方有「系統管理／人員帳號」、點進去到人員列表；切成員工後開 `/admin/users` 顯示「沒有權限」頁；開發模式主控台沒有「略過 /admin」的警告。結果記錄在 PR 說明的驗證段落。

@@ -12,7 +12,7 @@ import { departmentLabels, roleLabels, type Department, type Role } from '../../
 import { useAdmin } from '../adminContext'
 import { DisableDialog, ResetPasswordDialog } from '../components/UserActionDialogs'
 import { filterUsers, paginate, type DepartmentFilter, type RoleFilter } from '../data/filter'
-import { canDisable, canEnable } from '../data/rules'
+import { canDisable } from '../data/rules'
 import type { AdminUser, AdminUserStatus } from '../data/types'
 import { LIST_PATH, tabPath } from '../tabs/openTabs'
 
@@ -69,12 +69,12 @@ export function UserListPage() {
   }
 
   const enable = (user: AdminUser) => {
-    const result = canEnable(user, users)
+    // 以儲存裡的最新資料檢查主管規則（其他分頁可能剛改過）
+    const result = setUserStatus(user.id, 'active')
     if (!result.ok) {
       showToast(`${result.reason}，請先調整後再啟用`, 'blocked')
       return
     }
-    setUserStatus(user.id, 'active')
     showToast(`已啟用「${user.name}」`)
   }
 

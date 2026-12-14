@@ -5,6 +5,7 @@ import { USERS_KEY } from './data/storage'
 import { TABS_KEY } from './tabs/openTabs'
 import {
   activeTabs,
+  byText,
   click,
   closeButton,
   dialog,
@@ -37,10 +38,12 @@ describe('Closable top bar tabs with drafts', () => {
     expect(activeTabs()).toEqual(['人員帳號'])
     expect(closeButton('人員帳號')).toBeNull()
 
-    await go(mounted, '/admin/users/new')
-    await go(mounted, '/admin/users')
-    await go(mounted, '/admin/users/9')
-    await go(mounted, '/admin/users/10')
+    await click(byText('新增人員'))
+    await click(byText('返回人員列表'))
+    await click(byText('編輯「王小明」'))
+    await click(topTab('人員帳號'))
+    await click(byText('編輯「林冠宇」'))
+    expect(location(mounted)).toBe('/admin/users/10')
     expect(tabLabels()).toEqual(['人員帳號', '新增人員', '編輯：王小明', '編輯：林冠宇'])
     expect(activeTabs()).toEqual(['編輯：林冠宇'])
     for (const label of ['新增人員', '編輯：王小明', '編輯：林冠宇']) expect(closeButton(label)).not.toBeNull()
@@ -48,17 +51,21 @@ describe('Closable top bar tabs with drafts', () => {
 
   it('follows the tab opening rules', async () => {
     const mounted = await mountAdmin('/admin/users')
-    await go(mounted, '/admin/users/new')
+    await click(byText('新增人員'))
+    expect(activeTabs()).toEqual(['新增人員'])
     await click(topTab('人員帳號'))
     expect(location(mounted)).toBe('/admin/users')
-    await go(mounted, '/admin/users/new')
+    await click(byText('新增人員'))
     expect(tabLabels()).toEqual(['人員帳號', '新增人員'])
+    expect(activeTabs()).toEqual(['新增人員'])
 
     await go(mounted, '/admin/users/9')
     expect(tabLabels()).toEqual(['人員帳號', '新增人員', '編輯：王小明'])
+    expect(activeTabs()).toEqual(['編輯：王小明'])
     await go(mounted, '/admin/users/999')
     expect(tabLabels()).toEqual(['人員帳號', '新增人員', '編輯：王小明'])
     expect(activeTabs()).toEqual([])
+    expect(mainText()).toContain('找不到這位人員')
   })
 
   it('opens the tab when the edit URL is opened directly and keeps tabs after a reload', async () => {

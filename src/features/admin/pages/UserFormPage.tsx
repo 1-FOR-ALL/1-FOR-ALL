@@ -7,7 +7,7 @@ import { Select, type SelectOption } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
 import { departmentLabels, roleLabels, type Department, type Role } from '../../../types'
 import { useAdmin } from '../adminContext'
-import { draftFromUser, emptyDraft, sameDraft, validateUserDraft, type DraftErrors } from '../data/rules'
+import { draftFromUser, emptyDraft, sameDraft, type DraftErrors } from '../data/rules'
 import type { AdminUser, UserDraft } from '../data/types'
 import { LIST_PATH, tabIdFromPath, userIdOfTab, type AdminTabId } from '../tabs/openTabs'
 
@@ -35,14 +35,18 @@ function BackLink() {
 }
 
 /**
- * 新增／編輯人員的表單。內容一律以頁籤保存的草稿為準（沒有草稿時用人員目前資料或空白），
- * 每次輸入都寫回頁籤，切換頁籤或重新整理都不會遺失。
+ * 新增／編輯人員的表單。有未儲存修改時顯示頁籤保存的草稿（切換頁籤或重新整理都不會遺失）；
+ * 沒有修改時直接顯示人員目前的資料，其他分頁改過也會跟著更新。
  */
 function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
-  const { users, currentUserId, getTab, saveDraft, requestCloseTab, closeTabNow, addUser, updateUser, showToast } = useAdmin()
+  const { currentUserId, getTab, saveDraft, requestCloseTab, closeTabNow, addUser, updateUser, showToast } = useAdmin()
   const navigate = useNavigate()
-  const base = user ? draftFromUser(user) : emptyDraft()
-  const [draft, setDraft] = useState<UserDraft>(() => getTab(tabId)?.draft ?? base)
+  const current = user ? draftFromUser(user) : emptyDraft()
+  const tab = getTab(tabId)
+  const editing = tab?.dirty && tab.draft ? tab.draft : null
+  const draft = editing ?? current
+  /** 開始修改時的資料：判斷有沒有修改，以及儲存時只套用改過的欄位 */
+  const original = (editing && tab?.base) || current
   const [errors, setErrors] = useState<DraftErrors>({})
   const isSelf = user?.id === currentUserId
 
@@ -50,8 +54,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
     const next = { ...draft, ...patch }
     if (next.role === 'admin') next.department = ''
     if (isSelf && user) next.role = user.role
-    setDraft(next)
-    saveDraft(tabId, next, !sameDraft(next, base))
+    saveDraft(tabId, next, !sameDraft(next, original), original)
     setErrors((prev) => {
       const rest = { ...prev }
       for (const key of Object.keys(patch) as (keyof UserDraft)[]) delete rest[key]
@@ -62,19 +65,20 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
 
   const save = (event: FormEvent) => {
     event.preventDefault()
-    const found = validateUserDraft(draft, users, user)
-    setErrors(found)
-    if (Object.keys(found).length > 0) return
+    // 以儲存裡的最新資料檢查（其他分頁可能剛改過），沒通過時錯誤顯示在欄位下方
+    const result = user ? updateUser(user.id, draft, original) : addUser(draft)
+    if (!result.ok) {
+      setErrors(result.errors)
+      return
+    }
+    setErrors({})
+    closeTabNow(tabId)
     if (user) {
-      const saved = updateUser(user.id, draft)
-      closeTabNow(tabId)
-      navigate(user.status === 'disabled' ? `${LIST_PATH}?status=disabled` : LIST_PATH)
-      showToast(`已儲存「${saved?.name ?? user.name}」的資料`)
+      navigate(result.user.status === 'disabled' ? `${LIST_PATH}?status=disabled` : LIST_PATH)
+      showToast(`已儲存「${result.user.name}」的資料`)
     } else {
-      const created = addUser(draft)
-      closeTabNow(tabId)
       navigate(LIST_PATH)
-      showToast(`已新增「${created.name}」`)
+      showToast(`已新增「${result.user.name}」`)
     }
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyDraft, canDisable, canEnable, draftFromUser, emptyDraft, validateUserDraft } from './rules'
+import { applyDraft, canDisable, canEnable, draftFromUser, emptyDraft, mergeDraft, validateUserDraft } from './rules'
 import { seedUsers } from './seed'
 import type { AdminUser, UserDraft } from './types'
 
@@ -89,5 +89,19 @@ describe('applyDraft', () => {
       status: 'active',
     })
     expect(emptyDraft()).toEqual({ name: '', email: '', role: '', department: '', jobTitle: '', phone: '' })
+  })
+})
+
+describe('mergeDraft', () => {
+  it('applies only the fields changed since editing started and keeps newer values for the rest', () => {
+    const original = draftFromUser(seedUsers()[8])
+    const draft = { ...original, jobTitle: '資深業務專員' }
+    const latest = { ...original, phone: '0900-111-222' }
+    expect(mergeDraft(original, draft, latest)).toEqual({ ...original, jobTitle: '資深業務專員', phone: '0900-111-222' })
+  })
+
+  it('clears the department when the merged role is admin', () => {
+    const original = draftFromUser(seedUsers()[8])
+    expect(mergeDraft(original, { ...original, role: 'admin', department: '' }, original)).toMatchObject({ role: 'admin', department: '' })
   })
 })

@@ -10,6 +10,8 @@ export interface AdminTabEntry {
   id: AdminTabId
   /** 表單尚未儲存的內容；沒有時表單用人員目前資料（或空白） */
   draft?: UserDraft
+  /** 編輯頁籤：開始修改時的人員資料，儲存時只套用與它不同的欄位 */
+  base?: UserDraft
   /** 草稿與原始資料不同（關閉時要確認） */
   dirty: boolean
 }
@@ -51,21 +53,27 @@ export function closeTab(state: AdminTabsState, id: AdminTabId): AdminTabsState 
   return { version: 1, tabs: state.tabs.filter((tab) => tab.id !== id) }
 }
 
-/** 保存頁籤的草稿與未儲存旗標；頁籤已關閉時不動（不會把關掉的頁籤加回來） */
-export function setTabDraft(state: AdminTabsState, id: AdminTabId, draft: UserDraft, dirty: boolean): AdminTabsState {
+/**
+ * 保存頁籤的草稿、草稿根據的原始資料與未儲存旗標；沒有未儲存修改時清掉草稿（表單改回顯示最新資料）。
+ * 頁籤已關閉時不動（不會把關掉的頁籤加回來）
+ */
+export function setTabDraft(state: AdminTabsState, id: AdminTabId, draft: UserDraft, dirty: boolean, base?: UserDraft): AdminTabsState {
   if (!state.tabs.some((tab) => tab.id === id)) return state
-  return { version: 1, tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, draft, dirty } : tab)) }
+  const entry: AdminTabEntry = dirty ? { id, draft, base, dirty } : { id, dirty: false }
+  return { version: 1, tabs: state.tabs.map((tab) => (tab.id === id ? entry : tab)) }
 }
 
 const DRAFT_KEYS: (keyof UserDraft)[] = ['name', 'email', 'role', 'department', 'jobTitle', 'phone']
+
+function isDraft(value: unknown): value is UserDraft {
+  return !!value && typeof value === 'object' && DRAFT_KEYS.every((key) => typeof (value as Record<string, unknown>)[key] === 'string')
+}
 
 function isEntry(value: unknown): value is AdminTabEntry {
   if (!value || typeof value !== 'object') return false
   const entry = value as Partial<AdminTabEntry>
   if (typeof entry.id !== 'string' || tabIdFromPath(tabPath(entry.id)) !== entry.id || typeof entry.dirty !== 'boolean') return false
-  if (entry.draft === undefined) return true
-  const draft = entry.draft as unknown
-  return !!draft && typeof draft === 'object' && DRAFT_KEYS.every((key) => typeof (draft as Record<string, unknown>)[key] === 'string')
+  return (entry.draft === undefined || isDraft(entry.draft)) && (entry.base === undefined || isDraft(entry.base))
 }
 
 /** 讀取 sessionStorage 的存檔；格式不符或頁籤重複時回到沒有開啟任何頁籤 */

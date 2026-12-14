@@ -2,7 +2,7 @@
 
 - 角色 `admin`／`manager`／`employee` 定義在 `src/types.ts`，人員名單寫死在 `src/mocks/users.ts`（1 位管理員＋5 個部門各 1 位主管、2 位員工，共 16 人）。登入、側欄、各模組都讀這份固定名單。
 - 後端尚未完成，最終人員資料會改由使用者 API 提供。
-- 側欄入口由共用 PR #45 處理：`navItems` 新增 `{ group: '系統管理', label: '後臺管理', path: '/admin', roles: ['admin'] }`。路由守衛 `RequireRole` 會依這個 roles 擋下非管理員，顯示「沒有權限」頁。
+- 側欄入口由共用 PR #45 處理：`navItems` 在「首頁」之後新增 `{ group: '系統管理', label: '人員帳號', path: '/admin', roles: ['admin'] }`，分組位於工作台與公司共用之間，選單名稱與頁面標題「人員帳號」一致。路由守衛 `RequireRole` 會依這個 roles 擋下非管理員，顯示「沒有權限」頁。
 - 沒有 Penpot 設計稿；畫面沿用既有模組風格：留言板管理列表（`src/features/message-board/ManageListPage.tsx`）、任務派發表格（`src/features/task-dispatch/TaskList.tsx`）、公告新增頁（`src/features/announcements/CreateAnnouncementPage.tsx`）、共用 `Dialog` 與留言板的 2 秒提示列（`useToast`）。
 - 帳號資訊模組有每位人員的職稱、Email、電話 mock（`src/features/account/data/accountMock.ts`），但模組之間不互相依賴。
 
@@ -132,7 +132,7 @@ localStorage `eip.admin.users.v1` 存 `{ version: 1, users: AdminUser[] }`。讀
 - 純函式單元測試：種子、儲存讀寫與損毀回退、篩選搜尋分頁、每條檢查規則、`canDisable`、`canEnable`、頁籤開啟／關閉／草稿更新與損毀回退。
 - UI 測試（happy-dom）：列表篩選與空狀態、停用／啟用／重設密碼流程、新增與編輯成功（成功後頁籤關閉）、檢查錯誤顯示、頁籤開啟與切換保留草稿、關閉頁籤的放棄變更對話框、自己的列與自己的角色被鎖住。
 - `npm run build`、`npm run lint`、`npm test`、prettier 通過。
-- #45 合併並 rebase 後，手動確認：管理員側欄看得到「系統管理／後臺管理」、`/admin` 導到人員列表、員工開 `/admin/users` 看到「沒有權限」頁、開發模式主控台沒有略過 `/admin` 的警告。
+- #45 合併並 rebase 後，手動確認：管理員側欄在「首頁」下方看得到「系統管理／人員帳號」、`/admin` 導到人員列表、員工開 `/admin/users` 看到「沒有權限」頁、開發模式主控台沒有略過 `/admin` 的警告。
 
 **範圍**
 
@@ -143,6 +143,7 @@ localStorage `eip.admin.users.v1` 存 `{ version: 1, users: AdminUser[] }`。讀
 
 - [後臺改了資料，其他頁面看不到] → 在列表標題下方顯示一行說明「示範資料：這裡的修改只在後臺生效」，並寫在 PR 說明；等使用者 API 上線時一併改為讀寫 API。
 - [草稿保存在頁籤期間，資料已被改動（例如另一位人員改用了同一個 Email、或部門已有新主管）] → 儲存時一律用目前資料重新執行 `validateUserDraft`，錯誤顯示在欄位下方，不會寫入不合規則的資料。
+- [同一位管理員在兩個瀏覽器分頁操作，各自寫回整份人員清單而互相覆蓋，或繞過主管唯一規則] → 比照留言板：`AdminLayout` 監聽 `storage` 事件即時同步；每次新增、編輯、停用、啟用都先讀儲存裡的最新資料、重新檢查規則再寫回（儲存寫入失敗後改以記憶體資料為底）；編輯表單沒有修改時顯示最新資料，儲存時只套用這個分頁改過的欄位。
 - [#45 未合併前，整站看不到模組] → UI 測試直接掛載模組路由；模組 PR 等 #45 合併、rebase 後再送。
 - [種子資料與帳號資訊 mock 重複] → 兩者都是過渡用 mock，後端上線後都會移除；複製可避免模組互相依賴。
 - [停用自己的保護只在前端] → 與 `RequireRole` 一樣只是體驗保護，真正的檢查由後端負責。
