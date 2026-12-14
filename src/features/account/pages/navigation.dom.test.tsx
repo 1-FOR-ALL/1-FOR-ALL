@@ -76,15 +76,15 @@ describe('Account home content', () => {
   })
 })
 
-describe('Logout placeholder before login exists', () => {
+describe('Logout signs the user out', () => {
+  // spectra-scenario: account-navigation / Click logout
   it('Click logout', async () => {
     app = await mountAccount('/account', 9)
     await click(byText('登出'))
-    expect(dialog()?.textContent).toContain('登入功能建置中')
-    await click(byText('確定', dialog()!))
+    expect(app.signOutCalls()).toBe(1)
     expect(dialog()).toBeNull()
-    expect(path()).toBe('/account')
-    expect(mainText()).toContain('王小明')
+    expect(path()).toBe('/login')
+    expect(app.router.state.location.state).toBeNull()
   })
 })
 

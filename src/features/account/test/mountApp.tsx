@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { buildAppRoutes } from '../../../app/appRoutes'
 import { moduleRoutes } from '../../../app/featureModules'
+import { AuthContext } from '../../../auth/authContext'
 import { CurrentUserContext } from '../../../auth/currentUserContext'
 import { navItems, standalonePages } from '../../../config/navItems'
 import { AppLayout } from '../../../layouts/AppLayout'
@@ -24,6 +25,8 @@ export interface Mounted {
   router: ReturnType<typeof createMemoryRouter>
   store: AccountStore
   setUser: (userId: number) => Promise<void>
+  /** useAuth().signOut() 被呼叫的次數 */
+  signOutCalls: () => number
   unmount: () => void
 }
 
@@ -54,11 +57,16 @@ export async function mountAccount(path: string, userId: number, options: MountO
   const root = createRoot(container)
   current = { root, container }
 
+  // 登入狀態：只記錄登出次數，不真的卸下使用者，頁面可以繼續檢查
+  let signOuts = 0
+  const auth = { signIn: () => {}, signOut: () => void signOuts++ }
   const render = (id: number) =>
     root.render(
-      <CurrentUserContext.Provider value={{ currentUser: mockUsers.find((user) => user.id === id)!, setCurrentUserId: () => {} }}>
-        {withModuleProviders(<RouterProvider router={router} />)}
-      </CurrentUserContext.Provider>,
+      <AuthContext.Provider value={{ ...auth, userId: id }}>
+        <CurrentUserContext.Provider value={{ currentUser: mockUsers.find((user) => user.id === id)!, setCurrentUserId: () => {} }}>
+          {withModuleProviders(<RouterProvider router={router} />)}
+        </CurrentUserContext.Provider>
+      </AuthContext.Provider>,
     )
   await act(async () => render(userId))
 
@@ -67,6 +75,7 @@ export async function mountAccount(path: string, userId: number, options: MountO
     router,
     store,
     setUser: (id) => act(async () => render(id)),
+    signOutCalls: () => signOuts,
     unmount: () => {
       root.unmount()
       container.remove()

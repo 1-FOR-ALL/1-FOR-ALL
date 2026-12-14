@@ -9,7 +9,6 @@ import { Card, ErrorBanner, Page } from '../components/ui'
 import { AccountStorageError, pushPassword } from '../data/accountStore'
 import { useAccount } from '../data/useAccount'
 import { formatDate, nowIso, passwordDueDate } from '../dates'
-import { PASSWORD_CHANGED_ACTION } from '../logout'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
 import {
@@ -26,7 +25,7 @@ import {
 
 const EMPTY_FORM: PasswordForm = { current: '', next: '', confirm: '' }
 
-/** 變更密碼：三個欄位、即時密碼規則、送出檢查；成功後不登出（登入機制尚未完成） */
+/** 變更密碼：三個欄位、即時密碼規則、送出檢查；成功後不登出（本模組密碼與登入模組的密碼資料尚未共用） */
 export function PasswordChangePage() {
   const navigate = useNavigate()
   const active = useIsActiveTab()
@@ -155,7 +154,7 @@ export function PasswordChangePage() {
       </Card>
 
       {active && success && (
-        <Dialog title="密碼已變更" actions={<Button onClick={leave}>{PASSWORD_CHANGED_ACTION}</Button>}>
+        <Dialog title="密碼已變更" actions={<Button onClick={leave}>確定</Button>}>
           <p className="text-[15px] leading-6">新密碼已生效，下次須變更日期為 {formatDate(success.dueDate)}。</p>
         </Dialog>
       )}
