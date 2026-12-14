@@ -57,7 +57,7 @@ function ProjectFiles({ project }: { project: Project }) {
   const archived = isArchived(project)
   // 目前所在的資料夾，由外到內；只有封存的專案會在這個分頁裡進入資料夾。資料夾不見了（例如被別的分頁刪除）就退回還在的那一層
   const path: FileItem[] = []
-  for (let id = archived ? folderId : null; id !== null; ) {
+  for (let id = archived ? folderId : null; id !== null;) {
     const folder = items.find(
       (item) => item.id === id && item.kind === 'folder' && item.area.type === 'project' && item.area.projectId === project.id,
     )
