@@ -258,7 +258,12 @@ tests:
 ---
 ### Requirement: Storage failures
 
-The login service SHALL save each change with a single localStorage write, so a failed write changes nothing. A write that fails with `QuotaExceededError` or `NS_ERROR_DOM_QUOTA_REACHED` SHALL be reported as 無法儲存，瀏覽器儲存空間不足; any other write failure SHALL be reported as 無法儲存，瀏覽器已封鎖本機儲存. When localStorage is unavailable (the browser blocks it, or reading it throws), the service SHALL keep sign-in checks, failed attempts, locks, password change tickets and reset links in memory for the current page only, and every password change (forced change and reset) SHALL fail with 無法儲存，瀏覽器已封鎖本機儲存 without changing the password. Each page SHALL show the reported message as an error banner and stay on the current page. A message from an earlier failed attempt SHALL be cleared when the user submits again, and SHALL NOT appear after a later successful save.
+The login service SHALL save each change with a single localStorage write, so a failed write changes nothing. A write that fails with `QuotaExceededError` or `NS_ERROR_DOM_QUOTA_REACHED` SHALL be reported as 無法儲存，瀏覽器儲存空間不足; any other write failure SHALL be reported as 無法儲存，瀏覽器已封鎖本機儲存. When localStorage is unavailable (the browser blocks it, or reading it throws), the service SHALL keep sign-in checks, failed attempts, locks, password change tickets and reset links in memory for the current page only, and every password change (forced change and reset) SHALL fail with 無法儲存，瀏覽器已封鎖本機儲存 without changing the password. Each page SHALL show the reported message as an error banner and stay on the current page. A message from an earlier failed attempt SHALL be cleared when the user submits again, and SHALL NOT appear after a later successful save. A sign-in with the correct password for an account whose password is not expired SHALL succeed even when the write that clears its failed attempts fails, because that write only tidies stored data.
+
+#### Scenario: Full storage does not block a correct password
+
+- **WHEN** user 9 has one failed attempt, `setItem` then throws `QuotaExceededError`, and user 9 signs in with `Passw0rd!`
+- **THEN** sign-in succeeds and no 無法儲存 banner is shown
 
 #### Scenario: Blocked storage does not pretend to reset
 

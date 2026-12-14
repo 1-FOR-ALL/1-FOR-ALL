@@ -71,10 +71,10 @@ describe('sign in', () => {
     expect(service.passwordHistory(9)).toEqual(['Passw0rd!'])
   })
 
-  it('a failed write throws LoginStorageError', () => {
+  it('a failed write of a failed attempt throws LoginStorageError', () => {
     const storage = memoryStorage(true)
     const service = createLoginService({ storage })
-    expect(() => service.signIn('user009', 'Passw0rd!', at(10))).toThrow(LoginStorageError)
+    expect(() => service.signIn('user009', 'wrong', at(10))).toThrow(LoginStorageError)
   })
 })
 
@@ -301,6 +301,15 @@ describe('storage failures', () => {
     storage.failWrites = false
     expect(service.passwordHistory(9)).toEqual(['Passw0rd!'])
     expect(service.resetPassword(token, 'Abcdef1!', at(10, 2))).toEqual({ ok: true })
+  })
+
+  // spectra-scenario: login-signin / Full storage does not block a correct password
+  it.each([true, 'blocked'] as const)('setItem failure %s does not block a correct password from signing in', (failWrites) => {
+    const { storage, service } = setup()
+    service.signIn('user009', 'x', at(10))
+    storage.failWrites = failWrites
+    // 成功登入時清除失敗次數只是整理資料，寫不進去也照常登入
+    expect(service.signIn('user009', 'Passw0rd!', at(10, 1))).toEqual({ status: 'ok', userId: 9 })
   })
 
   // spectra-scenario: login-signin / Error clears after a successful retry / failure classification

@@ -86,9 +86,18 @@ describe('Sign-in page', () => {
   it('storage failure shows a banner', async () => {
     const storage = memoryStorage(true)
     const app = await mountLogin('/login', { service: createLoginService({ storage }) })
-    await signIn('user009', 'Passw0rd!')
+    await signIn('user009', 'wrong')
     expect(banners()).toEqual(['無法儲存，瀏覽器儲存空間不足'])
     expect(path(app)).toBe('/login')
+  })
+
+  // spectra-scenario: login-signin / Full storage does not block a correct password
+  it('full storage does not block a correct password', async () => {
+    const storage = memoryStorage(true)
+    const app = await mountLogin('/login', { service: createLoginService({ storage }) })
+    await signIn('user009', 'Passw0rd!')
+    expect(banners()).toEqual([])
+    expect(path(app)).not.toBe('/login')
   })
 })
 

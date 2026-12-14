@@ -271,7 +271,12 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
         write(data)
         return { status: 'expired', userId, ticket }
       }
-      write(data)
+      // 清除失敗次數只是整理資料：寫不進去（例如儲存空間已滿）也照常登入，不能讓正確的密碼登不進去
+      try {
+        write(data)
+      } catch {
+        // 留下的失敗次數在下次成功寫入時一併清除
+      }
       return { status: 'ok', userId }
     },
 
