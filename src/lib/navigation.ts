@@ -39,7 +39,7 @@ export function getActiveNavPath(items: NavItem[], pathname: string): string | n
 /** 側欄群組的色系：頂部列頁籤色條、側欄選中底色、內容頁籤底線共用。 */
 export type TabAccent = 'teal' | 'yellow'
 
-/** 群組 → 色系；沒列出的群組（工作台、公司共用）用 teal。 */
+/** 群組 → 色系；沒列出的群組（工作台、公司共用、系統管理）用 teal。 */
 const GROUP_ACCENT: Partial<Record<NavGroup, TabAccent>> = {
   個人作業: 'yellow',
 }

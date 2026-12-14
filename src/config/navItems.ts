@@ -24,6 +24,8 @@ export const navItems: NavItem[] = [
   { group: '個人作業', label: '任務派發', path: '/tasks', roles: ALL, dot: 'yellow-300' },
   { group: '個人作業', label: '專案管理', path: '/projects', roles: ALL, dot: 'yellow-300' },
   { group: '個人作業', label: '檔案管理', path: '/files', roles: ALL, dot: 'yellow-300' },
+
+  { group: '系統管理', label: '後臺管理', path: '/admin', roles: ADMIN, dot: 'teal-300' },
 ]
 
 /**
