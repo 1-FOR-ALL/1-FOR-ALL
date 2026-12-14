@@ -64,6 +64,18 @@ describe('Request a reset link', () => {
     await click(byText('返回登入'))
     expect(path(app)).toBe('/login')
   })
+
+  // spectra-scenario: login-password-reset / Storage banner clears on the next request
+  it('a storage banner clears when the next request is stopped by the email format check', async () => {
+    const storage = memoryStorage(true)
+    await requestFor('xiaoming.wang@company.com', createLoginService({ storage }))
+    expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
+    storage.failWrites = false
+    await type(field('公司 Email *'), 'abc')
+    await click(byText('寄送重設連結'))
+    expect(fieldError('公司 Email *')).toBe('Email 格式不正確，例：name@company.com')
+    expect(banners()).toEqual([])
+  })
 })
 
 describe('Link sent page', () => {

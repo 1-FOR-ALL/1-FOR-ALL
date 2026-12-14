@@ -295,6 +295,54 @@ describe('password reset revokes forced change tickets', () => {
   })
 })
 
+describe('password reset in another tab ends a pending forced change', () => {
+  /** 兩個分頁：A 停在強制改密碼，B 用忘記密碼重設同一個帳號；兩個服務共用同一份儲存 */
+  function twoTabs() {
+    const storage = memoryStorage()
+    let a = 0
+    let b = 0
+    const tabA = createLoginService({ storage, createToken: () => `a${++a}` })
+    const tabB = createLoginService({ storage, createToken: () => `b${++b}` })
+    expect(tabA.signIn('user016', 'Passw0rd!', at(10))).toEqual({ status: 'expired', userId: 16, ticket: 'a1' })
+    const reset = tabB.requestReset('pohan.tseng@company.com', at(10, 1))
+    if (!reset.ok) throw new Error('request failed')
+    return { storage, tabA, tabB, token: reset.token }
+  }
+
+  // spectra-scenario: login-password-reset / Reset revokes forced change tickets
+  it('A 還沒改密碼：B 重設後 A 的表單無法儲存，新密碼可以登入', () => {
+    const { tabA, tabB, token } = twoTabs()
+    expect(tabB.resetPassword(token, 'Bcdefg2@', at(10, 2))).toEqual({ ok: true })
+    expect(tabA.changeExpiredPassword('a1', 'Cdefgh3#', at(10, 3))).toEqual({ ok: false, reason: 'ticket' })
+    expect(tabA.passwordHistory(16)[0]).toBe('Bcdefg2@')
+    expect(tabA.signIn('user016', 'Bcdefg2@', at(10, 4))).toEqual({ status: 'ok', userId: 16 })
+  })
+
+  // spectra-scenario: login-password-reset / Reset revokes forced change tickets
+  it('A 已改密碼、停在「進入系統」：B 重設後 A 無法憑舊通行登入', () => {
+    const { tabA, tabB, token } = twoTabs()
+    expect(tabA.changeExpiredPassword('a1', 'Cdefgh3#', at(10, 2)).ok).toBe(true)
+    expect(tabB.resetPassword(token, 'Bcdefg2@', at(10, 3))).toEqual({ ok: true })
+    expect(tabA.changedTicketDueDate('a1', at(10, 4))).toBeNull()
+    expect(tabA.completeSignIn('a1', at(10, 4))).toBeNull()
+    expect(tabA.signIn('user016', 'Bcdefg2@', at(10, 5))).toEqual({ status: 'ok', userId: 16 })
+  })
+
+  // spectra-scenario: login-password-reset / Reset revokes forced change tickets
+  it('B 重設寫入失敗：A 的流程與密碼都不變；B 重試成功後 A 的通行才失效', () => {
+    const { storage, tabA, tabB, token } = twoTabs()
+    storage.failWrites = true
+    expect(() => tabB.resetPassword(token, 'Bcdefg2@', at(10, 2))).toThrow(LoginStorageError)
+    storage.failWrites = false
+    expect(tabA.ticketUserId('a1', at(10, 3))).toBe(16)
+    expect(tabA.passwordHistory(16)).toEqual(['Passw0rd!'])
+
+    expect(tabB.resetPassword(token, 'Bcdefg2@', at(10, 4))).toEqual({ ok: true })
+    expect(tabA.ticketUserId('a1', at(10, 5))).toBeNull()
+    expect(tabA.signIn('user016', 'Bcdefg2@', at(10, 5))).toEqual({ status: 'ok', userId: 16 })
+  })
+})
+
 describe('keys that match built-in object properties', () => {
   it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('token or ticket %s is simply invalid', (key) => {
     const { service } = setup()

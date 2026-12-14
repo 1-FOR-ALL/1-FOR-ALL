@@ -10,7 +10,8 @@ import { useLoginService } from '../data/loginServiceContext'
 import { parseLocal } from '../dates'
 import { loginPaths, type SignInFlowState, type SignInNotice, type SignInPageState } from '../paths'
 
-type Banner = { title: string; message?: string }
+/** storage：儲存失敗的提示，下一次送出時就清掉（其他提示，例如剩餘次數，留到有新結果再換） */
+type Banner = { title: string; message?: string; storage?: true }
 
 const LOCKED_BANNER: Banner = { title: '帳號已暫時鎖定', message: `連續輸入錯誤 ${MAX_ATTEMPTS} 次，請於 ${LOCK_MINUTES} 分鐘後再試。` }
 
@@ -54,6 +55,8 @@ export function SignInPage() {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (locked) return
+    // 上一次的儲存失敗不再適用：在欄位檢查之前清掉，這次失敗會重新顯示
+    setBanner((current) => (current?.storage ? null : current))
     const fieldErrors = { username: username.trim() ? undefined : '請輸入帳號', password: password ? undefined : '請輸入密碼' }
     if (fieldErrors.username || fieldErrors.password) {
       setErrors(fieldErrors)
@@ -64,7 +67,7 @@ export function SignInPage() {
       result = service.signIn(username, password, new Date())
     } catch (error) {
       if (error instanceof LoginStorageError) {
-        setBanner({ title: error.message })
+        setBanner({ title: error.message, storage: true })
         return
       }
       throw error

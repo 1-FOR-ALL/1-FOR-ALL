@@ -92,6 +92,19 @@ describe('Sign-in page', () => {
   })
 
   // spectra-scenario: login-signin / Full storage does not block a correct password
+  // spectra-scenario: login-signin / Storage banner clears on the next submit
+  it('a storage banner clears when the next submit is stopped by field validation', async () => {
+    const storage = memoryStorage(true)
+    await mountLogin('/login', { service: createLoginService({ storage }) })
+    await signIn('user009', 'wrong')
+    expect(banners()).toEqual(['無法儲存，瀏覽器儲存空間不足'])
+    storage.failWrites = false
+    await type(field('密碼'), '')
+    await click(byText('登入'))
+    expect(fieldError('密碼')).toBe('請輸入密碼')
+    expect(banners()).toEqual([])
+  })
+
   it('full storage does not block a correct password', async () => {
     const storage = memoryStorage(true)
     const app = await mountLogin('/login', { service: createLoginService({ storage }) })

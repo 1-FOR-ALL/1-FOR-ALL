@@ -25,6 +25,8 @@ export function ForgotPasswordPage() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    // 上一次的儲存失敗不再適用：在格式檢查之前清掉，這次失敗會重新顯示
+    setSaveError(null)
     const formatError = emailFormatError(email)
     if (formatError) {
       setError(formatError)

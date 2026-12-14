@@ -15,6 +15,11 @@ The forgot password page at `/forgot-password` SHALL show the title 忘記密碼
 - **WHEN** the user submits `xiaoming.wang@company.com`
 - **THEN** the app navigates to `/forgot-password/sent` and a new token for user 9 exists
 
+#### Scenario: Storage banner clears on the next request
+
+- **WHEN** requesting a reset link fails with 無法儲存，瀏覽器儲存空間不足 and the user submits again with `abc`
+- **THEN** the field shows Email 格式不正確，例：name@company.com and no 無法儲存 banner is shown
+
 #### Scenario: Unknown email
 
 - **WHEN** the user submits `nobody@company.com`
