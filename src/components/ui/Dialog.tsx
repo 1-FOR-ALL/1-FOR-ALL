@@ -2,32 +2,73 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-const FOCUSABLE = 'input, select, textarea, button, a[href], [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE =
+  'input:not([type="hidden"]), select, textarea, button, a[href], [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable="true"]'
+
+/** 看得到、可以用鍵盤移過去的元素：略過停用、hidden、display: none、visibility: hidden 與 inert 的元素 */
+function isTabbable(element: HTMLElement): boolean {
+  if (element.matches(':disabled') || element.closest('[hidden], [inert]')) return false
+  return typeof element.checkVisibility !== 'function' || element.checkVisibility({ visibilityProperty: true })
+}
+
+/** 對話框內依 Tab 順序可以操作的元素；同名的單選鈕只算一個（已選的，沒選時取第一個） */
+function tabbablesIn(dialog: HTMLElement): HTMLElement[] {
+  const all = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(isTabbable)
+  return all.filter((element) => {
+    if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || !element.name) return true
+    const group = all.filter(
+      (other): other is HTMLInputElement => other instanceof HTMLInputElement && other.type === 'radio' && other.name === element.name,
+    )
+    return element === (group.find((radio) => radio.checked) ?? group[0])
+  })
+}
+
+/** 焦點移到對話框內第一個可操作的元素：先找內容與按鈕列，再來是標題旁的 ✕，都沒有則移到對話框本身 */
+function focusFirst(dialog: HTMLElement) {
+  const tabbables = tabbablesIn(dialog)
+  const first = tabbables.find((element) => !element.hasAttribute('data-dialog-close')) ?? tabbables[0]
+  first?.focus()
+  if (!dialog.contains(document.activeElement)) dialog.focus()
+}
+
+const focusLost = () => !document.activeElement || document.activeElement === document.body
 
 /** 開啟中的對話框遮罩，依開啟順序排列；只有最後一個可以操作 */
 const openOverlays: HTMLElement[] = []
 /** 由對話框設為 inert 的元素（原本就是 inert 的不在這裡，關閉後也不會被解除） */
 const inertedByDialogs = new Set<HTMLElement>()
+/** 對話框開啟期間監看 body：之後才加進來的元素也要設為 inert */
+let bodyObserver: MutationObserver | null = null
 
 /** 讓 body 底下最上層對話框以外的元素都是 inert；沒有開啟中的對話框時全部恢復 */
 function syncInert() {
   inertedByDialogs.forEach((element) => (element.inert = false))
   inertedByDialogs.clear()
   const top = openOverlays.at(-1)
-  if (!top) return
+  if (!top) {
+    bodyObserver?.disconnect()
+    bodyObserver = null
+    return
+  }
   for (const child of document.body.children) {
     if (child instanceof HTMLElement && child !== top && !child.inert) {
       child.inert = true
       inertedByDialogs.add(child)
     }
   }
+  if (!bodyObserver) {
+    bodyObserver = new MutationObserver(syncInert)
+    bodyObserver.observe(document.body, { childList: true })
+  }
 }
 
 /**
  * 對話框開啟期間的焦點：
- * - 開啟時焦點移進對話框（內容裡已有 autoFocus 的元素就保留它；否則依序找內容、按鈕列的第一個可操作元素，
- *   再來是標題旁的 ✕，都沒有則移到對話框本身）
- * - body 底下最上層對話框以外的元素設為 inert，背景不能點選或用 Tab 移過去；多個對話框疊開時，下層的也是 inert
+ * - 開啟時焦點移進對話框（內容裡已有 autoFocus 的元素就保留它，否則見 focusFirst）
+ * - Tab 只在對話框內循環：最後一個元素按 Tab 回到第一個，第一個按 Shift+Tab 到最後一個
+ * - 內容切換（例如同一個對話框換成另一個畫面）讓有焦點的元素消失時，焦點移到新內容的第一個可操作元素
+ * - body 底下最上層對話框以外的元素設為 inert（包括開啟後才加進來的），背景不能點選或用 Tab 移過去；
+ *   多個對話框疊開時，下層的也是 inert
  * - 關閉後恢復背景，焦點回到開啟前的元素
  */
 function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
@@ -46,21 +87,46 @@ function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
       syncInert()
     }
 
-    if (!dialog.contains(document.activeElement)) {
-      const focusable = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => !element.hasAttribute('disabled'))
-      const first = focusable.find((element) => !element.hasAttribute('data-dialog-close')) ?? focusable[0]
-      ;(first ?? dialog).focus()
+    if (!dialog.contains(document.activeElement)) focusFirst(dialog)
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || event.defaultPrevented) return
+      const tabbables = tabbablesIn(dialog)
+      const active = document.activeElement
+      if (tabbables.length === 0) {
+        event.preventDefault()
+        dialog.focus()
+      } else if (event.shiftKey && (active === tabbables[0] || active === dialog)) {
+        event.preventDefault()
+        tabbables.at(-1)!.focus()
+      } else if (!event.shiftKey && (active === tabbables.at(-1) || active === dialog)) {
+        event.preventDefault()
+        tabbables[0].focus()
+      }
     }
+    dialog.addEventListener('keydown', onKeyDown)
+
+    // 只有最上層的對話框會把焦點拉回來，避免和上層對話框搶焦點
+    const contentObserver = new MutationObserver(() => {
+      if (openOverlays.at(-1) === overlay && focusLost()) focusFirst(dialog)
+    })
+    contentObserver.observe(dialog, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled', 'hidden', 'style', 'class'],
+    })
 
     return () => {
+      dialog.removeEventListener('keydown', onKeyDown)
+      contentObserver.disconnect()
       if (overlay) {
         openOverlays.splice(openOverlays.lastIndexOf(overlay), 1)
         syncInert()
       }
       // StrictMode 開發模式會立刻重跑 effect，這時對話框還在畫面上，不要把焦點移走；
       // 焦點已在別處（例如上層還開著的對話框）時也不搶回來
-      const focusLost = !document.activeElement || document.activeElement === document.body
-      if (!dialog.isConnected && focusLost && opener?.isConnected) opener.focus()
+      if (!dialog.isConnected && focusLost() && opener?.isConnected) opener.focus()
     }
   }, [dialogRef, opener])
 }

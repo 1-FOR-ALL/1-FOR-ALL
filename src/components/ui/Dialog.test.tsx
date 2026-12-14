@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, StrictMode, useState } from 'react'
+import { act, StrictMode, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Dialog } from './Dialog'
@@ -272,5 +272,174 @@ describe('Dialog under StrictMode', () => {
     await act(async () => byText('關閉').click())
     expect(container.inert).toBe(false)
     expect(document.activeElement).toBe(opener)
+  })
+})
+
+/** 掛載一個「開啟」按鈕，按下後顯示 render 回傳的對話框 */
+async function mountCustom(render: (close: () => void) => ReactNode) {
+  function Custom() {
+    const [open, setOpen] = useState(false)
+    return (
+      <main>
+        <button type="button" onClick={() => setOpen(true)}>
+          開啟
+        </button>
+        {open && render(() => setOpen(false))}
+      </main>
+    )
+  }
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => root!.render(<Custom />))
+  const opener = byText('開啟')
+  opener.focus()
+  await act(async () => opener.click())
+  return { container, opener }
+}
+
+/** 在目前的焦點上按 Tab（或 Shift+Tab）；回傳事件是否被攔下 */
+function pressTab(shiftKey = false) {
+  const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+  ;(document.activeElement ?? document.body).dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+describe('Dialog keeps Tab inside the dialog', () => {
+  const twoFields = (close: () => void) => (
+    <Dialog
+      title="確認"
+      actions={
+        <button type="button" onClick={close}>
+          關閉
+        </button>
+      }
+    >
+      <input aria-label="名稱" />
+      <input aria-label="備註" />
+    </Dialog>
+  )
+
+  it('在最後一個元素按 Tab，回到第一個元素', async () => {
+    await mountCustom(twoFields)
+    byText('關閉').focus()
+    expect(pressTab()).toBe(true)
+    expect(document.activeElement).toBe(byLabel('名稱'))
+  })
+
+  it('在第一個元素按 Shift+Tab，跳到最後一個元素', async () => {
+    await mountCustom(twoFields)
+    expect(document.activeElement).toBe(byLabel('名稱'))
+    expect(pressTab(true)).toBe(true)
+    expect(document.activeElement).toBe(byText('關閉'))
+  })
+
+  it('中間的元素交給瀏覽器照順序移動', async () => {
+    await mountCustom(twoFields)
+    expect(pressTab()).toBe(false)
+  })
+
+  it('沒有可操作的元素時，Tab 停在對話框本身', async () => {
+    await mountCustom(() => (
+      <Dialog title="確認" actions={null}>
+        <p>內容</p>
+      </Dialog>
+    ))
+    expect(pressTab()).toBe(true)
+    expect(document.activeElement).toBe(dialog())
+  })
+})
+
+describe('Dialog skips elements that cannot take focus', () => {
+  it.each([
+    ['hidden 屬性', <input key="a" aria-label="名稱" hidden />],
+    ['display: none', <input key="b" aria-label="名稱" style={{ display: 'none' }} />],
+    ['type="hidden"', <input key="c" aria-label="名稱" type="hidden" />],
+    [
+      '在隱藏的區塊裡',
+      <div key="d" hidden>
+        <input aria-label="名稱" />
+      </div>,
+    ],
+  ])('第一個欄位是%s時，焦點移到下一個可操作的元素', async (_, hiddenField) => {
+    await mountCustom((close) => (
+      <Dialog
+        title="確認"
+        actions={
+          <button type="button" onClick={close}>
+            確定
+          </button>
+        }
+      >
+        {hiddenField}
+      </Dialog>
+    ))
+    expect(document.activeElement).toBe(byText('確定'))
+  })
+})
+
+describe('Dialog recovers focus when its content changes', () => {
+  function Switcher({ close }: { close: () => void }) {
+    const [editing, setEditing] = useState(false)
+    return editing ? (
+      <Dialog
+        title="更換頭貼"
+        actions={
+          <button type="button" onClick={() => setEditing(false)}>
+            取消
+          </button>
+        }
+      >
+        <input aria-label="選擇檔案" />
+      </Dialog>
+    ) : (
+      <Dialog
+        title="群組資訊"
+        actions={
+          <button type="button" onClick={close}>
+            關閉
+          </button>
+        }
+      >
+        <button type="button" onClick={() => setEditing(true)}>
+          更換頭貼
+        </button>
+      </Dialog>
+    )
+  }
+
+  it('有焦點的元素被移除時，焦點移到新內容的第一個可操作元素', async () => {
+    await mountCustom((close) => <Switcher close={close} />)
+    byText('更換頭貼').focus()
+    await act(async () => byText('更換頭貼').click())
+    expect(dialog()!.getAttribute('aria-label')).toBe('更換頭貼')
+    expect(document.activeElement).toBe(byLabel('選擇檔案'))
+
+    await act(async () => byText('取消').click())
+    expect(document.activeElement).toBe(byText('更換頭貼'))
+  })
+})
+
+describe('Dialog keeps background added later inert', () => {
+  it('開啟期間加到 body 的元素也設為 inert，關閉後恢復', async () => {
+    await mountCustom((close) => (
+      <Dialog
+        title="確認"
+        actions={
+          <button type="button" onClick={close}>
+            關閉
+          </button>
+        }
+      />
+    ))
+    const late = document.createElement('button')
+    late.textContent = '後來的按鈕'
+    await act(async () => {
+      document.body.appendChild(late)
+    })
+    expect(late.inert).toBe(true)
+
+    await act(async () => byText('關閉').click())
+    expect(late.inert).toBe(false)
   })
 })
