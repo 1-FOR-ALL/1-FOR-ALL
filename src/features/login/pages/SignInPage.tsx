@@ -1,21 +1,37 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { Navigate, useLocation, useNavigate } from 'react-router'
+import { useAuth } from '../../../auth/authContext'
+import { safeRedirectTarget } from '../../../auth/signInRedirect'
 import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { AuthCard, AuthScreen, Brand, Notice } from '../components/ui'
 import { LOCK_MINUTES, LoginStorageError, MAX_ATTEMPTS, type SignInResult } from '../data/loginService'
 import { useLoginService } from '../data/loginServiceContext'
 import { parseLocal } from '../dates'
-import { HOME_PATH, loginPaths } from '../paths'
+import { loginPaths, type SignInFlowState, type SignInNotice, type SignInPageState } from '../paths'
 
 type Banner = { title: string; message?: string }
 
 const LOCKED_BANNER: Banner = { title: '帳號已暫時鎖定', message: `連續輸入錯誤 ${MAX_ATTEMPTS} 次，請於 ${LOCK_MINUTES} 分鐘後再試。` }
 
-/** 登入：帳號、密碼；連續錯 5 次鎖定 1 分鐘，時間到自動恢復 */
+/** 強制改密碼途中臨時通行失效時，登入頁的說明 */
+const NOTICES: Record<SignInNotice, Banner> = {
+  passwordChanged: { title: '密碼已更新', message: '請以新密碼重新登入。' },
+  timeout: { title: '操作逾時', message: '請重新登入後再變更密碼。' },
+}
+
+/**
+ * 登入：帳號、密碼；連續錯 5 次鎖定 1 分鐘，時間到自動恢復。
+ * 成功後以共用外框的 useAuth().signIn 登入，回到 location state 的 from（無效時回首頁）；已登入的人打開本頁直接導走。
+ */
 export function SignInPage() {
   const service = useLoginService()
   const navigate = useNavigate()
+  const { userId: signedInUserId, signIn } = useAuth()
+  const location = useLocation()
+  const pageState = location.state as SignInPageState | null
+  const from = pageState?.from
+  const notice = pageState?.notice && Object.hasOwn(NOTICES, pageState.notice) ? NOTICES[pageState.notice] : null
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ username?: string; password?: string }>({})
@@ -54,9 +70,12 @@ export function SignInPage() {
       throw error
     }
     if (result.status === 'ok') {
-      navigate(HOME_PATH, { replace: true })
+      signIn(result.userId)
+      navigate(safeRedirectTarget(location.state), { replace: true })
     } else if (result.status === 'expired') {
-      navigate(loginPaths.changePassword, { state: { ticket: result.ticket } })
+      // 原本要去的頁面一路帶到強制改密碼頁，完成後再回去
+      const state: SignInFlowState = { ticket: result.ticket, from }
+      navigate(loginPaths.changePassword, { state })
     } else if (result.status === 'invalid') {
       setPassword('')
       setErrors({ password: '帳號或密碼錯誤，請重新輸入' })
@@ -72,11 +91,15 @@ export function SignInPage() {
     }
   }
 
+  // 已登入的人不顯示登入表單
+  if (signedInUserId !== null) return <Navigate to={safeRedirectTarget(location.state)} replace />
+
   return (
     <AuthScreen>
       <AuthCard>
         <Brand />
         {banner && <Notice tone="error" title={banner.title} message={banner.message} />}
+        {!banner && notice && <Notice tone="info" title={notice.title} message={notice.message} />}
         <form className="flex flex-col gap-6" onSubmit={submit} noValidate>
           <div className="flex flex-col gap-4">
             <TextField

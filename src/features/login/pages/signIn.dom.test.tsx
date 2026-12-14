@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLoginService } from '../data/loginService'
 import {
   banners,
@@ -13,9 +13,16 @@ import {
   pageText,
   path,
   submit,
+  authUserId,
   type,
   unmountLogin,
 } from '../test/mountLogin'
+
+// 固定系統時間，測試結果不隨當天日期改變（個別測試可再改時間）
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 16, 10, 0))
+})
 
 afterEach(() => {
   unmountLogin()
@@ -37,11 +44,12 @@ describe('Sign-in page', () => {
     expect(byText('忘記密碼？')).toBeTruthy()
   })
 
+  // spectra-scenario: login-signin / Successful sign-in
   it('Successful sign-in', async () => {
     const app = await mountLogin('/login')
     await signIn(' USER009 ', 'Passw0rd!')
     expect(path(app)).toBe('/')
-    expect(app.service.signedInUserId()).toBe(9)
+    expect(authUserId()).toBe(9)
   })
 
   it('Enter submits the form', async () => {
@@ -58,6 +66,7 @@ describe('Sign-in page', () => {
     expect(path(again)).toBe('/')
   })
 
+  // spectra-scenario: login-signin / Empty fields
   it('Empty fields', async () => {
     const app = await mountLogin('/login')
     await click(byText('登入'))

@@ -11,8 +11,8 @@ import {
 } from './accounts'
 
 /**
- * 登入功能的介面：頁面只透過它讀寫資料。
- * 目前由 createLoginService 以瀏覽器儲存空間示範；共用外框（issue #23）完成後改由 src/auth/ 提供同名功能。
+ * 登入功能的介面：頁面只透過它讀寫帳號、密碼、鎖定與重設連結。
+ * 誰已登入不由這裡保存：登入成功後由頁面呼叫共用外框的 useAuth().signIn。
  */
 export type SignInResult =
   | { status: 'ok'; userId: number }
@@ -23,24 +23,25 @@ export type SignInResult =
 export interface LoginService {
   signIn(username: string, password: string, now: Date): SignInResult
   lockState(username: string, now: Date): { lockedUntil: string } | null
-  /** 強制變更密碼用的臨時通行對應的使用者；無效時回傳 null */
-  ticketUserId(ticket: string): number | null
+  /** 強制變更密碼用的臨時通行對應的使用者；不存在或已過期時回傳 null */
+  ticketUserId(ticket: string, now: Date): number | null
   /** 臨時通行已完成密碼變更（還沒按「進入系統」）時，回傳新密碼的下次須變更日期；否則回傳 null */
-  changedTicketDueDate(ticket: string): string | null
+  changedTicketDueDate(ticket: string, now: Date): string | null
   changeExpiredPassword(
     ticket: string,
     next: string,
     now: Date,
   ): { ok: true; dueDate: string } | { ok: false; reason: 'ticket' | 'history' }
-  completeSignIn(ticket: string): number | null
+  /** 完成強制變更：作廢臨時通行並回傳使用者 id（之後由頁面呼叫 useAuth().signIn）；尚未變更密碼時回傳 null */
+  completeSignIn(ticket: string, now: Date): number | null
+  /** 丟棄臨時通行（強制改密碼頁的「登出」）；不影響任何人的登入狀態 */
+  discardTicket(ticket: string): void
   requestReset(email: string, now: Date): { ok: true; token: string; maskedEmail: string } | { ok: false; reason: 'unknown' }
-  resetInfo(token: string, now: Date): { userId: number; username: string; email: string } | null
+  /** 重設連結的資訊：valid＝可以設定新密碼，used＝已成功重設過；不存在、被重新寄送取代或過期時回傳 null */
+  resetInfo(token: string, now: Date): { status: 'valid' | 'used'; userId: number; username: string; email: string } | null
   resetPassword(token: string, next: string, now: Date): { ok: true } | { ok: false; reason: 'token' | 'history' }
   /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
   passwordHistory(userId: number): string[]
-  signedInUserId(): number | null
-  /** 登出：清除登入狀態與尚未完成的強制變更 */
-  signOut(): void
 }
 
 export interface StorageLike {
@@ -49,17 +50,35 @@ export interface StorageLike {
 }
 
 export const LOGIN_STORAGE_KEY = 'eip.login.v1'
-export const LOGIN_TICKET_STORAGE_KEY = 'eip.login.ticket.v1'
 export const MAX_ATTEMPTS = 5
 export const LOCK_MINUTES = 1
 export const RESET_VALID_MINUTES = 30
+/** 強制變更密碼的臨時通行有效分鐘數 */
+export const TICKET_VALID_MINUTES = 30
 export const PASSWORD_HISTORY_SIZE = 3
 
+/** 寫入失敗的原因：full＝儲存空間不足，blocked＝瀏覽器封鎖本機儲存（或其他無法寫入的情況） */
+export type StorageFailure = 'full' | 'blocked'
+
+const STORAGE_FAILURE_MESSAGES: Record<StorageFailure, string> = {
+  full: '無法儲存，瀏覽器儲存空間不足',
+  blocked: '無法儲存，瀏覽器已封鎖本機儲存',
+}
+
+/** 無法儲存；message 是給使用者看的提示 */
 export class LoginStorageError extends Error {
-  constructor() {
-    super('無法儲存，瀏覽器儲存空間不足')
+  readonly reason: StorageFailure
+
+  constructor(reason: StorageFailure) {
+    super(STORAGE_FAILURE_MESSAGES[reason])
     this.name = 'LoginStorageError'
+    this.reason = reason
   }
+}
+
+/** 各瀏覽器表示容量不足的例外名稱 */
+function isQuotaError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
 }
 
 interface StoredAccount {
@@ -71,7 +90,8 @@ interface StoredLogin {
   accounts: Record<string, StoredAccount>
   failures: Record<string, { count: number; lockedUntil: string | null }>
   resets: Record<string, { userId: number; expiresAt: string; used: boolean }>
-  session: { userId: number } | null
+  /** 強制變更密碼的臨時通行：和密碼存在同一筆資料，變更密碼時一次寫入，不會只成功一半 */
+  tickets: Record<string, StoredTicket>
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -90,11 +110,13 @@ interface StoredTicket {
   userId: number
   /** 已完成密碼變更；completeSignIn 只接受 true */
   changed: boolean
+  /** 到期時間（本地時間 ISO，到秒） */
+  expiresAt: string
 }
 
-/** 讀不到或格式不對的部分一律回到預設值 */
+/** 讀不到或格式不對的部分一律回到預設值；舊版留下的 session 欄位不讀取（登入狀態由 useAuth() 保存） */
 export function parseStoredLogin(raw: string | null): StoredLogin {
-  const empty = (): StoredLogin => ({ accounts: dict(), failures: dict(), resets: dict(), session: null })
+  const empty = (): StoredLogin => ({ accounts: dict(), failures: dict(), resets: dict(), tickets: dict() })
   if (!raw) return empty()
   let data: unknown
   try {
@@ -105,7 +127,6 @@ export function parseStoredLogin(raw: string | null): StoredLogin {
   if (!isRecord(data)) return empty()
   const pick = <T>(value: unknown, valid: (item: unknown) => item is T): Record<string, T> =>
     dict(isRecord(value) ? Object.entries(value).filter((entry): entry is [string, T] => valid(entry[1])) : [])
-  const session = isRecord(data.session) && typeof data.session.userId === 'number' ? { userId: data.session.userId } : null
   return {
     accounts: pick(
       data.accounts,
@@ -126,7 +147,11 @@ export function parseStoredLogin(raw: string | null): StoredLogin {
       (item): item is StoredLogin['resets'][string] =>
         isRecord(item) && typeof item.userId === 'number' && typeof item.expiresAt === 'string' && typeof item.used === 'boolean',
     ),
-    session,
+    tickets: pick(
+      data.tickets,
+      (item): item is StoredTicket =>
+        isRecord(item) && typeof item.userId === 'number' && typeof item.changed === 'boolean' && typeof item.expiresAt === 'string',
+    ),
   }
 }
 
@@ -136,50 +161,60 @@ function memoryStorage(): StorageLike {
 }
 
 export interface LoginServiceOptions {
-  /** 登入資料；預設存在記憶體 */
+  /**
+   * 登入資料存放處（瀏覽器的 localStorage）。沒有（null 或未提供，例如瀏覽器封鎖本機儲存）時改在記憶體運作：
+   * 登入、失敗次數、鎖定、臨時通行、重設連結只在目前頁面有效，變更密碼一律以「已封鎖」失敗。
+   */
   storage?: StorageLike | null
-  /** 強制變更密碼的臨時通行；預設存在記憶體 */
-  session?: StorageLike | null
   createToken?: () => string
 }
 
-export function createLoginService({ storage, session, createToken = () => crypto.randomUUID() }: LoginServiceOptions = {}): LoginService {
-  const local = storage ?? memoryStorage()
-  const tickets = session ?? memoryStorage()
+export function createLoginService({ storage, createToken = () => crypto.randomUUID() }: LoginServiceOptions = {}): LoginService {
+  /** 沒有可用的 storage：資料只在記憶體 */
+  let blocked = !storage
+  let local = storage ?? memoryStorage()
 
-  const read = () => parseStoredLogin(local.getItem(LOGIN_STORAGE_KEY))
+  const read = () => {
+    try {
+      return parseStoredLogin(local.getItem(LOGIN_STORAGE_KEY))
+    } catch {
+      // 讀取時拋錯（例如瀏覽器封鎖本機儲存）：之後改用記憶體
+      blocked = true
+      local = memoryStorage()
+      return parseStoredLogin(null)
+    }
+  }
   const write = (data: StoredLogin) => {
     try {
       local.setItem(LOGIN_STORAGE_KEY, JSON.stringify(data))
-    } catch {
-      throw new LoginStorageError()
+    } catch (error) {
+      throw new LoginStorageError(isQuotaError(error) ? 'full' : 'blocked')
+    }
+  }
+  /** 變更密碼必須真的存下來：沒有可用的 storage 時拒絕，不假裝成功 */
+  const requirePersistence = () => {
+    if (blocked) throw new LoginStorageError('blocked')
+  }
+
+  /** 刪除已過期的臨時通行（只改記憶體中的資料，隨下一次寫入保存） */
+  const purgeExpiredTickets = (data: StoredLogin, now: Date) => {
+    for (const [key, entry] of Object.entries(data.tickets)) {
+      if (now.getTime() >= parseLocal(entry.expiresAt).getTime()) delete data.tickets[key]
     }
   }
 
-  const readTickets = (): Record<string, StoredTicket> => {
-    try {
-      const data: unknown = JSON.parse(tickets.getItem(LOGIN_TICKET_STORAGE_KEY) ?? '{}')
-      if (!isRecord(data)) return dict()
-      return dict(
-        Object.entries(data).filter(
-          (entry): entry is [string, StoredTicket] =>
-            isRecord(entry[1]) && typeof entry[1].userId === 'number' && typeof entry[1].changed === 'boolean',
-        ),
-      )
-    } catch {
-      return dict()
-    }
-  }
-  const writeTickets = (data: Record<string, StoredTicket>) => {
-    try {
-      tickets.setItem(LOGIN_TICKET_STORAGE_KEY, JSON.stringify(data))
-    } catch {
-      throw new LoginStorageError()
-    }
+  /** 仍有效的臨時通行；會先清掉所有過期的臨時通行 */
+  const validTicket = (data: StoredLogin, ticket: string, now: Date): StoredTicket | null => {
+    purgeExpiredTickets(data, now)
+    return data.tickets[ticket] ?? null
   }
 
-  const accountOf = (data: StoredLogin, userId: number): StoredAccount =>
-    data.accounts[String(userId)] ?? { passwords: [INITIAL_PASSWORD], passwordChangedAt: defaultPasswordChangedAt(userId) }
+  /** 帳號資料；在這個瀏覽器從未變更過密碼時，上次變更時間依 now 計算 */
+  const accountOf = (data: StoredLogin, userId: number, now: Date): StoredAccount =>
+    data.accounts[String(userId)] ?? { passwords: [INITIAL_PASSWORD], passwordChangedAt: defaultPasswordChangedAt(userId, now) }
+
+  /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
+  const passwordsOf = (data: StoredLogin, userId: number): string[] => data.accounts[String(userId)]?.passwords ?? [INITIAL_PASSWORD]
 
   /** 回傳仍有效的鎖定；鎖定已過期時順便清掉失敗次數 */
   const activeLock = (data: StoredLogin, key: string, now: Date): string | null => {
@@ -191,9 +226,9 @@ export function createLoginService({ storage, session, createToken = () => crypt
   }
 
   const savePassword = (data: StoredLogin, userId: number, next: string, now: Date) => {
-    const account = accountOf(data, userId)
+    const passwords = passwordsOf(data, userId)
     data.accounts[String(userId)] = {
-      passwords: [next, ...account.passwords].slice(0, PASSWORD_HISTORY_SIZE),
+      passwords: [next, ...passwords].slice(0, PASSWORD_HISTORY_SIZE),
       passwordChangedAt: toLocalIso(now),
     }
   }
@@ -212,7 +247,7 @@ export function createLoginService({ storage, session, createToken = () => crypt
       if (lockedUntil) return { status: 'locked', lockedUntil }
 
       const userId = userIdOfUsername(username)
-      const account = userId === null ? null : accountOf(data, userId)
+      const account = userId === null ? null : accountOf(data, userId, now)
       if (userId === null || account === null || account.passwords[0] !== password) {
         const count = (data.failures[key]?.count ?? 0) + 1
         if (count >= MAX_ATTEMPTS) {
@@ -228,15 +263,14 @@ export function createLoginService({ storage, session, createToken = () => crypt
 
       delete data.failures[key]
       if (isPasswordExpired(account.passwordChangedAt, now)) {
-        write(data)
         const ticket = createToken()
-        // 同一位使用者只保留最新的臨時通行
-        const all = dict(Object.entries(readTickets()).filter(([, item]) => item.userId !== userId))
-        all[ticket] = { userId, changed: false }
-        writeTickets(all)
+        // 同一位使用者只保留最新的臨時通行，過期的一併清掉
+        purgeExpiredTickets(data, now)
+        for (const [key, item] of Object.entries(data.tickets)) if (item.userId === userId) delete data.tickets[key]
+        data.tickets[ticket] = { userId, changed: false, expiresAt: toLocalIso(addMinutes(now, TICKET_VALID_MINUTES), true) }
+        write(data)
         return { status: 'expired', userId, ticket }
       }
-      data.session = { userId }
       write(data)
       return { status: 'ok', userId }
     },
@@ -247,40 +281,47 @@ export function createLoginService({ storage, session, createToken = () => crypt
       return { lockedUntil: entry.lockedUntil }
     },
 
-    ticketUserId(ticket) {
-      return readTickets()[ticket]?.userId ?? null
+    ticketUserId(ticket, now) {
+      return validTicket(read(), ticket, now)?.userId ?? null
     },
 
-    changedTicketDueDate(ticket) {
-      const entry = readTickets()[ticket]
+    changedTicketDueDate(ticket, now) {
+      const data = read()
+      const entry = validTicket(data, ticket, now)
       if (!entry?.changed) return null
-      return passwordDueDate(accountOf(read(), entry.userId).passwordChangedAt)
+      // 完成變更後帳號一定有儲存的變更時間
+      const changedAt = data.accounts[String(entry.userId)]?.passwordChangedAt
+      return changedAt ? passwordDueDate(changedAt) : null
     },
 
     changeExpiredPassword(ticket, next, now) {
-      const all = readTickets()
-      const entry = all[ticket]
-      if (!entry) return { ok: false, reason: 'ticket' }
       const data = read()
-      if (accountOf(data, entry.userId).passwords.includes(next)) return { ok: false, reason: 'history' }
+      const entry = validTicket(data, ticket, now)
+      if (!entry) return { ok: false, reason: 'ticket' }
+      if (passwordsOf(data, entry.userId).includes(next)) return { ok: false, reason: 'history' }
+      requirePersistence()
+      // 新密碼與「已完成變更」在同一次寫入生效：寫入失敗時兩者都不變，可用同一組密碼重試
       savePassword(data, entry.userId, next, now)
+      data.tickets[ticket] = { ...entry, changed: true }
       write(data)
-      all[ticket] = { ...entry, changed: true }
-      writeTickets(all)
       return { ok: true, dueDate: passwordDueDate(toLocalIso(now)) }
     },
 
-    completeSignIn(ticket) {
-      const all = readTickets()
-      // 必須先完成密碼變更才能登入
-      if (!all[ticket]?.changed) return null
-      const { userId } = all[ticket]
+    completeSignIn(ticket, now) {
       const data = read()
-      data.session = { userId }
+      const entry = validTicket(data, ticket, now)
+      // 必須先完成密碼變更才能登入
+      if (!entry?.changed) return null
+      delete data.tickets[ticket]
       write(data)
-      delete all[ticket]
-      writeTickets(all)
-      return userId
+      return entry.userId
+    },
+
+    discardTicket(ticket) {
+      const data = read()
+      if (!(ticket in data.tickets)) return
+      delete data.tickets[ticket]
+      write(data)
     },
 
     requestReset(email, now) {
@@ -296,16 +337,20 @@ export function createLoginService({ storage, session, createToken = () => crypt
     },
 
     resetInfo(token, now) {
-      const reset = validReset(read(), token, now)
+      const data = read()
+      // 已成功重設過的連結：重新整理時讓頁面恢復「密碼已重設」
+      const used = data.resets[token]?.used ? data.resets[token] : null
+      const reset = used ?? validReset(data, token, now)
       if (!reset) return null
-      return { userId: reset.userId, username: usernameOf(reset.userId), email: emailOf(reset.userId) }
+      return { status: used ? 'used' : 'valid', userId: reset.userId, username: usernameOf(reset.userId), email: emailOf(reset.userId) }
     },
 
     resetPassword(token, next, now) {
       const data = read()
       const reset = validReset(data, token, now)
       if (!reset) return { ok: false, reason: 'token' }
-      if (accountOf(data, reset.userId).passwords.includes(next)) return { ok: false, reason: 'history' }
+      if (passwordsOf(data, reset.userId).includes(next)) return { ok: false, reason: 'history' }
+      requirePersistence()
       savePassword(data, reset.userId, next, now)
       reset.used = true
       delete data.failures[usernameOf(reset.userId)]
@@ -314,18 +359,7 @@ export function createLoginService({ storage, session, createToken = () => crypt
     },
 
     passwordHistory(userId) {
-      return accountOf(read(), userId).passwords
-    },
-
-    signedInUserId() {
-      return read().session?.userId ?? null
-    },
-
-    signOut() {
-      const data = read()
-      data.session = null
-      write(data)
-      writeTickets(dict())
+      return passwordsOf(read(), userId)
     },
   }
 }

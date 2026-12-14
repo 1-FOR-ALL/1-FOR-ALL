@@ -15,7 +15,8 @@ export function ResetMailPage() {
   const token = useSearchParams()[0].get('token') ?? ''
   const [info] = useState(() => service.resetInfo(token, new Date()))
 
-  if (!info) return <LinkExpired />
+  // 已成功重設過的連結在信件裡也視為失效
+  if (!info || info.status === 'used') return <LinkExpired />
 
   return (
     <AuthScreen>

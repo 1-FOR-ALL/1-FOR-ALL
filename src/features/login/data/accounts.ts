@@ -1,4 +1,5 @@
 import { mockUsers } from '../../../mocks/users'
+import { addMonths, toLocalIso } from '../dates'
 
 /**
  * 登入模組自己的 mock：共用的 User 只有 id、姓名、角色、部門，
@@ -8,11 +9,13 @@ import { mockUsers } from '../../../mocks/users'
 /** 前端示範用的初始密碼（所有 mock 使用者相同）；只是示範資料，不是真正的安全機制 */
 export const INITIAL_PASSWORD = 'Passw0rd!'
 
-/** 預設的上次變更密碼時間 */
-export const DEFAULT_PASSWORD_CHANGED_AT = '2026-09-15T14:32'
-
-/** user016 的密碼已過期，用來示範強制變更密碼 */
-const changedAtOverrides: Record<number, string> = { 16: '2026-08-01T09:00' }
+/**
+ * 在這個瀏覽器從未變更過密碼時，上次變更時間是「現在往前幾個月」：
+ * 一般帳號 1 個月（永遠不會過期），user016 4 個月（永遠已過期，用來示範強制變更密碼）。
+ * 用相對時間，示範資料與測試才不會在某天集體過期。
+ */
+const DEFAULT_CHANGED_MONTHS_AGO = 1
+const changedMonthsAgoOverrides: Record<number, number> = { 16: 4 }
 
 /** 與帳號資訊模組的 mock 相同 */
 const emails: Record<number, string> = {
@@ -67,6 +70,7 @@ export function userIdOfEmail(input: string): number | null {
   return found ? Number(found[0]) : null
 }
 
-export function defaultPasswordChangedAt(userId: number): string {
-  return changedAtOverrides[userId] ?? DEFAULT_PASSWORD_CHANGED_AT
+/** 從未變更過密碼時的上次變更時間（依傳入的現在時間計算；月底夾到當月最後一天） */
+export function defaultPasswordChangedAt(userId: number, now: Date): string {
+  return toLocalIso(addMonths(now, -(changedMonthsAgoOverrides[userId] ?? DEFAULT_CHANGED_MONTHS_AGO)))
 }

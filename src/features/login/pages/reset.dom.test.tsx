@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLoginService } from '../data/loginService'
 import {
   banners,
@@ -16,6 +16,12 @@ import {
   type,
   unmountLogin,
 } from '../test/mountLogin'
+
+// 固定系統時間，測試結果不隨當天日期改變（個別測試可再改時間）
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 16, 10, 0))
+})
 
 afterEach(() => {
   unmountLogin()
@@ -93,6 +99,7 @@ describe('Reset mail preview', () => {
 })
 
 describe('Set a new password', () => {
+  // spectra-scenario: login-password-reset / Reset then sign in
   it('Reset then sign in', async () => {
     const app = await requestFor('xiaoming.wang@company.com')
     await mountLogin('/reset-password?token=t1', { service: app.service })
@@ -104,12 +111,11 @@ describe('Set a new password', () => {
     expect(dialog()?.textContent).toContain('密碼已重設')
     expect(dialog()?.textContent).toContain('請使用新密碼重新登入。')
     expect(Object.values(ruleStates())).toEqual(Array(6).fill('met'))
-    expect(app.service.signedInUserId()).toBeNull()
 
-    const reset = await mountLogin('/reset-password?token=t1', { service: app.service })
-    expect(pageText()).toContain('連結已失效')
-    await click(byText('重新申請'))
-    expect(path(reset)).toBe('/forgot-password')
+    // 用過的連結再打開：顯示「密碼已重設」，不能再設定一次
+    await mountLogin('/reset-password?token=t1', { service: app.service })
+    expect(dialog()?.textContent).toContain('密碼已重設')
+    expect(app.service.resetPassword('t1', 'Bcdefg2@', new Date())).toEqual({ ok: false, reason: 'token' })
 
     expect(app.service.signIn('user009', 'Passw0rd!', new Date()).status).toBe('invalid')
     expect(app.service.signIn('user009', 'Abcdef1!', new Date()).status).toBe('ok')
@@ -190,4 +196,69 @@ describe('tokens that match built-in object properties', () => {
       expect(pageText()).toContain('連結已失效')
     },
   )
+})
+
+describe('Set a new password: completion and storage messages', () => {
+  async function resetWith(service: ReturnType<typeof createLoginService>, password = 'Abcdef1!') {
+    await mountLogin('/reset-password?token=t1', { service })
+    await type(field('新密碼 *'), password)
+    await type(field('確認新密碼 *'), password)
+    await click(byText('確認重設'))
+  }
+
+  // spectra-scenario: login-password-reset / Reload after a successful reset / token validity
+  // spectra-scenario: login-password-reset / Reload after a successful reset
+  it('Reload after a successful reset', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    await resetWith(app.service)
+    expect(dialog()?.textContent).toContain('密碼已重設')
+    // 重新整理
+    await mountLogin('/reset-password?token=t1', { service: app.service })
+    expect(dialog()?.textContent).toContain('密碼已重設')
+    expect(pageText()).not.toContain('連結已失效')
+    await click(byText('返回登入', dialog()!))
+    expect(pageText()).toContain('1 FOR ALL')
+    // 信件預覽對已使用的連結仍顯示連結已失效
+    await mountLogin('/forgot-password/mail?token=t1', { service: app.service })
+    expect(pageText()).toContain('連結已失效')
+  })
+
+  // spectra-scenario: login-signin / Blocked storage does not pretend to reset
+  it('Blocked storage does not pretend to reset', async () => {
+    const service = createLoginService({ storage: null, createToken: () => 't1' })
+    await requestFor('xiaoming.wang@company.com', service)
+    await resetWith(service)
+    expect(banners()).toContain('無法儲存，瀏覽器已封鎖本機儲存')
+    expect(dialog()).toBeNull()
+    expect(service.signIn('user009', 'Passw0rd!', new Date()).status).toBe('ok')
+  })
+
+  // spectra-scenario: login-signin / Error clears after a successful retry
+  it('a storage message is cleared on the next submit', async () => {
+    const storage = memoryStorage()
+    let n = 0
+    const service = createLoginService({ storage, createToken: () => `t${++n}` })
+    await requestFor('xiaoming.wang@company.com', service)
+    storage.failWrites = true
+    await resetWith(service)
+    expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
+    storage.failWrites = false
+    // 下一次送出被規則擋下時，不再同時顯示無法儲存
+    await type(field('新密碼 *'), 'Passw0rd!')
+    await type(field('確認新密碼 *'), 'Passw0rd!')
+    await click(byText('確認重設'))
+    expect(banners()).toContain('新密碼不符合規則尚未符合：不可與前 3 次密碼相同')
+    expect(banners().some((text) => text.startsWith('無法儲存'))).toBe(false)
+  })
+})
+
+describe('link expired page', () => {
+  it('a superseded link shows 連結已失效 and 重新申請 goes to /forgot-password', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    app.service.requestReset('xiaoming.wang@company.com', new Date())
+    const page = await mountLogin('/reset-password?token=t1', { service: app.service })
+    expect(pageText()).toContain('連結已失效')
+    await click(byText('重新申請'))
+    expect(path(page)).toBe('/forgot-password')
+  })
 })

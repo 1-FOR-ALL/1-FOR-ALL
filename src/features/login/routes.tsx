@@ -1,21 +1,31 @@
-import type { RouteObject } from 'react-router'
+import { Outlet } from 'react-router'
+import type { FeatureModule } from '../../app/featureModules'
 import { ForceChangePasswordPage } from './pages/ForceChangePasswordPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { ResetMailPage } from './pages/ResetMailPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { ResetSentPage } from './pages/ResetSentPage'
 import { SignInPage } from './pages/SignInPage'
-import { loginPaths } from './paths'
 
 /**
- * 登入相關頁面（不需登入、不在側欄版面裡）。
- * 共用外框（issue #23）提供這類頁面的註冊方式後，由它把這些路由掛在 AppLayout 之外；目前還沒有任何地方使用。
+ * 登入相關頁面（不需登入、不在共用版面裡），由 module.tsx 以 publicRoutes 註冊。
+ * key 必須是 src/config/navItems.ts 的 publicPages 路徑；網址與 paths.ts 的 loginPaths 相同。
  */
-export const loginRoutes: RouteObject[] = [
-  { path: loginPaths.signIn, element: <SignInPage /> },
-  { path: loginPaths.changePassword, element: <ForceChangePasswordPage /> },
-  { path: loginPaths.forgot, element: <ForgotPasswordPage /> },
-  { path: loginPaths.sent, element: <ResetSentPage /> },
-  { path: loginPaths.mail, element: <ResetMailPage /> },
-  { path: loginPaths.reset, element: <ResetPasswordPage /> },
-]
+export const loginPublicRoutes: NonNullable<FeatureModule['publicRoutes']> = {
+  '/login': {
+    element: <Outlet />,
+    children: [
+      { index: true, element: <SignInPage /> },
+      { path: 'change-password', element: <ForceChangePasswordPage /> },
+    ],
+  },
+  '/forgot-password': {
+    element: <Outlet />,
+    children: [
+      { index: true, element: <ForgotPasswordPage /> },
+      { path: 'sent', element: <ResetSentPage /> },
+      { path: 'mail', element: <ResetMailPage /> },
+    ],
+  },
+  '/reset-password': { element: <ResetPasswordPage /> },
+}

@@ -40,6 +40,8 @@ export function NewPasswordForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    // 上一次的「無法儲存」只對上一次送出有效
+    setSaveError(null)
     const formErrors = validateNewPassword(form, history)
     if (hasErrors(formErrors)) {
       setErrors(formErrors)

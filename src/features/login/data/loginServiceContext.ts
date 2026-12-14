@@ -4,7 +4,7 @@ import { createLoginService, type LoginService, type StorageLike } from './login
 export const LoginServiceContext = createContext<LoginService | null>(null)
 
 /** 瀏覽器封鎖儲存空間時改用記憶體 */
-function browserStorage(kind: 'localStorage' | 'sessionStorage'): StorageLike | null {
+function browserStorage(kind: 'localStorage'): StorageLike | null {
   try {
     return typeof window === 'undefined' ? null : window[kind]
   } catch {
@@ -16,7 +16,7 @@ let defaultService: LoginService | null = null
 
 /** 沒有 LoginServiceProvider 時使用瀏覽器儲存空間的示範實作 */
 export function defaultLoginService(): LoginService {
-  defaultService ??= createLoginService({ storage: browserStorage('localStorage'), session: browserStorage('sessionStorage') })
+  defaultService ??= createLoginService({ storage: browserStorage('localStorage') })
   return defaultService
 }
 

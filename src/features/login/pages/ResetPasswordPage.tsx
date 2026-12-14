@@ -15,7 +15,8 @@ export function ResetPasswordPage() {
   const token = useSearchParams()[0].get('token') ?? ''
   // 只在進入頁面時檢查：重設成功後連結會失效，對話框後面的表單仍要保留
   const [info] = useState(() => service.resetInfo(token, new Date()))
-  const [done, setDone] = useState(false)
+  // 已成功重設過的連結（例如重設完成後重新整理）：直接顯示「密碼已重設」
+  const [done, setDone] = useState(info?.status === 'used')
   const [expired, setExpired] = useState(false)
 
   if (!info || expired) return <LinkExpired />
