@@ -17,16 +17,13 @@ export function latestTaskResult(tasks: readonly Task[]) {
   return latest?.task
 }
 
-export function dailySchedule(day: string, events: readonly CalendarEvent[], tasks: readonly Task[]) {
-  return [
-    ...events.map((event) => ({
-      id: `event-${event.id}-${event.date}`,
+export function dailySchedule(day: string, events: readonly CalendarEvent[]) {
+  return events
+    .map((event) => ({
+      id: `${event.id}-${event.date}`,
       title: event.title,
       time: event.allDay ? '' : getEventDayTimes(event, day).start,
       scope: event.scope,
-    })),
-    ...tasks
-      .filter((task) => task.deadline === day && task.status !== 'cancelled' && task.status !== 'completed')
-      .map((task) => ({ id: `task-${task.id}`, taskId: task.id, title: task.title, time: '', scope: 'task' as const })),
-  ].sort((left, right) => left.time.localeCompare(right.time))
+    }))
+    .sort((left, right) => left.time.localeCompare(right.time))
 }
