@@ -16,6 +16,7 @@ export function ConversationPanel({
   userId,
   onBack,
   onSend,
+  saving,
   onPin,
   onAction,
   messageTarget,
@@ -24,7 +25,8 @@ export function ConversationPanel({
   room: Room
   userId: number
   onBack: () => void
-  onSend: (text: string, attachment?: File) => void
+  onSend: (text: string, attachment?: File) => Promise<boolean>
+  saving: boolean
   onPin: (id: string) => void
   onAction: (action: RoomAction) => void
   messageTarget?: { id: string }
@@ -56,11 +58,10 @@ export function ConversationPanel({
     entry.focus({ preventScroll: true })
   }, [messageTarget])
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!message.trim()) return
-    onSend(message.trim())
-    setMessage('')
+    if (!message.trim() || saving) return
+    if (await onSend(message.trim())) setMessage('')
   }
 
   function handleMessageKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -170,7 +171,7 @@ export function ConversationPanel({
         )}
       </div>
       <form onSubmit={submit} className="grid gap-x-2 gap-y-1 border-t border-line p-4 @md:grid-cols-[auto_minmax(0,1fr)_auto] @3xl:px-6">
-        <Button variant="secondary" aria-label="加入附件" className="w-fit" onClick={() => setAttachmentOpen(true)}>
+        <Button variant="secondary" aria-label="加入附件" className="w-fit" disabled={saving} onClick={() => setAttachmentOpen(true)}>
           <Paperclip size={16} aria-hidden="true" />
         </Button>
         <TextArea
@@ -179,10 +180,11 @@ export function ConversationPanel({
           placeholder="輸入訊息…"
           className="min-w-0 [&>div:last-child]:hidden [&>textarea]:h-20 [&>textarea]:min-h-16"
           value={message}
+          readOnly={saving}
           onChange={(event) => setMessage(event.target.value)}
           onKeyDown={handleMessageKey}
         />
-        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={!message.trim()}>
+        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={!message.trim() || saving}>
           傳送訊息
         </Button>
         <p id={keyboardHint} className="text-xs text-ink-2 @md:col-start-2">
@@ -192,10 +194,11 @@ export function ConversationPanel({
       {attachmentOpen && (
         <AttachmentDialog
           onClose={() => setAttachmentOpen(false)}
-          onSend={(file) => {
-            onSend(message.trim(), file)
+          onSend={async (file) => {
+            if (!(await onSend(message.trim(), file))) return false
             setMessage('')
             setAttachmentOpen(false)
+            return true
           }}
         />
       )}

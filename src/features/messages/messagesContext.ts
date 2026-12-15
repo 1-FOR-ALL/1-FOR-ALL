@@ -4,10 +4,16 @@ import { unreadCount, type Room, type RoomSettings } from './messagesData'
 
 export interface MessagesContextValue {
   rooms: Room[]
-  addRoom: (room: Room) => void
-  updateRoom: (id: string, update: (room: Room) => Room) => void
-  leaveGroup: (id: string) => void
-  setRoomSettings: (id: string, settings: RoomSettings) => void
+  loadState: 'loading' | 'ready' | 'failed'
+  reload: () => void
+  saving: boolean
+  writeError: string
+  clearWriteError: () => void
+  addRoom: (room: Room) => Promise<boolean>
+  updateRoom: (id: string, update: (room: Room) => Room | null) => Promise<boolean>
+  leaveGroup: (id: string) => Promise<boolean>
+  setRoomSettings: (id: string, settings: RoomSettings) => Promise<boolean>
+  markRead: (id: string, count: number) => void
 }
 
 export const MessagesContext = createContext<MessagesContextValue | null>(null)
