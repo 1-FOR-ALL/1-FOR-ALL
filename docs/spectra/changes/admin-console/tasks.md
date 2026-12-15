@@ -29,7 +29,7 @@
 
 - [x] 6.1 [after: 1.3] 依「人資部主管有限制地使用後臺」在 `rules.ts` 新增 `canManageUser` 與 `assignableRoles`，context 提供 `currentUserRole`，`AdminLayout` 的寫入以最新資料檢查權限、不為不能變更的人員開頁籤、自己的角色與部門不變。驗證：`src/features/admin/data/rules.test.ts` 的 HR manager permissions。
 - [x] 6.2 [after: 6.1, 3.2, 4.1] 完成 HR manager access 畫面：管理員列顯示「僅限管理員操作」、管理員編輯頁顯示「沒有權限編輯這位人員」、角色選項只有主管與員工、自己的部門停用並顯示「不能變更自己的部門」、停用被擋時顯示提示列。驗證：`src/features/admin/pages/hrManager.dom.test.tsx` 覆蓋 Administrator rows are read-only、Administrator edit page blocked、No administrator role option、HR manager's own role and department locked、Person promoted in another tab，以及管理員仍可編輯另一位管理員。
-- [ ] 6.3 [after: 6.2] 共用 PR #50 合併後，合併最新 `dev`，用 Other managers have no access 情境與人資部主管在瀏覽器手動確認（側欄入口、進入、限制），結果記錄在 PR 說明。
+- [x] 6.3 [after: 6.2] 共用 PR #50 合併後，合併最新 `dev`，用 Other managers have no access 情境與人資部主管在瀏覽器手動確認（側欄入口、進入、限制），結果記錄在 PR 說明。驗證：#50、#46 合併後，以 #53 合併最新 `dev` 的版本用 Edge 實測 11 項全部通過（李美玲：側欄入口、進入列表、Administrator rows are read-only、Administrator edit page blocked、No administrator role option、HR manager's own role and department locked、Person promoted in another tab 與之後的唯讀列；劉建宏與黃怡君：側欄沒有系統管理、開 `/admin/users` 顯示沒有權限；張雅婷仍可使用），結果記錄在 #53 的 PR 說明。
 
 ## 7. 多分頁寫入與寫入失敗（andy、ke92199 對 d8f4587 的審查）
 
