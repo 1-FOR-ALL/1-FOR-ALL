@@ -15,22 +15,32 @@ export type NavGroup = '工作台' | '公司共用' | '個人作業' | '系統�
 /** 圓點顏色，對應 index.css @theme 中的 Penpot tokens */
 export type NavDot = 'teal-200' | 'teal-300' | 'yellow-200' | 'yellow-300'
 
-export interface NavItem {
+/** 某部門的某個角色，例如人資部主管 { role: 'manager', department: 'hr' } */
+export interface DepartmentRole {
+  role: Role
+  department: Department
+}
+
+/** 誰看得到、能進入一個頁面；判斷見 src/auth/access.ts 的 canAccessPage */
+export interface PageAccess {
+  /** 看得到這個頁面、也能進入這個路由的角色（不分部門） */
+  roles: Role[]
+  /** 選用：另外開放的特定部門角色，例如只開放人資部主管、而不是所有主管 */
+  departmentRoles?: DepartmentRole[]
+}
+
+export interface NavItem extends PageAccess {
   group: NavGroup
   label: string
   path: string
-  /** 看得到這個選單項目、也能進入這個路由的角色 */
-  roles: Role[]
   dot: NavDot
 }
 
 /** 不在側欄選單、但功能模組可以註冊的頁面（例如由個人區齒輪進入的帳號資訊） */
-export interface StandalonePage {
+export interface StandalonePage extends PageAccess {
   path: string
   /** 頂部列標題，以及沒有模組註冊時建置中頁面的標題 */
   label: string
-  /** 能進入這個路由的角色 */
-  roles: Role[]
 }
 
 /** 不需登入就能開啟的頁面（例如登入、忘記密碼），顯示在共用版面之外；功能模組以 publicRoutes 註冊 */

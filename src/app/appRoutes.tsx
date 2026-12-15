@@ -19,12 +19,16 @@ export interface AppRoutesOptions {
 
 /**
  * 產生共用版面底下的所有路由：navItems（側欄選單）、standalonePages（不在側欄的頁面），最後是找不到頁面。
- * 每個頁面都包上 RequireRole（子路由沿用同一組角色）；有模組註冊時套用模組的元素與子路由，沒有時顯示「建置中」。
+ * 每個頁面都包上 RequireRole（子路由沿用同一組 roles 與 departmentRoles）；有模組註冊時套用模組的元素與子路由，沒有時顯示「建置中」。
  */
 export function buildAppRoutes({ navItems, standalonePages, moduleRoutes }: AppRoutesOptions): RouteObject[] {
   const pageRoutes = [...navItems, ...standalonePages].map((page): RouteObject => {
     const registered = moduleRoutes[page.path]
-    const element = <RequireRole roles={page.roles}>{registered ? registered.element : <PlaceholderPage title={page.label} />}</RequireRole>
+    const element = (
+      <RequireRole roles={page.roles} departmentRoles={page.departmentRoles}>
+        {registered ? registered.element : <PlaceholderPage title={page.label} />}
+      </RequireRole>
+    )
     if (page.path === '/') return { index: true, element }
     return { path: page.path.slice(1), element, children: registered?.children }
   })
