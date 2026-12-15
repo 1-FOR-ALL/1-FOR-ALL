@@ -5,6 +5,7 @@ import type { AdminUser } from '../data/types'
 import { GONE_TEXT } from '../data/usersStore'
 import {
   byText,
+  closeButton,
   choose,
   click,
   dialog,
@@ -22,6 +23,7 @@ import {
   setStored,
   storedUsers,
   tabLabels,
+  topTab,
   toastText,
   type,
 } from '../test/mountAdmin'
@@ -270,5 +272,84 @@ describe('Person data seed and persistence: a save waiting in the queue', () => 
     expect(field('職稱').disabled).toBe(false)
     expect(field('職稱').value).toBe('資深業務專員')
     expect(alertText()).toBe('瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次')
+  })
+
+  it('does not offer to discard a tab whose save is waiting, and still saves it', async () => {
+    await mountAdmin('/admin/users/new')
+    await type(field('姓名 *'), '周子涵')
+    await type(field('Email *'), 'zihan.chou@company.com')
+    await choose('角色 *', '員工')
+    await choose('部門', '資訊部')
+    const release = holdWrites()
+    await click(byText('儲存'))
+    await click(closeButton('新增人員')!)
+    expect(dialog()).toBeNull()
+    expect(toastText()).toContain('正在儲存，請等儲存完成再關閉')
+    expect(tabLabels()).toContain('新增人員')
+
+    await release()
+    expect(stored().map((user) => user.name)).toContain('周子涵')
+    expect(tabLabels()).not.toContain('新增人員')
+  })
+
+  it('keeps the form locked after switching away and back while the save waits', async () => {
+    const mounted = await mountAdmin('/admin/users/9')
+    await type(field('職稱'), '資深業務專員')
+    const release = holdWrites()
+    await click(byText('儲存'))
+    await click(byText('返回人員列表'))
+    expect(mounted.router.state.location.pathname).toBe('/admin/users')
+    await click(topTab('編輯：王小明'))
+    expect(field('職稱').disabled).toBe(true)
+    await type(field('職稱'), '業務經理')
+    expect(field('職稱').value).toBe('資深業務專員')
+
+    await release()
+    expect(stored().find((user) => user.id === 9)!.jobTitle).toBe('資深業務專員')
+    expect(mounted.router.state.location.pathname).toBe('/admin/users')
+  })
+
+  it('stays on the page the user moved to when the save finishes, and closes the saved tab', async () => {
+    const mounted = await mountAdmin('/admin/users/9')
+    await type(field('職稱'), '資深業務專員')
+    const release = holdWrites()
+    await click(byText('儲存'))
+    await go(mounted, '/admin/users/10')
+    await release()
+    expect(mounted.router.state.location.pathname).toBe('/admin/users/10')
+    expect(tabLabels()).not.toContain('編輯：王小明')
+    expect(toastText()).toContain('已儲存「王小明」的資料')
+  })
+
+  it('does not pull the user back when the save finishes after leaving the console, and drops the saved draft', async () => {
+    const mounted = await mountAdmin('/admin/users/9')
+    await type(field('職稱'), '資深業務專員')
+    const release = holdWrites()
+    await click(byText('儲存'))
+    const router = mounted.router
+    await mounted.leave()
+    await release()
+    expect(router.state.location.pathname).toBe('/admin/users/9')
+    expect(stored().find((user) => user.id === 9)!.jobTitle).toBe('資深業務專員')
+
+    await mounted.enter('/admin/users')
+    expect(tabLabels()).not.toContain('編輯：王小明')
+    await go(mounted, '/admin/users/9')
+    expect(field('職稱').value).toBe('資深業務專員')
+    expect(field('職稱').disabled).toBe(false)
+  })
+
+  it('lets the console opened again finish the save when the user came back before it finished', async () => {
+    const mounted = await mountAdmin('/admin/users/9')
+    await type(field('職稱'), '資深業務專員')
+    const release = holdWrites()
+    await click(byText('儲存'))
+    await mounted.leave()
+    // 重新進入時讀取資料的交易也排在後面，先顯示載入中
+    await mounted.enter('/admin/users/9')
+    expect(document.body.textContent).toContain('載入人員資料中')
+    await release()
+    expect(mounted.router.state.location.pathname).toBe('/admin/users')
+    expect(toastText()).toContain('已儲存「王小明」的資料')
   })
 })

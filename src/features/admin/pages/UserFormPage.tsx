@@ -1,5 +1,5 @@
 import { ChevronLeft, Lock, UserX } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import type { FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
@@ -7,10 +7,11 @@ import { Select, type SelectOption } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
 import { departmentLabels, roleLabels, type Department, type Role } from '../../../types'
 import { useAdmin } from '../adminContext'
-import { assignableRoles, canManageUser, draftFromUser, emptyDraft, sameDraft, type DraftErrors } from '../data/rules'
+import { assignableRoles, canManageUser, draftFromUser, emptyDraft, sameDraft } from '../data/rules'
 import type { AdminUser, UserDraft } from '../data/types'
 import { findTarget } from '../data/usersStore'
 import { LIST_PATH, tabIdFromPath, userIdOfTab, type AdminTabId } from '../tabs/openTabs'
+import { clearTabSaveErrors, useTabSave } from '../tabs/tabSaves'
 
 /** 角色選項：人資部主管沒有「管理員」 */
 const roleOptionsFor = (actorRole: Role): SelectOption<Role>[] =>
@@ -42,18 +43,18 @@ function BackLink() {
  * 沒有修改時直接顯示人員目前的資料，其他分頁改過也會跟著更新。
  */
 function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
-  const { currentUserId, currentUserRole, getTab, saveDraft, requestCloseTab, closeTabNow, addUser, updateUser, showToast } = useAdmin()
-  const navigate = useNavigate()
+  const { currentUserId, currentUserRole, getTab, saveDraft, requestCloseTab, submitTab, addUser, updateUser } = useAdmin()
   const current = user ? draftFromUser(user) : emptyDraft()
   const tab = getTab(tabId)
   const editing = tab?.dirty && tab.draft ? tab.draft : null
   const draft = editing ?? current
   /** 開始修改時的資料：判斷有沒有修改，以及儲存時只套用改過的欄位 */
   const original = (editing && tab?.base) || current
-  const [errors, setErrors] = useState<DraftErrors>({})
-  /** 不屬於任何欄位的失敗原因（目標已不存在、沒有權限、寫入失敗）；草稿保留，可以直接再按一次儲存 */
-  const [failure, setFailure] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  /**
+   * 儲存中、欄位錯誤與不屬於任何欄位的失敗原因（目標已不存在、沒有權限、寫入失敗）。
+   * 跟著頁籤記在 tabs/tabSaves，不放在這個元件裡：儲存排隊時切到其他頁籤再回來，表單仍是鎖定的
+   */
+  const { saving, errors, reason: failure } = useTabSave(tabId)
   const isSelf = user?.id === currentUserId
 
   const update = (patch: Partial<UserDraft>) => {
@@ -67,39 +68,15 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
       next.department = user.department ?? ''
     }
     saveDraft(tabId, next, !sameDraft(next, original), original)
-    setFailure(null)
-    setErrors((prev) => {
-      const rest = { ...prev }
-      for (const key of Object.keys(patch) as (keyof UserDraft)[]) delete rest[key]
-      if (patch.role !== undefined) delete rest.department
-      return rest
-    })
+    const fields = Object.keys(patch) as (keyof UserDraft)[]
+    clearTabSaveErrors(tabId, patch.role !== undefined ? [...fields, 'department'] : fields)
   }
 
-  const save = async (event: FormEvent) => {
+  const save = (event: FormEvent) => {
     event.preventDefault()
-    if (saving) return
-    // 以儲存裡的最新資料檢查（其他分頁可能剛改過）；寫入成功後才離開表單。
-    // 欄位錯誤顯示在欄位下方，其他原因顯示在儲存按鈕上方，草稿都保留。
-    // 送出的是按下儲存當下的草稿，所以寫入排隊期間欄位與「取消」都停用，不會有沒送出的修改
-    setSaving(true)
-    const result = user ? await updateUser(user.id, tab?.uid ?? user.uid, draft, original) : await addUser(draft)
-    setSaving(false)
-    if (!result.ok) {
-      setErrors(result.errors)
-      setFailure(result.reason ?? null)
-      return
-    }
-    setErrors({})
-    setFailure(null)
-    closeTabNow(tabId)
-    if (user) {
-      navigate(result.user.status === 'disabled' ? `${LIST_PATH}?status=disabled` : LIST_PATH)
-      showToast(`已儲存「${result.user.name}」的資料`)
-    } else {
-      navigate(LIST_PATH)
-      showToast(`已新增「${result.user.name}」`)
-    }
+    // 以儲存裡的最新資料檢查（其他分頁可能剛改過）。送出的是按下儲存當下的草稿，寫入排隊期間欄位、「取消」與
+    // 頂部列的 × 都停用。成功後由版面關閉頁籤並提示；失敗時欄位錯誤顯示在欄位下方，其他原因顯示在儲存按鈕上方，草稿保留
+    submitTab(tabId, () => (user ? updateUser(user.id, tab?.uid ?? user.uid, draft, original) : addUser(draft)))
   }
 
   return (

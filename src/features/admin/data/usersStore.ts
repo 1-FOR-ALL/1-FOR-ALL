@@ -267,14 +267,21 @@ function browserIndexedDb(): IDBFactory | null {
   }
 }
 
-/** 開啟瀏覽器的 IndexedDB；沒有或被封鎖時改用只存在記憶體的版本 */
+/**
+ * 瀏覽器沒有或封鎖 IndexedDB 時的資料：整個頁面共用一份，離開後臺再回來仍在，重新整理或關閉分頁才消失
+ * （每次進入後臺都開新的記憶體會讓資料在切到其他模組後就不見）
+ */
+export const pageMemoryCell: RecordCell = { record: undefined }
+export const pageMemoryBackend = () => recordBackend(pageMemoryCell)
+
+/** 開啟瀏覽器的 IndexedDB；沒有或被封鎖時改用整個頁面共用的記憶體 */
 export async function openBrowserBackend(): Promise<UsersBackend> {
   const factory = browserIndexedDb()
-  if (!factory) return recordBackend()
+  if (!factory) return pageMemoryBackend()
   try {
     return indexedDbBackend(factory, await openDatabase(factory))
   } catch {
-    return recordBackend()
+    return pageMemoryBackend()
   }
 }
 

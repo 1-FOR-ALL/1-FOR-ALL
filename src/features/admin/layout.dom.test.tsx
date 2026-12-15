@@ -141,6 +141,16 @@ describe('Person data seed and persistence: storage blocked from the start', () 
     expect(storedRecord()).toBeUndefined()
   })
 
+  it('keeps the in-memory changes after leaving the console and coming back in the same page', async () => {
+    const mounted = await mountAdmin('/admin/users', { blocked: true })
+    await click(document.querySelector<HTMLButtonElement>('button[aria-label="停用「林冠宇」"]')!)
+    await click(dialogButton('停用'))
+    await mounted.leave()
+    await mounted.enter('/admin/users')
+    expect(mainText()).toContain('共 15 人')
+    expect(mainText()).not.toContain('林冠宇')
+  })
+
   it('does not show the note when storage works', async () => {
     await mountAdmin('/admin/users')
     expect(document.querySelector('[role="note"]')).toBeNull()

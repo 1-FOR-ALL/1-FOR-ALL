@@ -23,6 +23,7 @@ import {
   type UsersBackend,
 } from './data/usersStore'
 import * as tabsLib from './tabs/openTabs'
+import { forgetTabSave, registerSaveFinisher, startTabSave, tabSaveState } from './tabs/tabSaves'
 
 const INITIAL_LIST: ListState = { role: 'all', department: 'all', query: '', page: 1 }
 
@@ -31,6 +32,17 @@ function toSaveResult(outcome: UpdateOutcome<AdminUser>): SaveResult {
   if (outcome.ok) return { ok: true, user: outcome.value }
   if (outcome.kind === 'invalid') return { ok: false, errors: outcome.errors }
   return { ok: false, errors: {}, reason: outcome.reason }
+}
+
+/**
+ * 儲存完成時已經離開後臺（沒有掛載中的版面）：直接從 sessionStorage 關掉這個頁籤與草稿，不切換頁面。
+ * 下次進入後臺時版面從 sessionStorage 讀到的就是關閉後的頁籤
+ */
+function closeStoredTab(id: tabsLib.AdminTabId) {
+  const session = browserStorage('sessionStorage')
+  const state = tabsLib.parseTabsState(readItem(session, tabsLib.TABS_KEY))
+  writeItem(session, tabsLib.TABS_KEY, JSON.stringify(tabsLib.closeTab(state, id)))
+  forgetTabSave(id)
 }
 
 /**
@@ -53,6 +65,11 @@ export function AdminLayout() {
   const { toast, showToast } = useToast()
 
   const current = tabsLib.tabIdFromPath(pathname)
+  /** 儲存完成時使用者所在的頁籤（儲存可能在使用者切到別的頁籤後才完成） */
+  const currentRef = useRef(current)
+  useEffect(() => {
+    currentRef.current = current
+  }, [current])
   const role = currentUser.role
   // 能開的頁籤：新增人員，以及存在且目前使用者能變更的人員（人資部主管不開管理員的編輯頁籤）。
   // 編輯頁籤記得開啟時的人員 uid：存檔被重設後同一個 id 換成另一位人員時，舊頁籤不再顯示
@@ -144,9 +161,25 @@ export function AdminLayout() {
     writeItem(session, tabsLib.TABS_KEY, JSON.stringify(tabs))
   }, [session, tabs])
 
+  // 新增或編輯儲存成功：關閉該頁籤並提示。使用者還在那張表單上時回到列表；已切到其他頁面時留在原處。
+  // 儲存開始後版面可能已卸載又重新掛載，所以由目前掛載中的版面處理；沒有掛載中的版面時見 closeStoredTab
+  useEffect(
+    () =>
+      registerSaveFinisher((id, { user }) => {
+        setTabs((prev) => tabsLib.closeTab(prev, id))
+        forgetTabSave(id)
+        if (currentRef.current === id) {
+          navigate(id !== 'new' && user.status === 'disabled' ? `${tabsLib.LIST_PATH}?status=disabled` : tabsLib.LIST_PATH)
+        }
+        showToast(id === 'new' ? `已新增「${user.name}」` : `已儲存「${user.name}」的資料`)
+      }),
+    [navigate, showToast],
+  )
+
   const closeAndLeave = useCallback(
     (id: tabsLib.AdminTabId) => {
       setTabs((prev) => tabsLib.closeTab(prev, id))
+      forgetTabSave(id)
       setConfirmClose(null)
       if (id === current) navigate(listPath)
     },
@@ -155,10 +188,12 @@ export function AdminLayout() {
 
   const requestCloseTab = useCallback(
     (id: tabsLib.AdminTabId) => {
-      if (tabs.tabs.find((tab) => tab.id === id)?.dirty) setConfirmClose(id)
+      // 儲存排隊或執行中：不能放棄（寫入已經送出），等儲存完成
+      if (tabSaveState(id).saving) showToast('正在儲存，請等儲存完成再關閉', 'blocked')
+      else if (tabs.tabs.find((tab) => tab.id === id)?.dirty) setConfirmClose(id)
       else closeAndLeave(id)
     },
-    [tabs, closeAndLeave],
+    [tabs, closeAndLeave, showToast],
   )
 
   const value = useMemo<AdminContextValue>(
@@ -181,7 +216,11 @@ export function AdminLayout() {
       getTab: (id) => tabs.tabs.find((tab) => tab.id === id),
       saveDraft: (id, draft, dirty, base) => setTabs((prev) => tabsLib.setTabDraft(prev, id, draft, dirty, base)),
       requestCloseTab,
-      closeTabNow: (id) => setTabs((prev) => tabsLib.closeTab(prev, id)),
+      closeTabNow: (id) => {
+        setTabs((prev) => tabsLib.closeTab(prev, id))
+        forgetTabSave(id)
+      },
+      submitTab: (id, run) => void startTabSave(id, run, closeStoredTab),
     }),
     [users, currentUser.id, role, persistent, mutate, list, listPath, showToast, tabs, requestCloseTab],
   )

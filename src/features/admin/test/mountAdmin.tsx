@@ -5,7 +5,8 @@ import { CurrentUserContext } from '../../../auth/currentUserContext'
 import { mockUsers } from '../../../mocks/users'
 import { toRecord, usersFromRecord } from '../data/storage'
 import type { AdminUser } from '../data/types'
-import { recordBackend, usersBackendSource, type RecordCell, type UpdateStep } from '../data/usersStore'
+import { pageMemoryBackend, pageMemoryCell, recordBackend, usersBackendSource, type RecordCell, type UpdateStep } from '../data/usersStore'
+import { resetTabSaves } from '../tabs/tabSaves'
 import { featureModule } from '../module'
 import { TestShell } from './TestShell'
 
@@ -21,6 +22,10 @@ export interface Mounted {
   router: ReturnType<typeof createMemoryRouter>
   /** 重新掛載（保留人員存檔與 sessionStorage），模擬重新整理 */
   reload: () => Promise<void>
+  /** 卸載後臺（同一個頁面切到其他模組）；模組層級的狀態與 sessionStorage 保留 */
+  leave: () => Promise<void>
+  /** 離開後再從 path 進入後臺 */
+  enter: (path: string) => Promise<void>
 }
 
 let current: Root | null = null
@@ -35,7 +40,7 @@ let backends: ReturnType<typeof recordBackend>[] = []
 /** 設定後寫入要等這個 Promise 才執行，模擬交易在排隊（其他分頁的交易還沒結束） */
 let held: Promise<void> | null = null
 usersBackendSource.open = async () => {
-  const backend = blocked ? recordBackend() : recordBackend(cell, true)
+  const backend = blocked ? pageMemoryBackend() : recordBackend(cell, true)
   const transact = backend.transact
   backend.transact = <T,>(step: UpdateStep<T>) => (held ? held.then(() => transact(step)) : transact(step))
   backends.push(backend)
@@ -95,6 +100,8 @@ export async function mountAdmin(
     localStorage.clear()
     sessionStorage.clear()
     cell.record = undefined
+    pageMemoryCell.record = undefined
+    resetTabSaves()
   }
   cell.failWrites = undefined
   const user = mockUsers.find((item) => item.id === (options.userId ?? 1))!
@@ -125,6 +132,14 @@ export async function mountAdmin(
       await act(async () => current?.unmount())
       document.body.innerHTML = ''
       mounted.router = await mount(at.pathname + at.search)
+    },
+    leave: async () => {
+      await act(async () => current?.unmount())
+      current = null
+      document.body.innerHTML = ''
+    },
+    enter: async (path) => {
+      mounted.router = await mount(path)
     },
   }
   return mounted

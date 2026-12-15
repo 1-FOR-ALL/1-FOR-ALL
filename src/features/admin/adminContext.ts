@@ -54,8 +54,13 @@ export interface AdminContextValue {
   saveDraft: (id: AdminTabId, draft: UserDraft, dirty: boolean, base?: UserDraft) => void
   /** 關閉頁籤：有未儲存修改時先確認；關閉的是目前頁籤時回到人員列表 */
   requestCloseTab: (id: AdminTabId) => void
-  /** 立即關閉頁籤（儲存成功後使用），不切換頁面 */
+  /** 立即關閉頁籤，不切換頁面 */
   closeTabNow: (id: AdminTabId) => void
+  /**
+   * 送出新增／編輯表單：run 執行 addUser 或 updateUser。儲存中的狀態、欄位錯誤與原因記在 tabs/tabSaves（表單用 useTabSave 讀取），
+   * 同一個頁籤儲存中不重複送出。成功時關閉頁籤並提示，使用者還在那張表單上才回到列表；已離開後臺時只從 sessionStorage 關掉頁籤
+   */
+  submitTab: (id: AdminTabId, run: () => Promise<SaveResult>) => void
 }
 
 export const AdminContext = createContext<AdminContextValue | null>(null)

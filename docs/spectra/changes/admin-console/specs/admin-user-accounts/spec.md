@@ -51,7 +51,7 @@ The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab
 
 The module SHALL keep its person list in IndexedDB database `eip-admin`, object store `users`, key `list`, as `{ version: 1, users: AdminUser[] }`, where each person has id, a uid that is never reused, name, role, department, job title, Email, phone and status (`active` or `disabled`). When the record is missing, is not an object, has a version other than 1, or `users` is not an array of people, the module SHALL use the seed: the 16 people of the shared mock users with the same id, name, role and department, a job title, Email and phone for each, and status `active`. When IndexedDB is missing or cannot be opened, the module SHALL keep working with in-memory data and SHALL show the note 瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。 A new person SHALL get the current largest id plus 1 and a new uid; seed people SHALL have the uid `seed-<id>`.
 
-Adding, editing, disabling, enabling and writing the seed SHALL go through one update entry that, in one `readwrite` IndexedDB transaction, reads the latest stored record, checks the rules and that the target still has the same id and uid, and writes, so that updates from several browser tabs run one after another. When there is no stored record (for example after the site data was cleared), the update SHALL start from the seed instead of the tab's in-memory list. When the write fails, the module SHALL NOT report success, SHALL keep the stored data and SHALL show the reason (for a full storage: 瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次). While a save waits for its write, the form SHALL disable its fields, 取消 and 儲存, and SHALL save the values present when 儲存 was pressed. After a successful write the module SHALL notify other tabs on BroadcastChannel `eip-admin-users`, also when the admin console was left while the write was still waiting; a notice that cannot be sent SHALL NOT change the result of the write; on that notice, and when the tab becomes visible again, the module SHALL re-read the stored record and SHALL NOT show a result older than the one on screen. Until the first read finishes, the module SHALL show 載入人員資料中… instead of the pages. Changes in the admin console SHALL NOT change the shared mock users, the current user, the sidebar or other modules.
+Adding, editing, disabling, enabling and writing the seed SHALL go through one update entry that, in one `readwrite` IndexedDB transaction, reads the latest stored record, checks the rules and that the target still has the same id and uid, and writes, so that updates from several browser tabs run one after another. When there is no stored record (for example after the site data was cleared), the update SHALL start from the seed instead of the tab's in-memory list. When the write fails, the module SHALL NOT report success, SHALL keep the stored data and SHALL show the reason (for a full storage: 瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次). While a save waits for its write, the form SHALL disable its fields, 取消 and 儲存, SHALL save the values present when 儲存 was pressed, and SHALL stay disabled when the user switches to another tab or leaves the admin console and comes back before the write finishes; closing that tab with × SHALL NOT discard it and SHALL show 正在儲存，請等儲存完成再關閉. When the write succeeds, the module SHALL close that tab and drop its draft; it SHALL go back to the list only when the user is still on that form, and SHALL leave the user where they are otherwise, including outside the admin console. After a successful write the module SHALL notify other tabs on BroadcastChannel `eip-admin-users`, also when the admin console was left while the write was still waiting; a notice that cannot be sent SHALL NOT change the result of the write; on that notice, and when the tab becomes visible again, the module SHALL re-read the stored record and SHALL NOT show a result older than the one on screen. Until the first read finishes, the module SHALL show 載入人員資料中… instead of the pages. Changes in the admin console SHALL NOT change the shared mock users, the current user, the sidebar or other modules.
 
 #### Scenario: First visit uses the seed
 
@@ -90,7 +90,13 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 - **THEN** the fields, 取消 and 儲存 are disabled until the write finishes, 王小明 is stored with 資深業務專員, and nothing typed after 儲存 is lost without notice
 
 - **WHEN** an administrator presses 儲存 while the write waits, then goes to the home page before it runs
-- **THEN** the person is stored, the other open tabs are notified and show the change, and the save does not fail
+- **THEN** the person is stored, the other open tabs are notified and show the change, the save does not fail, the user stays on the home page, and the 編輯：王小明 tab and its draft are gone when the user comes back
+
+- **WHEN** an administrator presses 儲存 while the write waits, goes back to the list and returns to the 編輯：王小明 tab
+- **THEN** the fields are still disabled and the value saved is the one present when 儲存 was pressed
+
+- **WHEN** an administrator presses 儲存 while the write waits and then presses × on that tab
+- **THEN** no 放棄變更？ dialog opens, 正在儲存，請等儲存完成再關閉 is shown, and the person is saved and the tab closed when the write finishes
 
 #### Scenario: Storage cleared in another tab
 
@@ -106,6 +112,9 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 
 - **WHEN** the browser blocks IndexedDB and an administrator disables 林冠宇
 - **THEN** the note about unsaved changes is shown and 林冠宇 moves to the 已停用 tab in this tab only
+
+- **WHEN** the same administrator then goes to the home page and back to the admin console without reloading
+- **THEN** 林冠宇 is still in the 已停用 tab
 
 ### Requirement: Person list filtering and search
 

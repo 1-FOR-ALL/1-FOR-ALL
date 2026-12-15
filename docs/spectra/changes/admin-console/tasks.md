@@ -42,3 +42,9 @@
 
 - [x] 8.1 依「寫入集中在 `usersStore`，每次更新是一筆 IndexedDB 交易」讓 `UserFormPage` 在等待寫入時停用所有欄位、「取消」與「儲存」，輸入處理也在儲存中略過。驗證：`src/features/admin/pages/sync.dom.test.tsx` 的 Save waits in the queue（以 `holdWrites` 讓寫入排隊：欄位與按鈕停用、排隊時輸入不改草稿、放行後存下按儲存當下的職稱；排隊後寫入失敗時解除停用並保留草稿）。
 - [x] 8.2 `indexedDbBackend` 記錄還沒完成的交易，`close()` 時有交易排隊就等最後一筆完成、送出通知後才關閉 BroadcastChannel；`oncomplete` 先回傳結果，通知失敗不影響結果。驗證：`src/features/admin/data/usersStore.test.ts` 以假的 IndexedDB 與關閉後會丟出 InvalidStateError 的假 channel 確認：先 close 再完成交易時結果為成功、資料已寫入、先通知再關閉；沒有交易時立刻關閉；channel 已失效時仍回傳成功。
+
+## 9. 儲存中的狀態跟著頁籤（ke92199 對 1ed6a2a 的審查）
+
+- [x] 9.1 依「寫入集中在 `usersStore`，每次更新是一筆 IndexedDB 交易」新增 `src/features/admin/tabs/tabSaves.ts`：模組層級記錄每個頁籤的儲存中、欄位錯誤與原因，`startTabSave` 防止重複送出，成功時交給 `registerSaveFinisher` 註冊的版面，沒有版面時由 `AdminLayout` 的 `closeStoredTab` 從 sessionStorage 關掉頁籤。`UserFormPage` 改用 `useTabSave` 與 context 的 `submitTab`；`requestCloseTab` 在儲存中只提示不關閉。驗證：`src/features/admin/pages/sync.dom.test.tsx` 的 Save waits in the queue（× 不開放棄對話框且仍會儲存、返回列表再切回時仍鎖定、完成時留在使用者切到的頁面並關閉已存的頁籤、離開後臺後完成不拉回並清掉草稿、回到後臺後由新的版面完成）。
+- [x] 9.2 瀏覽器封鎖 IndexedDB 時改用頁面共用的 `pageMemoryCell`。驗證：`src/features/admin/layout.dom.test.tsx`（封鎖時停用林冠宇，離開後臺再回來仍在已停用）。
+- [x] 9.3 [after: 9.1, 9.2] 以 Edge 實測 ke92199 回報的四個情境，並以 `1ed6a2a` 對照，結果記錄在 PR 回覆。
