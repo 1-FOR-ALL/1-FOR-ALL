@@ -29,6 +29,10 @@ Changes can be parked（暫存）— temporarily moved out of `docs/spectra/chan
 
 <!-- SPECTRA:END -->
 
+<!-- 上方 SPECTRA 區塊由 Spectra 自動產生，更新 Spectra 時會被覆寫；專案自己的說明請寫在區塊外。 -->
+
+**使用 `/spectra-*` 前**：需要安裝 Spectra CLI **3.1.0 以上**（3.0.0 沒有技能檔會用到的 `spectra coverage`），在專案根目錄執行 `spectra --version` 確認版本。安裝方式見 https://github.com/kaochenlong/spectra-app 。沒有安裝不影響一般開發，開發規範仍以 AGENTS.md 為準。
+
 # 1-FOR-ALL
 
 開發規範寫在 AGENTS.md（Claude Code 會透過下一行自動載入）：
