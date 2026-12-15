@@ -35,6 +35,8 @@ Changes can be parked（暫存）— temporarily moved out of `docs/spectra/chan
 
 **不要在 git worktree 裡使用 Spectra**：在 `git worktree` 開出的副本執行 `spectra`（包含 `/spectra-*` 技能），CLI 讀取和寫入的都是主要工作目錄的 `docs/spectra`，不是 worktree 自己的；新建的 change 也會寫進主目錄。需要分支隔離時，請另外 clone 一份。
 
+**更新 Spectra 後先看 `git status`**：`spectra update` 會建立或改寫 `.claude/settings.json`，把 `includeGitInstructions` 設成 `false`（停用 Claude Code 內建的 commit／PR 指引）。這是個人設定，請不要 commit。
+
 # 1-FOR-ALL
 
 開發規範寫在 AGENTS.md（Claude Code 會透過下一行自動載入）：
