@@ -9,7 +9,7 @@ import { Dropzone } from '../components/Dropzone'
 import { MessageDialog } from '../components/MessageDialogs'
 import { UploadCard } from '../components/UploadCard'
 import { FooterActions, InfoText, PageHeader } from '../components/ui'
-import { demoProjects } from '../domain/demoData'
+import { useFileProjects } from '../domain/projects'
 import { formatSize, today } from '../domain/format'
 import { pageCountOf, pageSlice, sameArea } from '../domain/listing'
 import { defaultLocationKey, storageLocations } from '../domain/locations'
@@ -49,6 +49,7 @@ export function UploadPage() {
   const { leave } = useFilesTabs()
   const { search } = useLocation()
   const items = useFileItems()
+  const projects = useFileProjects(currentUser)
 
   const fromLocation = parseLocation(search)
   const originArea = resolveArea(fromLocation, currentUser)
@@ -62,7 +63,7 @@ export function UploadPage() {
   if (origin && !visited.some((place) => place.parentId === origin.parentId && sameArea(place.area, origin.area))) {
     setVisited([...visited, origin])
   }
-  const locations = storageLocations(currentUser, items, demoProjects, origin, visited)
+  const locations = storageLocations(currentUser, items, projects, origin, visited)
   const defaultKey = defaultLocationKey(locations, origin)
 
   const [step, setStep] = useState<1 | 2>(1)

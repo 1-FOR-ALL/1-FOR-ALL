@@ -35,7 +35,8 @@ const commit = (next: FileItem[]) =>
 
 describe('Review fixes', () => {
   it('a folder holding someone else’s file cannot be deleted from the menu', async () => {
-    app = await mountFiles('/files?area=project&project=q4-campaign', 9)
+    // 林冠宇（10）是「Q4 行銷活動」的成員；專案檔案區只對看得到專案的人開放
+    app = await mountFiles('/files?area=project&project=q4-campaign', 10)
     const base = app.store.getSnapshot().find((item) => item.area.type === 'project' && item.kind !== 'folder')!
     const folder: FileItem = {
       ...base,
@@ -44,10 +45,10 @@ describe('Review fixes', () => {
       name: '我的資料夾',
       ext: '',
       parentId: null,
-      uploaderId: 9,
+      uploaderId: 10,
       blobKey: undefined,
     }
-    const inner: FileItem = { ...base, id: 'theirs', name: '別人的檔案', parentId: 'mine', uploaderId: 10 }
+    const inner: FileItem = { ...base, id: 'theirs', name: '別人的檔案', parentId: 'mine', uploaderId: 9 }
     await commit([...app.store.getSnapshot(), folder, inner])
     await click(byLabel('我的資料夾 的操作'))
     const entry = byText('刪除資料夾') as HTMLButtonElement

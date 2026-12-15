@@ -163,7 +163,9 @@ test('Sales managers and task assignees can read tasks within their own scope', 
   assert.equal(taskForActor(snapshot, 9, id)?.title, '檢查行動版導覽')
   assert.equal(taskForActor(snapshot, 10, id), undefined)
   assert.equal(taskForActor(snapshot, 14, id), undefined)
-  assert.deepEqual(taskWorkspace(snapshot, 1), { role: 'admin', tasks: [] })
+  // 管理員看得到全公司的任務（只能檢視），沒有指派給他的任務；查不到的使用者什麼都看不到
+  assert.deepEqual(taskWorkspace(snapshot, 1), { role: 'admin', tasks: snapshot.tasks, mine: [] })
+  assert.deepEqual(taskWorkspace(snapshot, 999), { role: 'admin', tasks: [], mine: [] })
   const sales = taskWorkspace(snapshot, 8)
   assert.equal(sales.role, 'manager')
   assert.deepEqual(sales.tasks.length, 15)

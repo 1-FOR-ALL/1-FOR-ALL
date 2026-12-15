@@ -126,7 +126,8 @@ describe('Folders', () => {
 })
 
 describe('Review fixes', () => {
-  const project: FileArea = { type: 'project', projectId: 'q4-campaign' }
+  // 官網改版：王小明（9）、林冠宇（10）都是成員
+  const project: FileArea = { type: 'project', projectId: 'website-refresh' }
   const input = { template: 'blank' as const, title: '週會紀錄', date: '2026-12-01', body: '內文' }
 
   it("deleting a folder is refused when it holds someone else's file", async () => {
@@ -146,10 +147,10 @@ describe('Review fixes', () => {
   it('renaming a document keeps its title in step, so editing does not undo the rename', async () => {
     const created = await createDocument(area, null, input, 9)
     if (!created.ok) throw new Error(created.error)
-    const renamed = await renameItem(created.value.id, '1206 週會')
+    const renamed = await renameItem(created.value.id, '1206 週會', 9)
     expect(renamed.ok && renamed.value.doc?.title).toBe('1206 週會')
     const doc = store.getSnapshot().find((item) => item.id === created.value.id)!.doc!
-    const saved = await saveDocumentEdit(created.value.id, { ...doc, body: '改內文' }, created.value.version)
+    const saved = await saveDocumentEdit(created.value.id, { ...doc, body: '改內文' }, created.value.version, 9)
     expect(saved.ok && saved.value.name).toBe('1206 週會')
   })
 
@@ -159,7 +160,7 @@ describe('Review fixes', () => {
     const copy = await copyItem(created.value.id, 9)
     expect(copy.ok && copy.value.doc?.title).toBe('週會紀錄 (副本)')
     if (!copy.ok) return
-    const edited = await saveDocumentEdit(copy.value.id, { ...copy.value.doc!, body: '只改內文' }, copy.value.version)
+    const edited = await saveDocumentEdit(copy.value.id, { ...copy.value.doc!, body: '只改內文' }, copy.value.version, 9)
     expect(edited.ok).toBe(true)
     const sent = await dispatchFiles([created.value.id], [9], 9)
     expect(sent.ok && sent.value[0].doc?.title).toBe(sent.ok ? sent.value[0].name : '')
@@ -200,7 +201,7 @@ describe('Writes from several browser tabs', () => {
   it('a rename in one tab is kept when another tab deletes a different file', async () => {
     await addItems([file({ id: 'keep', name: '保留' }), file({ id: 'drop', name: '刪除' })])
     const tabB = otherTab()
-    expect((await renameItem('keep', '改名後')).ok).toBe(true)
+    expect((await renameItem('keep', '改名後', 9)).ok).toBe(true)
     setFileStore(tabB)
     expect((await deleteItem('drop', owner)).ok).toBe(true)
     const saved = otherTab().getSnapshot()
@@ -268,10 +269,10 @@ describe('Editing a document that another tab already saved', () => {
     if (!created.ok) throw new Error(created.error)
     const opened = created.value.version
     // 分頁 A 先改內文並儲存
-    const fromA = await saveDocumentEdit(created.value.id, { ...input, body: 'A 的新內文' }, opened)
+    const fromA = await saveDocumentEdit(created.value.id, { ...input, body: 'A 的新內文' }, opened, 9)
     expect(fromA.ok && fromA.value.version).toBe('v1.1')
     // 分頁 B 用開啟時的舊表單只改標題
-    const fromB = await saveDocumentEdit(created.value.id, { ...input, title: 'B 改的標題' }, opened)
+    const fromB = await saveDocumentEdit(created.value.id, { ...input, title: 'B 改的標題' }, opened, 9)
     expect(fromB).toEqual({ ok: false, error: DOC_CONFLICT })
     expect(store.getSnapshot().find((item) => item.id === created.value.id)?.doc?.body).toBe('A 的新內文')
   })
@@ -279,8 +280,8 @@ describe('Editing a document that another tab already saved', () => {
   it('a rename elsewhere is not a conflict', async () => {
     const created = await createDocument(area, null, input, 9)
     if (!created.ok) throw new Error(created.error)
-    expect((await renameItem(created.value.id, '改名後')).ok).toBe(true)
-    const saved = await saveDocumentEdit(created.value.id, { ...input, title: '改名後', body: '改內文' }, created.value.version)
+    expect((await renameItem(created.value.id, '改名後', 9)).ok).toBe(true)
+    const saved = await saveDocumentEdit(created.value.id, { ...input, title: '改名後', body: '改內文' }, created.value.version, 9)
     expect(saved.ok).toBe(true)
   })
 })

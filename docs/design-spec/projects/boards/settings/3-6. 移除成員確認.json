@@ -1,0 +1,856 @@
+{
+  "name": "3-6. 移除成員確認",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "name": "部門標籤",
+      "type": "board",
+      "x": 388,
+      "y": 102,
+      "w": 52,
+      "h": 24,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "狀態標籤",
+      "variant": {
+        "類型": "範圍"
+      },
+      "texts": [
+        "業務部"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜專案工作台",
+          "type": "board",
+          "x": 232,
+          "y": 24,
+          "w": 107,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "未選",
+            "可關閉": "否",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "專案工作台"
+          ]
+        },
+        {
+          "name": "資料夾頁籤｜官網改版",
+          "type": "board",
+          "x": 339,
+          "y": 22,
+          "w": 120,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "是",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "官網改版"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "專案名稱",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 112,
+      "h": 36,
+      "fill": "#111111",
+      "text": "官網改版",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.2857"
+    },
+    {
+      "name": "專案描述",
+      "type": "text",
+      "x": 264,
+      "y": 140,
+      "w": 210,
+      "h": 24,
+      "fill": "#555555",
+      "text": "重新設計公司官網首頁與產品頁",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "專案期間",
+      "type": "text",
+      "x": 264,
+      "y": 168,
+      "w": 180,
+      "h": 20,
+      "fill": "#555555",
+      "text": "2026/11/01 – 2026/12/31",
+      "font": "JetBrains Mono 500 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "整體進度",
+      "type": "text",
+      "x": 264,
+      "y": 196,
+      "w": 250,
+      "h": 22,
+      "text": "進行中任務總數：5｜已完成任務總數：1",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "進度條底",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 320,
+      "h": 8,
+      "fill": "#e4e4e0",
+      "radius": 4
+    },
+    {
+      "name": "進度條",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 53,
+      "h": 8,
+      "fill": "#ddbe52",
+      "radius": 4
+    },
+    {
+      "name": "按鈕｜新增任務",
+      "type": "board",
+      "x": 1305,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增任務"
+      ]
+    },
+    {
+      "name": "按鈕｜新增文件",
+      "type": "board",
+      "x": 1194,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增文件"
+      ]
+    },
+    {
+      "name": "按鈕｜上傳檔案",
+      "type": "board",
+      "x": 1082,
+      "y": 96,
+      "w": 104,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "children": [
+        {
+          "name": "Icon｜upload",
+          "type": "board",
+          "x": 1094,
+          "y": 106,
+          "w": 16,
+          "h": 16,
+          "component": "upload",
+          "texts": []
+        },
+        {
+          "name": "文字",
+          "type": "text",
+          "x": 1114,
+          "y": 102,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "上傳檔案",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "內容頁籤",
+      "type": "group",
+      "x": 264,
+      "y": 232,
+      "w": 1144,
+      "h": 36,
+      "children": [
+        {
+          "name": "內容頁籤底線",
+          "type": "rectangle",
+          "x": 264,
+          "y": 267,
+          "w": 1144,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "內容頁籤｜任務",
+          "type": "board",
+          "x": 264,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "任務"
+          ]
+        },
+        {
+          "name": "內容頁籤｜檔案",
+          "type": "board",
+          "x": 326,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "檔案"
+          ]
+        },
+        {
+          "name": "內容頁籤｜設定",
+          "type": "board",
+          "x": 388,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "設定"
+          ]
+        },
+        {
+          "name": "內容頁籤｜成員",
+          "type": "board",
+          "x": 450,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "選中",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "成員"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "按鈕｜邀請成員",
+      "type": "board",
+      "x": 264,
+      "y": 292,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 邀請成員"
+      ]
+    },
+    {
+      "name": "成員列表",
+      "type": "board",
+      "x": 264,
+      "y": 348,
+      "w": 1144,
+      "h": 280,
+      "children": [
+        {
+          "name": "表頭底",
+          "type": "rectangle",
+          "x": 264,
+          "y": 348,
+          "w": 1144,
+          "h": 40,
+          "fill": "#f6f6f4"
+        },
+        {
+          "name": "表頭｜成員",
+          "type": "text",
+          "x": 280,
+          "y": 359,
+          "w": 24,
+          "h": 18,
+          "fill": "#555555",
+          "text": "成員",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "表頭｜Email",
+          "type": "text",
+          "x": 520,
+          "y": 359,
+          "w": 34,
+          "h": 18,
+          "fill": "#555555",
+          "text": "Email",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "表頭｜角色",
+          "type": "text",
+          "x": 860,
+          "y": 359,
+          "w": 24,
+          "h": 18,
+          "fill": "#555555",
+          "text": "角色",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "表頭｜操作",
+          "type": "text",
+          "x": 1352,
+          "y": 359,
+          "w": 24,
+          "h": 18,
+          "fill": "#555555",
+          "text": "操作",
+          "font": "Noto Sans TC 700 12",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "成員列：陳志豪",
+          "type": "group",
+          "x": 264,
+          "y": 400,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 435,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 400,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "陳志豪",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 400,
+              "w": 178,
+              "h": 24,
+              "fill": "#555555",
+              "text": "zhihao.chen@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 400,
+              "w": 52,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "擁有者"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 400,
+              "w": 30,
+              "h": 24,
+              "fill": "#b8b8b4",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "成員列：王小明",
+          "type": "group",
+          "x": 264,
+          "y": 448,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 483,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 448,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "王小明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 448,
+              "w": 200,
+              "h": 24,
+              "fill": "#555555",
+              "text": "xiaoming.wang@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 448,
+              "w": 40,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "成員"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 448,
+              "w": 30,
+              "h": 24,
+              "fill": "#c23a28",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "成員列：王大明",
+          "type": "group",
+          "x": 264,
+          "y": 496,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 531,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 496,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "王大明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 496,
+              "w": 188,
+              "h": 24,
+              "fill": "#555555",
+              "text": "daming.wang@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 496,
+              "w": 40,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "成員"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 496,
+              "w": 30,
+              "h": 24,
+              "fill": "#c23a28",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "成員列：陳小華",
+          "type": "group",
+          "x": 264,
+          "y": 544,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 579,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 544,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "陳小華",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 544,
+              "w": 187,
+              "h": 24,
+              "fill": "#555555",
+              "text": "xiaohua.chen@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 544,
+              "w": 40,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "成員"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 544,
+              "w": 30,
+              "h": 24,
+              "fill": "#c23a28",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        },
+        {
+          "name": "成員列：林志明",
+          "type": "group",
+          "x": 264,
+          "y": 592,
+          "w": 1144,
+          "h": 36,
+          "children": [
+            {
+              "name": "列分隔線",
+              "type": "rectangle",
+              "x": 264,
+              "y": 627,
+              "w": 1144,
+              "h": 1,
+              "fill": "#e4e4e0"
+            },
+            {
+              "name": "姓名",
+              "type": "text",
+              "x": 280,
+              "y": 592,
+              "w": 45,
+              "h": 24,
+              "fill": "#111111",
+              "text": "林志明",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "Email",
+              "type": "text",
+              "x": 520,
+              "y": 592,
+              "w": 171,
+              "h": 24,
+              "fill": "#555555",
+              "text": "zhiming.lin@1forall.com",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            },
+            {
+              "name": "角色",
+              "type": "board",
+              "x": 860,
+              "y": 592,
+              "w": 40,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "成員"
+              ]
+            },
+            {
+              "name": "移除按鈕",
+              "type": "text",
+              "x": 1352,
+              "y": 592,
+              "w": 30,
+              "h": 24,
+              "fill": "#c23a28",
+              "text": "移除",
+              "font": "Noto Sans TC 400 15",
+              "lineHeight": "1.6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "權限說明",
+      "type": "text",
+      "x": 383,
+      "y": 299.5,
+      "w": 143,
+      "h": 21,
+      "fill": "#8a8a8a",
+      "text": "僅擁有者／管理者可操作",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "規則說明",
+      "type": "text",
+      "x": 264,
+      "y": 644,
+      "w": 156,
+      "h": 21,
+      "fill": "#8a8a8a",
+      "text": "＊最後一位擁有者無法移除",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "遮罩",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1024,
+      "fill": "#111111"
+    },
+    {
+      "name": "對話框",
+      "type": "board",
+      "x": 480,
+      "y": 423,
+      "w": 480,
+      "h": 178,
+      "fill": "#ffffff",
+      "radius": 8,
+      "component": "對話框",
+      "texts": [
+        "確定移除成員？",
+        "王大明將無法再存取此專案",
+        "取消",
+        "確定移除"
+      ]
+    }
+  ]
+}

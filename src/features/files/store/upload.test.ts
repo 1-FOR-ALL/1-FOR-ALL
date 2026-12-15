@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
-import { demoProjects } from '../domain/demoData'
+import { fileProjects } from '../domain/projects'
 import { storageLocations } from '../domain/locations'
 import { initialForm } from '../domain/upload'
 import { loadBlob, setBlobBackend, type BlobBackend } from './blobStore'
@@ -38,15 +38,15 @@ beforeEach(() => {
 })
 
 const user = mockUsers.find((candidate) => candidate.id === 9)!
-
 function entries(names: string[]): UploadEntry[] {
-  const locations = storageLocations(user, store.getSnapshot(), demoProjects, null)
-  const q4 = locations.find((location) => location.label === '專案檔案區／Q4 行銷活動')!
+  const locations = storageLocations(user, store.getSnapshot(), fileProjects(user), null)
+  // 專案檔案區只有成員能上傳：王小明是「官網改版」的成員
+  const project = locations.find((location) => location.label === '專案檔案區／官網改版')!
   return names.map((name, index) => ({
     id: `sel-${index}`,
     file: new File([`content of ${name}`], name, { type: 'application/octet-stream' }),
-    form: { ...initialForm(name, q4.key, '2026-12-06'), category: '報告' },
-    location: q4,
+    form: { ...initialForm(name, project.key, '2026-12-06'), category: '報告' },
+    location: project,
   }))
 }
 
@@ -57,7 +57,7 @@ describe('Upload result', () => {
     const outcome = await uploadEntries(entries(names), 9)
     expect(outcome.failed).toEqual([])
     expect(outcome.succeeded).toHaveLength(10)
-    const inProject = store.getSnapshot().filter((item) => item.area.type === 'project' && item.area.projectId === 'q4-campaign')
+    const inProject = store.getSnapshot().filter((item) => item.area.type === 'project' && item.area.projectId === 'website-refresh')
     expect(inProject.filter((item) => item.uploaderId === 9 && item.blobKey)).toHaveLength(10)
   })
 

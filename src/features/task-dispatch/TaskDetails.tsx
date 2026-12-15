@@ -39,7 +39,7 @@ export function TaskFacts({ task, review = false }: { task: Task; review?: boole
       {!review && task.projectId && (
         <div>
           <dt className="text-xs text-ink-2">所屬專案</dt>
-          <dd className="mt-1">{projectName(task.projectId)}</dd>
+          <dd className="mt-1">{projectName(task.projectId) ?? '—'}</dd>
         </div>
       )}
     </dl>
@@ -90,11 +90,14 @@ export function CompletedTaskResult({ task, submission, onClose }: { task: Task;
 
 export function TaskDetails({
   task,
+  notice,
   onClose,
   onStart,
   onSubmit,
 }: {
   task: Task
+  /** 任務不能異動的原因（例如專案已封存）；顯示在最上面 */
+  notice?: string
   onClose: () => void
   onStart?: () => Promise<TaskActionResult>
   onSubmit?: () => void
@@ -140,6 +143,11 @@ export function TaskDetails({
       }
     >
       <div className="grid gap-4">
+        {notice && (
+          <p role="note" className="rounded-sm border border-line bg-paper-soft p-3 text-sm text-ink-2">
+            {notice}
+          </p>
+        )}
         <div>
           <TaskStatusTag status={task.status} />
         </div>

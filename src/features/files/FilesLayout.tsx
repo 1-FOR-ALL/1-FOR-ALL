@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import { Outlet, useNavigate } from 'react-router'
+import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
+import { useFileProjects } from './domain/projects'
 import { buildFilesTabs } from './tabs/topBarTabs'
 import { useFilesTabs } from './tabs/useFilesTabs'
 
@@ -11,17 +13,18 @@ import { useFilesTabs } from './tabs/useFilesTabs'
 export function FilesLayout() {
   const navigate = useNavigate()
   const { home, tabs, activeKey, close } = useFilesTabs({ track: true })
+  const projects = useFileProjects(useCurrentUser().currentUser)
 
   const topBarTabs = useMemo<TopBarTab[]>(
     () =>
-      buildFilesTabs({ home, tabs }, activeKey).map((tab) => ({
+      buildFilesTabs({ home, tabs }, activeKey, projects).map((tab) => ({
         id: tab.id,
         label: tab.label,
         selected: tab.selected,
         onSelect: () => navigate(tab.path),
         onClose: tab.closable ? () => close(tab.id) : undefined,
       })),
-    [home, tabs, activeKey, navigate, close],
+    [home, tabs, activeKey, projects, navigate, close],
   )
 
   useTopBarTabs(topBarTabs)
