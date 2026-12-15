@@ -318,6 +318,13 @@ test('caregiving leave requires whole working hours in each year it covers', asy
   assert.equal(validateLeave('事假', start, '2027-01-01T09:45'), '')
 })
 
+test('missing childcare leave fields ask for dates while timed leave asks for times', () => {
+  assert.equal(validateLeave('育兒假', '', ''), '請輸入有效的開始與結束日期。')
+  assert.equal(validateLeave('育兒假', '', '2027-01-05T00:00'), '請輸入有效的開始與結束日期。')
+  assert.equal(validateLeave('育兒假', '2027-01-04T00:00', ''), '請輸入有效的開始與結束日期。')
+  assert.equal(validateLeave('事假', '', ''), '請輸入有效的開始與結束時間。')
+})
+
 test('childcare leave takes whole days from its start date and displays the inclusive period', () => {
   assert.match(validateLeave('育兒假', '2026-12-31T00:00', '2027-01-01T00:00'), /2027\/01\/01/)
   assert.match(validateLeave('育兒假', '2027-01-01T09:00', '2027-01-01T12:00'), /整日/)

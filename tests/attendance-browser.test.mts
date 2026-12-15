@@ -929,7 +929,7 @@ test('switching between timed and full-day leave requires a new period', { skip 
     ['date', ''],
   ])
   await clickAttendanceButton('送出申請')
-  assert.match(await evaluate(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent ?? ''), /有效的開始與結束/)
+  assert.equal(await evaluate(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent), '請輸入有效的開始與結束日期。')
 
   await setField('[role="dialog"] input[name="start"]', '2027-01-04')
   await setField('[role="dialog"] input[name="end"]', '2027-01-04')

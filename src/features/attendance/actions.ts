@@ -40,9 +40,12 @@ export async function submitCorrection(store: AttendanceStore, user: User, appli
 
 export function validateLeave(leaveType: string, start: string, end: string) {
   if (!isLeaveType(leaveType)) return '請選擇假別。'
-  if (!isLocalDateTime(start) || !isLocalDateTime(end)) return '請輸入有效的開始與結束時間。'
+  const fullDay = leaveType === '育兒假'
+  if (!isLocalDateTime(start) || !isLocalDateTime(end)) {
+    return fullDay ? '請輸入有效的開始與結束日期。' : '請輸入有效的開始與結束時間。'
+  }
   if (start >= end) return '結束時間必須晚於開始時間。'
-  if (leaveType === '育兒假') {
+  if (fullDay) {
     if (start.slice(0, 10) < CHILDCARE_POLICY_START) return `育兒假的示範申請日期須為 ${formatDate(CHILDCARE_POLICY_START)} 或之後。`
     if (!start.endsWith('T00:00') || !end.endsWith('T00:00')) return '育兒假請以整日申請。'
   }
