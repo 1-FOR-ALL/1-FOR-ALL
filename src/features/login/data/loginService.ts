@@ -52,8 +52,12 @@ export interface LoginService {
   resetPassword(token: string, next: string, now: Date): { ok: true } | { ok: false; reason: 'token' | 'history' }
   /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
   passwordHistory(userId: number): string[]
-  /** 最近的密碼與上次變更時間（本地時間 ISO，到分鐘）；在這個瀏覽器從未變更過時，變更時間依 now 計算 */
-  passwordStatus(userId: number, now: Date): { passwords: string[]; changedAt: string }
+  /**
+   * 最近的密碼與上次變更時間（本地時間 ISO，到分鐘）；在這個瀏覽器從未變更過時，變更時間依 now 計算。
+   * unreadable 為 true 時這次讀不到存檔（暫時的讀取錯誤），passwords 與 changedAt 是預設值，不可拿來判斷；
+   * 讀取恢復時會通知訂閱者重讀
+   */
+  passwordStatus(userId: number, now: Date): { passwords: string[]; changedAt: string; unreadable: boolean }
   /**
    * 已登入的使用者變更密碼（帳號資訊的「變更密碼」頁）：current 不是目前密碼回 current，next 與最近 3 次相同回 history，
    * 兩者都不寫入；無法儲存時丟 LoginStorageError，資料不變。成功時作廢這位使用者的強制改密碼通行，回傳新密碼的下次須變更日期。
@@ -80,6 +84,8 @@ export const RESET_VALID_MINUTES = 30
 /** 強制變更密碼的臨時通行有效分鐘數 */
 export const TICKET_VALID_MINUTES = 30
 export const PASSWORD_HISTORY_SIZE = 3
+/** 讀不到存檔時，每隔多久通知訂閱者重讀一次（有訂閱者時才重試） */
+export const READ_RETRY_MS = 1000
 
 /** 寫入失敗的原因：full＝儲存空間不足，blocked＝瀏覽器封鎖本機儲存（或其他無法寫入的情況） */
 export type StorageFailure = 'full' | 'blocked'
@@ -216,13 +222,30 @@ export function createLoginService({
   createToken = () => crypto.randomUUID(),
   events = typeof window === 'undefined' ? null : window,
 }: LoginServiceOptions = {}): LoginService {
-  /** 沒有可用的 storage：資料只在記憶體 */
-  let blocked = !storage
-  let local = storage ?? memoryStorage()
+  /**
+   * 讀不到存檔時改用的記憶體：沒有 storage（瀏覽器封鎖本機儲存）時一直用它；
+   * 有 storage 但這次讀取拋錯時，這次的讀寫用它，下一次讀取再試 storage（#54：暫時的讀取錯誤不可讓整個頁面停在預設資料）
+   */
+  const fallback = memoryStorage()
+  /** 最近一次讀取存檔失敗；下一次讀取成功時恢復 */
+  let unreadable = false
+  /** 讀不到存檔時，定時通知訂閱者重讀，讓開著的畫面在讀取恢復後換回已存的資料 */
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
 
   const listeners = new Set<() => void>()
   const emit = () => {
     for (const listener of [...listeners]) listener()
+  }
+  const scheduleRetry = () => {
+    if (retryTimer || listeners.size === 0) return
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      emit()
+    }, READ_RETRY_MS)
+  }
+  const stopRetry = () => {
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = null
   }
   const onStorage = (event: Event) => {
     const key = (event as StorageEvent).key
@@ -237,13 +260,20 @@ export function createLoginService({
   const pendingClears = new Map<string, string>()
 
   const parse = () => {
+    if (!storage) return parseStoredLogin(fallback.getItem(LOGIN_STORAGE_KEY))
     try {
-      return parseStoredLogin(local.getItem(LOGIN_STORAGE_KEY))
+      const raw = storage.getItem(LOGIN_STORAGE_KEY)
+      if (unreadable) {
+        // 讀取恢復：改回使用存檔（讀不到期間只存在記憶體的資料不再使用）
+        unreadable = false
+        stopRetry()
+      }
+      return parseStoredLogin(raw)
     } catch {
-      // 讀取時拋錯（例如瀏覽器封鎖本機儲存）：之後改用記憶體
-      blocked = true
-      local = memoryStorage()
-      return parseStoredLogin(null)
+      // 讀取時拋錯：這次改用記憶體，下一次讀取再試；開著的畫面定時重讀
+      unreadable = true
+      scheduleRetry()
+      return parseStoredLogin(fallback.getItem(LOGIN_STORAGE_KEY))
     }
   }
   const read = () => {
@@ -258,7 +288,7 @@ export function createLoginService({
   }
   const write = (data: StoredLogin) => {
     try {
-      local.setItem(LOGIN_STORAGE_KEY, JSON.stringify(data))
+      ;(storage && !unreadable ? storage : fallback).setItem(LOGIN_STORAGE_KEY, JSON.stringify(data))
     } catch (error) {
       throw new LoginStorageError(isQuotaError(error) ? 'full' : 'blocked')
     }
@@ -266,9 +296,9 @@ export function createLoginService({
     pendingClears.clear()
     emit()
   }
-  /** 變更密碼必須真的存下來：沒有可用的 storage 時拒絕，不假裝成功 */
+  /** 變更密碼必須真的存下來：沒有可用的 storage、或這次讀不到存檔時拒絕，不假裝成功 */
   const requirePersistence = () => {
-    if (blocked) throw new LoginStorageError('blocked')
+    if (!storage || unreadable) throw new LoginStorageError('blocked')
   }
 
   /** 刪除已過期的臨時通行（只改記憶體中的資料，隨下一次寫入保存） */
@@ -465,7 +495,7 @@ export function createLoginService({
 
     passwordStatus(userId, now) {
       const account = accountOf(read(), userId, now)
-      return { passwords: account.passwords, changedAt: account.passwordChangedAt }
+      return { passwords: account.passwords, changedAt: account.passwordChangedAt, unreadable }
     },
 
     changePassword(userId, current, next, now) {
@@ -484,9 +514,14 @@ export function createLoginService({
     subscribe(listener) {
       if (listeners.size === 0) events?.addEventListener('storage', onStorage)
       listeners.add(listener)
+      // 讀不到存檔時才開始看的畫面，也要定時重讀
+      if (unreadable) scheduleRetry()
       return () => {
         listeners.delete(listener)
-        if (listeners.size === 0) events?.removeEventListener('storage', onStorage)
+        if (listeners.size === 0) {
+          events?.removeEventListener('storage', onStorage)
+          stopRetry()
+        }
       }
     },
   }

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { memoryStorage } from '../test/memoryStorage'
-import { createLoginService, LOGIN_STORAGE_KEY, LoginStorageError } from './loginService'
+import { createLoginService, LOGIN_STORAGE_KEY, LoginStorageError, READ_RETRY_MS } from './loginService'
 
 const at = (h: number, m = 0, s = 0) => new Date(2026, 11, 8, h, m, s)
 
@@ -510,7 +510,11 @@ describe('password change by a signed-in user', () => {
   it('the new password signs in and the old one no longer does', () => {
     const { storage, service } = setup()
     expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))).toEqual({ ok: true, dueDate: '2027-03-08T14:00' })
-    expect(service.passwordStatus(9, at(15))).toEqual({ passwords: ['Abcdef1!', 'Passw0rd!'], changedAt: '2026-12-08T14:00' })
+    expect(service.passwordStatus(9, at(15))).toEqual({
+      passwords: ['Abcdef1!', 'Passw0rd!'],
+      changedAt: '2026-12-08T14:00',
+      unreadable: false,
+    })
     const reloaded = createLoginService({ storage })
     expect(reloaded.signIn('user009', 'Abcdef1!', at(15))).toEqual({ status: 'ok', userId: 9 })
     expect(reloaded.signIn('user009', 'Passw0rd!', at(15))).toEqual({ status: 'invalid', remaining: 4 })
@@ -519,7 +523,11 @@ describe('password change by a signed-in user', () => {
   // spectra-scenario: account-security / Default status
   it('without a change in this browser, the status uses the default change time', () => {
     const { service } = setup()
-    expect(service.passwordStatus(9, new Date(2026, 11, 15, 10, 0))).toEqual({ passwords: ['Passw0rd!'], changedAt: '2026-11-15T10:00' })
+    expect(service.passwordStatus(9, new Date(2026, 11, 15, 10, 0))).toEqual({
+      passwords: ['Passw0rd!'],
+      changedAt: '2026-11-15T10:00',
+      unreadable: false,
+    })
     expect(service.passwordStatus(16, new Date(2026, 11, 15, 10, 0)).changedAt).toBe('2026-08-15T10:00')
   })
 
@@ -594,5 +602,106 @@ describe('subscribe', () => {
     storage.failWrites = false
     service.changePassword(9, 'Abcdef1!', 'Bcdefg2@', at(15))
     expect(calls).toBe(3)
+  })
+})
+
+// #54：一次暫時的讀取錯誤，不可讓整個頁面停在預設密碼資料
+describe('a temporary read failure', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** 依 failing 決定 getItem 是否拋錯；其他照常 */
+  function flakyStorage() {
+    const real = memoryStorage()
+    const state = { failing: false }
+    const storage = {
+      getItem: (key: string) => {
+        if (state.failing) throw new DOMException('The operation is insecure.', 'SecurityError')
+        return real.getItem(key)
+      },
+      setItem: (key: string, value: string) => real.setItem(key, value),
+    }
+    return { real, state, storage }
+  }
+
+  it('reports unreadable while it lasts and reads the stored data again once it recovers', () => {
+    const { state, storage } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14)).ok).toBe(true)
+
+    state.failing = true
+    const during = service.passwordStatus(9, at(15))
+    expect(during.unreadable).toBe(true)
+
+    state.failing = false
+    expect(service.passwordStatus(9, at(15))).toEqual({
+      passwords: ['Abcdef1!', 'Passw0rd!'],
+      changedAt: '2026-12-08T14:00',
+      unreadable: false,
+    })
+  })
+
+  it('refuses a password change while unreadable, then allows it after recovery', () => {
+    const { state, storage, real } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    state.failing = true
+    expect(() => service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))).toThrow('無法儲存，瀏覽器已封鎖本機儲存')
+    expect(real.getItem(LOGIN_STORAGE_KEY)).toBeNull()
+
+    state.failing = false
+    expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14)).ok).toBe(true)
+    expect(service.signIn('user009', 'Abcdef1!', at(15)).status).toBe('ok')
+  })
+
+  it('does not overwrite the stored data with defaults written while unreadable', () => {
+    const { state, storage, real } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14)).ok).toBe(true)
+    const saved = real.getItem(LOGIN_STORAGE_KEY)
+
+    state.failing = true
+    // 讀不到時登入失敗會寫失敗次數：只寫進記憶體，不可蓋掉存檔裡的新密碼
+    service.signIn('user009', 'wrong', at(15))
+    expect(real.getItem(LOGIN_STORAGE_KEY)).toBe(saved)
+
+    state.failing = false
+    expect(service.signIn('user009', 'Abcdef1!', at(16)).status).toBe('ok')
+  })
+
+  it('notifies subscribers periodically until a read succeeds', () => {
+    vi.useFakeTimers()
+    const { state, storage } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    const listener = vi.fn()
+    const unsubscribe = service.subscribe(listener)
+
+    state.failing = true
+    service.passwordStatus(9, at(15))
+    vi.advanceTimersByTime(READ_RETRY_MS)
+    expect(listener).toHaveBeenCalledTimes(1)
+    // 重讀仍失敗：繼續排下一次
+    service.passwordStatus(9, at(15))
+    vi.advanceTimersByTime(READ_RETRY_MS)
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    state.failing = false
+    service.passwordStatus(9, at(15))
+    vi.advanceTimersByTime(READ_RETRY_MS * 3)
+    expect(listener).toHaveBeenCalledTimes(2)
+    unsubscribe()
+  })
+
+  it('stops retrying when nobody is subscribed', () => {
+    vi.useFakeTimers()
+    const { state, storage } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    const listener = vi.fn()
+    const unsubscribe = service.subscribe(listener)
+    state.failing = true
+    service.passwordStatus(9, at(15))
+    unsubscribe()
+    vi.advanceTimersByTime(READ_RETRY_MS * 3)
+    expect(listener).not.toHaveBeenCalled()
   })
 })
