@@ -1,7 +1,6 @@
 import type { User } from '../../types.ts'
-import { CHILDCARE_POLICY_START, demoWorkHours, usesPersonalLeaveQuota, validateLeaveQuota } from './leavePolicy.ts'
+import { CHILDCARE_POLICY_START, validateLeaveQuota, validateLeaveWorkTime } from './leavePolicy.ts'
 import {
-  CARE_PERSONAL_LEAVE,
   PROOF_LIMIT,
   isDate,
   isLeaveType,
@@ -46,14 +45,7 @@ export function validateLeave(leaveType: string, start: string, end: string) {
     if (start.slice(0, 10) < CHILDCARE_POLICY_START) return '育兒假適用於 2027/01/01 起的請假日期。'
     if (!start.endsWith('T00:00') || !end.endsWith('T00:00')) return '育兒假請以整日申請。'
   }
-  if (usesPersonalLeaveQuota(leaveType)) {
-    const hours = demoWorkHours(start, end)
-    if (hours === 0) return '這段時間沒有示範班表的工時，請調整請假時段。'
-    if ((leaveType === '家庭照顧假' || leaveType === CARE_PERSONAL_LEAVE) && !Number.isInteger(hours)) {
-      return `${leaveType}請選擇包含整小時工作時間的時段。`
-    }
-  }
-  return ''
+  return validateLeaveWorkTime(leaveType, start, end)
 }
 
 export async function submitLeave(store: AttendanceStore, user: User, application: Extract<Application, { type: 'leave' }>) {

@@ -275,6 +275,30 @@ test('personal leave rejects empty working periods and caregiving personal leave
   assert.equal(validateLeave(CARE_PERSONAL_LEAVE, '2026-12-01T10:00', '2026-12-01T11:00'), '')
 })
 
+test('caregiving leave requires whole working hours in each year it covers', async () => {
+  const employee = mockUsers.find((user) => user.id === 9)!
+  const start = '2026-12-31T17:30'
+  const end = '2027-01-01T09:30'
+  assert.equal(demoWorkHours(start, end), 1)
+
+  for (const leaveType of ['家庭照顧假', CARE_PERSONAL_LEAVE] as const) {
+    const store = createAttendanceStore(memoryStorage())
+    const before = store.getState().snapshot
+    const application = { type: 'leave', leaveType, start, end, reason: '', proof: null } as const
+    assert.match(validateLeave(leaveType, start, end), /2026 年.*整小時/)
+    assert.match(await submitLeave(store, employee, application), /2026 年.*整小時/)
+    assert.deepEqual(store.getState().snapshot, before)
+
+    const wholeHours = { ...application, start: '2026-12-31T17:00', end: '2027-01-01T10:00' }
+    assert.match(validateLeave(leaveType, wholeHours.start, end), /2027 年.*整小時/)
+    assert.equal(await submitLeave(store, employee, wholeHours), '')
+    assert.deepEqual(store.getState().snapshot.requests.at(-1)?.application, wholeHours)
+  }
+
+  assert.equal(validateLeave('家庭照顧假', '2026-12-31T17:00', '2027-01-01T00:00'), '')
+  assert.equal(validateLeave('事假', start, '2027-01-01T09:45'), '')
+})
+
 test('childcare leave takes whole days from its start date and displays the inclusive period', () => {
   assert.match(validateLeave('育兒假', '2026-12-31T00:00', '2027-01-01T00:00'), /2027\/01\/01/)
   assert.match(validateLeave('育兒假', '2027-01-01T09:00', '2027-01-01T12:00'), /整日/)

@@ -73,15 +73,31 @@ export function demoWorkHours(start: string, end: string) {
   return demoWorkMinutes(start, end) / 60
 }
 
+function* workingMinutesByYear(start: string, end: string) {
+  const firstYear = Number(start.slice(0, 4))
+  const lastYear = Number(end.slice(0, 4))
+  for (let year = firstYear; year <= lastYear; year++) {
+    const minutes = demoWorkMinutes(start, end, year)
+    if (minutes > 0) yield { year, minutes }
+  }
+}
+
+export function validateLeaveWorkTime(leaveType: LeaveType, start: string, end: string) {
+  if (!usesPersonalLeaveQuota(leaveType)) return ''
+  if (demoWorkMinutes(start, end) === 0) return '這段時間沒有示範班表的工時，請調整請假時段。'
+
+  if (leaveType === '家庭照顧假' || leaveType === CARE_PERSONAL_LEAVE) {
+    for (const { year, minutes } of workingMinutesByYear(start, end)) {
+      if (minutes % 60 !== 0) return `${leaveType}在 ${year} 年的請假工時須為整小時。`
+    }
+  }
+  return ''
+}
+
 export function validateLeaveQuota(snapshot: AttendanceSnapshot, employeeId: number, application: LeaveApplication) {
   if (!usesPersonalLeaveQuota(application.leaveType)) return ''
 
-  const firstYear = Number(application.start.slice(0, 4))
-  const lastYear = Number(application.end.slice(0, 4))
-  for (let year = firstYear; year <= lastYear; year++) {
-    const requested = demoWorkMinutes(application.start, application.end, year)
-    if (requested === 0) continue
-
+  for (const { year, minutes: requested } of workingMinutesByYear(application.start, application.end)) {
     const requestedFamilyCare = application.leaveType === '家庭照顧假' ? requested : 0
     let personalUsed = 0
     let familyCareUsed = 0
