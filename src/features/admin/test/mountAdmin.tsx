@@ -5,7 +5,15 @@ import { CurrentUserContext } from '../../../auth/currentUserContext'
 import { mockUsers } from '../../../mocks/users'
 import { toRecord, usersFromRecord } from '../data/storage'
 import type { AdminUser } from '../data/types'
-import { pageMemoryBackend, pageMemoryCell, recordBackend, usersBackendSource, type RecordCell, type UpdateStep } from '../data/usersStore'
+import {
+  pageMemory,
+  pageMemoryBackend,
+  pageMemoryCell,
+  recordBackend,
+  usersBackendSource,
+  type RecordCell,
+  type UpdateStep,
+} from '../data/usersStore'
 import { resetTabSaves } from '../tabs/tabSaves'
 import { featureModule } from '../module'
 import { TestShell } from './TestShell'
@@ -101,6 +109,8 @@ export async function mountAdmin(
     sessionStorage.clear()
     cell.record = undefined
     pageMemoryCell.record = undefined
+    pageMemory.active = false
+    pageMemory.firstOpen = null
     resetTabSaves()
   }
   cell.failWrites = undefined

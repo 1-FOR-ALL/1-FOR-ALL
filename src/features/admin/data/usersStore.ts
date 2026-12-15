@@ -28,6 +28,10 @@ export const CHANNEL_NAME = 'eip-admin-users'
 
 export const GONE_TEXT = '這位人員已不存在，或人員資料已被其他分頁重設，這次的變更沒有儲存'
 export const OPEN_FAILED_TEXT = '無法開啟瀏覽器的資料庫，這次的變更沒有儲存，請稍後再試一次'
+/** 連線被關閉後重新開啟的次數與間隔 */
+export const REOPEN_TRIES = 10
+export const REOPEN_DELAY_MS = 300
+
 export const LOADING_TEXT = '人員資料還在載入，請稍後再試一次'
 
 /** 寫入失敗的原因（容量已滿與其他錯誤分開說明） */
@@ -155,6 +159,8 @@ function openChannel(): TabChannel | null {
  */
 export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channel: TabChannel | null = openChannel()): UsersBackend {
   let database: Promise<IDBDatabase> | null = null
+  /** 目前使用的連線；舊連線晚到的事件不清掉新開的連線 */
+  let current: IDBDatabase | null = null
   const listeners = new Set<() => void>()
   const notify = () => listeners.forEach((listener) => listener())
   channel?.addEventListener('message', notify)
@@ -173,12 +179,29 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
       // 資料已經寫入，只是這次沒通知到
     }
   }
+  /**
+   * 重新開啟資料庫，成功後通知訂閱者重讀。Chrome 清除網站資料時會先關閉連線（close），清除還沒結束前重新開啟會得到
+   * AbortError，所以失敗時稍等再試（最多 REOPEN_TRIES 次）；資料庫被刪除（versionchange）時開啟會等刪除完成
+   */
+  const reopen = (tries: number) => {
+    if (closed) return
+    connect().then(notify, () => {
+      if (tries > 1) setTimeout(() => reopen(tries - 1), REOPEN_DELAY_MS)
+    })
+  }
+  // 資料庫被刪除（versionchange），或連線被瀏覽器關閉（close：例如 Chrome 清除網站資料時直接中斷連線）時，
+  // 關閉這條連線並重新開啟、重讀，讀到種子資料，不會拿已關閉的連線寫入而失敗
   const watch = (db: IDBDatabase) => {
-    db.onversionchange = () => {
+    const drop = () => {
       db.close()
+      if (current !== db) return
+      current = null
       database = null
-      notify()
+      reopen(REOPEN_TRIES)
     }
+    db.onversionchange = drop
+    db.onclose = drop
+    current = db
     return db
   }
   database = Promise.resolve(watch(first))
@@ -188,53 +211,60 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
       throw error
     }))
 
+  /**
+   * 一次讀寫。連線已被瀏覽器關閉、但還沒收到 close 事件時（例如剛清除網站資料），開交易會丟出 InvalidStateError：
+   * 這時丟掉舊連線、重新開啟資料庫再試一次，不讓使用者的第一次儲存白白失敗
+   */
+  const attempt = <T>(mode: IDBTransactionMode, step: UpdateStep<T>, retry: boolean): Promise<UpdateOutcome<T>> =>
+    connect().then(
+      (db) =>
+        new Promise<UpdateOutcome<T>>((resolve) => {
+          let transaction: IDBTransaction
+          try {
+            transaction = db.transaction(DB_STORE, mode)
+          } catch (error) {
+            database = null
+            current = null
+            if (retry && error instanceof DOMException && error.name === 'InvalidStateError') resolve(attempt(mode, step, false))
+            else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(error) })
+            return
+          }
+          const store = transaction.objectStore(DB_STORE)
+          let outcome: UpdateOutcome<T> | undefined
+          let latest: AdminUser[] | undefined
+          let wrote = false
+          const request = store.get(RECORD_KEY)
+          request.onsuccess = () => {
+            const decided = decide(request.result, step)
+            latest = usersFromRecord(request.result)
+            outcome = decided.outcome
+            if (decided.write === undefined) return
+            try {
+              store.put(decided.write, RECORD_KEY)
+              wrote = true
+            } catch (error) {
+              outcome = { ok: false, kind: 'saveFailed', reason: saveFailedText(error), latest }
+              transaction.abort()
+            }
+          }
+          transaction.oncomplete = () => {
+            resolve(outcome ?? { ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT })
+            if (wrote) announce()
+          }
+          transaction.onabort = () => {
+            if (outcome && !outcome.ok && outcome.kind === 'saveFailed') resolve(outcome)
+            else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(transaction.error), latest })
+          }
+        }),
+      (): UpdateOutcome<T> => ({ ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT }),
+    )
+
   const run = <T>(mode: IDBTransactionMode, step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
     pending++
-    return connect()
-      .then(
-        (db) =>
-          new Promise<UpdateOutcome<T>>((resolve) => {
-            let transaction: IDBTransaction
-            try {
-              transaction = db.transaction(DB_STORE, mode)
-            } catch (error) {
-              database = null
-              resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(error) })
-              return
-            }
-            const store = transaction.objectStore(DB_STORE)
-            let outcome: UpdateOutcome<T> | undefined
-            let latest: AdminUser[] | undefined
-            let wrote = false
-            const request = store.get(RECORD_KEY)
-            request.onsuccess = () => {
-              const decided = decide(request.result, step)
-              latest = usersFromRecord(request.result)
-              outcome = decided.outcome
-              if (decided.write === undefined) return
-              try {
-                store.put(decided.write, RECORD_KEY)
-                wrote = true
-              } catch (error) {
-                outcome = { ok: false, kind: 'saveFailed', reason: saveFailedText(error), latest }
-                transaction.abort()
-              }
-            }
-            transaction.oncomplete = () => {
-              resolve(outcome ?? { ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT })
-              if (wrote) announce()
-            }
-            transaction.onabort = () => {
-              if (outcome && !outcome.ok && outcome.kind === 'saveFailed') resolve(outcome)
-              else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(transaction.error), latest })
-            }
-          }),
-        (): UpdateOutcome<T> => ({ ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT }),
-      )
-      .finally(() => {
-        pending--
-        if (closed && pending === 0) closeChannel()
-      })
+    return attempt(mode, step, true).finally(() => {
+      pending--
+      if (closed && pending === 0) closeChannel()
+    })
   }
 
   const readStep: UpdateStep<AdminUser[]> = (latest) => ({ ok: true, users: latest, value: latest, write: false })
@@ -273,15 +303,30 @@ function browserIndexedDb(): IDBFactory | null {
  */
 export const pageMemoryCell: RecordCell = { record: undefined }
 export const pageMemoryBackend = () => recordBackend(pageMemoryCell)
+/**
+ * 這個頁面是否已改用記憶體。一旦改用就維持到重新整理：之後 IndexedDB 就算能開了也不切回去，
+ * 否則記憶體裡的修改會從清單消失，也和「只保留到關閉或重新整理這個分頁」的說明不符
+ */
+export const pageMemory: { active: boolean; firstOpen: Promise<unknown> | null } = { active: false, firstOpen: null }
+const fallBackToMemory = () => {
+  pageMemory.active = true
+  return pageMemoryBackend()
+}
 
 /** 開啟瀏覽器的 IndexedDB；沒有或被封鎖時改用整個頁面共用的記憶體 */
 export async function openBrowserBackend(): Promise<UsersBackend> {
+  if (pageMemory.active) return pageMemoryBackend()
   const factory = browserIndexedDb()
-  if (!factory) return pageMemoryBackend()
+  if (!factory) return fallBackToMemory()
+  // 同一個頁面由第一次開啟的結果決定：之後（包含同時發生的，例如開發模式 StrictMode 重複掛載）都等第一次的結果，
+  // 第一次失敗就一律用記憶體，不會一個用記憶體、一個用 IndexedDB
+  const first = pageMemory.firstOpen
+  const opening = first ? first.then(() => openDatabase(factory)) : openDatabase(factory)
+  if (!first) pageMemory.firstOpen = opening
   try {
-    return indexedDbBackend(factory, await openDatabase(factory))
+    return indexedDbBackend(factory, await opening)
   } catch {
-    return pageMemoryBackend()
+    return fallBackToMemory()
   }
 }
 

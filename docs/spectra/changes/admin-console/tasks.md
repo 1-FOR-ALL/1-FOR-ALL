@@ -48,3 +48,9 @@
 - [x] 9.1 依「寫入集中在 `usersStore`，每次更新是一筆 IndexedDB 交易」新增 `src/features/admin/tabs/tabSaves.ts`：模組層級記錄每個頁籤的儲存中、欄位錯誤與原因，`startTabSave` 防止重複送出，成功時交給 `registerSaveFinisher` 註冊的版面，沒有版面時由 `AdminLayout` 的 `closeStoredTab` 從 sessionStorage 關掉頁籤。`UserFormPage` 改用 `useTabSave` 與 context 的 `submitTab`；`requestCloseTab` 在儲存中只提示不關閉。驗證：`src/features/admin/pages/sync.dom.test.tsx` 的 Save waits in the queue（× 不開放棄對話框且仍會儲存、返回列表再切回時仍鎖定、完成時留在使用者切到的頁面並關閉已存的頁籤、離開後臺後完成不拉回並清掉草稿、回到後臺後由新的版面完成）。
 - [x] 9.2 瀏覽器封鎖 IndexedDB 時改用頁面共用的 `pageMemoryCell`。驗證：`src/features/admin/layout.dom.test.tsx`（封鎖時停用林冠宇，離開後臺再回來仍在已停用）。
 - [x] 9.3 [after: 9.1, 9.2] 以 Edge 實測 ke92199 回報的四個情境，並以 `1ed6a2a` 對照，結果記錄在 PR 回覆。
+
+## 10. 儲存恢復（ke92199 對 77e1305 的審查，另開 PR）
+
+- [x] 10.1 `indexedDbBackend` 收到連線的 `close`（例如清除網站資料）時與 `versionchange` 一樣丟掉連線，並以 `REOPEN_TRIES`／`REOPEN_DELAY_MS` 重試開啟，成功才通知重讀；開交易遇到 `InvalidStateError` 時重連再試一次。驗證：`src/features/admin/data/usersStore.test.ts`（close 後從新連線讀到種子、沒收到 close 時第一次儲存仍成功、清除中開啟失敗會重試到成功才通知）。
+- [x] 10.2 `openBrowserBackend` 由同一個頁面第一次開啟的結果決定，改用記憶體後維持到重新整理。驗證：`src/features/admin/data/usersStore.test.ts`（第一次失敗後再開仍是記憶體且資料還在、同時開啟時都等第一次的結果）。
+- [x] 10.3 [after: 10.1, 10.2] Edge 實測：以 CDP `Storage.clearDataForOrigin` 清除 IndexedDB 後列表自動回到種子、在頁面內切到編輯頁第一次儲存就成功；讓 `eip-admin` 第一次開啟失敗，記憶體模式停用王小明，切到首頁再回來仍是已停用並顯示提示。以 `77e1305` 對照，結果記錄在 PR 說明。

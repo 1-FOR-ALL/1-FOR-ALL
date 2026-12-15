@@ -49,7 +49,7 @@ The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab
 
 ### Requirement: Person data seed and persistence
 
-The module SHALL keep its person list in IndexedDB database `eip-admin`, object store `users`, key `list`, as `{ version: 1, users: AdminUser[] }`, where each person has id, a uid that is never reused, name, role, department, job title, Email, phone and status (`active` or `disabled`). When the record is missing, is not an object, has a version other than 1, or `users` is not an array of people, the module SHALL use the seed: the 16 people of the shared mock users with the same id, name, role and department, a job title, Email and phone for each, and status `active`. When IndexedDB is missing or cannot be opened, the module SHALL keep working with in-memory data and SHALL show the note 瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。 A new person SHALL get the current largest id plus 1 and a new uid; seed people SHALL have the uid `seed-<id>`.
+The module SHALL keep its person list in IndexedDB database `eip-admin`, object store `users`, key `list`, as `{ version: 1, users: AdminUser[] }`, where each person has id, a uid that is never reused, name, role, department, job title, Email, phone and status (`active` or `disabled`). When the record is missing, is not an object, has a version other than 1, or `users` is not an array of people, the module SHALL use the seed: the 16 people of the shared mock users with the same id, name, role and department, a job title, Email and phone for each, and status `active`. When IndexedDB is missing or cannot be opened, the module SHALL keep working with in-memory data and SHALL show the note 瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。 Once a page has fallen back to in-memory data, it SHALL keep using it, and keep the note, until the page is reloaded, even if IndexedDB can be opened later. When the browser closes the IndexedDB connection (for example when site data is cleared), the module SHALL reopen the database, retrying while the browser is still clearing, and SHALL re-read the stored record; the next save SHALL NOT fail because of the closed connection. A new person SHALL get the current largest id plus 1 and a new uid; seed people SHALL have the uid `seed-<id>`.
 
 Adding, editing, disabling, enabling and writing the seed SHALL go through one update entry that, in one `readwrite` IndexedDB transaction, reads the latest stored record, checks the rules and that the target still has the same id and uid, and writes, so that updates from several browser tabs run one after another. When there is no stored record (for example after the site data was cleared), the update SHALL start from the seed instead of the tab's in-memory list. When the write fails, the module SHALL NOT report success, SHALL keep the stored data and SHALL show the reason (for a full storage: 瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次). While a save waits for its write, the form SHALL disable its fields, 取消 and 儲存, SHALL save the values present when 儲存 was pressed, and SHALL stay disabled when the user switches to another tab or leaves the admin console and comes back before the write finishes; closing that tab with × SHALL NOT discard it and SHALL show 正在儲存，請等儲存完成再關閉. When the write succeeds, the module SHALL close that tab and drop its draft; it SHALL go back to the list only when the user is still on that form, and SHALL leave the user where they are otherwise, including outside the admin console. After a successful write the module SHALL notify other tabs on BroadcastChannel `eip-admin-users`, also when the admin console was left while the write was still waiting; a notice that cannot be sent SHALL NOT change the result of the write; on that notice, and when the tab becomes visible again, the module SHALL re-read the stored record and SHALL NOT show a result older than the one on screen. Until the first read finishes, the module SHALL show 載入人員資料中… instead of the pages. Changes in the admin console SHALL NOT change the shared mock users, the current user, the sidebar or other modules.
 
@@ -103,6 +103,11 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 - **WHEN** another tab deletes the stored data after this tab disabled 林冠宇, and this tab then disables 王小明
 - **THEN** the list shows the seed when this tab re-reads, and the stored data is the seed with only 王小明 disabled
 
+#### Scenario: Site data cleared while the console is open
+
+- **WHEN** an administrator disables 林冠宇 and the browser's site data for the app is then cleared while the admin console stays open
+- **THEN** the list goes back to the seed without a reload (林冠宇 is 啟用中 again), and the next edit of 王小明 saves on the first try
+
 #### Scenario: Id reused after a reset
 
 - **WHEN** an administrator has unsaved changes for 周子涵 (id 17) or the 停用帳號 dialog for her open, and another tab resets the data and adds 許文華, who gets id 17
@@ -115,6 +120,9 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 
 - **WHEN** the same administrator then goes to the home page and back to the admin console without reloading
 - **THEN** 林冠宇 is still in the 已停用 tab
+
+- **WHEN** opening IndexedDB failed the first time, the administrator disabled 王小明 in memory, and IndexedDB can be opened when the administrator comes back to the admin console without reloading
+- **THEN** the note is still shown and 王小明 is still in the 已停用 tab
 
 ### Requirement: Person list filtering and search
 
