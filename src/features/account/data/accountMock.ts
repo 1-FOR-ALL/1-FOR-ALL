@@ -1,6 +1,7 @@
 /**
  * 帳號資訊模組自己的 mock：共用的 User 只有 id、姓名、角色、部門，
- * 員工編號、職稱、Email、電話、到職日、密碼與登入紀錄由這裡依使用者 id 補上。後端完成後改由 API 取得。
+ * 員工編號、職稱、Email、電話、到職日與登入紀錄由這裡依使用者 id 補上。後端完成後改由 API 取得。
+ * 密碼與上次變更時間由登入模組管理（見 usePasswordStatus）。
  */
 
 export interface AccountProfileSeed {
@@ -11,8 +12,6 @@ export interface AccountProfileSeed {
   phone: string
   /** YYYY-MM-DD */
   hireDate: string
-  /** 上次變更密碼的時間（本地時間 ISO，不含時區） */
-  passwordChangedAt: string
 }
 
 export type LoginStatus = 'success' | 'failed'
@@ -25,10 +24,7 @@ export interface LoginRecord {
   status: LoginStatus
 }
 
-/** 前端示範用的初始密碼（所有 mock 使用者相同）；只是示範資料，不是真正的安全機制 */
-export const INITIAL_PASSWORD = 'Passw0rd!'
-
-const seeds: Record<number, Omit<AccountProfileSeed, 'employeeNo' | 'passwordChangedAt'>> = {
+const seeds: Record<number, Omit<AccountProfileSeed, 'employeeNo'>> = {
   1: { jobTitle: '系統管理員', email: 'yating.chang@company.com', phone: '0911-000-001', hireDate: '2018-07-02' },
   2: { jobTitle: '人資經理', email: 'meiling.li@company.com', phone: '0911-000-002', hireDate: '2017-03-15' },
   3: { jobTitle: '人資專員', email: 'yijun.huang@company.com', phone: '0911-000-003', hireDate: '2022-08-01' },
@@ -56,7 +52,6 @@ export function profileSeedOf(userId: number): AccountProfileSeed {
     email: seed?.email ?? '',
     phone: seed?.phone ?? '',
     hireDate: seed?.hireDate ?? '',
-    passwordChangedAt: '2026-09-15T14:32',
   }
 }
 

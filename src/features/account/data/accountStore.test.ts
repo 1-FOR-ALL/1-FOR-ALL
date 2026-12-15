@@ -1,14 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { memoryStorage } from '../test/memoryStorage'
-import { INITIAL_PASSWORD, loginRecordsOf, profileSeedOf, recentLoginRecords } from './accountMock'
-import {
-  ACCOUNT_STORAGE_KEY,
-  AccountStorageError,
-  createAccountStore,
-  getBrowserStorage,
-  parseStoredAccounts,
-  pushPassword,
-} from './accountStore'
+import { loginRecordsOf, profileSeedOf, recentLoginRecords } from './accountMock'
+import { ACCOUNT_STORAGE_KEY, AccountStorageError, createAccountStore, getBrowserStorage, parseStoredAccounts } from './accountStore'
 import { createAccountTabsStore, getBrowserSessionStorage } from '../tabs/useAccountTabs'
 
 describe('account data store', () => {
@@ -21,9 +14,10 @@ describe('account data store', () => {
       phone: '0912-345-678',
       hireDate: '2021-03-01',
       avatar: null,
-      passwords: [INITIAL_PASSWORD],
-      passwordChangedAt: '2026-09-15T14:32',
     })
+    // 密碼資料由登入模組管理（eip.login.v1），帳號資料不再包含
+    expect(store.get(9)).not.toHaveProperty('passwords')
+    expect(store.get(9)).not.toHaveProperty('passwordChangedAt')
   })
 
   it('an Email override only affects that user and survives a new store', () => {
@@ -60,9 +54,13 @@ describe('account data store', () => {
     expect(store.get(9).avatar).toBeNull()
   })
 
-  it('keeps at most 3 passwords, newest first', () => {
-    expect(pushPassword(['c', 'b', 'a'], 'd')).toEqual(['d', 'c', 'b'])
-    expect(parseStoredAccounts('{"9":{"passwords":["d","c","b","a"]}}')['9'].passwords).toEqual(['d', 'c', 'b'])
+  // spectra-scenario: account-security / Earlier saved password ignored
+  it('password fields saved by earlier versions are ignored and dropped on the next save', () => {
+    const storage = memoryStorage()
+    storage.data.set(ACCOUNT_STORAGE_KEY, '{"9":{"passwords":["Old1234!"],"passwordChangedAt":"2026-12-01T09:00","phone":"0911-111-111"}}')
+    expect(parseStoredAccounts(storage.data.get(ACCOUNT_STORAGE_KEY)!)).toEqual({ '9': { phone: '0911-111-111' } })
+    createAccountStore(storage).update(9, { email: 'new@company.com' })
+    expect(JSON.parse(storage.data.get(ACCOUNT_STORAGE_KEY)!)).toEqual({ '9': { phone: '0911-111-111', email: 'new@company.com' } })
   })
 
   it('a failed write throws AccountStorageError and keeps the old data', () => {
@@ -71,20 +69,19 @@ describe('account data store', () => {
     expect(store.get(9).email).toBe('xiaoming.wang@company.com')
   })
 
-  it("another tab's saved password is not overwritten by a stale store", () => {
+  it("another tab's saved Email is not overwritten by a stale store", () => {
     const storage = memoryStorage()
     const tabA = createAccountStore(storage)
     const tabB = createAccountStore(storage)
     const unsubscribe = tabB.subscribe(() => {})
-    expect(tabB.get(9).passwords).toEqual([INITIAL_PASSWORD])
+    expect(tabB.get(9).email).toBe('xiaoming.wang@company.com')
     unsubscribe()
 
-    tabA.update(9, { passwords: ['Abcdef1!', INITIAL_PASSWORD], passwordChangedAt: '2026-12-08T14:00' })
-    // 分頁 B 沒有頁面在讀取時錯過了變動；存個人資料時仍保留分頁 A 的密碼
+    tabA.update(9, { email: 'other@company.com' })
+    // 分頁 B 沒有頁面在讀取時錯過了變動；存電話時仍保留分頁 A 的 Email
     tabB.update(9, { phone: '0987-654-321' })
     const saved = createAccountStore(storage).get(9)
-    expect(saved.passwords).toEqual(['Abcdef1!', INITIAL_PASSWORD])
-    expect(saved.passwordChangedAt).toBe('2026-12-08T14:00')
+    expect(saved.email).toBe('other@company.com')
     expect(saved.phone).toBe('0987-654-321')
   })
 
