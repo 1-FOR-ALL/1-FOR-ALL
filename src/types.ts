@@ -10,7 +10,7 @@ export interface User {
   department: Department | null
 }
 
-export type NavGroup = '工作台' | '公司共用' | '個人作業'
+export type NavGroup = '工作台' | '公司共用' | '個人作業' | '系統管理'
 
 /** 圓點顏色，對應 index.css @theme 中的 Penpot tokens */
 export type NavDot = 'teal-200' | 'teal-300' | 'yellow-200' | 'yellow-300'
