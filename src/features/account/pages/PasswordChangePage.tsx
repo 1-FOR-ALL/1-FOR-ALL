@@ -5,10 +5,11 @@ import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Dialog } from '../../../components/ui/Dialog'
 import { TextField } from '../../../components/ui/TextField'
+import { LoginStorageError } from '../../login/data/loginService'
+import { useLoginService } from '../../login/data/loginServiceContext'
 import { Card, ErrorBanner, Page } from '../components/ui'
-import { AccountStorageError, pushPassword } from '../data/accountStore'
-import { useAccount } from '../data/useAccount'
-import { formatDate, nowIso, passwordDueDate } from '../dates'
+import { usePasswordStatus } from '../data/usePasswordStatus'
+import { formatDate } from '../dates'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
 import {
@@ -16,7 +17,6 @@ import {
   OLD_PASSWORD_ERROR,
   PASSWORD_RULES,
   hasErrors,
-  isCurrentPassword,
   passwordRules,
   validatePasswordForm,
   type PasswordForm,
@@ -25,12 +25,16 @@ import {
 
 const EMPTY_FORM: PasswordForm = { current: '', next: '', confirm: '' }
 
-/** 變更密碼：三個欄位、即時密碼規則、送出檢查；成功後不登出（本模組密碼與登入模組的密碼資料尚未共用） */
+/**
+ * 變更密碼：三個欄位、即時密碼規則、送出檢查；成功後維持登入。
+ * 密碼資料由登入模組管理（localStorage `eip.login.v1`），變更後登入頁就要用新密碼。
+ */
 export function PasswordChangePage() {
   const navigate = useNavigate()
   const active = useIsActiveTab()
   const { currentUser } = useCurrentUser()
-  const { account, update } = useAccount(currentUser.id)
+  const login = useLoginService()
+  const { passwords } = usePasswordStatus(currentUser.id)
   const [form, setForm] = useState<PasswordForm>(EMPTY_FORM)
   const [errors, setErrors] = useState<PasswordFormErrors>({})
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -38,7 +42,7 @@ export function PasswordChangePage() {
   const [success, setSuccess] = useState<{ dueDate: string; history: string[] } | null>(null)
 
   // 成功後新密碼已寫進紀錄；規則面板仍以送出前的紀錄判斷，避免在對話框後面顯示紅色 ✕
-  const rules = passwordRules(form.next, success ? success.history : account.passwords)
+  const rules = passwordRules(form.next, success ? success.history : passwords)
 
   const edit = (field: keyof PasswordForm, value: string) => {
     setForm((current) => ({ ...current, [field]: value }))
@@ -51,28 +55,33 @@ export function PasswordChangePage() {
   }
 
   const submit = () => {
-    const formErrors = validatePasswordForm(form, account.passwords)
+    const formErrors = validatePasswordForm(form, passwords)
     if (hasErrors(formErrors)) {
       setErrors(formErrors)
       return
     }
-    if (!isCurrentPassword(form.current, account.passwords)) {
-      setErrors({ current: OLD_PASSWORD_ERROR, banner: OLD_PASSWORD_BANNER })
-      return
-    }
-    const changedAt = nowIso(new Date())
+    let result: ReturnType<typeof login.changePassword>
     try {
-      update({ passwords: pushPassword(account.passwords, form.next), passwordChangedAt: changedAt })
+      // 舊密碼與前 3 次密碼由登入模組以最新的資料再檢查一次（其他分頁可能剛改過密碼）
+      result = login.changePassword(currentUser.id, form.current, form.next, new Date())
     } catch (error) {
-      if (error instanceof AccountStorageError) {
+      if (error instanceof LoginStorageError) {
         setSaveError(error.message)
         return
       }
       throw error
     }
+    if (!result.ok) {
+      setErrors(
+        result.reason === 'current'
+          ? { current: OLD_PASSWORD_ERROR, banner: OLD_PASSWORD_BANNER }
+          : validatePasswordForm(form, login.passwordHistory(currentUser.id)),
+      )
+      return
+    }
     setErrors({})
     setSaveError(null)
-    setSuccess({ dueDate: passwordDueDate(changedAt), history: account.passwords })
+    setSuccess({ dueDate: result.dueDate, history: passwords })
   }
 
   const leave = () => {
