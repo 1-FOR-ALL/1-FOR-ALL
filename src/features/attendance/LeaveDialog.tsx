@@ -51,10 +51,8 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const [formError, setFormError] = useState('')
   const [saving, startSaving] = useTransition()
   const fullDay = leaveType === '育兒假'
-  const startInput = fullDay ? start.slice(0, 10) : start
-  const endInput = fullDay ? end.slice(0, 10) : end
-  const endExclusive = fullDay && isDate(endInput) ? offsetDate(endInput, 1) : ''
-  const requestStart = fullDay ? `${startInput}T00:00` : start
+  const endExclusive = fullDay && isDate(end) ? offsetDate(end, 1) : ''
+  const requestStart = fullDay ? `${start}T00:00` : start
   const requestEnd = fullDay ? `${endExclusive}T00:00` : end
   const application: Extract<Application, { type: 'leave' }> | null = leaveType
     ? { type: 'leave', leaveType, start: requestStart, end: requestEnd, reason, proof }
@@ -74,6 +72,10 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   }, [hrEntryId, phase])
 
   function selectLeaveType(type: LeaveType) {
+    if ((type === '育兒假') !== fullDay) {
+      setStart('')
+      setEnd('')
+    }
     setLeaveType(type)
     setMoreTypesOpen(false)
     setFormError('')
@@ -198,7 +200,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         onSubmit={(event) => {
           event.preventDefault()
           const error =
-            fullDay && isDate(startInput) && isDate(endInput) && startInput > endInput
+            fullDay && isDate(start) && isDate(end) && start > end
               ? '結束日期不得早於開始日期。'
               : validateLeave(leaveType, requestStart, requestEnd)
           setFormError(error)
@@ -301,7 +303,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
             name="start"
             type={fullDay ? 'date' : 'datetime-local'}
             min={fullDay ? CHILDCARE_POLICY_START : undefined}
-            value={startInput}
+            value={start}
             onChange={(event) => {
               setStart(event.target.value)
               setFormError('')
@@ -314,8 +316,8 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
             inputClassName="font-mono tabular-nums"
             name="end"
             type={fullDay ? 'date' : 'datetime-local'}
-            min={fullDay ? startInput || CHILDCARE_POLICY_START : undefined}
-            value={endInput}
+            min={fullDay ? start || CHILDCARE_POLICY_START : undefined}
+            value={end}
             onChange={(event) => {
               setEnd(event.target.value)
               setFormError('')

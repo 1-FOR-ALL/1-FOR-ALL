@@ -900,6 +900,48 @@ test('more leave types fits a narrow screen and Escape keeps the draft open', { 
   }
 })
 
+test('switching between timed and full-day leave requires a new period', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2027-01-04T09:00')
+  await setField('[role="dialog"] input[name="end"]', '2027-01-04T12:00')
+  await setField('[role="dialog"] textarea', '請假草稿')
+
+  const period = () =>
+    evaluate(() =>
+      [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[name="start"], [role="dialog"] input[name="end"]')].map(
+        ({ type, value }) => [type, value],
+      ),
+    )
+
+  await chooseLeaveType('病假')
+  assert.deepEqual(await period(), [
+    ['datetime-local', '2027-01-04T09:00'],
+    ['datetime-local', '2027-01-04T12:00'],
+  ])
+
+  await clickAttendanceButton('更多假別')
+  await clickAttendanceButton('育兒假')
+  assert.deepEqual(await period(), [
+    ['date', ''],
+    ['date', ''],
+  ])
+  await clickAttendanceButton('送出申請')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent ?? ''), /有效的開始與結束/)
+
+  await setField('[role="dialog"] input[name="start"]', '2027-01-04')
+  await setField('[role="dialog"] input[name="end"]', '2027-01-04')
+  await chooseLeaveType('事假')
+  assert.deepEqual(await period(), [
+    ['datetime-local', ''],
+    ['datetime-local', ''],
+  ])
+  assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.value), '請假草稿')
+  await clickAttendanceButton('取消')
+})
+
 test('childcare leave submits an inclusive calendar day without a time field', { skip }, async () => {
   await seedAttendance()
   await chooseUser(9)

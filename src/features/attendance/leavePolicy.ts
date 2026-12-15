@@ -1,5 +1,7 @@
 import { CARE_PERSONAL_LEAVE, isPendingOrApproved, type Application, type AttendanceSnapshot, type LeaveType } from './model.ts'
 
+// 原型起日採勞動部預告的規劃日期，正式施行日期由行政院定之。
+// https://www.mol.gov.tw/1607/1632/1633/102456/post
 export const CHILDCARE_POLICY_START = '2027-01-01'
 const MINUTE_MS = 60_000
 const DAY_MS = 24 * 60 * MINUTE_MS
@@ -13,6 +15,14 @@ export const FAMILY_CARE_HOURS = 7 * WORKDAY_HOURS
 
 type LeaveApplication = Extract<Application, { type: 'leave' }>
 
+// 婚假見《勞工請假規則》第 2 條及勞動部《婚假新制 QA》。
+// https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030006&flno=2
+// https://www.mol.gov.tw/1607/28162/28166/90735/99106/
+// 產假、陪產檢及陪產假見 2026/12/02 修正公布的《性別平等工作法》第 15 條，育兒假見同法第 16 條之 1。
+// https://law.moj.gov.tw/News/NewsDetail.aspx?msgid=200813
+// 新舊制銜接見勞動部新制 Q&A，育兒假的申請單位見預告版實施辦法 Q&A。
+// https://www.mol.gov.tw/1607/28162/28166/90735/100097/
+// https://www.mol.gov.tw/1607/28162/28166/90735/102471/
 export function leavePolicyNote(leaveType: LeaveType | '') {
   switch (leaveType) {
     case '家庭照顧假':

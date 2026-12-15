@@ -1,4 +1,5 @@
 import type { User } from '../../types.ts'
+import { formatDate } from './format.ts'
 import { CHILDCARE_POLICY_START, validateLeaveQuota, validateLeaveWorkTime } from './leavePolicy.ts'
 import {
   PROOF_LIMIT,
@@ -42,7 +43,7 @@ export function validateLeave(leaveType: string, start: string, end: string) {
   if (!isLocalDateTime(start) || !isLocalDateTime(end)) return '請輸入有效的開始與結束時間。'
   if (start >= end) return '結束時間必須晚於開始時間。'
   if (leaveType === '育兒假') {
-    if (start.slice(0, 10) < CHILDCARE_POLICY_START) return '育兒假適用於 2027/01/01 起的請假日期。'
+    if (start.slice(0, 10) < CHILDCARE_POLICY_START) return `育兒假的示範申請日期須為 ${formatDate(CHILDCARE_POLICY_START)} 或之後。`
     if (!start.endsWith('T00:00') || !end.endsWith('T00:00')) return '育兒假請以整日申請。'
   }
   return validateLeaveWorkTime(leaveType, start, end)
