@@ -1,6 +1,6 @@
 ## 1. 資料與規則（純函式，不依賴 React）
 
-- [x] 1.1 完成 Person data seed and persistence：依「人員資料存在後臺模組自己的 localStorage」，在 `src/features/admin/data/` 定義 `AdminUser` 型別、16 人種子資料（id、姓名、角色、部門與 `mockUsers` 相同，職稱／Email／電話複製到本模組，不 import 帳號資訊模組）、`loadUsers`／`saveUsers`（key `eip.admin.users.v1`，格式 `{ version: 1, users }`）與 `nextUserId`。完成時：缺值、非 JSON、version 不是 1、users 不是陣列都回到種子；儲存被封鎖時讀寫不拋錯；16 人時下一個 id 是 17。驗證：`src/features/admin/data/users.test.ts` 逐項覆蓋上述情況，並比對種子與 `mockUsers` 的 id、姓名、角色、部門一致。
+- [x] 1.1 完成 Person data seed and persistence：依「人員資料存在後臺模組自己的 IndexedDB」（原為 localStorage，7.1 改為 IndexedDB），在 `src/features/admin/data/` 定義 `AdminUser` 型別、16 人種子資料（id、姓名、角色、部門與 `mockUsers` 相同，職稱／Email／電話複製到本模組，不 import 帳號資訊模組）、`loadUsers`／`saveUsers`（key `eip.admin.users.v1`，格式 `{ version: 1, users }`）與 `nextUserId`。完成時：缺值、非 JSON、version 不是 1、users 不是陣列都回到種子；儲存被封鎖時讀寫不拋錯；16 人時下一個 id 是 17。驗證：`src/features/admin/data/users.test.ts` 逐項覆蓋上述情況，並比對種子與 `mockUsers` 的 id、姓名、角色、部門一致。
 - [x] 1.2 完成 Person list filtering and search 的純函式 `filterUsers`（狀態、角色、部門、去頭尾空白且不分大小寫比對姓名／Email／職稱、依 id 由小到大）與 `paginate`（每頁 10 筆、頁碼超出時夾回最後一頁）。驗證：`src/features/admin/data/filter.test.ts` 覆蓋 spec 的搜尋範例表（`xiaoming`、`業務`、前後空白、大寫）、員工＋業務部只剩王小明與林冠宇、16 人分成 2 頁。
 - [x] 1.3 依「主管唯一與自我保護規則集中在純函式」實作 `validateUserDraft`、`canDisable`、`canEnable`，涵蓋 Add and edit a person 的欄位規則、One active manager per department（停用中的主管不佔名額）與 Self protection（不能停用自己）。驗證：`src/features/admin/data/rules.test.ts` 覆蓋 spec「field rules」範例表每一列的錯誤訊息、編輯時自己的 Email 不算重複、停用陳志豪後王小明可改為業務部主管、陳志豪在王小明成為主管後無法啟用並回傳「業務部已有主管王小明」、`canDisable` 對目前使用者回傳 false。
 
@@ -33,7 +33,7 @@
 
 ## 7. 多分頁寫入與寫入失敗（andy、ke92199 對 d8f4587 的審查）
 
-- [x] 7.1 依「寫入集中在 `usersStore`，以 Web Locks 串起各分頁」新增 `src/features/admin/data/usersStore.ts`：`withUsersLock`（`navigator.locks`，沒有時同分頁排隊）、`applyUpdate`（讀最新存檔、存檔被移除時回到種子、寫入失敗回傳原因且不改資料）、`ensureSeeded`、`addUserStep`／`updateUserStep`／`statusStep`；人員加 `uid`（種子 `seed-<id>`、新增隨機、舊存檔補 `legacy-<id>`）。驗證：`src/features/admin/data/usersStore.test.ts` 以共用儲存與排隊的假鎖讓兩個分頁交錯送出——不同 Email 都保留、同一 Email 或同一主管名額只有一筆成功並回傳欄位錯誤（拿掉鎖時這三項會失敗）；寫入與讀取失敗、清除後不寫回舊清單、id 重複使用時回傳 `gone`。
-- [x] 7.2 [after: 7.1] `AdminLayout` 改由 `usersStore` 寫入並在鎖裡更新畫面；`storage` 事件（含 `clear()`）重讀存檔；一開始就封鎖儲存時顯示說明。表單寫入成功才離開、失敗時保留草稿並在儲存按鈕上方顯示原因；列表的停用與啟用等寫入成功才顯示完成；編輯頁籤記住 `uid`，換了人時有草稿的頁籤顯示找不到並可關閉、停用確認視窗改為只能關閉。驗證：`src/features/admin/pages/sync.dom.test.tsx`（寫入失敗保留草稿與重試、重新整理後草稿仍在、停用失敗不顯示完成、晚到的事件、清除後回到種子、id 重複使用的草稿與確認視窗）、`src/features/admin/layout.dom.test.tsx`（封鎖儲存的說明）。
+- [x] 7.1 依「寫入集中在 `usersStore`，每次更新是一筆 IndexedDB 交易」新增 `src/features/admin/data/usersStore.ts`：`indexedDbBackend`（`transact` 在一筆 `readwrite` 交易裡讀取、檢查、寫入，成功後 BroadcastChannel 通知；資料庫被刪除時關閉連線）、打不開時的記憶體版 `recordBackend`、`decide`、`seedStep`、`addUserStep`／`updateUserStep`／`statusStep`；人員加 `uid`（種子 `seed-<id>`、新增隨機、舊存檔補 `legacy-<id>`）。驗證：`src/features/admin/data/usersStore.test.ts`（兩個分頁同時新增不同 Email 都保留、同一 Email 或同一主管名額只有一筆成功並回傳欄位錯誤；寫入失敗不改資料、沒有存檔時以種子為底、id 重複使用時回傳 `gone`、種子只寫一次）。
+- [x] 7.2 [after: 7.1] `AdminLayout` 改由 `usersStore` 寫入，讀到資料前顯示載入中；收到通知或回到分頁時重讀存檔，只顯示比畫面新的結果；打不開 IndexedDB 時顯示說明。表單寫入成功才離開、失敗時保留草稿並在儲存按鈕上方顯示原因；列表的停用與啟用等寫入成功才顯示完成；編輯頁籤記住 `uid`，換了人時有草稿的頁籤顯示找不到並可關閉、停用確認視窗改為只能關閉。驗證：`src/features/admin/pages/sync.dom.test.tsx`（寫入失敗保留草稿與重試、重新整理後草稿仍在、停用失敗不顯示完成、晚到的通知、清除後回到種子、id 重複使用的草稿與確認視窗；以多個掛載共用的記憶體存檔模擬分頁）、`src/features/admin/layout.dom.test.tsx`（封鎖儲存的說明）。
 - [x] 7.3 依「重設密碼標示尚未開放」與停用文案修改 `UserActionDialogs.tsx`。驗證：`src/features/admin/pages/actions.dom.test.tsx` 的停用文案、重設密碼沒有「寄送」也沒有提示列。
 - [ ] 7.4 [after: 7.2] 搭配 #45 在同一瀏覽器的兩個分頁驗證並行送出、清除存檔後的操作與寫入失敗，結果記錄在 PR 回覆。

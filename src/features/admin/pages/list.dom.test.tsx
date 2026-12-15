@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { USERS_KEY } from '../data/storage'
-import { choose, click, location, mainText, mountAdmin, row, rowNames, type } from '../test/mountAdmin'
+import { choose, click, location, mainText, mountAdmin, row, rowNames, setStored, type } from '../test/mountAdmin'
 
 const search = async (text: string) => {
   await type(document.querySelector<HTMLInputElement>('input[aria-label="搜尋人員"]')!, text)
@@ -30,7 +29,7 @@ describe('Person list filtering and search', () => {
   })
 
   it('falls back to the seed when storage holds corrupt data', async () => {
-    localStorage.setItem(USERS_KEY, 'not json')
+    setStored('not json')
     await mountAdmin('/admin/users', { keepStorage: true })
     expect(mainText()).toContain('共 16 人')
   })

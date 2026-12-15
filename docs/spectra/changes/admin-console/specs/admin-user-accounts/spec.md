@@ -1,6 +1,6 @@
 ## Purpose
 
-The admin console module at `/admin` lets an administrator manage personnel accounts: list and filter people, add and edit people, disable or enable accounts, and trigger a password reset. Until the backend user API exists, the data lives only in the module's own localStorage and does not change the shared mock users read by login, the sidebar or other modules.
+The admin console module at `/admin` lets an administrator manage personnel accounts: list and filter people, add and edit people, disable or enable accounts, and trigger a password reset. Until the backend user API exists, the data lives only in the module's own IndexedDB database and does not change the shared mock users read by login, the sidebar or other modules.
 
 ## ADDED Requirements
 
@@ -49,18 +49,18 @@ The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab
 
 ### Requirement: Person data seed and persistence
 
-The module SHALL keep its person list in localStorage key `eip.admin.users.v1` as `{ version: 1, users: AdminUser[] }`, where each person has id, a uid that is never reused, name, role, department, job title, Email, phone and status (`active` or `disabled`). When the key is missing, is not valid JSON, has a version other than 1, or `users` is not an array, the module SHALL use the seed: the 16 people of the shared mock users with the same id, name, role and department, a job title, Email and phone for each, and status `active`. When storage is blocked from the start, the module SHALL keep working with in-memory data and SHALL show the note 瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。 A new person SHALL get the current largest id plus 1 and a new uid; seed people SHALL have the uid `seed-<id>`.
+The module SHALL keep its person list in IndexedDB database `eip-admin`, object store `users`, key `list`, as `{ version: 1, users: AdminUser[] }`, where each person has id, a uid that is never reused, name, role, department, job title, Email, phone and status (`active` or `disabled`). When the record is missing, is not an object, has a version other than 1, or `users` is not an array of people, the module SHALL use the seed: the 16 people of the shared mock users with the same id, name, role and department, a job title, Email and phone for each, and status `active`. When IndexedDB is missing or cannot be opened, the module SHALL keep working with in-memory data and SHALL show the note 瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。 A new person SHALL get the current largest id plus 1 and a new uid; seed people SHALL have the uid `seed-<id>`.
 
-Adding, editing, disabling, enabling and writing the seed SHALL go through one update entry that, under the cross-tab lock `eip.admin.users.v1` (Web Locks), reads the latest stored value, checks the rules and that the target still has the same id and uid, and writes, so that updates from several browser tabs run one after another. When the stored value was removed, the update SHALL start from the seed instead of the tab's in-memory list. When the write fails, the module SHALL NOT report success, SHALL keep the stored data and SHALL show the reason (for a full storage: 瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次). On a `storage` event for the key or for `clear()`, the module SHALL re-read the stored value instead of using the event's value. Changes in the admin console SHALL NOT change the shared mock users, the current user, the sidebar or other modules.
+Adding, editing, disabling, enabling and writing the seed SHALL go through one update entry that, in one `readwrite` IndexedDB transaction, reads the latest stored record, checks the rules and that the target still has the same id and uid, and writes, so that updates from several browser tabs run one after another. When there is no stored record (for example after the site data was cleared), the update SHALL start from the seed instead of the tab's in-memory list. When the write fails, the module SHALL NOT report success, SHALL keep the stored data and SHALL show the reason (for a full storage: 瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次). After a successful write the module SHALL notify other tabs on BroadcastChannel `eip-admin-users`; on that notice, and when the tab becomes visible again, the module SHALL re-read the stored record and SHALL NOT show a result older than the one on screen. Until the first read finishes, the module SHALL show 載入人員資料中… instead of the pages. Changes in the admin console SHALL NOT change the shared mock users, the current user, the sidebar or other modules.
 
 #### Scenario: First visit uses the seed
 
-- **WHEN** an administrator opens `/admin/users` with no `eip.admin.users.v1` value stored
+- **WHEN** an administrator opens `/admin/users` with no record stored
 - **THEN** the 啟用中 tab lists 16 people across 2 pages, starting with 張雅婷 (管理員, department —)
 
 #### Scenario: Corrupt storage falls back to the seed
 
-- **WHEN** `eip.admin.users.v1` holds `not json`
+- **WHEN** the stored record is the text `not json`
 - **THEN** the list shows the 16 seed people and the page does not crash
 
 #### Scenario: Changes survive a reload
@@ -78,7 +78,7 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 
 #### Scenario: Write fails
 
-- **WHEN** writing `eip.admin.users.v1` throws `QuotaExceededError` while an administrator saves the 新增人員 form
+- **WHEN** writing the record fails with `QuotaExceededError` while an administrator saves the 新增人員 form
 - **THEN** the form stays open with the draft and shows 瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次; after the storage works again, pressing 儲存 adds the person
 
 - **WHEN** the write fails while disabling 林冠宇
@@ -86,8 +86,8 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 
 #### Scenario: Storage cleared in another tab
 
-- **WHEN** another tab clears the storage after this tab disabled 林冠宇, and this tab then disables 王小明
-- **THEN** the list shows the seed when the event arrives, and the stored data is the seed with only 王小明 disabled
+- **WHEN** another tab deletes the stored data after this tab disabled 林冠宇, and this tab then disables 王小明
+- **THEN** the list shows the seed when this tab re-reads, and the stored data is the seed with only 王小明 disabled
 
 #### Scenario: Id reused after a reset
 
@@ -96,7 +96,7 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 
 #### Scenario: Storage blocked from the start
 
-- **WHEN** the browser blocks localStorage and an administrator disables 林冠宇
+- **WHEN** the browser blocks IndexedDB and an administrator disables 林冠宇
 - **THEN** the note about unsaved changes is shown and 林冠宇 moves to the 已停用 tab in this tab only
 
 ### Requirement: Person list filtering and search

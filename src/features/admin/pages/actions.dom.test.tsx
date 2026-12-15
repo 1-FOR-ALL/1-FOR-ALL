@@ -2,17 +2,28 @@
 import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { seedUsers } from '../data/seed'
-import { USERS_KEY } from '../data/storage'
 import type { AdminUser } from '../data/types'
-import { click, dialog, dialogButton, mainText, mountAdmin, row, rowNames, toastText } from '../test/mountAdmin'
+import {
+  click,
+  dialog,
+  dialogButton,
+  mainText,
+  mountAdmin,
+  row,
+  rowNames,
+  setStored,
+  storedRecord,
+  storedUsers,
+  toastText,
+} from '../test/mountAdmin'
 
 const action = (name: string, label: string) => row(name).querySelector<HTMLButtonElement>(`button[aria-label="${label}「${name}」"]`)
 const contentTab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === label)!
-const stored = (): AdminUser[] => JSON.parse(localStorage.getItem(USERS_KEY)!).users
+const stored = (): AdminUser[] => storedUsers()
 const seedWith = (change: (user: AdminUser) => AdminUser) => {
-  localStorage.clear()
+  setStored(undefined)
   sessionStorage.clear()
-  localStorage.setItem(USERS_KEY, JSON.stringify({ version: 1, users: seedUsers().map(change) }))
+  setStored(seedUsers().map(change))
 }
 
 afterEach(() => {
@@ -79,7 +90,7 @@ describe('Disable, enable and reset password', () => {
 
   it('marks password reset as not available yet, sends nothing and changes no data', async () => {
     await mountAdmin('/admin/users')
-    const before = localStorage.getItem(USERS_KEY)
+    const before = JSON.stringify(storedRecord())
     await click(action('王小明', '重設密碼')!)
     expect(dialog()?.textContent).toContain('重設密碼（尚未開放）')
     expect(dialog()?.textContent).toContain('後端完成後，才會寄送重設密碼信至 xiaoming.wang@company.com。目前不會寄出任何信件')
@@ -87,7 +98,7 @@ describe('Disable, enable and reset password', () => {
     await click(dialogButton('知道了'))
     expect(dialog()).toBeNull()
     expect(toastText()).toBeNull()
-    expect(localStorage.getItem(USERS_KEY)).toBe(before)
+    expect(JSON.stringify(storedRecord())).toBe(before)
   })
 
   it('does not offer 停用 on the current user’s own row', async () => {

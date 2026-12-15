@@ -7,18 +7,20 @@ import { Dialog } from '../../components/ui/Dialog'
 import { AdminContext, type AdminContextValue, type ListState, type SaveResult } from './adminContext'
 import { useToast } from './useToast'
 import { canManageUser } from './data/rules'
-import { browserStorage, loadUsers, readItem, USERS_KEY, writeItem } from './data/storage'
+import { seedUsers } from './data/seed'
+import { browserStorage, readItem, writeItem } from './data/storage'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
 import {
   addUserStep,
-  applyUpdate,
-  ensureSeeded,
   findTarget,
+  LOADING_TEXT,
+  seedStep,
   statusStep,
   updateUserStep,
-  withUsersLock,
+  usersBackendSource,
   type UpdateOutcome,
   type UpdateStep,
+  type UsersBackend,
 } from './data/usersStore'
 import * as tabsLib from './tabs/openTabs'
 
@@ -33,16 +35,17 @@ function toSaveResult(outcome: UpdateOutcome<AdminUser>): SaveResult {
 
 /**
  * /admin 的版面：
- * - 人員資料（存在 localStorage，修改只在後臺生效）、列表篩選狀態與完成提示列，透過 AdminContext 提供給子頁面。
+ * - 人員資料（存在 IndexedDB，見 data/usersStore；修改只在後臺生效）、列表篩選狀態與完成提示列，透過 AdminContext 提供給子頁面。
+ *   資料讀到之前只顯示「載入中」。
  * - 頂部列頁籤：固定的「人員帳號」＋可關閉的「新增人員」與「編輯：姓名」；頁籤與草稿存在 sessionStorage。
  */
 export function AdminLayout() {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
-  const [local] = useState(() => browserStorage('localStorage'))
   const [session] = useState(() => browserStorage('sessionStorage'))
-  const [users, setUsers] = useState<AdminUser[]>(() => loadUsers(local))
+  const [backend, setBackend] = useState<UsersBackend | null>(null)
+  const [users, setUsers] = useState<AdminUser[]>([])
   const [tabs, setTabs] = useState(() => tabsLib.parseTabsState(readItem(session, tabsLib.TABS_KEY)))
   const [list, setListState] = useState<ListState>(INITIAL_LIST)
   const [listPath, setListPath] = useState(tabsLib.LIST_PATH)
@@ -66,7 +69,7 @@ export function AdminLayout() {
   // 只在網址改變時做，避免關閉目前頁籤後、網址切走之前又被加回來
   const location = pathname + search
   const [seen, setSeen] = useState<string | null>(null)
-  if (seen !== location) {
+  if (backend && seen !== location) {
     setSeen(location)
     if (current === 'list') setListPath(location)
     else if (current && current !== 'new') {
@@ -78,41 +81,64 @@ export function AdminLayout() {
     } else if (current) setTabs(tabsLib.openTab(tabs, current))
   }
 
-  // 人員資料：畫面顯示的清單（users）與記憶體裡的最新一份（usersRef，封鎖儲存時就是唯一的一份）。
-  // 所有寫入都經過 mutate：在跨分頁鎖裡讀最新存檔、檢查、寫入，並在鎖裡更新畫面（成功才顯示新資料）。
-  const persistent = local !== null
-  const usersRef = useRef(users)
-  const show = useCallback((next: AdminUser[]) => {
-    usersRef.current = next
+  // 人員資料：開啟 backend 後先寫入或讀取種子資料，之後所有寫入都經過 mutate（一筆交易裡讀最新存檔、檢查、寫入）。
+  // 每次讀取或交易依建立順序拿號碼，只顯示號碼比目前畫面新的結果：IndexedDB 依建立順序執行交易，號碼越大的資料越新，
+  // 晚到的舊結果不會把畫面倒回去
+  const persistent = backend?.persistent ?? true
+  const ticket = useRef(0)
+  const shown = useRef(0)
+  const show = useCallback((next: AdminUser[], at: number) => {
+    if (at < shown.current) return
+    shown.current = at
     setUsers(next)
   }, [])
   const mutate = useCallback(
-    <T,>(step: UpdateStep<T>) =>
-      withUsersLock(() => {
-        const outcome = applyUpdate(local, usersRef.current, step)
-        show(outcome.latest)
+    <T,>(step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
+      if (!backend) return Promise.resolve({ ok: false, kind: 'saveFailed', reason: LOADING_TEXT })
+      const at = ++ticket.current
+      return backend.transact(step).then((outcome) => {
+        if (outcome.latest) show(outcome.latest, at)
         return outcome
-      }),
-    [local, show],
+      })
+    },
+    [backend, show],
   )
 
-  // 儲存裡還沒有資料（第一次開啟）時先存一份種子資料，讓其他分頁讀到同一份；同樣在鎖裡做，避免兩個分頁同時寫種子
+  // 開啟 backend；其他分頁寫入成功（BroadcastChannel）或回到這個分頁時重讀存檔。
+  // 資料庫被清除時重讀得到種子資料，之後的寫入也以種子資料為底，不會把舊清單寫回去
   useEffect(() => {
-    void withUsersLock(() => show(ensureSeeded(local, usersRef.current)))
-  }, [local, show])
-
-  // 其他分頁寫入或清除時同步（storage 事件只會在「其他」分頁觸發）。一律重讀目前的存檔，不使用事件帶來的值：
-  // 事件可能晚到，用它會把畫面倒回舊資料；存檔被移除或 clear() 時回到種子資料，之後的寫入也以種子資料為底
-  useEffect(() => {
-    if (!local) return
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== USERS_KEY) return
-      if (event.storageArea && event.storageArea !== local) return
-      show(loadUsers(local))
+    let active = true
+    let opened: UsersBackend | null = null
+    let unsubscribe = () => {}
+    const refresh = () => {
+      if (!opened) return
+      const at = ++ticket.current
+      opened.read().then(
+        (next) => active && show(next, at),
+        () => undefined,
+      )
     }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [local, show])
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    void usersBackendSource.open().then(async (next) => {
+      if (!active) return next.close()
+      opened = next
+      const at = ++ticket.current
+      const outcome = await next.transact(seedStep)
+      if (!active) return
+      show(outcome.latest ?? seedUsers(), at)
+      setBackend(next)
+      unsubscribe = next.subscribe(refresh)
+      document.addEventListener('visibilitychange', onVisible)
+    })
+    return () => {
+      active = false
+      unsubscribe()
+      document.removeEventListener('visibilitychange', onVisible)
+      opened?.close()
+    }
+  }, [show])
 
   useEffect(() => {
     writeItem(session, tabsLib.TABS_KEY, JSON.stringify(tabs))
@@ -186,12 +212,13 @@ export function AdminLayout() {
     <AdminContext.Provider value={value}>
       <div className="relative">
         {toast}
+        {!backend && <p className="px-8 py-8 text-[15px] leading-6 text-ink-2">載入人員資料中…</p>}
         {!persistent && (
           <p role="note" className="mx-8 mt-6 rounded border border-line bg-paper-soft px-4 py-3 text-[13px] leading-5 text-ink-2">
             瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。
           </p>
         )}
-        <Outlet />
+        {backend && <Outlet />}
       </div>
       {confirmClose && (
         <Dialog

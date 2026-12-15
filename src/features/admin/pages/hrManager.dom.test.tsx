@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
-import { act } from 'react'
 import { describe, expect, it } from 'vitest'
 import { seedUsers } from '../data/seed'
-import { USERS_KEY } from '../data/storage'
 import type { AdminUser } from '../data/types'
 import {
   byText,
@@ -13,8 +11,11 @@ import {
   location,
   mainText,
   mountAdmin,
+  notifyOtherTabWrote,
   row,
   selectButton,
+  setStored,
+  storedUsers,
   tabLabels,
   toastText,
   type,
@@ -24,7 +25,7 @@ import {
 const HR_MANAGER_ID = 2
 
 const action = (name: string, label: string) => row(name).querySelector<HTMLButtonElement>(`button[aria-label="${label}「${name}」"]`)
-const stored = (): AdminUser[] => JSON.parse(localStorage.getItem(USERS_KEY)!).users
+const stored = (): AdminUser[] => storedUsers()
 const roleOptionLabels = async () => {
   await click(selectButton('角色 *'))
   const labels = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((item) => item.textContent?.replace('✓ ', '').trim())
@@ -32,11 +33,10 @@ const roleOptionLabels = async () => {
   return labels
 }
 
-/** 模擬另一個分頁寫入並送出 storage 事件 */
+/** 模擬另一個分頁寫入並送出通知 */
 async function otherTabWrites(users: AdminUser[]) {
-  const value = JSON.stringify({ version: 1, users })
-  localStorage.setItem(USERS_KEY, value)
-  await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: USERS_KEY, newValue: value })))
+  setStored(users)
+  await notifyOtherTabWrote()
 }
 
 describe('HR manager access', () => {
@@ -109,7 +109,7 @@ describe('HR manager access', () => {
     await click(action('王小明', '停用')!)
     // 另一個分頁改成管理員，但這個分頁還沒收到 storage 事件
     const promoted = seedUsers().map((user) => (user.id === 9 ? { ...user, role: 'admin' as const, department: null } : user))
-    localStorage.setItem(USERS_KEY, JSON.stringify({ version: 1, users: promoted }))
+    setStored(promoted)
     await click(dialogButton('停用'))
     expect(toastText()).toContain('只有管理員可以變更管理員帳號')
     expect(stored().find((user) => user.id === 9)?.status).toBe('active')
@@ -120,9 +120,9 @@ describe('HR manager access', () => {
 describe('Administrator keeps full access', () => {
   it('offers every role and can edit another administrator', async () => {
     const admins = seedUsers().map((user) => (user.id === 9 ? { ...user, role: 'admin' as const, department: null } : user))
-    localStorage.clear()
+    setStored(undefined)
     sessionStorage.clear()
-    localStorage.setItem(USERS_KEY, JSON.stringify({ version: 1, users: admins }))
+    setStored(admins)
     await mountAdmin('/admin/users/9', { keepStorage: true })
     expect(mainText()).toContain('編輯人員')
     expect(await roleOptionLabels()).toEqual(['管理員', '主管', '員工'])

@@ -3,6 +3,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { CurrentUserContext } from '../../../auth/currentUserContext'
 import { mockUsers } from '../../../mocks/users'
+import { toRecord, usersFromRecord } from '../data/storage'
+import type { AdminUser } from '../data/types'
+import { recordBackend, usersBackendSource, type RecordCell } from '../data/usersStore'
 import { featureModule } from '../module'
 import { TestShell } from './TestShell'
 
@@ -16,23 +19,68 @@ import { TestShell } from './TestShell'
 
 export interface Mounted {
   router: ReturnType<typeof createMemoryRouter>
-  /** 重新掛載（保留 localStorage／sessionStorage），模擬重新整理 */
+  /** 重新掛載（保留人員存檔與 sessionStorage），模擬重新整理 */
   reload: () => Promise<void>
 }
 
 let current: Root | null = null
 
+/*
+ * 人員資料：以共用的記憶體存檔取代 IndexedDB（happy-dom 沒有 IndexedDB）。每次掛載（每個「分頁」）各開一個 backend，
+ * 共用同一份存檔；重新掛載（reload）保留存檔。
+ */
+const cell: RecordCell = { record: undefined }
+let blocked = false
+let backends: ReturnType<typeof recordBackend>[] = []
+usersBackendSource.open = async () => {
+  const backend = blocked ? recordBackend() : recordBackend(cell, true)
+  backends.push(backend)
+  return backend
+}
+
+/** 存檔裡的人員（沒有存檔時為種子資料） */
+export const storedUsers = (): AdminUser[] => usersFromRecord(cell.record)
+/** 存檔本身（沒有時 undefined） */
+export const storedRecord = (): unknown => cell.record
+/** 直接設定存檔：人員陣列存成 { version: 1, users }，其他值原樣存入（測試損毀的存檔）；undefined 代表清除 */
+export function setStored(value: AdminUser[] | unknown) {
+  cell.record = Array.isArray(value) ? structuredClone(toRecord(value as AdminUser[])) : value
+}
+/** 設定後寫入都以這個錯誤失敗；不帶參數時恢復正常 */
+export function failWrites(error?: unknown) {
+  cell.failWrites = error
+}
+/** 模擬其他分頁寫入成功後的 BroadcastChannel 通知：已開啟的後臺重讀存檔 */
+export async function notifyOtherTabWrote() {
+  await act(async () => backends.forEach((backend) => backend.emit()))
+  await flush()
+}
+
+/** 等待讀寫存檔與後續的畫面更新 */
+export async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+  })
+}
+
 /**
  * 以指定身分（預設 1 張雅婷，管理員）從 path 開始掛載後臺。
- * keepStorage 為 false（預設）時先清空 localStorage 與 sessionStorage。
+ * keepStorage 為 false（預設）時先清空人員存檔與 sessionStorage；blocked 時模擬瀏覽器封鎖 IndexedDB（只存在記憶體）。
  */
-export async function mountAdmin(path: string, options: { userId?: number; keepStorage?: boolean } = {}): Promise<Mounted> {
+export async function mountAdmin(
+  path: string,
+  options: { userId?: number; keepStorage?: boolean; blocked?: boolean } = {},
+): Promise<Mounted> {
   current?.unmount()
   document.body.innerHTML = ''
+  backends = []
+  blocked = !!options.blocked
   if (!options.keepStorage) {
     localStorage.clear()
     sessionStorage.clear()
+    cell.record = undefined
   }
+  cell.failWrites = undefined
   const user = mockUsers.find((item) => item.id === (options.userId ?? 1))!
 
   const mount = async (initial: string) => {
@@ -50,6 +98,7 @@ export async function mountAdmin(path: string, options: { userId?: number; keepS
         </CurrentUserContext.Provider>,
       ),
     )
+    await flush()
     return router
   }
 
@@ -161,6 +210,7 @@ export async function click(element: Element) {
   await act(async () => {
     ;(element as HTMLElement).click()
   })
+  await flush()
 }
 
 /** 輸入文字並觸發 React 的 onChange */

@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
 import { seedUsers } from './seed'
-import { loadUsers, nextUserId, saveUsers, USERS_KEY } from './storage'
+import { nextUserId, readItem, toRecord, usersFromRecord, writeItem } from './storage'
 import type { StorageLike } from './types'
-
-function memory(initial?: string): StorageLike & { data: Map<string, string> } {
-  const data = new Map<string, string>()
-  if (initial !== undefined) data.set(USERS_KEY, initial)
-  return { data, getItem: (key) => data.get(key) ?? null, setItem: (key, value) => void data.set(key, value) }
-}
 
 const blocked: StorageLike = {
   getItem: () => {
@@ -39,28 +33,27 @@ describe('Person data seed and persistence', () => {
 
   it.each([
     ['missing', undefined],
-    ['not json', 'not json'],
-    ['wrong version', JSON.stringify({ version: 2, users: [] })],
-    ['users not an array', JSON.stringify({ version: 1, users: {} })],
-    ['invalid person', JSON.stringify({ version: 1, users: [{ id: 1, name: 'x' }] })],
-    ['admin with a department', JSON.stringify({ version: 1, users: [{ ...seedUsers()[0], department: 'hr' }] })],
-  ])('falls back to the seed when the stored value is %s', (_, raw) => {
-    expect(loadUsers(memory(raw))).toEqual(seedUsers())
+    ['not an object', 'not json'],
+    ['wrong version', { version: 2, users: [] }],
+    ['users not an array', { version: 1, users: {} }],
+    ['invalid person', { version: 1, users: [{ id: 1, name: 'x' }] }],
+    ['admin with a department', { version: 1, users: [{ ...seedUsers()[0], department: 'hr' }] }],
+  ])('falls back to the seed when the stored value is %s', (_, record) => {
+    expect(usersFromRecord(record)).toEqual(seedUsers())
   })
 
   it('round-trips saved users', () => {
-    const storage = memory()
     const users = seedUsers().map((user) => (user.id === 9 ? { ...user, status: 'disabled' as const } : user))
-    expect(saveUsers(storage, users)).toBe(true)
-    expect(JSON.parse(storage.data.get(USERS_KEY)!).version).toBe(1)
-    expect(loadUsers(storage)).toEqual(users)
+    const record = structuredClone(toRecord(users))
+    expect(record.version).toBe(1)
+    expect(usersFromRecord(record)).toEqual(users)
   })
 
-  it('works without throwing when storage is blocked or missing', () => {
-    expect(loadUsers(blocked)).toEqual(seedUsers())
-    expect(saveUsers(blocked, seedUsers())).toBe(false)
-    expect(loadUsers(null)).toEqual(seedUsers())
-    expect(saveUsers(null, seedUsers())).toBe(false)
+  it('reads and writes sessionStorage without throwing when it is blocked or missing', () => {
+    expect(readItem(blocked, 'k')).toBeNull()
+    expect(writeItem(blocked, 'k', 'v')).toBe(false)
+    expect(readItem(null, 'k')).toBeNull()
+    expect(writeItem(null, 'k', 'v')).toBe(false)
   })
 
   it('gives the next id as the largest id plus 1', () => {

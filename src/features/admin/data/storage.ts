@@ -2,11 +2,9 @@ import { departmentLabels, roleLabels } from '../../../types'
 import { seedUsers } from './seed'
 import type { AdminUser, StorageLike } from './types'
 
-export const USERS_KEY = 'eip.admin.users.v1'
-
 /**
- * 取得瀏覽器的 localStorage／sessionStorage；瀏覽器封鎖儲存時連讀取 window.localStorage 都會拋錯，這時回傳 null，
- * 後臺改成只存在記憶體。
+ * 取得瀏覽器的 localStorage／sessionStorage（後臺只用 sessionStorage 保存頁籤與草稿）；瀏覽器封鎖儲存時連讀取
+ * window.sessionStorage 都會拋錯，這時回傳 null，頁籤改成只存在記憶體。
  */
 export function browserStorage(kind: 'localStorage' | 'sessionStorage'): StorageLike | null {
   try {
@@ -54,34 +52,28 @@ function isAdminUser(value: unknown): value is AdminUser {
   )
 }
 
-/** 由存檔字串解析人員清單；缺值、不是 JSON、version 不是 1、users 不是人員陣列時回傳種子資料 */
-export function parseUsers(raw: string | null): AdminUser[] {
-  if (!raw) return seedUsers()
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (parsed && typeof parsed === 'object') {
-      const { version, users } = parsed as { version?: unknown; users?: unknown }
-      if (version === 1 && Array.isArray(users) && users.every(isAdminUser)) {
-        return users.map((user) => (user.uid ? user : { ...user, uid: `legacy-${user.id}` }))
-      }
+/** 存檔的格式 { version: 1, users } */
+export interface UsersRecord {
+  version: 1
+  users: AdminUser[]
+}
+
+/**
+ * 由存檔取出人員清單；沒有存檔、格式不符（不是物件、version 不是 1、users 不是人員陣列）時回傳種子資料。
+ * 沒有 uid 的人員補上 `legacy-<id>`
+ */
+export function usersFromRecord(record: unknown): AdminUser[] {
+  if (record && typeof record === 'object') {
+    const { version, users } = record as { version?: unknown; users?: unknown }
+    if (version === 1 && Array.isArray(users) && users.every(isAdminUser)) {
+      return users.map((user) => (user.uid ? user : { ...user, uid: `legacy-${user.id}` }))
     }
-  } catch {
-    // 存檔壞掉時改用種子資料
   }
   return seedUsers()
 }
 
-export function loadUsers(storage: StorageLike | null): AdminUser[] {
-  return parseUsers(readItem(storage, USERS_KEY))
-}
-
-/** 存檔字串 { version: 1, users } */
-export function serializeUsers(users: AdminUser[]): string {
-  return JSON.stringify({ version: 1, users })
-}
-
-export function saveUsers(storage: StorageLike | null, users: AdminUser[]): boolean {
-  return writeItem(storage, USERS_KEY, serializeUsers(users))
+export function toRecord(users: AdminUser[]): UsersRecord {
+  return { version: 1, users }
 }
 
 /** 新增人員的 uid：只要不和其他人員重複（不用 crypto.randomUUID，非 https 網址沒有這個函式） */

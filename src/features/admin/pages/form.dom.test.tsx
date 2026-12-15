@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { seedUsers } from '../data/seed'
-import { USERS_KEY } from '../data/storage'
 import type { AdminUser } from '../data/types'
 import {
   byText,
@@ -17,13 +16,15 @@ import {
   row,
   rowNames,
   selectButton,
+  setStored,
+  storedUsers,
   tabLabels,
   toastText,
   topTab,
   type,
 } from '../test/mountAdmin'
 
-const stored = (): AdminUser[] => JSON.parse(localStorage.getItem(USERS_KEY)!).users
+const stored = (): AdminUser[] => storedUsers()
 const errorTexts = () => [...document.querySelectorAll('[role="alert"], main p.text-warning')].map((element) => element.textContent?.trim())
 
 async function fillNew(values: { name?: string; email?: string; role?: string; department?: string; jobTitle?: string; phone?: string }) {
@@ -95,12 +96,9 @@ describe('Add and edit a person', () => {
   })
 
   it('returns to the disabled tab after editing a disabled person', async () => {
-    localStorage.clear()
+    setStored(undefined)
     sessionStorage.clear()
-    localStorage.setItem(
-      USERS_KEY,
-      JSON.stringify({ version: 1, users: seedUsers().map((user) => (user.id === 10 ? { ...user, status: 'disabled' } : user)) }),
-    )
+    setStored(seedUsers().map((user) => (user.id === 10 ? { ...user, status: 'disabled' } : user)))
     const mounted = await mountAdmin('/admin/users/10', { keepStorage: true })
     await click(byText('儲存'))
     expect(location(mounted)).toBe('/admin/users?status=disabled')

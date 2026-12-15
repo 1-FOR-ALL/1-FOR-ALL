@@ -1,28 +1,30 @@
 // @vitest-environment happy-dom
-import { act } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { seedUsers } from '../data/seed'
-import { USERS_KEY } from '../data/storage'
-import { GONE_TEXT } from '../data/usersStore'
 import type { AdminUser } from '../data/types'
+import { GONE_TEXT } from '../data/usersStore'
 import {
   byText,
   choose,
   click,
   dialog,
   dialogButton,
+  failWrites,
   field,
   go,
   mainText,
   mountAdmin,
+  notifyOtherTabWrote,
   row,
   rowNames,
+  setStored,
+  storedUsers,
   tabLabels,
   toastText,
   type,
 } from '../test/mountAdmin'
 
-const stored = (): AdminUser[] => JSON.parse(localStorage.getItem(USERS_KEY)!).users
+const stored = (): AdminUser[] => storedUsers()
 const action = (name: string, label: string) => row(name).querySelector<HTMLButtonElement>(`button[aria-label="${label}「${name}」"]`)!
 const zihan: AdminUser = {
   id: 17,
@@ -39,32 +41,20 @@ const zihan: AdminUser = {
 const wenhua: AdminUser = { ...zihan, uid: 'u-wenhua', name: '許文華', email: 'wenhua.hsu@company.com' }
 const alertText = () => document.querySelector('main [role="alert"]')?.textContent?.trim() ?? null
 
-let restoreWrites: (() => void) | null = null
-
-/** 讓人員資料的寫入失敗（容量已滿），其他 key 照常；回傳還原函式（每項測試結束時也會還原） */
+/** 讓人員資料的寫入失敗（容量已滿）；回傳還原函式（每項測試掛載時也會還原） */
 function failUserWrites(): () => void {
-  const real = window.localStorage.setItem.bind(window.localStorage)
-  const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation((key: string, value: string) => {
-    if (key === USERS_KEY) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
-    real(key, value)
-  })
-  restoreWrites = () => {
-    spy.mockRestore()
-    restoreWrites = null
-  }
-  return restoreWrites
+  failWrites(new DOMException('The quota has been exceeded.', 'QuotaExceededError'))
+  return () => failWrites()
 }
 
-/** 模擬另一個分頁寫入：只改儲存（還沒收到 storage 事件）或同時送出事件 */
-async function otherTabWrites(users: AdminUser[], notify: boolean) {
-  const value = JSON.stringify({ version: 1, users })
-  localStorage.setItem(USERS_KEY, value)
-  if (notify) await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: USERS_KEY, newValue: value })))
+/** 模擬另一個分頁寫入：只改存檔（這個分頁還沒收到通知），或同時送出 BroadcastChannel 通知 */
+async function otherTabWrites(users: AdminUser[] | undefined, notify: boolean) {
+  setStored(users)
+  if (notify) await notifyOtherTabWrote()
 }
 
 afterEach(() => {
-  restoreWrites?.()
-  vi.restoreAllMocks()
+  failWrites()
 })
 
 describe('Person data seed and persistence: several browser tabs', () => {
@@ -85,12 +75,9 @@ describe('Person data seed and persistence: several browser tabs', () => {
   })
 
   it('checks the manager rule against the latest data when enabling', async () => {
-    localStorage.clear()
+    setStored(undefined)
     sessionStorage.clear()
-    localStorage.setItem(
-      USERS_KEY,
-      JSON.stringify({ version: 1, users: seedUsers().map((user) => (user.name === '陳志豪' ? { ...user, status: 'disabled' } : user)) }),
-    )
+    setStored(seedUsers().map((user) => (user.name === '陳志豪' ? { ...user, status: 'disabled' } : user)))
     await mountAdmin('/admin/users?status=disabled', { keepStorage: true })
     await otherTabWrites(
       stored().map((user) => (user.name === '王小明' ? { ...user, role: 'manager' as const } : user)),
@@ -159,11 +146,11 @@ describe('Person data seed and persistence: several browser tabs', () => {
     expect(stored().find((user) => user.name === '林冠宇')?.status).toBe('active')
   })
 
-  it('re-reads the storage when a late storage event arrives, instead of going back to the event’s old value', async () => {
+  it('re-reads the stored data when a notice arrives late, instead of going back to older data', async () => {
     await mountAdmin('/admin/users')
-    const old = localStorage.getItem(USERS_KEY)!
     await otherTabWrites([...seedUsers(), zihan], true)
-    await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: USERS_KEY, newValue: old })))
+    // 較早一次寫入的通知現在才到：重讀的是目前的存檔
+    await notifyOtherTabWrote()
     expect(mainText()).toContain('共 17 人')
   })
 
@@ -174,8 +161,8 @@ describe('Person data seed and persistence: several browser tabs', () => {
     await otherTabWrites([...stored(), zihan], true)
     expect(mainText()).toContain('共 16 人')
 
-    localStorage.clear()
-    await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: null })))
+    // 另一個分頁清除網站資料：資料庫被刪除，回到這個分頁時重讀
+    await otherTabWrites(undefined, true)
     expect(rowNames()).toContain('林冠宇')
     expect(mainText()).toContain('共 16 人')
 
