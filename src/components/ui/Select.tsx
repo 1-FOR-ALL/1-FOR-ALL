@@ -44,8 +44,17 @@ export function Select<V extends string>({
     const close = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
+    // 用 Tab 把焦點移到元件外（例如下一個欄位）時收起選單，焦點留在使用者移到的位置；在下拉按鈕和選項之間移動時保持展開。
+    // 用 focusin 而不是 blur：blur 時焦點還沒移到下一個欄位，這時移除有焦點的選項，焦點會掉到 body
+    const leave = (event: FocusEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    document.addEventListener('focusin', leave)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('focusin', leave)
+    }
   }, [open])
 
   /** 收起選單並把焦點還給下拉按鈕，避免焦點掉回頁面本體；下一次按 Tab 就能移到下一個欄位 */

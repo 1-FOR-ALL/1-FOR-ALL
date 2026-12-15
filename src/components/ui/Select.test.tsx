@@ -74,6 +74,7 @@ describe('Select inside a dialog handles Escape itself while open', () => {
       <Dialog title="邀請" onClose={onClose} actions={null}>
         <input aria-label="搜尋" defaultValue="王" />
         <Select label="部門" value={value} options={options} onChange={setValue} />
+        <input aria-label="直接搜尋" defaultValue="陳" />
       </Dialog>
     )
   }
@@ -115,5 +116,29 @@ describe('Select inside a dialog handles Escape itself while open', () => {
     expect(document.querySelector('[role="listbox"]')).toBeNull()
     expect(document.activeElement).toBe(button)
     expect(closed()).toBe(0)
+  })
+
+  it('焦點在下拉按鈕和選項之間移動時，選單保持展開', async () => {
+    const { button } = await openList()
+    button.focus()
+    await act(async () => document.querySelector<HTMLElement>('[role="option"]')!.focus())
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull()
+    await act(async () => button.focus())
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull()
+  })
+
+  it('用 Tab 離開選單到下一個欄位時，選單收起，焦點與文字都留在該欄位；之後 Esc 才關閉對話框', async () => {
+    const { closed } = await openList()
+    const options = document.querySelectorAll<HTMLElement>('[role="option"]')
+    options[options.length - 1].focus()
+    const search = document.querySelector<HTMLInputElement>('[aria-label="直接搜尋"]')!
+    await act(async () => search.focus())
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
+    expect(document.activeElement).toBe(search)
+    expect(search.value).toBe('陳')
+    expect(closed()).toBe(0)
+
+    await pressEscape(search)
+    expect(closed()).toBe(1)
   })
 })

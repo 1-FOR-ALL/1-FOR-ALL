@@ -46,22 +46,30 @@ function tabbablesIn(dialog: HTMLElement): HTMLElement[] {
 const isEmbedded = (element: HTMLElement) => element.matches('iframe, object, embed')
 
 /**
+ * 聚焦 target；沒有 target，或焦點沒有落在對話框裡仍可操作的元素上時，改聚焦對話框本身。
+ * 剛被隱藏或設為 inert 的元素，瀏覽器可能還沒把焦點移走，所以不能只看焦點是否還在對話框裡
+ */
+function focusOrDialog(dialog: HTMLElement, target: HTMLElement | undefined) {
+  target?.focus()
+  const active = document.activeElement
+  if (active === dialog) return
+  if (!(active instanceof HTMLElement) || !dialog.contains(active) || !isTabbable(active)) dialog.focus()
+}
+
+/**
  * 焦點移到對話框內第一個可操作的元素：先找內容與按鈕列（內嵌內容排在後面，開啟後才能直接按 Esc），
  * 再來是標題旁的 ✕，都沒有則移到對話框本身
  */
 function focusFirst(dialog: HTMLElement) {
   const tabbables = tabbablesIn(dialog)
   const inContent = tabbables.filter((element) => !element.hasAttribute('data-dialog-close'))
-  const first = inContent.find((element) => !isEmbedded(element)) ?? inContent[0] ?? tabbables[0]
-  first?.focus()
-  if (!dialog.contains(document.activeElement)) dialog.focus()
+  focusOrDialog(dialog, inContent.find((element) => !isEmbedded(element)) ?? inContent[0] ?? tabbables[0])
 }
 
 /** 焦點移到對話框內 Tab 順序的第一個或最後一個元素（內嵌內容也算），沒有則移到對話框本身 */
 function focusEdge(dialog: HTMLElement, edge: 'first' | 'last') {
   const tabbables = tabbablesIn(dialog)
-  ;(edge === 'first' ? tabbables[0] : tabbables.at(-1))?.focus()
-  if (!dialog.contains(document.activeElement)) dialog.focus()
+  focusOrDialog(dialog, edge === 'first' ? tabbables[0] : tabbables.at(-1))
 }
 
 /** 焦點移到 from 之後的下一個可操作元素；後面沒有時從頭找（見 focusFirst） */
@@ -177,7 +185,7 @@ function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>) {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['disabled', 'hidden', 'style', 'class'],
+      attributeFilter: ['disabled', 'hidden', 'inert', 'style', 'class'],
     })
 
     return () => {

@@ -650,6 +650,57 @@ describe('Dialog moves focus when the focused element can no longer take it', ()
     await act(async () => byText('套用').dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(document.activeElement).toBe(byLabel('備註'))
   })
+
+  it('最後一個可操作的元素被隱藏時，焦點移到對話框本身，按 Tab 仍留在對話框', async () => {
+    function LastField() {
+      const [gone, setGone] = useState(false)
+      return (
+        <Dialog
+          title="確認"
+          actions={
+            <button type="button" disabled onClick={() => setGone(true)}>
+              送出
+            </button>
+          }
+        >
+          <input aria-label="名稱" style={gone ? { visibility: 'hidden' } : undefined} />
+          <button type="button" aria-label="隱藏" hidden onClick={() => setGone(true)} />
+        </Dialog>
+      )
+    }
+    await mountCustom(() => <LastField />)
+    expect(document.activeElement).toBe(byLabel('名稱'))
+    // 「隱藏」不在畫面上也不移動焦點：直接觸發 React 的 onClick，焦點仍在「名稱」
+    await act(async () => byLabel('隱藏').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(document.activeElement).toBe(dialog())
+    expect(pressTab()).toBe(true)
+    expect(document.activeElement).toBe(dialog())
+  })
+
+  it('有焦點的欄位所在的區塊設為 inert 時，焦點移到下一個可操作的元素', async () => {
+    function InertSection() {
+      const [locked, setLocked] = useState(false)
+      return (
+        <Dialog
+          title="確認"
+          actions={
+            <button type="button" onClick={() => setLocked(true)}>
+              鎖定
+            </button>
+          }
+        >
+          <div inert={locked}>
+            <input aria-label="名稱" />
+          </div>
+          <input aria-label="備註" />
+        </Dialog>
+      )
+    }
+    await mountCustom(() => <InertSection />)
+    expect(document.activeElement).toBe(byLabel('名稱'))
+    await act(async () => byText('鎖定').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(document.activeElement).toBe(byLabel('備註'))
+  })
 })
 
 describe('Dialog includes embedded content in the Tab order', () => {
