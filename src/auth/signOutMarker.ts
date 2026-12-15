@@ -7,8 +7,15 @@
  * （整頁導覽後按上一頁，瀏覽器從往返快取還原舊頁面，舊頁面的記憶體還是當時的狀態）：
  * - 每次登出／登入都帶一個遞增的序號，目前頁面也記一份（inPage）
  * - 判斷時取序號較新的一份：自己寫不進去時以目前頁面為準；同分頁的其他頁面之後寫進去的，以存檔為準
+ *
+ * sessionStorage 寫不進去時，改把標記寫進 window.name 當備援（#48）。window.name 也是每個分頁各一份、重新整理與
+ * 同網站換頁都保留，而且不受「封鎖本機儲存」影響。只記在目前頁面的話重新整理就沒了：登出後重新整理會以上一位的
+ * 身分恢復登入（舊登入紀錄也清不掉時），登入後重新整理又會被舊的「已登出」標記當成登出（舊標記刪不掉時）。
+ * 讀取時 sessionStorage 與 window.name 取序號較新的一份。
  */
 const SIGNED_OUT_KEY = 'eip.auth.signedOut.v1'
+/** window.name 裡的標記：一行 `eip.auth.signedOut.v1=<0|1>:<序號>`，其他內容原樣保留 */
+const WINDOW_NAME_PATTERN = /(^|\n)eip\.auth\.signedOut\.v1=([01]):(\d+)(?=\n|$)/
 
 interface Marker {
   signedOut: boolean
@@ -19,7 +26,7 @@ interface Marker {
 /** 目前頁面最後一次標記的結果；null 表示這個頁面還沒有登出或登入過，以 sessionStorage 為準 */
 let inPage: Marker | null = null
 
-function readStored(): Marker | null {
+function readSession(): Marker | null {
   try {
     const match = /^([01])(?::(\d+))?$/.exec(window.sessionStorage.getItem(SIGNED_OUT_KEY) ?? '')
     return match ? { signedOut: match[1] === '1', at: Number(match[2] ?? 0) } : null
@@ -28,37 +35,51 @@ function readStored(): Marker | null {
   }
 }
 
+function readWindowName(): Marker | null {
+  const match = WINDOW_NAME_PATTERN.exec(window.name)
+  return match ? { signedOut: match[2] === '1', at: Number(match[3]) } : null
+}
+
+/** 存下來的標記（重新整理後仍在）：sessionStorage 與 window.name 取序號較新的一份 */
+function readStored(): Marker | null {
+  const session = readSession()
+  const named = readWindowName()
+  if (!session || !named) return session ?? named
+  return named.at > session.at ? named : session
+}
+
+function writeWindowName(marker: Marker) {
+  const line = `${SIGNED_OUT_KEY}=${marker.signedOut ? 1 : 0}:${marker.at}`
+  const rest = window.name.replace(WINDOW_NAME_PATTERN, '').replace(/^\n+/, '')
+  window.name = rest ? `${line}\n${rest}` : line
+}
+
 /** 比這個分頁看過的序號都大，同一毫秒內連續操作也不會相同 */
 function nextMarker(signedOut: boolean): Marker {
   const at = Math.max(Date.now(), (readStored()?.at ?? 0) + 1, (inPage?.at ?? 0) + 1)
   return { signedOut, at }
 }
 
-/** 寫入 sessionStorage；成功回傳 true */
-function store(marker: Marker): boolean {
+/**
+ * 寫入 sessionStorage；寫不進去時改寫 window.name（序號較新，讀取時會蓋過 sessionStorage 裡的舊標記）。
+ * window.name 裡較舊的標記不用清：讀取時取序號較新的一份
+ */
+function store(marker: Marker) {
   try {
     window.sessionStorage.setItem(SIGNED_OUT_KEY, `${marker.signedOut ? 1 : 0}:${marker.at}`)
-    return true
   } catch {
-    return false
+    writeWindowName(marker)
   }
 }
 
 export function markSignedOut() {
   inPage = nextMarker(true)
-  // 寫不進去：只記在目前頁面
   store(inPage)
 }
 
 export function clearSignedOut() {
   inPage = nextMarker(false)
-  if (store(inPage)) return
-  // 寫不進去：刪掉舊標記，重新整理後才不會被當成已登出；也刪不掉時只記在目前頁面
-  try {
-    window.sessionStorage.removeItem(SIGNED_OUT_KEY)
-  } catch {
-    // 只記在目前頁面
-  }
+  store(inPage)
 }
 
 export function wasSignedOutHere(): boolean {
@@ -67,9 +88,14 @@ export function wasSignedOutHere(): boolean {
   return stored !== null && stored.at > inPage.at ? stored.signedOut : inPage.signedOut
 }
 
-/** 測試用：清掉目前頁面的記憶，模擬重新整理 */
+/** 測試用：清掉目前頁面的記憶，模擬重新整理（window.name 跟瀏覽器一樣保留） */
 export function forgetSignOutInPage() {
   inPage = null
+}
+
+/** 測試用：清掉 window.name 裡的標記，模擬新開的分頁 */
+export function clearSignOutWindowName() {
+  window.name = window.name.replace(WINDOW_NAME_PATTERN, '').replace(/^\n+/, '')
 }
 
 /** 測試用：模擬同一個分頁的另一份頁面（例如整頁導覽後的新頁面）寫入標記，不動目前頁面的記憶 */

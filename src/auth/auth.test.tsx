@@ -8,7 +8,7 @@ import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
 import { useAuth, type AuthContextValue } from './authContext'
 import { useCurrentUser } from './currentUserContext'
 import { RequireAuth } from './RequireAuth'
-import { forgetSignOutInPage, writeMarkerFromAnotherPage } from './signOutMarker'
+import { clearSignOutWindowName, forgetSignOutInPage, writeMarkerFromAnotherPage } from './signOutMarker'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -41,6 +41,7 @@ beforeEach(() => {
   sessionStorage.clear()
   localStorage.clear()
   forgetSignOutInPage()
+  clearSignOutWindowName()
 })
 
 /** 模擬重新整理：卸載畫面並清掉只記在目前頁面的狀態（sessionStorage、localStorage 保留） */
@@ -562,5 +563,113 @@ describe('Pages restored from the back-forward cache', () => {
     })
     expect(router.state.location.state).toEqual({ from: '/files' })
     expect(sessionStorage.getItem('eip.auth.signedOut.v1')).toBeNull()
+  })
+})
+
+describe('Sign-out marker survives a reload when sessionStorage rejects every write (#48)', () => {
+  /** sessionStorage 讀得到登出標記，但寫入與刪除都被拒絕 */
+  function failEveryMarkerWrite() {
+    const real = window.sessionStorage
+    const storage = {
+      getItem: (key: string) => real.getItem(key),
+      setItem: (key: string, value: string) => {
+        if (key === 'eip.auth.signedOut.v1') throw new Error('blocked')
+        real.setItem(key, value)
+      },
+      removeItem: (key: string) => {
+        if (key === 'eip.auth.signedOut.v1') throw new Error('blocked')
+        real.removeItem(key)
+      },
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    }
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue(storage)
+  }
+
+  /** localStorage 讀得到登入紀錄，但刪除與改寫都被拒絕 */
+  function failClearingSignIn() {
+    const real = window.localStorage
+    const failing = {
+      getItem: (key: string) => real.getItem(key),
+      setItem: (key: string, value: string) => {
+        if (key === AUTH_STORAGE_KEY) throw new Error('blocked')
+        real.setItem(key, value)
+      },
+      removeItem: (key: string) => {
+        if (key === AUTH_STORAGE_KEY) throw new Error('blocked')
+        real.removeItem(key)
+      },
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    }
+    vi.spyOn(window, 'localStorage', 'get').mockReturnValue(failing)
+  }
+
+  it('情境 1：登出時寫不進標記、登入紀錄也清不掉，重新整理後仍是未登入（不恢復上一位）', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    // 登入時留下的「未登出」標記
+    writeMarkerFromAnotherPage(false)
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    expect(auth().userId).toBe(9)
+    await act(async () => auth().signOut())
+    expect(auth().userId).toBeNull()
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBeNull()
+    expect(reloaded().otherTabsMayStillBeSignedIn).toBe(true)
+  })
+
+  it('情境 1：重新整理後進需登入的頁面，仍被導到 /login', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(false)
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+
+    reload()
+    const router = await mountGuarded('/files')
+    expect(latest!.userId).toBeNull()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it('情境 2：登入時刪不掉、也改寫不了舊的「已登出」標記，重新整理後仍是新的登入者', async () => {
+    // 之前在這個分頁登出過
+    writeMarkerFromAnotherPage(true)
+    failEveryMarkerWrite()
+    const auth = await mountAuth()
+    expect(auth().userId).toBeNull()
+    await act(async () => auth().signIn(1))
+    expect(auth().userId).toBe(1)
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBe(1)
+  })
+
+  it('window.name 原有的其他內容保留', async () => {
+    window.name = 'other-app-state'
+    failEveryMarkerWrite()
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    expect(window.name).toContain('other-app-state')
+    expect(window.name).toMatch(/eip\.auth\.signedOut\.v1=1:\d+/)
+    window.name = ''
   })
 })
