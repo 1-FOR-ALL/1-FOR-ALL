@@ -426,6 +426,51 @@ describe('storage failures', () => {
     expect(createLoginService({ storage }).signIn('user009', 'x', at(10, 3))).toEqual({ status: 'invalid', remaining: 4 })
   })
 
+  // spectra-scenario: login-signin / Another tab's new failed attempt is kept
+  describe('a pending clear keeps failed attempts written later by another tab', () => {
+    function twoTabs() {
+      const storage = memoryStorage()
+      return { storage, a: createLoginService({ storage }), b: createLoginService({ storage }) }
+    }
+
+    it('no failed attempts when signing in: nothing to clear', () => {
+      const { storage, a, b } = twoTabs()
+      storage.failWrites = true
+      expect(a.signIn('user009', 'Passw0rd!', at(10))).toEqual({ status: 'ok', userId: 9 })
+      storage.failWrites = false
+      expect(b.signIn('user009', 'x', at(10, 1))).toEqual({ status: 'invalid', remaining: 4 })
+      // A 為另一個帳號寫入時，B 的新紀錄要保留；A 自己也讀得到
+      a.signIn('user001', 'Passw0rd!', at(10, 2))
+      expect(a.signIn('user009', 'x', at(10, 3))).toEqual({ status: 'invalid', remaining: 3 })
+    })
+
+    it('B clears the old record and writes a new one with the same count', () => {
+      const { storage, a, b } = twoTabs()
+      a.signIn('user009', 'x', at(10))
+      storage.failWrites = true
+      expect(a.signIn('user009', 'Passw0rd!', at(10, 1))).toEqual({ status: 'ok', userId: 9 })
+      storage.failWrites = false
+      b.signIn('user009', 'Passw0rd!', at(10, 2))
+      // B 的新紀錄和舊紀錄一樣是 1 次、沒有鎖定
+      expect(b.signIn('user009', 'x', at(10, 3))).toEqual({ status: 'invalid', remaining: 4 })
+      a.signIn('user001', 'Passw0rd!', at(10, 4))
+      expect(createLoginService({ storage }).signIn('user009', 'x', at(10, 5))).toEqual({ status: 'invalid', remaining: 3 })
+    })
+
+    it('without other updates, the old record is still cleared, including one saved by an older version without an id', () => {
+      const { storage, a } = twoTabs()
+      storage.data.set(
+        LOGIN_STORAGE_KEY,
+        JSON.stringify({ accounts: {}, failures: { user009: { count: 4, lockedUntil: null } }, resets: {}, tickets: {} }),
+      )
+      storage.failWrites = true
+      expect(a.signIn('user009', 'Passw0rd!', at(10))).toEqual({ status: 'ok', userId: 9 })
+      storage.failWrites = false
+      a.signIn('user001', 'Passw0rd!', at(10, 1))
+      expect(JSON.parse(storage.data.get(LOGIN_STORAGE_KEY)!).failures).toEqual({})
+    })
+  })
+
   // spectra-scenario: login-signin / Error clears after a successful retry / failure classification
   it.each([
     ['localStorage unavailable', () => createLoginService({ storage: null, createToken: () => 't1' })],

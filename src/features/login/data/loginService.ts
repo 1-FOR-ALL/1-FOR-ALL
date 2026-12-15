@@ -96,9 +96,19 @@ interface StoredAccount {
   passwordChangedAt: string
 }
 
+interface StoredFailure {
+  count: number
+  lockedUntil: string | null
+  /**
+   * 每次寫入都換新的識別碼，用來分辨「同一筆紀錄」：清除後又輸錯，count 與 lockedUntil 可能和舊紀錄一樣。
+   * 舊版存下的紀錄沒有這個欄位。
+   */
+  id?: string
+}
+
 interface StoredLogin {
   accounts: Record<string, StoredAccount>
-  failures: Record<string, { count: number; lockedUntil: string | null }>
+  failures: Record<string, StoredFailure>
   resets: Record<string, { userId: number; expiresAt: string; used: boolean }>
   /** 強制變更密碼的臨時通行：和密碼存在同一筆資料，變更密碼時一次寫入，不會只成功一半 */
   tickets: Record<string, StoredTicket>
@@ -150,7 +160,10 @@ export function parseStoredLogin(raw: string | null): StoredLogin {
     failures: pick(
       data.failures,
       (item): item is StoredLogin['failures'][string] =>
-        isRecord(item) && typeof item.count === 'number' && (item.lockedUntil === null || typeof item.lockedUntil === 'string'),
+        isRecord(item) &&
+        typeof item.count === 'number' &&
+        (item.lockedUntil === null || typeof item.lockedUntil === 'string') &&
+        (item.id === undefined || typeof item.id === 'string'),
     ),
     resets: pick(
       data.resets,
@@ -164,6 +177,9 @@ export function parseStoredLogin(raw: string | null): StoredLogin {
     ),
   }
 }
+
+/** 失敗紀錄的識別碼：只用來分辨是不是同一筆紀錄，不需要安全的亂數 */
+const newFailureId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 function memoryStorage(): StorageLike {
   const data = new Map<string, string>()
@@ -185,10 +201,11 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
   let local = storage ?? memoryStorage()
 
   /**
-   * 登入成功、但「清除失敗次數」沒能存下來的帳號：在這個頁面讀取時一律當作已清除，
-   * 下一次任何寫入成功時（儲存恢復後）就連同其他修改一起存回，之後新記錄的失敗次數也會保留。
+   * 登入成功、但「清除失敗次數」沒能存下來的帳號，對應登入成功當時讀到的那筆失敗紀錄（序列化後的字串）。
+   * 儲存裡仍是同一筆時，這個頁面讀取時當作已清除，下一次任何寫入成功時（儲存恢復後）連同其他修改一起存回；
+   * 已經換成其他分頁（或這個分頁之後）寫入的新紀錄就保留，不再清除。
    */
-  const pendingClears = new Set<string>()
+  const pendingClears = new Map<string, string>()
 
   const parse = () => {
     try {
@@ -202,7 +219,12 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
   }
   const read = () => {
     const data = parse()
-    for (const key of pendingClears) delete data.failures[key]
+    for (const [key, cleared] of pendingClears) {
+      const entry = data.failures[key]
+      if (entry && JSON.stringify(entry) === cleared) delete data.failures[key]
+      // 舊紀錄已不在儲存裡（被清掉或換成新紀錄）：之後不需要再清除
+      else pendingClears.delete(key)
+    }
     return data
   }
   const write = (data: StoredLogin) => {
@@ -211,7 +233,7 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
     } catch (error) {
       throw new LoginStorageError(isQuotaError(error) ? 'full' : 'blocked')
     }
-    // 寫入的資料是 read() 讀出來的，已套用待清除的帳號
+    // 寫入的資料是 read() 讀出來的，已套用待清除的紀錄
     pendingClears.clear()
   }
   /** 變更密碼必須真的存下來：沒有可用的 storage 時拒絕，不假裝成功 */
@@ -286,15 +308,16 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
         const count = (data.failures[key]?.count ?? 0) + 1
         if (count >= MAX_ATTEMPTS) {
           const until = toLocalIso(addMinutes(now, LOCK_MINUTES), true)
-          data.failures[key] = { count, lockedUntil: until }
+          data.failures[key] = { count, lockedUntil: until, id: newFailureId() }
           write(data)
           return { status: 'locked', lockedUntil: until }
         }
-        data.failures[key] = { count, lockedUntil: null }
+        data.failures[key] = { count, lockedUntil: null, id: newFailureId() }
         write(data)
         return { status: 'invalid', remaining: MAX_ATTEMPTS - count }
       }
 
+      const cleared = data.failures[key]
       delete data.failures[key]
       if (isPasswordExpired(account.passwordChangedAt, now)) {
         const ticket = createToken()
@@ -309,8 +332,8 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
       try {
         write(data)
       } catch {
-        // 這個頁面先從零計算，下次寫入成功時一併存回
-        pendingClears.add(key)
+        // 這個頁面先從零計算，下次寫入成功時一併存回；只清除這一筆，其他分頁之後寫入的新紀錄要保留
+        if (cleared) pendingClears.set(key, JSON.stringify(cleared))
       }
       return { status: 'ok', userId }
     },

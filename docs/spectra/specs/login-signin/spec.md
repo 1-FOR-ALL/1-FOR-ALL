@@ -268,7 +268,7 @@ tests:
 ---
 ### Requirement: Storage failures
 
-The login service SHALL save each change with a single localStorage write, so a failed write changes nothing. A write that fails with `QuotaExceededError` or `NS_ERROR_DOM_QUOTA_REACHED` SHALL be reported as 無法儲存，瀏覽器儲存空間不足; any other write failure SHALL be reported as 無法儲存，瀏覽器已封鎖本機儲存. When localStorage is unavailable (the browser blocks it, or reading it throws), the service SHALL keep sign-in checks, failed attempts, locks, password change tickets and reset links in memory for the current page only, and every password change (forced change and reset) SHALL fail with 無法儲存，瀏覽器已封鎖本機儲存 without changing the password. Each page SHALL show the reported message as an error banner and stay on the current page. A message from an earlier failed attempt SHALL be cleared when the user submits again, before field validation runs, and SHALL NOT appear after a later successful save. A sign-in with the correct password for an account whose password is not expired SHALL succeed even when the write that clears its failed attempts fails, because that write only tidies stored data; the service SHALL then treat the account as having no failed attempts for the rest of the page and SHALL save that with its next successful write, keeping failed attempts recorded afterwards.
+The login service SHALL save each change with a single localStorage write, so a failed write changes nothing. A write that fails with `QuotaExceededError` or `NS_ERROR_DOM_QUOTA_REACHED` SHALL be reported as 無法儲存，瀏覽器儲存空間不足; any other write failure SHALL be reported as 無法儲存，瀏覽器已封鎖本機儲存. When localStorage is unavailable (the browser blocks it, or reading it throws), the service SHALL keep sign-in checks, failed attempts, locks, password change tickets and reset links in memory for the current page only, and every password change (forced change and reset) SHALL fail with 無法儲存，瀏覽器已封鎖本機儲存 without changing the password. Each page SHALL show the reported message as an error banner and stay on the current page. A message from an earlier failed attempt SHALL be cleared when the user submits again, before field validation runs, and SHALL NOT appear after a later successful save. A sign-in with the correct password for an account whose password is not expired SHALL succeed even when the write that clears its failed attempts fails, because that write only tidies stored data; the service SHALL then treat the account as having no failed attempts for the rest of the page and SHALL save that with its next successful write, keeping failed attempts recorded afterwards. The pending clear SHALL apply only to the failed-attempt record read when that sign-in succeeded (nothing is pending when there was none); a record written afterwards, by another tab or by this page, SHALL be kept even when its count and lock time equal the old record's. Each written failed-attempt record SHALL carry a new identifier for this; records saved without one by an earlier version SHALL still be read and cleared.
 
 #### Scenario: Storage banner clears on the next submit
 
@@ -279,6 +279,11 @@ The login service SHALL save each change with a single localStorage write, so a 
 
 - **WHEN** user 9 has one failed attempt, `setItem` then throws `QuotaExceededError`, and user 9 signs in with `Passw0rd!`
 - **THEN** sign-in succeeds and no 無法儲存 banner is shown; after storage recovers, the next wrong password leaves 4 remaining attempts
+
+#### Scenario: Another tab's new failed attempt is kept
+
+- **WHEN** user 9 has one failed attempt, tab A's `setItem` throws `QuotaExceededError` while user 9 signs in with `Passw0rd!`, storage recovers, tab B signs in user 9 with `Passw0rd!` and then with a wrong password, and tab A then saves a sign-in of user 1
+- **THEN** user 9's failed attempt from tab B is kept, and the next wrong password leaves 3 remaining attempts
 
 #### Scenario: Blocked storage does not pretend to reset
 
