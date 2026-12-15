@@ -13,7 +13,7 @@ import {
   validateTaskDraft,
 } from '../src/features/task-dispatch/actions.ts'
 import { taskForActor, taskWorkspace } from '../src/features/task-dispatch/access.ts'
-import { createsTasks, managesTask, projectWorkspace } from '../src/features/task-dispatch/projectScope.ts'
+import { createsTasks, managesTask, pendingTaskReviews, projectWorkspace } from '../src/features/task-dispatch/projectScope.ts'
 import {
   assignableEmployees,
   assigneeSuffix,
@@ -576,6 +576,21 @@ test('專案換部門後，擁有者在專案頁仍可編輯、審核既有任�
     const crossDepartment = later.tasks.find((task) => task.title === '換部門後給主管成員')!
     assert.equal(managesTask(later, 8, crossDepartment, page), true)
     assert.equal(crossDepartment.submissions.length, 1)
+
+    const crossDepartmentId = crossDepartment.id
+    const hasPendingReview = (actorId: number) =>
+      pendingTaskReviews(store.getState().snapshot.tasks, actorId).some((task) => task.id === crossDepartmentId)
+    assert.equal(hasPendingReview(8), true)
+    assert.equal(hasPendingReview(2), false)
+    assert.equal(hasPendingReview(11), false)
+    assert.equal(ids(projectWorkspace(store.getState().snapshot, 8).tasks).includes(crossDepartmentId), false)
+    assert.ok(projects.archive(admin, 'website-refresh').ok)
+    try {
+      assert.equal(hasPendingReview(8), false)
+    } finally {
+      assert.ok(projects.restore(admin, 'website-refresh').ok)
+    }
+    assert.equal(hasPendingReview(8), true)
 
     // 人資主管（新部門、不是成員）和被指派的主管成員都不能管理
     const hr = projectWorkspace(store.getState().snapshot, 2, 'website-refresh')

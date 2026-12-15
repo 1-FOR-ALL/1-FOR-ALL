@@ -1,5 +1,6 @@
+import { isProjectParticipant } from '../projects/api.ts'
 import { peerView, taskWorkspace, type TaskWorkspace } from './access.ts'
-import { canManageTask, taskLocked } from './directory.ts'
+import { canManageTask, findTaskUser, taskLocked } from './directory.ts'
 import { pendingTaskSubmission, type Task, type TaskDraft, type TaskSnapshot } from './model.ts'
 
 /**
@@ -66,9 +67,14 @@ export function managesTask(
   return here && canManageTask(actorId, task)
 }
 
-export function pendingTaskReviews(workspace: TaskWorkspace, actorId: number) {
-  if (workspace.role !== 'manager') return []
-  return workspace.tasks.filter(
-    (task) => pendingTaskSubmission(task) && !taskLocked(task) && managesTask(workspace, actorId, task, { myTasks: false }),
+export function pendingTaskReviews(tasks: readonly Task[], actorId: number) {
+  const actor = findTaskUser(actorId)
+  if (actor?.role !== 'manager') return []
+  return tasks.filter(
+    (task) =>
+      pendingTaskSubmission(task) &&
+      !taskLocked(task) &&
+      canManageTask(actorId, task) &&
+      (task.department === actor.department || (task.projectId !== null && isProjectParticipant(actor, task.projectId))),
   )
 }

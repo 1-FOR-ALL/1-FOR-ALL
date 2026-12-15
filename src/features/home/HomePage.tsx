@@ -120,7 +120,7 @@ export function HomePage() {
   // 訂閱專案封存與復原，讓可審核的任務成果筆數同步更新。
   useProjects()
   const workspace = taskWorkspace({ version: 1, tasks: [...taskSnapshot] }, currentUser.id)
-  const pendingReviews = pendingTaskReviews(workspace, currentUser.id).length
+  const pendingReviews = pendingTaskReviews(taskSnapshot, currentUser.id).length
   const managedIds = new Set(workspace.tasks.map((task) => task.id))
   const latest = latestTaskResult([...workspace.tasks, ...workspace.mine.filter((task) => !managedIds.has(task.id))])
   const schedule = dailySchedule(day, dailyEvents)

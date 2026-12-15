@@ -60,6 +60,7 @@ export function TaskDispatchPage({ projectId, projectLabel }: { projectId?: stri
         <TaskWorkspaceView
           key={currentUser.id}
           workspace={projectWorkspace(snapshot, currentUser.id, projectId)}
+          allTasks={snapshot.tasks}
           store={store}
           actorId={currentUser.id}
           readOnly={readOnly}
@@ -73,6 +74,7 @@ export function TaskDispatchPage({ projectId, projectLabel }: { projectId?: stri
 
 function TaskWorkspaceView({
   workspace,
+  allTasks,
   store,
   actorId,
   readOnly,
@@ -80,6 +82,7 @@ function TaskWorkspaceView({
   projectLabel,
 }: {
   workspace: TaskWorkspace
+  allTasks: readonly Task[]
   store: TaskStore
   actorId: number
   readOnly: boolean
@@ -88,7 +91,9 @@ function TaskWorkspaceView({
   projectLabel?: string
 }) {
   const [params, setParams] = useSearchParams()
-  const linkedId = projectId ? null : params.get('task')
+  const manager = workspace.role === 'manager' ? workspace : undefined
+  const reviewQueue = Boolean(manager) && !projectId && params.get('review') === 'pending'
+  const linkedId = projectId || reviewQueue ? null : params.get('task')
   const [localOverlay, setOverlay] = useState<Overlay>()
   const writeTask = useTaskWriter()
   function close() {
@@ -100,7 +105,6 @@ function TaskWorkspaceView({
       setParams(next, { replace: true })
     }
   }
-  const manager = workspace.role === 'manager' ? workspace : undefined
   const admin = workspace.role === 'admin'
   // 主管和管理員的 /tasks 可以切換兩個範圍：主管是「任務管理」（部門的任務），管理員是「所有任務」（全公司，只能檢視）；
   // 另一個都是「我的任務」（指派給自己的，只能做負責人的操作）
@@ -112,14 +116,13 @@ function TaskWorkspaceView({
       ? 'mine'
       : 'manage',
   )
-  const myTasks = Boolean(scopeLabel) && !projectId && view === 'mine'
-  const reviewQueue = Boolean(manager) && !projectId && !myTasks && !linkedId && params.get('review') === 'pending'
+  const myTasks = !reviewQueue && Boolean(scopeLabel) && !projectId && view === 'mine'
   const title = reviewQueue ? '待審核成果' : myTasks ? '我的任務' : (scopeLabel ?? '我的任務')
-  const tasks = myTasks ? workspace.mine : workspace.tasks
+  const tasks = reviewQueue ? (readOnly ? [] : pendingTaskReviews(allTasks, actorId)) : myTasks ? workspace.mine : workspace.tasks
   const linkedTask = linkedId ? tasks.find((task) => task.id === linkedId) : undefined
   const overlay: Overlay | undefined = localOverlay ?? (linkedTask ? { kind: 'details', task: linkedTask } : undefined)
   // 部門主管才有新增任務；放在專案頁時，專案要屬於他的部門
-  const managing = !readOnly && createsTasks(workspace, { projectId, myTasks })
+  const managing = !reviewQueue && !readOnly && createsTasks(workspace, { projectId, myTasks })
   // 每一筆能不能異動另外判斷，和有沒有「新增任務」無關：指派給主管或管理員的任務只有專案擁有者能管理；
   // 專案換部門後，擁有者在專案頁仍能管理既有任務。管理員只在專案頁管理；/tasks 的「所有任務」一律只能檢視
   const manages = (task: Task) => !readOnly && managesTask(workspace, actorId, task, { projectId, myTasks })
@@ -191,7 +194,7 @@ function TaskWorkspaceView({
       <TaskList
         // key：切換頁籤時篩選和頁碼從頭開始
         key={reviewQueue ? 'pending-review' : myTasks ? 'mine' : 'manage'}
-        tasks={reviewQueue ? (readOnly ? [] : pendingTaskReviews(workspace, actorId)) : tasks}
+        tasks={tasks}
         hideStatusFilters={reviewQueue}
         onOpen={(task) => setOverlay({ kind: reviewQueue ? 'review' : manages(task) && !taskLocked(task) ? 'edit' : 'details', task })}
         onDelete={!reviewQueue && deleteColumn ? (task) => setOverlay({ kind: 'delete', task }) : undefined}

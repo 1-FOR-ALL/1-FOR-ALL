@@ -12,13 +12,26 @@ import { AttendanceProvider } from '../attendance/AttendanceProvider'
 import { featureModule as attendanceModule } from '../attendance/module'
 import { readStoredSnapshot, type AttendancePersistence } from '../attendance/storage'
 import { CalendarProvider } from '../calendar/CalendarProvider'
+import { getProjectStore } from '../projects/projectStore'
+import { createTask, startTask, submitTask } from '../task-dispatch/actions'
+import { indexedTaskStorage } from '../task-dispatch/indexedTaskStorage'
 import { featureModule as taskModule } from '../task-dispatch/module'
+import { createTaskStore, type StoredTasks } from '../task-dispatch/storage'
 import { featureModule as homeModule } from './module'
 
 vi.mock('../task-dispatch/indexedTaskStorage', () => ({
-  indexedTaskStorage: { read: async () => null, write: async () => false },
+  indexedTaskStorage: {
+    read: async () => storedTasks,
+    write: async (revision: string | null, entry: StoredTasks) => {
+      if (revision !== (storedTasks?.revision ?? null)) return false
+      storedTasks = entry
+      return true
+    },
+  },
   subscribeToTaskChanges: () => () => {},
 }))
+
+let storedTasks: StoredTasks | null
 
 vi.mock('../attendance/indexedAttendanceStorage', () => {
   const indexedAttendanceStorage: AttendancePersistence = {
@@ -46,6 +59,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.setSystemTime(new Date(2026, 11, 15, 12))
   localStorage.clear()
+  storedTasks = null
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -114,6 +128,64 @@ it('主管可從首頁的待審核筆數打開任務清單和審核視窗', asyn
   const leaves = container.querySelector('table[aria-label="待審核請假"] tbody')
   expect(leaves?.querySelectorAll('tr')).toHaveLength(1)
   expect(leaves?.textContent).not.toContain('補登')
+})
+
+it('跨部門專案成果可從首頁進入待審核清單並完成審核', async () => {
+  const projects = getProjectStore()
+  const owner = mockUsers.find(({ id }) => id === 8)!
+  const admin = mockUsers.find(({ id }) => id === 1)!
+  const projectId = 'website-refresh'
+  const title = '換部門後指派給主管的任務'
+  expect(projects.addMembers(owner, projectId, [11]).ok).toBe(true)
+  try {
+    expect(projects.update(admin, projectId, { department: 'hr' }).ok).toBe(true)
+    const store = createTaskStore(indexedTaskStorage)
+    await store.reload()
+    expect((await createTask(store, 2, { title, description: '', assigneeId: 11, deadline: '', kind: 'project', projectId })).ok).toBe(true)
+    const task = () => store.getState().snapshot.tasks.find((item) => item.title === title)!
+    expect((await startTask(store, 11, task())).ok).toBe(true)
+    expect((await submitTask(store, 11, task(), '跨部門成果內容', null)).ok).toBe(true)
+
+    const page = await openAs(owner.id)
+    const entry = () => pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]')
+    expect(entry()?.textContent).toContain('待你審核 4 筆')
+    await click(entry())
+    const row = Array.from(container.querySelectorAll('tbody tr')).find((item) => item.textContent?.includes(title))
+    expect(row).toBeDefined()
+    await click(row!.querySelector('button'))
+    expect(dialog()?.textContent).toContain('跨部門成果內容')
+    expect(button(dialog()!, '審核通過').disabled).toBe(false)
+    await click(button(dialog()!, '審核通過'))
+    await click(button(dialog()!, '確認通過'))
+    expect(dialog()?.getAttribute('aria-label')).toBe('審核已通過')
+    await click(button(dialog()!, '確定'))
+    expect(container.querySelector('tbody')?.textContent).not.toContain(title)
+    await act(() => page.navigate('/'))
+    expect(entry()?.textContent).toContain('待你審核 3 筆')
+  } finally {
+    await act(async () => {
+      projects.update(admin, projectId, { department: 'sales' })
+      projects.removeMember(owner, projectId, 11)
+    })
+  }
+})
+
+it('瀏覽器返回待審核網址時，即使在我的任務，也會回到待審核清單並能開啟審核視窗', async () => {
+  const page = await openAs(8)
+  await click(pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]'))
+  await click(container.querySelector<HTMLAnchorElement>('a[href="/tasks"]'))
+  await click(button(container, '我的任務'))
+  expect(container.querySelector('h1')?.textContent).toBe('我的任務')
+
+  await act(() => page.navigate(-1))
+  expect(page.state.location.pathname + page.state.location.search).toBe('/tasks?review=pending')
+  expect(container.querySelector('h1')?.textContent).toBe('待審核成果')
+  const rows = container.querySelectorAll('tbody tr')
+  expect(rows).toHaveLength(3)
+  expect(Array.from(rows).every((row) => row.textContent?.includes('待審核'))).toBe(true)
+  await click(rows[0].querySelector('button'))
+  expect(dialog()?.getAttribute('aria-label')).toBe('任務成果審核')
+  expect(button(dialog()!, '審核通過').disabled).toBe(false)
 })
 
 it('員工從首頁只看到待審核請假，出缺勤一般清單仍包含補登', async () => {
