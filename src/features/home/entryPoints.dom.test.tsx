@@ -153,7 +153,9 @@ it('關閉部門公告後保留部門頁籤，無權查看的連結只清除公�
   await click(button(dialog()!, '關閉'))
   expect(page.state.location.search).toBe('?source=home')
   expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('業務部')
-  const restricted = createSeedAnnouncements(new Date()).find(({ department_id, status }) => department_id === 'it' && status === 'published')!
+  const restricted = createSeedAnnouncements(new Date()).find(
+    ({ department_id, status }) => department_id === 'it' && status === 'published',
+  )!
   expect(restricted).toBeDefined()
   await act(() => page.navigate(`/announcements?announcement=${restricted.id}&source=home`))
   expect(dialog()).toBeNull()
