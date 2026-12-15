@@ -158,6 +158,21 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
   const listeners = new Set<() => void>()
   const notify = () => listeners.forEach((listener) => listener())
   channel?.addEventListener('message', notify)
+  /** 還沒完成的交易數。close() 時還有交易在排隊（例如儲存中離開後臺），等最後一筆完成、送出通知後才關閉 channel */
+  let pending = 0
+  let closed = false
+  const closeChannel = () => {
+    channel?.removeEventListener('message', notify)
+    channel?.close()
+  }
+  /** 通知其他分頁重讀。通知失敗（例如 channel 已關閉）不影響這筆交易的結果，其他分頁回到前景時仍會重讀 */
+  const announce = () => {
+    try {
+      channel?.postMessage('changed')
+    } catch {
+      // 資料已經寫入，只是這次沒通知到
+    }
+  }
   const watch = (db: IDBDatabase) => {
     db.onversionchange = () => {
       db.close()
@@ -173,47 +188,54 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
       throw error
     }))
 
-  const run = <T>(mode: IDBTransactionMode, step: UpdateStep<T>): Promise<UpdateOutcome<T>> =>
-    connect().then(
-      (db) =>
-        new Promise<UpdateOutcome<T>>((resolve) => {
-          let transaction: IDBTransaction
-          try {
-            transaction = db.transaction(DB_STORE, mode)
-          } catch (error) {
-            database = null
-            resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(error) })
-            return
-          }
-          const store = transaction.objectStore(DB_STORE)
-          let outcome: UpdateOutcome<T> | undefined
-          let latest: AdminUser[] | undefined
-          let wrote = false
-          const request = store.get(RECORD_KEY)
-          request.onsuccess = () => {
-            const decided = decide(request.result, step)
-            latest = usersFromRecord(request.result)
-            outcome = decided.outcome
-            if (decided.write === undefined) return
+  const run = <T>(mode: IDBTransactionMode, step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
+    pending++
+    return connect()
+      .then(
+        (db) =>
+          new Promise<UpdateOutcome<T>>((resolve) => {
+            let transaction: IDBTransaction
             try {
-              store.put(decided.write, RECORD_KEY)
-              wrote = true
+              transaction = db.transaction(DB_STORE, mode)
             } catch (error) {
-              outcome = { ok: false, kind: 'saveFailed', reason: saveFailedText(error), latest }
-              transaction.abort()
+              database = null
+              resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(error) })
+              return
             }
-          }
-          transaction.oncomplete = () => {
-            if (wrote) channel?.postMessage('changed')
-            resolve(outcome ?? { ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT })
-          }
-          transaction.onabort = () => {
-            if (outcome && !outcome.ok && outcome.kind === 'saveFailed') resolve(outcome)
-            else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(transaction.error), latest })
-          }
-        }),
-      (): UpdateOutcome<T> => ({ ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT }),
-    )
+            const store = transaction.objectStore(DB_STORE)
+            let outcome: UpdateOutcome<T> | undefined
+            let latest: AdminUser[] | undefined
+            let wrote = false
+            const request = store.get(RECORD_KEY)
+            request.onsuccess = () => {
+              const decided = decide(request.result, step)
+              latest = usersFromRecord(request.result)
+              outcome = decided.outcome
+              if (decided.write === undefined) return
+              try {
+                store.put(decided.write, RECORD_KEY)
+                wrote = true
+              } catch (error) {
+                outcome = { ok: false, kind: 'saveFailed', reason: saveFailedText(error), latest }
+                transaction.abort()
+              }
+            }
+            transaction.oncomplete = () => {
+              resolve(outcome ?? { ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT })
+              if (wrote) announce()
+            }
+            transaction.onabort = () => {
+              if (outcome && !outcome.ok && outcome.kind === 'saveFailed') resolve(outcome)
+              else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(transaction.error), latest })
+            }
+          }),
+        (): UpdateOutcome<T> => ({ ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT }),
+      )
+      .finally(() => {
+        pending--
+        if (closed && pending === 0) closeChannel()
+      })
+  }
 
   const readStep: UpdateStep<AdminUser[]> = (latest) => ({ ok: true, users: latest, value: latest, write: false })
   return {
@@ -225,9 +247,10 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
       return () => listeners.delete(listener)
     },
     close: () => {
+      if (closed) return
+      closed = true
       listeners.clear()
-      channel?.removeEventListener('message', notify)
-      channel?.close()
+      if (pending === 0) closeChannel()
       void database?.then(
         (db) => db.close(),
         () => undefined,

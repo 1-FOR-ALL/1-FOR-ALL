@@ -5,7 +5,7 @@ import { CurrentUserContext } from '../../../auth/currentUserContext'
 import { mockUsers } from '../../../mocks/users'
 import { toRecord, usersFromRecord } from '../data/storage'
 import type { AdminUser } from '../data/types'
-import { recordBackend, usersBackendSource, type RecordCell } from '../data/usersStore'
+import { recordBackend, usersBackendSource, type RecordCell, type UpdateStep } from '../data/usersStore'
 import { featureModule } from '../module'
 import { TestShell } from './TestShell'
 
@@ -32,10 +32,25 @@ let current: Root | null = null
 const cell: RecordCell = { record: undefined }
 let blocked = false
 let backends: ReturnType<typeof recordBackend>[] = []
+/** 設定後寫入要等這個 Promise 才執行，模擬交易在排隊（其他分頁的交易還沒結束） */
+let held: Promise<void> | null = null
 usersBackendSource.open = async () => {
   const backend = blocked ? recordBackend() : recordBackend(cell, true)
+  const transact = backend.transact
+  backend.transact = <T,>(step: UpdateStep<T>) => (held ? held.then(() => transact(step)) : transact(step))
   backends.push(backend)
   return backend
+}
+
+/** 之後的寫入先排隊，直到呼叫回傳的函式才執行 */
+export function holdWrites(): () => Promise<void> {
+  let release = () => {}
+  held = new Promise((resolve) => (release = resolve))
+  return async () => {
+    held = null
+    release()
+    await flush()
+  }
 }
 
 /** 存檔裡的人員（沒有存檔時為種子資料） */
@@ -74,6 +89,7 @@ export async function mountAdmin(
   current?.unmount()
   document.body.innerHTML = ''
   backends = []
+  held = null
   blocked = !!options.blocked
   if (!options.keepStorage) {
     localStorage.clear()

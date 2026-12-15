@@ -37,3 +37,8 @@
 - [x] 7.2 [after: 7.1] `AdminLayout` 改由 `usersStore` 寫入，讀到資料前顯示載入中；收到通知或回到分頁時重讀存檔，只顯示比畫面新的結果；打不開 IndexedDB 時顯示說明。表單寫入成功才離開、失敗時保留草稿並在儲存按鈕上方顯示原因；列表的停用與啟用等寫入成功才顯示完成；編輯頁籤記住 `uid`，換了人時有草稿的頁籤顯示找不到並可關閉、停用確認視窗改為只能關閉。驗證：`src/features/admin/pages/sync.dom.test.tsx`（寫入失敗保留草稿與重試、重新整理後草稿仍在、停用失敗不顯示完成、晚到的通知、清除後回到種子、id 重複使用的草稿與確認視窗；以多個掛載共用的記憶體存檔模擬分頁）、`src/features/admin/layout.dom.test.tsx`（封鎖儲存的說明）。
 - [x] 7.3 依「重設密碼標示尚未開放」與停用文案修改 `UserActionDialogs.tsx`。驗證：`src/features/admin/pages/actions.dom.test.tsx` 的停用文案、重設密碼沒有「寄送」也沒有提示列。
 - [x] 7.4 [after: 7.2] 搭配 #45 在同一瀏覽器的兩個分頁驗證並行送出、清除存檔後的操作與寫入失敗，結果記錄在 PR 回覆。驗證：合併最新 `dev`、#50 後以 Edge 同一個瀏覽器內容的多個分頁實測 19 項（第三個分頁保持一筆 readwrite 交易不結束，讓兩頁的儲存排隊後依序執行；以攔截 `IDBObjectStore.put` 模擬容量已滿；以 `indexedDB.deleteDatabase` 模擬清除網站資料）全部通過，人資部主管情境 24 項也通過。
+
+## 8. 儲存排隊時的表單與通知（ke92199 對 d0a4524 的審查）
+
+- [x] 8.1 依「寫入集中在 `usersStore`，每次更新是一筆 IndexedDB 交易」讓 `UserFormPage` 在等待寫入時停用所有欄位、「取消」與「儲存」，輸入處理也在儲存中略過。驗證：`src/features/admin/pages/sync.dom.test.tsx` 的 Save waits in the queue（以 `holdWrites` 讓寫入排隊：欄位與按鈕停用、排隊時輸入不改草稿、放行後存下按儲存當下的職稱；排隊後寫入失敗時解除停用並保留草稿）。
+- [x] 8.2 `indexedDbBackend` 記錄還沒完成的交易，`close()` 時有交易排隊就等最後一筆完成、送出通知後才關閉 BroadcastChannel；`oncomplete` 先回傳結果，通知失敗不影響結果。驗證：`src/features/admin/data/usersStore.test.ts` 以假的 IndexedDB 與關閉後會丟出 InvalidStateError 的假 channel 確認：先 close 再完成交易時結果為成功、資料已寫入、先通知再關閉；沒有交易時立刻關閉；channel 已失效時仍回傳成功。

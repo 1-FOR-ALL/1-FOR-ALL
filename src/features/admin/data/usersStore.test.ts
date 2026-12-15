@@ -3,7 +3,18 @@ import { emptyDraft } from './rules'
 import { seedUsers } from './seed'
 import { toRecord, usersFromRecord } from './storage'
 import type { AdminUser, UserDraft } from './types'
-import { addUserStep, decide, GONE_TEXT, recordBackend, seedStep, statusStep, updateUserStep, type RecordCell } from './usersStore'
+import {
+  addUserStep,
+  decide,
+  GONE_TEXT,
+  indexedDbBackend,
+  recordBackend,
+  seedStep,
+  statusStep,
+  updateUserStep,
+  type RecordCell,
+  type TabChannel,
+} from './usersStore'
 
 const draft = (patch: Partial<UserDraft>): UserDraft => ({ ...emptyDraft(), role: 'employee', department: 'it', ...patch })
 const zihan = draft({ name: '周子涵', email: 'zihan.chou@company.com' })
@@ -147,5 +158,104 @@ describe('usersFromRecord', () => {
   it('fills a uid for people stored before uids existed', () => {
     const legacy = seedUsers().map((user) => ({ ...user, uid: undefined }))
     expect(usersFromRecord({ version: 1, users: legacy })[8].uid).toBe('legacy-9')
+  })
+})
+
+/**
+ * 最小的假 IndexedDB：一個物件倉庫、一筆資料；交易要等測試呼叫 completeAll() 才結束，用來模擬交易還在排隊
+ */
+function fakeDatabase(initial: unknown) {
+  let record = initial
+  const open: (() => void)[] = []
+  const db = {
+    onversionchange: null,
+    close: () => {},
+    transaction: () => {
+      let written: { value: unknown } | null = null
+      const transaction: Partial<IDBTransaction> & { oncomplete?: () => void } = {
+        error: null,
+        abort: () => {},
+        objectStore: () =>
+          ({
+            get: () => {
+              const request: { result?: unknown; onsuccess?: () => void } = {}
+              queueMicrotask(() => {
+                request.result = structuredClone(record)
+                request.onsuccess?.()
+              })
+              return request
+            },
+            put: (value: unknown) => {
+              written = { value }
+            },
+          }) as unknown as IDBObjectStore,
+      }
+      open.push(() => {
+        if (written) record = written.value
+        transaction.oncomplete?.()
+      })
+      return transaction as IDBTransaction
+    },
+  }
+  return {
+    db: db as unknown as IDBDatabase,
+    stored: () => record,
+    /** 結束目前所有交易（寫入生效並觸發 oncomplete） */
+    completeAll: async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve()
+      open.splice(0).forEach((complete) => complete())
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    },
+  }
+}
+
+/** 假的 BroadcastChannel：關閉後 postMessage 跟瀏覽器一樣丟出 InvalidStateError */
+function fakeChannel() {
+  const log: string[] = []
+  let closed = false
+  const channel: TabChannel = {
+    postMessage: () => {
+      if (closed) throw new DOMException('BroadcastChannel is closed.', 'InvalidStateError')
+      log.push('posted')
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    close: () => {
+      closed = true
+      log.push('closed')
+    },
+  }
+  return { channel, log }
+}
+
+describe('indexedDbBackend: closing while a write waits', () => {
+  it('still tells other tabs and returns the result when the console closes before the write finishes', async () => {
+    const database = fakeDatabase(toRecord(seedUsers()))
+    const { channel, log } = fakeChannel()
+    const backend = indexedDbBackend({} as IDBFactory, database.db, channel)
+    const saving = backend.transact(addUserStep(zihan, 'admin'))
+    backend.close()
+    expect(log).toEqual([])
+
+    await database.completeAll()
+    await expect(saving).resolves.toMatchObject({ ok: true })
+    expect(usersFromRecord(database.stored()).map((user) => user.name)).toContain('周子涵')
+    expect(log).toEqual(['posted', 'closed'])
+  })
+
+  it('closes the channel at once when nothing is waiting', () => {
+    const { channel, log } = fakeChannel()
+    indexedDbBackend({} as IDBFactory, fakeDatabase(undefined).db, channel).close()
+    expect(log).toEqual(['closed'])
+  })
+
+  it('returns the result even when the notice cannot be sent', async () => {
+    const database = fakeDatabase(toRecord(seedUsers()))
+    const { channel } = fakeChannel()
+    const backend = indexedDbBackend({} as IDBFactory, database.db, channel)
+    const saving = backend.transact(addUserStep(zihan, 'admin'))
+    channel.close()
+    await database.completeAll()
+    await expect(saving).resolves.toMatchObject({ ok: true })
   })
 })

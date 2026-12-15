@@ -57,6 +57,8 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
   const isSelf = user?.id === currentUserId
 
   const update = (patch: Partial<UserDraft>) => {
+    // 儲存期間欄位都已停用；這裡再擋一次，避免送出後的修改在儲存成功、關閉頁籤時被一起丟掉
+    if (saving) return
     const next = { ...draft, ...patch }
     if (next.role === 'admin') next.department = ''
     // 不能變更自己的角色與部門（人資部主管改掉就會失去後臺權限）
@@ -78,7 +80,8 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
     event.preventDefault()
     if (saving) return
     // 以儲存裡的最新資料檢查（其他分頁可能剛改過）；寫入成功後才離開表單。
-    // 欄位錯誤顯示在欄位下方，其他原因顯示在儲存按鈕上方，草稿都保留
+    // 欄位錯誤顯示在欄位下方，其他原因顯示在儲存按鈕上方，草稿都保留。
+    // 送出的是按下儲存當下的草稿，所以寫入排隊期間欄位與「取消」都停用，不會有沒送出的修改
     setSaving(true)
     const result = user ? await updateUser(user.id, tab?.uid ?? user.uid, draft, original) : await addUser(draft)
     setSaving(false)
@@ -108,12 +111,19 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
 
       <form className="flex max-w-[720px] flex-col gap-6" onSubmit={save} noValidate>
         <div className="grid grid-cols-2 gap-x-6 gap-y-5">
-          <TextField label="姓名 *" value={draft.name} error={errors.name} onChange={(event) => update({ name: event.target.value })} />
+          <TextField
+            label="姓名 *"
+            value={draft.name}
+            error={errors.name}
+            disabled={saving}
+            onChange={(event) => update({ name: event.target.value })}
+          />
           <TextField
             label="Email *"
             type="email"
             value={draft.email}
             error={errors.email}
+            disabled={saving}
             onChange={(event) => update({ email: event.target.value })}
           />
           <div className="flex flex-col gap-1">
@@ -123,7 +133,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
               value={draft.role}
               options={roleOptionsFor(currentUserRole)}
               error={errors.role}
-              disabled={isSelf}
+              disabled={isSelf || saving}
               onChange={(role) => update({ role })}
             />
             {isSelf && <p className="text-[13px] leading-5 text-ink-2">不能變更自己的角色</p>}
@@ -136,7 +146,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
               placeholder={draft.role === 'admin' ? '—' : '請選擇'}
               options={departmentOptions}
               error={errors.department}
-              disabled={draft.role === 'admin' || isSelf}
+              disabled={draft.role === 'admin' || isSelf || saving}
               onChange={(department) => update({ department })}
             />
             {isSelf && draft.role !== 'admin' && <p className="text-[13px] leading-5 text-ink-2">不能變更自己的部門</p>}
@@ -145,6 +155,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
             label="職稱"
             value={draft.jobTitle}
             error={errors.jobTitle}
+            disabled={saving}
             onChange={(event) => update({ jobTitle: event.target.value })}
           />
           <TextField
@@ -152,6 +163,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
             type="tel"
             value={draft.phone}
             error={errors.phone}
+            disabled={saving}
             onChange={(event) => update({ phone: event.target.value })}
           />
         </div>
@@ -161,7 +173,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => requestCloseTab(tabId)}>
+          <Button type="button" variant="secondary" disabled={saving} onClick={() => requestCloseTab(tabId)}>
             取消
           </Button>
           <Button type="submit" disabled={saving}>

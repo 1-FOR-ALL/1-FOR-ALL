@@ -12,10 +12,12 @@ import {
   failWrites,
   field,
   go,
+  holdWrites,
   mainText,
   mountAdmin,
   notifyOtherTabWrote,
   row,
+  selectButton,
   rowNames,
   setStored,
   storedUsers,
@@ -233,5 +235,40 @@ describe('Person data seed and persistence: several browser tabs', () => {
     expect(field('電話').value).toBe('0912-345-678')
     await click(byText('儲存'))
     expect(stored().find((user) => user.id === 9)).toMatchObject({ jobTitle: '資深業務專員', phone: '0900-111-222' })
+  })
+})
+
+describe('Person data seed and persistence: a save waiting in the queue', () => {
+  it('locks the form while the write waits, and saves what was there when 儲存 was pressed', async () => {
+    const mounted = await mountAdmin('/admin/users/9')
+    await type(field('職稱'), '資深業務專員')
+    const release = holdWrites()
+    await click(byText('儲存'))
+    for (const label of ['姓名 *', 'Email *', '職稱', '電話']) expect(field(label).disabled).toBe(true)
+    expect(selectButton('角色 *').disabled).toBe(true)
+    expect(selectButton('部門').disabled).toBe(true)
+    expect(byText('取消').closest('button')!.disabled).toBe(true)
+
+    // 就算輸入事件仍送到欄位，也不會改到草稿
+    await type(field('職稱'), '業務經理')
+    expect(field('職稱').value).toBe('資深業務專員')
+
+    await release()
+    expect(mounted.router.state.location.pathname).toBe('/admin/users')
+    expect(stored().find((user) => user.id === 9)!.jobTitle).toBe('資深業務專員')
+  })
+
+  it('unlocks the form with the draft kept when the queued write fails', async () => {
+    await mountAdmin('/admin/users/9')
+    await type(field('職稱'), '資深業務專員')
+    const release = holdWrites()
+    const restore = failUserWrites()
+    await click(byText('儲存'))
+    expect(field('職稱').disabled).toBe(true)
+    await release()
+    restore()
+    expect(field('職稱').disabled).toBe(false)
+    expect(field('職稱').value).toBe('資深業務專員')
+    expect(alertText()).toBe('瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次')
   })
 })
