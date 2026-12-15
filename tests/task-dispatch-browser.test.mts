@@ -878,8 +878,18 @@ test('blocked browser storage still allows task fallback, role selection and sid
   })
   try {
     await reload()
-    // 封鎖本機儲存時讀不到登入者，會先到備用登入頁；登入後（只在這次開啟的頁面有效）回到任務派發
+    // 封鎖本機儲存時讀不到登入者，會先到登入頁；用管理員示範帳密登入後（只在這次開啟的頁面有效）回到任務派發
     assert.equal(await evaluate(() => location.pathname), '/login')
+    await evaluate(() => {
+      const fill = (selector: string, value: string) => {
+        const input = document.querySelector<HTMLInputElement>(selector)
+        if (!input) throw new Error(`Sign-in field not found: ${selector}`)
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      fill('main input[autocomplete="username"]', 'user001')
+      fill('main input[autocomplete="current-password"]', 'Passw0rd!')
+    })
     await click('登入')
     // 網址會比畫面先換，所以等到標題換成任務派發的「所有任務」
     await until(
