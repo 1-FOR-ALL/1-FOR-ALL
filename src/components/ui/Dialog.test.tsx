@@ -651,3 +651,62 @@ describe('Dialog moves focus when the focused element can no longer take it', ()
     expect(document.activeElement).toBe(byLabel('備註'))
   })
 })
+
+describe('Dialog includes embedded content in the Tab order', () => {
+  const preview = (close: () => void) => (
+    <Dialog
+      title="預覽"
+      actions={
+        <>
+          <button type="button" onClick={close}>
+            關閉
+          </button>
+          <button type="button" tabIndex={-1}>
+            不在 Tab 順序
+          </button>
+        </>
+      }
+    >
+      <iframe title="PDF 預覽" />
+      <a href="#download">下載</a>
+    </Dialog>
+  )
+  const frame = () => document.querySelector('iframe') as HTMLIFrameElement
+  const link = () => document.querySelector('a') as HTMLAnchorElement
+
+  it('開啟時焦點先移到內嵌預覽以外的元素：焦點在 iframe 裡時按鍵送不到對話框，Esc 會沒有作用', async () => {
+    await mountCustom(preview)
+    expect(document.activeElement).toBe(link())
+  })
+
+  it('焦點由瀏覽器原生移出對話框時，頭尾的邊界把它送回另一端', async () => {
+    await mountCustom(preview)
+    const [start, end] = document.querySelectorAll<HTMLElement>('[data-dialog-focus-guard]')
+    await act(async () => end.focus())
+    expect(document.activeElement).toBe(frame())
+    await act(async () => start.focus())
+    expect(document.activeElement).toBe(byText('關閉'))
+  })
+
+  it('在下載連結按 Shift+Tab 交給瀏覽器移到內嵌預覽，不會被送到最後的「關閉」', async () => {
+    await mountCustom(preview)
+    link().focus()
+    expect(pressTab(true)).toBe(false)
+  })
+
+  it('在最後一個元素按 Tab 回到內嵌預覽；在內嵌預覽按 Shift+Tab 到最後一個元素', async () => {
+    await mountCustom(preview)
+    byText('關閉').focus()
+    expect(pressTab()).toBe(true)
+    expect(document.activeElement).toBe(frame())
+    expect(pressTab(true)).toBe(true)
+    expect(document.activeElement).toBe(byText('關閉'))
+  })
+
+  it('tabindex 為負數的元素不算 Tab 循環的頭尾：排在它前面的「關閉」才是最後一個', async () => {
+    await mountCustom(preview)
+    byText('關閉').focus()
+    expect(pressTab()).toBe(true)
+    expect(document.activeElement).toBe(frame())
+  })
+})

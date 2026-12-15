@@ -2,6 +2,7 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
+import { Dialog } from './Dialog'
 import { Select } from './Select'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -63,5 +64,56 @@ describe('Select returns focus to its button after closing the list', () => {
     expect(container.querySelector('[role="listbox"]')).toBeNull()
     expect(button.textContent).toContain('甲')
     expect(document.activeElement).toBe(button)
+  })
+})
+
+describe('Select inside a dialog handles Escape itself while open', () => {
+  function InDialog({ onClose }: { onClose: () => void }) {
+    const [value, setValue] = useState<'a' | 'b'>('a')
+    return (
+      <Dialog title="邀請" onClose={onClose} actions={null}>
+        <input aria-label="搜尋" defaultValue="王" />
+        <Select label="部門" value={value} options={options} onChange={setValue} />
+      </Dialog>
+    )
+  }
+
+  const pressEscape = (target: Element) =>
+    act(async () => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+
+  async function openList() {
+    let closed = 0
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => root!.render(<InDialog onClose={() => closed++} />))
+    const button = document.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
+    await act(async () => button.click())
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull()
+    return { button, closed: () => closed }
+  }
+
+  it('焦點在下拉按鈕：第一次 Esc 只收起選單，第二次才關閉對話框', async () => {
+    const { button, closed } = await openList()
+    button.focus()
+    await pressEscape(button)
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
+    expect(closed()).toBe(0)
+    expect((document.querySelector('[aria-label="搜尋"]') as HTMLInputElement).value).toBe('王')
+
+    await pressEscape(button)
+    expect(closed()).toBe(1)
+  })
+
+  it('焦點在選項上：Esc 收起選單、焦點回到下拉按鈕，對話框不關閉', async () => {
+    const { button, closed } = await openList()
+    const li = document.querySelector<HTMLElement>('[role="option"]')!
+    li.focus()
+    await pressEscape(li)
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
+    expect(document.activeElement).toBe(button)
+    expect(closed()).toBe(0)
   })
 })

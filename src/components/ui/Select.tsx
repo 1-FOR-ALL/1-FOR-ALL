@@ -74,7 +74,13 @@ export function Select<V extends string>({
           aria-labelledby={label ? `${id}-label` : undefined}
           aria-invalid={error ? true : undefined}
           onClick={() => setOpen((value) => !value)}
-          onKeyDown={(event) => event.key === 'Escape' && setOpen(false)}
+          onKeyDown={(event) => {
+            // 選單展開時 Esc 只收起選單：攔下事件，外層的對話框不會跟著關閉
+            if (event.key === 'Escape' && open) {
+              event.preventDefault()
+              setOpen(false)
+            }
+          }}
           className={`flex h-9 w-full items-center justify-between rounded border bg-white px-3 text-left text-[15px] leading-6 focus:border-ink focus:outline-none disabled:cursor-not-allowed disabled:border-line disabled:bg-paper-soft disabled:text-ink-3 ${border} ${current ? 'text-ink' : 'text-ink-3'}`}
         >
           <span className="truncate">{current?.label ?? placeholder}</span>
@@ -105,7 +111,11 @@ export function Select<V extends string>({
                       onChange(option.value)
                       closeAndRefocus()
                     }
-                    if (event.key === 'Escape') closeAndRefocus()
+                    if (event.key === 'Escape') {
+                      // 同上：只收起選單，不關閉外層的對話框
+                      event.preventDefault()
+                      closeAndRefocus()
+                    }
                   }}
                   className={`flex h-9 cursor-pointer items-center rounded px-2 text-[15px] leading-6 text-ink hover:bg-paper-soft ${selected ? 'bg-teal-50 font-bold hover:bg-teal-50' : ''}`}
                 >

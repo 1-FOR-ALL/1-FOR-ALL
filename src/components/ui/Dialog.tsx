@@ -2,8 +2,27 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-const FOCUSABLE =
-  'input:not([type="hidden"]), select, textarea, button, a[href], [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable="true"]'
+/** 瀏覽器預設可用 Tab 移過去的元素；iframe 等內嵌內容也要算進去，Tab 循環的頭尾才會和瀏覽器的順序一致 */
+const FOCUSABLE = [
+  'input:not([type="hidden"])',
+  'select',
+  'textarea',
+  'button',
+  'a[href]',
+  'area[href]',
+  'iframe',
+  'object',
+  'embed',
+  'audio[controls]',
+  'video[controls]',
+  'summary',
+  '[tabindex]',
+  '[contenteditable=""]',
+  '[contenteditable="true"]',
+].join(', ')
+
+/** 明確設了負數 tabindex 的元素可以用程式聚焦，但不在 Tab 順序裡 */
+const outOfTabOrder = (element: HTMLElement) => Number(element.getAttribute('tabindex') ?? 0) < 0
 
 /** 看得到、可以用鍵盤移過去的元素：略過停用、hidden、display: none、visibility: hidden 與 inert 的元素 */
 function isTabbable(element: HTMLElement): boolean {
@@ -13,7 +32,7 @@ function isTabbable(element: HTMLElement): boolean {
 
 /** 對話框內依 Tab 順序可以操作的元素；同名的單選鈕只算一個（已選的，沒選時取第一個） */
 function tabbablesIn(dialog: HTMLElement): HTMLElement[] {
-  const all = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(isTabbable)
+  const all = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => !outOfTabOrder(element) && isTabbable(element))
   return all.filter((element) => {
     if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || !element.name) return true
     const group = all.filter(
@@ -23,11 +42,25 @@ function tabbablesIn(dialog: HTMLElement): HTMLElement[] {
   })
 }
 
-/** 焦點移到對話框內第一個可操作的元素：先找內容與按鈕列，再來是標題旁的 ✕，都沒有則移到對話框本身 */
+/** iframe 等內嵌內容：焦點在裡面時按鍵送進內嵌的文件，對話框收不到 Esc 和 Tab */
+const isEmbedded = (element: HTMLElement) => element.matches('iframe, object, embed')
+
+/**
+ * 焦點移到對話框內第一個可操作的元素：先找內容與按鈕列（內嵌內容排在後面，開啟後才能直接按 Esc），
+ * 再來是標題旁的 ✕，都沒有則移到對話框本身
+ */
 function focusFirst(dialog: HTMLElement) {
   const tabbables = tabbablesIn(dialog)
-  const first = tabbables.find((element) => !element.hasAttribute('data-dialog-close')) ?? tabbables[0]
+  const inContent = tabbables.filter((element) => !element.hasAttribute('data-dialog-close'))
+  const first = inContent.find((element) => !isEmbedded(element)) ?? inContent[0] ?? tabbables[0]
   first?.focus()
+  if (!dialog.contains(document.activeElement)) dialog.focus()
+}
+
+/** 焦點移到對話框內 Tab 順序的第一個或最後一個元素（內嵌內容也算），沒有則移到對話框本身 */
+function focusEdge(dialog: HTMLElement, edge: 'first' | 'last') {
+  const tabbables = tabbablesIn(dialog)
+  ;(edge === 'first' ? tabbables[0] : tabbables.at(-1))?.focus()
   if (!dialog.contains(document.activeElement)) dialog.focus()
 }
 
@@ -207,6 +240,13 @@ export function Dialog({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6">
+      {/* 邊界：焦點由瀏覽器原生移出對話框（例如從 iframe 裡按 Tab）時接住，送回對話框的另一端 */}
+      <span
+        tabIndex={0}
+        data-dialog-focus-guard
+        className="sr-only"
+        onFocus={() => dialogRef.current && focusEdge(dialogRef.current, 'last')}
+      />
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -230,6 +270,12 @@ export function Dialog({
         {children}
         <div className="flex justify-end gap-2">{actions}</div>
       </div>
+      <span
+        tabIndex={0}
+        data-dialog-focus-guard
+        className="sr-only"
+        onFocus={() => dialogRef.current && focusEdge(dialogRef.current, 'first')}
+      />
     </div>,
     document.body,
   )
