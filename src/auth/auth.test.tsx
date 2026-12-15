@@ -8,6 +8,7 @@ import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
 import { useAuth, type AuthContextValue } from './authContext'
 import { useCurrentUser } from './currentUserContext'
 import { RequireAuth } from './RequireAuth'
+import { forgetSignOutInPage } from './signOutMarker'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -39,7 +40,14 @@ async function mountAuth() {
 beforeEach(() => {
   sessionStorage.clear()
   localStorage.clear()
+  forgetSignOutInPage()
 })
+
+/** 模擬重新整理：卸載畫面並清掉只記在目前頁面的狀態（sessionStorage、localStorage 保留） */
+function reload() {
+  act(() => root?.unmount())
+  forgetSignOutInPage()
+}
 
 afterEach(() => {
   act(() => root?.unmount())
@@ -244,7 +252,7 @@ describe('Pages visited after signing out are not remembered', () => {
     localStorage.setItem(AUTH_STORAGE_KEY, '9')
     await mountGuarded('/files')
     await act(async () => latest!.signOut())
-    act(() => root?.unmount())
+    reload()
     const router = await mountGuarded('/files')
     expect(router.state.location.state).toBeNull()
   })
@@ -254,7 +262,7 @@ describe('Pages visited after signing out are not remembered', () => {
     await mountGuarded('/files')
     await act(async () => latest!.signOut())
     await act(async () => latest!.signIn(1))
-    act(() => root?.unmount())
+    reload()
     // 登入狀態在別處被清掉（不是在這個分頁登出），例如登入資料過期
     localStorage.removeItem(AUTH_STORAGE_KEY)
     const router = await mountGuarded('/files?folder=3')
@@ -287,8 +295,8 @@ describe('Signing out holds when the stored sign-in cannot be removed', () => {
     failRemovingSignIn()
     const auth = await mountAuth()
     await act(async () => auth().signOut())
-    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBe('9')
-    act(() => root?.unmount())
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBe('')
+    reload()
 
     const reloaded = await mountAuth()
     await act(async () => {
@@ -302,7 +310,7 @@ describe('Signing out holds when the stored sign-in cannot be removed', () => {
     failRemovingSignIn()
     await mountGuarded('/files')
     await act(async () => latest!.signOut())
-    act(() => root?.unmount())
+    reload()
     const router = await mountGuarded('/files')
     expect(router.state.location.pathname).toBe('/login')
     expect(router.state.location.state).toBeNull()
@@ -315,6 +323,81 @@ describe('Signing out holds when the stored sign-in cannot be removed', () => {
     await act(async () => auth().signOut())
     await changeInOtherTab('1')
     expect(auth().userId).toBe(1)
+  })
+
+  it('刪不掉時改寫成空值：其他開著的分頁跟著登出，新開的分頁也是未登入', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failRemovingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBe('')
+
+    // 其他開著的分頁（自己的 sessionStorage 沒有登出標記，登出前讀到 9）收到 storage 事件
+    reload()
+    sessionStorage.clear()
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const otherTab = await mountAuth()
+    expect(otherTab().userId).toBe(9)
+    await changeInOtherTab('')
+    expect(otherTab().userId).toBeNull()
+
+    // 新開的分頁：沒有登出標記，只讀得到改寫後的存檔
+    reload()
+    sessionStorage.clear()
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBe('')
+    expect((await mountAuth())().userId).toBeNull()
+  })
+})
+
+/** 瀏覽器拒絕 sessionStorage 的某一種操作（只針對登出標記），其他照常 */
+function failSignOutMarker(operation: 'setItem' | 'removeItem') {
+  const real = window.sessionStorage
+  const failing = {
+    getItem: (key: string) => real.getItem(key),
+    setItem: (key: string, value: string) => {
+      if (operation === 'setItem' && key === 'eip.auth.signedOut.v1' && value === '1') throw new Error('blocked')
+      real.setItem(key, value)
+    },
+    removeItem: (key: string) => {
+      if (operation === 'removeItem' && key === 'eip.auth.signedOut.v1') throw new Error('blocked')
+      real.removeItem(key)
+    },
+    clear: () => real.clear(),
+    key: (index: number) => real.key(index),
+    get length() {
+      return real.length
+    },
+  }
+  vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue(failing)
+}
+
+describe('Sign-out marker holds when the browser rejects one operation', () => {
+  it('寫不進登出標記時，登出後按上一頁回到需登入頁面仍不記住原頁', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failSignOutMarker('setItem')
+    const router = await mountGuarded('/files')
+    await act(async () => latest!.signOut())
+    expect(router.state.location.pathname).toBe('/login')
+
+    await act(async () => router.navigate('/files?folder=3'))
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toBeNull()
+  })
+
+  it('登入時刪不掉舊的登出標記，重新整理後仍是新的登入者', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failSignOutMarker('removeItem')
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    await act(async () => auth().signIn(1))
+    expect(auth().userId).toBe(1)
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBe(1)
   })
 })
 

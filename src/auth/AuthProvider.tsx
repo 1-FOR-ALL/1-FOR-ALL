@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { readLocalPreference, removeLocalPreference, writeLocalPreference } from '../lib/localPreferences'
+import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 import { mockUsers } from '../mocks/users'
 import { AuthContext } from './authContext'
 import { clearSignedOut, markSignedOut, wasSignedOutHere } from './signOutMarker'
@@ -17,6 +17,19 @@ function readStoredUserId(): number | null {
   if (stored === null || !/^\d+$/.test(stored)) return null
   const id = Number(stored)
   return isKnownUserId(id) ? id : null
+}
+
+/**
+ * 清除登入存檔，讓其他分頁（storage 事件）與之後新開的分頁都讀到未登入。
+ * 瀏覽器拒絕刪除時改寫成空字串（readStoredUserId 視為未登入）；兩種都不行通常代表本機儲存整個被封鎖，
+ * 其他分頁也讀不到舊存檔，這個分頁靠登出標記維持登出。
+ */
+function clearStoredUserId() {
+  try {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch {
+    writeLocalPreference(AUTH_STORAGE_KEY, '')
+  }
 }
 
 /**
@@ -70,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUserId(id)
       },
       signOut: () => {
-        removeLocalPreference(AUTH_STORAGE_KEY)
+        clearStoredUserId()
         markSignedOut()
         setUserId(null)
       },
