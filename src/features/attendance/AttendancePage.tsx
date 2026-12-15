@@ -1,11 +1,22 @@
+import { useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useAttendance } from './attendanceContext'
 import { EmployeeAttendance } from './EmployeeAttendance'
 import { ManagerAttendance } from './ManagerAttendance'
+import { PENDING_LEAVE_VIEW } from './routes'
 
 export function AttendancePage() {
   const { currentUser } = useCurrentUser()
   const { error, loading } = useAttendance()
+  const [params, setParams] = useSearchParams()
+  const pendingView = params.get('show')
+  const leaveOnly = pendingView === PENDING_LEAVE_VIEW
+  const showPending = pendingView === 'pending' || leaveOnly
+  function closePending() {
+    const next = new URLSearchParams(params)
+    next.delete('show')
+    setParams(next, { replace: true })
+  }
   return (
     <section className="max-w-[1208px] px-4 pt-16 pb-10 text-ink sm:px-8">
       {error && (
@@ -18,9 +29,9 @@ export function AttendancePage() {
           正在讀取出缺勤資料。
         </p>
       ) : currentUser.role === 'manager' ? (
-        <ManagerAttendance key={currentUser.id} />
+        <ManagerAttendance key={currentUser.id} leaveOnly={leaveOnly} onShowAll={closePending} />
       ) : (
-        <EmployeeAttendance key={currentUser.id} />
+        <EmployeeAttendance key={currentUser.id} showPending={showPending} leaveOnly={leaveOnly} onClosePending={closePending} />
       )}
     </section>
   )

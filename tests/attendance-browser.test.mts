@@ -1100,3 +1100,112 @@ test('an employee can withdraw a pending leave while a manager has its review op
     if (targetId) await send('Target.closeTarget', { targetId }, browserSocket)
   }
 })
+
+test('home leave entries preserve withdrawal, full attendance lists, and a completed review', { skip }, async () => {
+  await seedAttendance(leaveWithProof, missingClockIn)
+  await chooseUser(9)
+  const employeeTab = socket
+  let managerTab: WebSocket | undefined
+  let targetId: unknown
+
+  const homeLink = 'nav[aria-label="主選單"] a[href="/"]'
+  const attendanceLink = 'nav[aria-label="主選單"] a[href="/attendance"]'
+  const homeLeaveLink = '[aria-labelledby="home-pending"] a[href="/attendance?show=pending-leave"]'
+
+  async function clickLink(selector: string) {
+    const response = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const link = document.querySelector(${JSON.stringify(selector)});
+        const href = link.href;
+        link.click();
+        return href;
+      })()`,
+      returnByValue: true,
+    })
+    assert.equal(response.exceptionDetails, undefined, `Could not click ${selector}`)
+    const { value: href } = response.result as { value: string }
+    await waitFor(async () => (await evaluate(() => location.href)) === href, `Could not navigate to ${href}`)
+  }
+
+  try {
+    await clickLink(homeLink)
+    const homeLeaveCount = await evaluate(
+      () => document.querySelector('[aria-labelledby="home-pending"] a[href="/attendance?show=pending-leave"]')?.textContent ?? '',
+    )
+    assert.match(homeLeaveCount, /待審核 2 筆/)
+    await clickLink(homeLeaveLink)
+    const homeDialog = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+    assert.match(homeDialog, /待審核請假.*共 2 筆/)
+    assert.doesNotMatch(homeDialog, /補登/)
+    await clickAttendanceButton('撤回請假 事假 2026/11/27 13:00–18:00')
+    await clickAttendanceButton('確認撤回')
+    const filteredAfterWithdrawal = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+    assert.match(filteredAfterWithdrawal, /待審核請假.*請假已撤回。.*共 1 筆/)
+    assert.doesNotMatch(filteredAfterWithdrawal, /11\/27|補登/)
+    await clickAttendanceButton('關閉')
+    assert.equal(await evaluate(() => location.search), '')
+
+    await clickLink(homeLink)
+    await clickLink(attendanceLink)
+    await waitFor(
+      () => evaluate(() => [...document.querySelectorAll('main button')].some((button) => button.textContent?.trim() === '查看撤回紀錄')),
+      'The employee attendance page did not show the withdrawal history entry',
+    )
+    await clickAttendanceButton('查看撤回紀錄')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /11\/27.*已撤回/)
+    await clickAttendanceButton('關閉')
+    await clickAttendanceButton('待審核申請')
+    const fullEmployeeList = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+    assert.match(fullEmployeeList, /待審核申請.*共 2 筆.*補登/)
+    await clickAttendanceButton('撤回請假 事假 2026/11/25 09:00–18:00')
+
+    const target = await send('Target.createTarget', { url: appUrl }, browserSocket)
+    targetId = target.targetId
+    socket = managerTab = await connectToPage((tab) => tab.id === targetId)
+    await waitFor(() => evaluate(() => Boolean(document.querySelector('label:has(select) select'))), 'Manager tab did not load')
+    await chooseUser(8)
+    await waitFor(async () => /出缺勤審核管理/.test(await mainHeading()), 'Manager attendance did not finish loading')
+    await clickLink(homeLink)
+    await clickLink(homeLeaveLink)
+    const filteredManagerList = await evaluate(() => document.querySelector('main table[aria-label="待審核請假"] tbody')?.textContent ?? '')
+    assert.match(filteredManagerList, /11\/25/)
+    assert.doesNotMatch(filteredManagerList, /11\/27|補登/)
+    assert.equal(await evaluate(() => document.querySelector('main table[aria-label="審核紀錄"]') !== null), false)
+
+    await clickAttendanceButton('查看全部待審核申請')
+    assert.equal(await evaluate(() => location.search), '')
+    assert.match(await evaluate(() => document.querySelector('main table[aria-label="待審核申請"] tbody')?.textContent ?? ''), /補登/)
+    await clickRequestAction('11/27', '查看撤回紀錄')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /已撤回.*撤回日期/)
+    await clickAttendanceButton('返回審核清單')
+
+    await clickLink(homeLink)
+    await clickLink(attendanceLink)
+    await clickRequestAction('11/25', '查看詳情')
+    await clickAttendanceButton('核准')
+    await clickAttendanceButton('確認核准')
+    const reviewed = (await persistedRequests()).find(
+      ({ application }) => application.type === 'leave' && application.start === '2026-11-25T09:00',
+    )
+    assert.equal(reviewed?.decision?.status, 'approved')
+
+    socket = employeeTab
+    await waitFor(
+      () => evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent === '已核准'),
+      'The open withdrawal confirmation did not show the approval',
+    )
+    assert.doesNotMatch(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /確認撤回/)
+    await clickAttendanceButton('返回清單')
+    await clickAttendanceButton('關閉')
+    await clickLink(homeLink)
+    await clickLink(homeLeaveLink)
+    const emptyLeaveDialog = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+    assert.match(emptyLeaveDialog, /目前沒有待審核請假/)
+    assert.doesNotMatch(emptyLeaveDialog, /補登|撤回紀錄|11\/2[57]/)
+    await clickAttendanceButton('關閉')
+  } finally {
+    socket = employeeTab
+    managerTab?.close()
+    if (targetId) await send('Target.closeTarget', { targetId }, browserSocket)
+  }
+})

@@ -7,9 +7,17 @@ import { EmployeeApplicationsDialog } from './EmployeeApplicationsDialog'
 import { LeaveDialog } from './LeaveDialog'
 import { useAttendance } from './attendanceContext'
 import { DEMO_MONTH, type Punch } from './model'
-import { attendanceForEmployee } from './queries'
+import { attendanceForEmployee, pendingLeaveRequests } from './queries'
 
-export function EmployeeAttendance() {
+export function EmployeeAttendance({
+  showPending,
+  leaveOnly,
+  onClosePending,
+}: {
+  showPending: boolean
+  leaveOnly: boolean
+  onClosePending: () => void
+}) {
   const { currentUser } = useCurrentUser()
   const { snapshot } = useAttendance()
   const [applicationsView, setApplicationsView] = useState<'pending' | 'withdrawn' | null>(null)
@@ -17,6 +25,14 @@ export function EmployeeAttendance() {
   const [leaveOpen, setLeaveOpen] = useState(false)
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const { pending, withdrawn } = attendance
+  const dialogView = leaveOnly ? 'pending-leave' : showPending ? 'pending' : applicationsView
+  const dialogRequests = leaveOnly ? pendingLeaveRequests(snapshot, currentUser) : pending
+
+  function closeApplications() {
+    setApplicationsView(null)
+    if (showPending) onClosePending()
+  }
+
   if (currentUser.role === 'admin') {
     return (
       <>
@@ -60,12 +76,13 @@ export function EmployeeAttendance() {
       <AttendanceRecords records={attendance.records} pending={pending} onCorrection={(date, punch) => setCorrection({ date, punch })} />
       {correction && <CorrectionDialog {...correction} onClose={() => setCorrection(null)} />}
       {leaveOpen && <LeaveDialog onClose={() => setLeaveOpen(false)} />}
-      {applicationsView && (
+      {dialogView && (
         <EmployeeApplicationsDialog
-          view={applicationsView}
-          pending={pending}
+          key={dialogView}
+          view={dialogView}
+          pending={dialogRequests}
           withdrawn={withdrawn}
-          onClose={() => setApplicationsView(null)}
+          onClose={closeApplications}
         />
       )}
     </>

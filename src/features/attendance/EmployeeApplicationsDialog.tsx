@@ -17,7 +17,7 @@ export function EmployeeApplicationsDialog({
   withdrawn,
   onClose,
 }: {
-  view: 'pending' | 'withdrawn'
+  view: 'pending' | 'pending-leave' | 'withdrawn'
   pending: AttendanceRequest[]
   withdrawn: AttendanceRequest[]
   onClose: () => void
@@ -137,8 +137,9 @@ export function EmployeeApplicationsDialog({
     )
   }
 
+  const leaveOnly = view === 'pending-leave'
   return (
-    <AttendanceDialog title="待審核申請" onClose={onClose} footer={closeButton}>
+    <AttendanceDialog title={leaveOnly ? '待審核請假' : '待審核申請'} onClose={onClose} footer={closeButton}>
       {notice && (
         <p role="status" className="mb-3 rounded bg-teal-50 px-3 py-2 text-sm font-bold text-teal-800">
           {notice}
@@ -146,7 +147,7 @@ export function EmployeeApplicationsDialog({
       )}
       <p className="mb-3 font-mono text-sm text-ink-2 tabular-nums">共 {pending.length} 筆</p>
       {pending.length === 0 ? (
-        <p>目前沒有待審核申請。</p>
+        <p>{leaveOnly ? '目前沒有待審核請假。' : '目前沒有待審核申請。'}</p>
       ) : (
         <ul ref={pendingList} className="space-y-2">
           {pending.map((request) => (
@@ -173,7 +174,7 @@ export function EmployeeApplicationsDialog({
           ))}
         </ul>
       )}
-      {withdrawn.length > 0 && (
+      {!leaveOnly && withdrawn.length > 0 && (
         <details className="mt-5 border-t border-line pt-3" open={notice ? true : undefined}>
           <summary className="cursor-pointer text-sm font-bold">撤回紀錄（{withdrawn.length} 筆）</summary>
           <div className="mt-3">{history}</div>
