@@ -150,13 +150,19 @@ function openChannel(): TabChannel | null {
   }
 }
 
-/** IndexedDB 版。資料庫被刪除（例如清除網站資料）時關閉連線，下次使用時重新開啟並從種子資料開始 */
+/**
+ * IndexedDB 版。資料庫被刪除（例如清除網站資料）時關閉連線並通知訂閱者重讀：重讀會等刪除完成後重新開啟，得到種子資料
+ */
 export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channel: TabChannel | null = openChannel()): UsersBackend {
   let database: Promise<IDBDatabase> | null = null
+  const listeners = new Set<() => void>()
+  const notify = () => listeners.forEach((listener) => listener())
+  channel?.addEventListener('message', notify)
   const watch = (db: IDBDatabase) => {
     db.onversionchange = () => {
       db.close()
       database = null
+      notify()
     }
     return db
   }
@@ -215,11 +221,12 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
     read: () => run('readonly', readStep).then((outcome) => (outcome.ok ? outcome.value : Promise.reject(new Error(OPEN_FAILED_TEXT)))),
     transact: (step) => run('readwrite', step),
     subscribe: (listener) => {
-      const onMessage = () => listener()
-      channel?.addEventListener('message', onMessage)
-      return () => channel?.removeEventListener('message', onMessage)
+      listeners.add(listener)
+      return () => listeners.delete(listener)
     },
     close: () => {
+      listeners.clear()
+      channel?.removeEventListener('message', notify)
       channel?.close()
       void database?.then(
         (db) => db.close(),
