@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { AttendanceRecords } from './AttendanceRecords'
@@ -23,12 +23,21 @@ export function EmployeeAttendance({
   const [applicationsView, setApplicationsView] = useState<'pending' | 'withdrawn' | null>(null)
   const [correction, setCorrection] = useState<{ date: string; punch: Punch } | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
+  const pendingApplicationsButton = useRef<HTMLButtonElement>(null)
+  const focusPendingAfterClose = useRef(false)
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const { pending, withdrawn } = attendance
   const dialogView = leaveOnly ? 'pending-leave' : showPending ? 'pending' : applicationsView
   const dialogRequests = leaveOnly ? pendingLeaveRequests(snapshot, currentUser) : pending
 
+  useEffect(() => {
+    if (dialogView || !focusPendingAfterClose.current) return
+    focusPendingAfterClose.current = false
+    pendingApplicationsButton.current?.focus()
+  }, [dialogView])
+
   function closeApplications() {
+    if (leaveOnly) focusPendingAfterClose.current = true
     setApplicationsView(null)
     if (showPending) onClosePending()
   }
@@ -55,6 +64,7 @@ export function EmployeeAttendance({
           <Summary label={`${Number(DEMO_MONTH.slice(5))} 月出勤`} value={`${attendance.completedDays} 天`} />
           <Summary label="異常紀錄" value={`${attendance.anomalies} 筆`} />
           <button
+            ref={pendingApplicationsButton}
             className="min-h-[114px] rounded-r-lg px-6 py-5 text-left hover:bg-paper-soft"
             type="button"
             aria-label="待審核申請"
