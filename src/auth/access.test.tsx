@@ -85,6 +85,9 @@ describe('人員帳號（/admin）開放給管理員與人資部主管', () => {
     const sidebar = render('/', target, 'sidebar')
     expect(sidebar).not.toContain('href="/admin"')
     expect(sidebar).not.toContain('系統管理')
-    expect(render('/admin', target, 'routes')).toContain('沒有權限')
+    const page = render('/admin', target, 'routes')
+    expect(page).toContain('沒有權限')
+    // 被擋的原因可能是部門而不是角色，提示文字不提角色
+    expect(page).not.toContain('角色')
   })
 })
