@@ -22,7 +22,7 @@ export function AttendanceCard({ today, status }: { today?: AttendanceRow; statu
           <div className="pt-1">
             <dt className="font-semibold">出勤狀況</dt>
             <dd className="text-sm text-ink-2">
-              {today.leave.length ? '請假' : today.clockIn && today.clockOut ? '正常出勤' : '打卡未齊'}
+              {today.leave.length ? '請假' : today.clockIn ? (today.clockOut ? '正常出勤' : '尚未下班打卡') : '打卡未齊'}
             </dd>
           </div>
         </dl>

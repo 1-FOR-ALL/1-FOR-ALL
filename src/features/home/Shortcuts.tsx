@@ -38,7 +38,9 @@ const defaultPaths = [approvalPaths.mine, '/calendar', approvalPaths.home, '/mes
 const labelLength = 24
 type Shortcut = { path: string; label: string }
 type ShortcutEditor =
-  { type: 'manage' } | { type: 'edit'; original?: string; path: string; label: string } | { type: 'delete'; path: string }
+  | { type: 'manage' }
+  | { type: 'edit'; original?: string; path: string; label: string; fromEmpty?: boolean }
+  | { type: 'delete'; path: string }
 
 function getDestinations(role: User['role']) {
   const destinations = navItems
@@ -84,6 +86,7 @@ export function Shortcuts({ user }: { user: User }) {
   const [editor, setEditor] = useState<ShortcutEditor>()
   const formId = useId()
   const triggerRef = useRef<HTMLDivElement>(null)
+  const emptyTriggerRef = useRef<HTMLButtonElement>(null)
   const used = new Set(items.map(({ path }) => path))
   const options = destinations.filter(({ path }) => path === (editor?.type === 'edit' ? editor.original : undefined) || !used.has(path))
   const editDestination = editor?.type === 'edit' ? byPath.get(editor.path) : undefined
@@ -98,6 +101,15 @@ export function Shortcuts({ user }: { user: User }) {
   function close() {
     setEditor(undefined)
     triggerRef.current?.querySelector('button')?.focus()
+  }
+
+  function cancelEdit() {
+    if (editor?.type === 'edit' && editor.fromEmpty) {
+      setEditor(undefined)
+      emptyTriggerRef.current?.focus()
+    } else {
+      manage()
+    }
   }
 
   function save() {
@@ -147,7 +159,13 @@ export function Shortcuts({ user }: { user: User }) {
         <EmptyState
           title="尚未新增常用功能"
           action={
-            <Button variant="secondary" onClick={() => setEditor({ type: 'edit', path: '', label: '' })}>
+            <Button
+              variant="secondary"
+              onClick={(event) => {
+                emptyTriggerRef.current = event.currentTarget
+                setEditor({ type: 'edit', path: '', label: '', fromEmpty: true })
+              }}
+            >
               新增捷徑
             </Button>
           }
@@ -204,10 +222,10 @@ export function Shortcuts({ user }: { user: User }) {
       {editor?.type === 'edit' && (
         <Dialog
           title={editor.original ? '編輯捷徑' : '新增捷徑'}
-          onClose={manage}
+          onClose={cancelEdit}
           actions={
             <>
-              <Button variant="secondary" onClick={manage}>
+              <Button variant="secondary" onClick={cancelEdit}>
                 取消
               </Button>
               <Button type="submit" form={formId} disabled={!editDestination}>

@@ -1,5 +1,5 @@
 import { SearchX } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -43,7 +43,15 @@ export function AnnouncementBoardPage() {
   // 公告被下架、刪除（含其他分頁的操作）或超出目前使用者的可見範圍時，詳情直接關閉
   const latest = openedId === null ? undefined : announcements.find((item) => item.id === openedId)
   const opened = latest && canSeeOnBoard(currentUser, latest, now) ? latest : null
-  const tab = (opened && (opened.department_id ?? 'company')) || (tabs.includes(selectedTab) ? selectedTab : 'company')
+  const openedTab = opened?.scope === 'department' ? opened.department_id : opened ? 'company' : undefined
+  const tab = openedTab ?? (tabs.includes(selectedTab) ? selectedTab : 'company')
+
+  useEffect(() => {
+    if (openedId === null || opened || loadFailed) return
+    const next = new URLSearchParams(params)
+    next.delete('announcement')
+    setParams(next, { replace: true })
+  }, [openedId, opened, loadFailed, params, setParams])
 
   function closeAnnouncement() {
     if (tab !== selectedTab) {

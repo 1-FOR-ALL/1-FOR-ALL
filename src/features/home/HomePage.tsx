@@ -117,6 +117,7 @@ export function HomePage() {
       day,
     )[day] ?? []
   const taskSnapshot = useTaskStats()
+  // 訂閱專案封存與復原，讓可審核的任務成果筆數同步更新。
   useProjects()
   const workspace = taskWorkspace({ version: 1, tasks: [...taskSnapshot] }, currentUser.id)
   const pendingReviews = pendingTaskReviews(workspace, currentUser.id).length

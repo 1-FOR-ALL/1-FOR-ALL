@@ -27,10 +27,11 @@ const FILTERS: { id: CalendarFilter; label: string; color?: string }[] = [
 ]
 
 // 組合目前日期、檢視及篩選狀態。
-export function CalendarPage({ initialDay }: { initialDay?: string }) {
+export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   const { currentUser } = useCurrentUser()
-  const [visibleDate, setVisibleDate] = useState(() => (initialDay ? new Date(`${initialDay}T00:00:00`) : new Date()))
-  const [view, setView] = useState<CalendarView>(initialDay ? 'day' : 'month')
+  const [visibleDate, setVisibleDate] = useState(() => (requestedDay ? new Date(`${requestedDay}T00:00:00`) : new Date()))
+  const [view, setView] = useState<CalendarView>(requestedDay ? 'day' : 'month')
+  const [previousRequestedDay, setPreviousRequestedDay] = useState(requestedDay)
   const { events, dispatch, unreadNoticesByEvent, markEventRead } = useCalendarEvents()
   const [isCreateTabOpen, setIsCreateTabOpen] = useState(false)
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
@@ -44,8 +45,20 @@ export function CalendarPage({ initialDay }: { initialDay?: string }) {
   const openedEvent = originalEvent ? selectedEvent : null
   const editableEvent = originalEvent && canEditEvent(originalEvent, currentUser) ? originalEvent : undefined
   const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
-  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(requestedDay ?? null)
   const [filter, setFilter] = useState<CalendarFilter>('all')
+  if (requestedDay !== previousRequestedDay) {
+    setPreviousRequestedDay(requestedDay)
+    // 清除網址參數時保留目前檢視與已開啟的草稿頁籤。
+    if (requestedDay) {
+      setVisibleDate(new Date(`${requestedDay}T00:00:00`))
+      setSelectedDateKey(requestedDay)
+      setView('day')
+      setOpenedEvent(null)
+      setReturnFocusId(null)
+      setActiveTab('calendar')
+    }
+  }
   const todayKey = getDateKey(new Date())
   const year = visibleDate.getFullYear()
   const month = visibleDate.getMonth()
