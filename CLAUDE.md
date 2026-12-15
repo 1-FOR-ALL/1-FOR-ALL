@@ -31,7 +31,9 @@ Changes can be parked（暫存）— temporarily moved out of `docs/spectra/chan
 
 <!-- 上方 SPECTRA 區塊由 Spectra 自動產生，更新 Spectra 時會被覆寫；專案自己的說明請寫在區塊外。 -->
 
-**使用 `/spectra-*` 前**：需要安裝 Spectra CLI **3.1.0 以上**（3.0.0 沒有技能檔會用到的 `spectra coverage`），在專案根目錄執行 `spectra --version` 確認版本。安裝方式見 https://github.com/kaochenlong/spectra-app 。沒有安裝不影響一般開發，開發規範仍以 AGENTS.md 為準。
+**使用 `/spectra-*` 前**：需要安裝 Spectra **桌面版附帶的 CLI**（指令名稱是 `spectra`），版本 **3.1.0 以上**（3.0.0 沒有技能檔會用到的 `spectra coverage`），在專案根目錄執行 `spectra --version` 確認版本。安裝方式見 https://github.com/kaochenlong/spectra-app 。官方 npm 版安裝的指令叫 `spxa`，目前的技能檔只找 `spectra`，會卡在前置檢查，請改用桌面版。沒有安裝不影響一般開發，開發規範仍以 AGENTS.md 為準。
+
+**不要在 git worktree 裡使用 Spectra**：在 `git worktree` 開出的副本執行 `spectra`（包含 `/spectra-*` 技能），CLI 讀取和寫入的都是主要工作目錄的 `docs/spectra`，不是 worktree 自己的；新建的 change 也會寫進主目錄。需要分支隔離時，請另外 clone 一份。
 
 # 1-FOR-ALL
 
