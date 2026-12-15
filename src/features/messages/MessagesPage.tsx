@@ -77,7 +77,14 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   }, [loadState, roomId, room, navigate])
 
   useEffect(() => {
-    if (openRoomId && readCount < latestCount) markRead(openRoomId, latestCount)
+    if (!openRoomId || readCount >= latestCount) return
+
+    const markVisibleRoomRead = () => {
+      if (document.visibilityState === 'visible') markRead(openRoomId, latestCount)
+    }
+    markVisibleRoomRead()
+    document.addEventListener('visibilitychange', markVisibleRoomRead)
+    return () => document.removeEventListener('visibilitychange', markVisibleRoomRead)
   }, [openRoomId, latestCount, readCount, markRead])
 
   useEffect(() => {

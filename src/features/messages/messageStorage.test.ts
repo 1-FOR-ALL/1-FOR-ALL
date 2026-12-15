@@ -62,7 +62,7 @@ describe('通訊 IndexedDB 儲存', () => {
     expect(db.put).toHaveBeenCalledWith(snapshot.slice(1), 'snapshot')
     expect(onSaved).not.toHaveBeenCalled()
     db.transaction.oncomplete?.()
-    await expect(update).resolves.toEqual({ rooms: snapshot.slice(1), applied: true })
+    await expect(update).resolves.toEqual({ rooms: snapshot.slice(1), applied: true, changed: true })
     expect(onSaved).toHaveBeenCalledOnce()
     expect(db.close).toHaveBeenCalledOnce()
   })

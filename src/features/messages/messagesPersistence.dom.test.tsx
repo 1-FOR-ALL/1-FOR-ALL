@@ -48,6 +48,7 @@ function SignedInLayout() {
   }, [value, pending])
   return (
     <TopBarTabsContext.Provider value={{ tabs: null, setTabs: () => {} }}>
+      <output aria-label="通訊管理未讀數">{pending}</output>
       <Outlet />
     </TopBarTabsContext.Provider>
   )
@@ -82,12 +83,14 @@ async function mount(path = '/messages', container = document.body.appendChild(d
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem(AUTH_STORAGE_KEY, String(employeeId))
+  vi.stubGlobal('BroadcastChannel', undefined)
   saved = initialRooms()
   vi.spyOn(messageStorage, 'read').mockImplementation(async () => saved)
   vi.spyOn(messageStorage, 'update').mockImplementation(async (change) => {
     const next = change(saved)
+    const changed = next !== null && next !== saved
     if (next) saved = next
-    return { rooms: saved, applied: next !== null }
+    return { rooms: saved, applied: next !== null, changed }
   })
 })
 
@@ -160,6 +163,44 @@ function controlIndexedDbWrites() {
   }
 }
 
+function controlTabNotifications() {
+  const channels = new Set<TestChannel>()
+  const pending: (() => void)[] = []
+  const post = vi.fn()
+  class TestChannel {
+    readonly name: string
+    onmessage?: (event: MessageEvent) => void
+
+    constructor(name: string) {
+      this.name = name
+      channels.add(this)
+    }
+
+    postMessage(data: unknown) {
+      post(data)
+      for (const channel of channels) {
+        if (channel !== this && channel.name === this.name) {
+          pending.push(() => {
+            if (channels.has(channel)) channel.onmessage?.(new MessageEvent('message', { data }))
+          })
+        }
+      }
+    }
+
+    close() {
+      channels.delete(this)
+    }
+  }
+
+  vi.stubGlobal('BroadcastChannel', TestChannel)
+  return {
+    post,
+    async deliver() {
+      await act(async () => pending.splice(0).forEach((deliver) => deliver()))
+    },
+  }
+}
+
 function seedDirectRoom(pinnedIds: string[] = []) {
   const direct = newRoom({ id: roomId, title: '', kind: 'direct', memberIds: [employeeId, supervisorId] })
   const messages = ['第一則', '第二則', '第三則'].map((text, index) => ({
@@ -171,12 +212,12 @@ function seedDirectRoom(pinnedIds: string[] = []) {
   saved = [...saved, { ...direct, messages, pinnedIds, settings: { [employeeId]: { readCount: messages.length } } }]
 }
 
-const composer = () => document.querySelector<HTMLTextAreaElement>('textarea')!
-const submitButton = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!
+const composer = (container: ParentNode = document) => container.querySelector<HTMLTextAreaElement>('textarea')!
+const submitButton = (container: ParentNode = document) => container.querySelector<HTMLButtonElement>('button[type="submit"]')!
 
-async function typeDraft(text: string) {
+async function typeDraft(text: string, container: ParentNode = document) {
   await act(async () => {
-    const input = composer()
+    const input = composer(container)
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
@@ -359,6 +400,7 @@ describe('聊天室草稿與釘選寫入', () => {
 
   it('兩個分頁用舊畫面重複取消或釘選時，只在狀態改變時寫入', async () => {
     const db = controlIndexedDbWrites()
+    const notifications = controlTabNotifications()
     seedDirectRoom(['1'])
     const firstTab = document.body.appendChild(document.createElement('div'))
     const secondTab = document.body.appendChild(document.createElement('div'))
@@ -371,6 +413,7 @@ describe('聊天室草稿與釘選寫入', () => {
     expect(getRoom(saved, roomId)?.pinnedIds).toEqual([])
     expect(secondTab.querySelector('[aria-label="釘選訊息"]')).toBeNull()
     expect(db.put).toHaveBeenCalledOnce()
+    expect(notifications.post).toHaveBeenCalledOnce()
 
     for (const tab of [firstTab, secondTab]) {
       await act(async () => buttonNamed('訊息操作：第一則', tab).click())
@@ -379,6 +422,57 @@ describe('聊天室草稿與釘選寫入', () => {
     }
     expect(buttonNamed('取消釘選：第一則', secondTab)).toBeDefined()
     expect(db.put).toHaveBeenCalledTimes(2)
+    expect(notifications.post).toHaveBeenCalledTimes(2)
     expect(document.querySelector('[role="alert"]')).toBeNull()
+  })
+})
+
+describe('跨分頁同步通訊資料', () => {
+  it('寫入中止時不通知，成功後同步同帳號聊天室和收件人的未讀數', async () => {
+    const db = controlIndexedDbWrites()
+    const notifications = controlTabNotifications()
+    seedDirectRoom()
+    const sender = document.body.appendChild(document.createElement('div'))
+    const secondTab = document.body.appendChild(document.createElement('div'))
+    const recipient = document.body.appendChild(document.createElement('div'))
+    await mount(chatPath, sender)
+    await mount(chatPath, secondTab)
+    localStorage.setItem(AUTH_STORAGE_KEY, String(supervisorId))
+    const recipientRouter = await mount('/messages', recipient)
+    const log = secondTab.querySelector('[role="log"]')!
+    const unread = recipient.querySelector('[aria-label="通訊管理未讀數"]')!
+    const previousUnread = Number(unread.textContent)
+    await typeDraft('另一個分頁的草稿', secondTab)
+    await typeDraft('跨分頁的新訊息', sender)
+
+    const abort = db.pauseNextWrite()
+    await act(async () => submitButton(sender).click())
+    expect(submitButton(sender).disabled).toBe(true)
+    expect(notifications.post).not.toHaveBeenCalled()
+    await act(async () => abort(false))
+    expect(notifications.post).not.toHaveBeenCalled()
+    expect(log.textContent).not.toContain('跨分頁的新訊息')
+    expect(Number(unread.textContent)).toBe(previousUnread)
+
+    const commit = db.pauseNextWrite()
+    await act(async () => submitButton(sender).click())
+    expect(notifications.post).not.toHaveBeenCalled()
+    await act(async () => commit(true))
+    expect(notifications.post).toHaveBeenCalledWith(null)
+    await notifications.deliver()
+    expect(log.textContent).toContain('跨分頁的新訊息')
+    expect(composer(secondTab).value).toBe('另一個分頁的草稿')
+    expect(Number(unread.textContent)).toBe(previousUnread + 1)
+    expect(recipient.textContent).toContain('跨分頁的新訊息')
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await act(async () => recipientRouter.navigate(chatPath))
+    expect(recipient.querySelector('[role="log"]')?.textContent).toContain('跨分頁的新訊息')
+    expect(Number(unread.textContent)).toBe(previousUnread + 1)
+    expect(getRoom(saved, roomId)?.settings[supervisorId]?.readCount).toBeUndefined()
+    visibility.mockReturnValue('visible')
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    expect(getRoom(saved, roomId)?.settings[supervisorId]?.readCount).toBe(4)
+    expect(Number(unread.textContent)).toBe(previousUnread - 3)
   })
 })

@@ -6,6 +6,25 @@ const snapshotKey = 'snapshot'
 
 export type RoomChange = (rooms: Room[]) => Room[] | null
 
+export function openMessageChangesChannel() {
+  try {
+    return typeof BroadcastChannel === 'function' ? new BroadcastChannel(databaseName) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function notifyMessageChanges(channel?: BroadcastChannel) {
+  const sender = channel ?? openMessageChangesChannel()
+  try {
+    sender?.postMessage(null)
+  } catch {
+    // 通知失敗時，已提交的交易仍然成功。
+  } finally {
+    if (!channel) sender?.close()
+  }
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, 1)
@@ -15,14 +34,20 @@ function openDatabase(): Promise<IDBDatabase> {
   })
 }
 
-async function transact(change?: RoomChange): Promise<{ rooms: Room[]; applied: boolean }> {
+interface TransactionResult {
+  rooms: Room[]
+  applied: boolean
+  changed: boolean
+}
+
+async function transact(change?: RoomChange): Promise<TransactionResult> {
   const database = await openDatabase()
   try {
     return await new Promise((resolve, reject) => {
       const transaction = database.transaction(storeName, change ? 'readwrite' : 'readonly')
       const store = transaction.objectStore(storeName)
       const request = store.get(snapshotKey)
-      let result: { rooms: Room[]; applied: boolean }
+      let result: TransactionResult
       let failure: unknown
 
       request.onsuccess = () => {
@@ -30,9 +55,9 @@ async function transact(change?: RoomChange): Promise<{ rooms: Room[]; applied: 
           if (request.result !== undefined && !Array.isArray(request.result)) throw new Error('Invalid room snapshot')
           const rooms: Room[] = request.result === undefined ? initialRooms() : request.result
           const updated = change?.(rooms)
-          result = { rooms: updated ?? rooms, applied: updated != null }
+          result = { rooms: updated ?? rooms, applied: updated != null, changed: updated != null && updated !== rooms }
           // 更新在同一筆交易內讀取最新資料。File 隨聊天室一併儲存。
-          if (updated && updated !== rooms) store.put(updated, snapshotKey)
+          if (result.changed) store.put(result.rooms, snapshotKey)
         } catch (error) {
           failure = error
           transaction.abort()

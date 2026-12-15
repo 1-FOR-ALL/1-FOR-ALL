@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { MessagesContext } from './messagesContext'
-import { messageStorage, type RoomChange } from './messageStorage'
+import { messageStorage, notifyMessageChanges, openMessageChangesChannel, type RoomChange } from './messageStorage'
 import type { Room, RoomSettings } from './messagesData'
 
 export function MessagesProvider({ children }: { children: ReactNode }) {
@@ -14,25 +14,44 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   const [writeError, setWriteError] = useState('')
   const [draftsByUser, setDraftsByUser] = useState<Partial<Record<number, MessagesDrafts>>>({})
   const writeInProgress = useRef(false)
+  const changesChannel = useRef<BroadcastChannel>(undefined)
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const rooms = allRooms.filter((room) => room.memberIds.includes(userId))
 
+  const enqueue = useCallback(<T,>(run: () => Promise<T>) => {
+    const operation = queue.current.then(run)
+    queue.current = operation.catch(() => undefined)
+    return operation
+  }, [])
+
   useEffect(() => {
     let active = true
-    void messageStorage.read().then(
-      (saved) => {
+    const channel = openMessageChangesChannel()
+    changesChannel.current = channel
+
+    function refresh(initialLoad: boolean) {
+      // 同一分頁的讀寫依序執行，避免較早讀取的快照覆蓋剛完成的寫入。
+      void enqueue(async () => {
         if (!active) return
-        setAllRooms(saved)
-        setLoadState('ready')
-      },
-      () => {
-        if (active) setLoadState('failed')
-      },
-    )
+        try {
+          const saved = await messageStorage.read()
+          if (!active) return
+          setAllRooms(saved)
+          setLoadState('ready')
+        } catch {
+          if (active && initialLoad) setLoadState('failed')
+        }
+      })
+    }
+
+    if (channel) channel.onmessage = () => refresh(false)
+    refresh(true)
     return () => {
       active = false
+      changesChannel.current = undefined
+      channel?.close()
     }
-  }, [loadAttempt])
+  }, [enqueue, loadAttempt])
 
   const reload = useCallback(() => {
     setLoadState('loading')
@@ -52,15 +71,16 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
     [userId],
   )
 
-  const persist = useCallback((change: RoomChange) => {
-    const operation = queue.current.then(async () => {
-      const result = await messageStorage.update(change)
-      setAllRooms(result.rooms)
-      return result.applied
-    })
-    queue.current = operation.catch(() => undefined)
-    return operation
-  }, [])
+  const persist = useCallback(
+    (change: RoomChange) =>
+      enqueue(async () => {
+        const result = await messageStorage.update(change)
+        setAllRooms(result.rooms)
+        if (result.changed) notifyMessageChanges(changesChannel.current)
+        return result.applied
+      }),
+    [enqueue],
+  )
 
   const save = useCallback(
     async (change: RoomChange) => {
