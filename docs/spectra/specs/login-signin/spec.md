@@ -65,7 +65,7 @@ tests:
 ---
 ### Requirement: Failed attempts and lockout
 
-The login service SHALL count consecutive failed attempts per entered username, including usernames that do not exist, and show the same message for both. After a failed attempt with fewer than 5 consecutive failures, the page SHALL show an error banner with the title 帳號或密碼錯誤 and the message 剩餘嘗試次數 N 次，連續錯誤 5 次將暫時鎖定 1 分鐘。, show 帳號或密碼錯誤，請重新輸入 under the password field, and clear the password field. The 5th consecutive failure SHALL lock that username for 1 minute. While locked, the page SHALL show the banner 帳號已暫時鎖定 with 連續輸入錯誤 5 次，請於 1 分鐘後再試。, disable both fields and the 登入 button, and replace 忘記密碼？ with a secondary button 改用 Email 重設密碼 that navigates to `/forgot-password`. When the lock expires the page SHALL become usable again without reloading, and the count SHALL restart from zero. A successful sign-in or a successful password reset SHALL clear the count and any lock for that username. The lock SHALL survive a page reload. When a username is locked on the sign-in page, the page SHALL record it in its location state (keeping `from` and any notice); reloading the page while that lock is active SHALL show the locked state at once, with the username filled in, without waiting for another submission. Failure records whose lock has expired, including those of usernames that do not exist, SHALL be removed on the next sign-in attempt.
+The login service SHALL count consecutive failed attempts per entered username, including usernames that do not exist, and show the same message for both. After a failed attempt with fewer than 5 consecutive failures, the page SHALL show an error banner with the title 帳號或密碼錯誤 and the message 剩餘嘗試次數 N 次，連續錯誤 5 次將暫時鎖定 1 分鐘。, show 帳號或密碼錯誤，請重新輸入 under the password field, and clear the password field. The 5th consecutive failure SHALL lock that username for 1 minute. While locked, the page SHALL show the banner 帳號已暫時鎖定 with 連續輸入錯誤 5 次，請於 1 分鐘後再試。, disable both fields and the 登入 button, and replace 忘記密碼？ with a secondary button 改用 Email 重設密碼 that navigates to `/forgot-password`. When the lock expires, or another tab of the same browser clears it by a successful password reset, the page SHALL become usable again without reloading (it checks the stored lock every second), and the count SHALL restart from zero. A successful sign-in or a successful password reset SHALL clear the count and any lock for that username. The lock SHALL survive a page reload. When a username is locked on the sign-in page, the page SHALL record it in its location state (keeping `from` and any notice); reloading the page while that lock is active SHALL show the locked state at once, with the username filled in, without waiting for another submission. Failure records whose lock has expired, including those of usernames that do not exist, SHALL be removed on the next sign-in attempt.
 
 #### Scenario: Remaining attempts
 
@@ -81,6 +81,11 @@ The login service SHALL count consecutive failed attempts per entered username, 
 
 - **WHEN** a visitor sent to `/login` from `/approvals` locks `user009` at 10:00:00 and reloads the sign-in page at 10:00:30
 - **THEN** the page shows 帳號已暫時鎖定 with `user009` filled in and the fields and 登入 disabled; after reloading at 10:01:00 the form is usable, and signing in navigates to `/approvals`
+
+#### Scenario: Another tab resets the password during lockout
+
+- **WHEN** a visitor sent to `/login` from `/approvals` locks `user009` at 10:00:00, and another tab of the same browser resets user 9's password to `Abcdef1!` at 10:00:09
+- **THEN** within a second the banner disappears and the fields are enabled with `user009` kept, and signing in with `Abcdef1!` navigates to `/approvals`
 
 ##### Example: attempt counting
 

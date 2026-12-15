@@ -86,6 +86,43 @@ describe('Reset link pages follow other tabs and expiry', () => {
     expect(pageText()).toContain('連結已失效')
     expect(() => byText('重設密碼')).toThrow()
   })
+
+  // spectra-scenario: login-password-reset / Another tab replaces the link while setting a new password
+  it('填寫「設定新密碼」時另一個分頁重新寄送，不用按「確認重設」就改為連結已失效', async () => {
+    const { here, other } = twoTabs()
+    here.requestReset('xiaoming.wang@company.com', new Date())
+    await mountLogin('/reset-password?token=t1', { service: here })
+    await type(field('新密碼 *'), 'Abcdef1!')
+
+    other.requestReset('xiaoming.wang@company.com', new Date())
+    await otherTabChanged()
+    expect(pageText()).toContain('連結已失效')
+    expect(() => byText('確認重設')).toThrow()
+  })
+
+  it('本頁重設成功後，另一個分頁重新寄送，「密碼已重設」對話框仍保留', async () => {
+    const { here, other } = twoTabs()
+    here.requestReset('xiaoming.wang@company.com', new Date())
+    await mountLogin('/reset-password?token=t1', { service: here })
+    await fillNewPassword('Abcdef1!')
+    await click(byText('確認重設'))
+    expect(dialog()?.textContent).toContain('密碼已重設')
+
+    other.requestReset('xiaoming.wang@company.com', new Date())
+    await otherTabChanged()
+    expect(dialog()?.textContent).toContain('密碼已重設')
+    expect(pageText()).not.toContain('連結已失效')
+  })
+
+  it('另一個分頁用這個連結重設成功後，「設定新密碼」改顯示密碼已重設', async () => {
+    const { here, other } = twoTabs()
+    here.requestReset('xiaoming.wang@company.com', new Date())
+    await mountLogin('/reset-password?token=t1', { service: here })
+
+    expect(other.resetPassword('t1', 'Abcdef1!', new Date())).toEqual({ ok: true })
+    await otherTabChanged()
+    expect(dialog()?.textContent).toContain('密碼已重設')
+  })
 })
 
 describe('Forced change: reload after the ticket expires', () => {
@@ -203,6 +240,50 @@ describe('Lockout survives a reload', () => {
     await type(field('密碼'), 'Passw0rd!')
     await click(byText('登入'))
     expect(path(unlocked)).toBe('/approvals')
+  })
+})
+
+describe('Lockout follows other tabs', () => {
+  // spectra-scenario: login-signin / Another tab resets the password during lockout
+  it('鎖定中另一個分頁重設密碼，登入頁不用重新整理就恢復可輸入，可用新密碼登入', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 0))
+    const { here, other } = twoTabs()
+    const app = await mountLogin('/login', { service: here, state: { from: '/approvals' } })
+    await type(field('帳號'), 'user009')
+    for (let i = 0; i < 5; i++) {
+      await type(field('密碼'), 'wrong')
+      await click(byText('登入'))
+    }
+    expect(field('帳號').disabled).toBe(true)
+
+    // 鎖定時間還沒到（還剩約 50 秒），另一個分頁重設密碼解除鎖定
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 0, 9))
+    const { token } = other.requestReset('xiaoming.wang@company.com', new Date()) as { token: string }
+    expect(other.resetPassword(token, 'Abcdef1!', new Date())).toEqual({ ok: true })
+    await act(async () => vi.advanceTimersByTime(1000))
+
+    expect(banners()).toEqual([])
+    expect(field('帳號').disabled).toBe(false)
+    expect(field('帳號').value).toBe('user009')
+    await type(field('密碼'), 'Abcdef1!')
+    await click(byText('登入'))
+    expect(path(app)).toBe('/approvals')
+  })
+
+  it('沒有其他分頁解除時，鎖定照常持續到時間到', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 0))
+    await mountLogin('/login')
+    await type(field('帳號'), 'user009')
+    for (let i = 0; i < 5; i++) {
+      await type(field('密碼'), 'wrong')
+      await click(byText('登入'))
+    }
+    await act(async () => vi.advanceTimersByTime(59_000))
+    expect(field('帳號').disabled).toBe(true)
+    await act(async () => vi.advanceTimersByTime(2000))
+    expect(field('帳號').disabled).toBe(false)
   })
 })
 

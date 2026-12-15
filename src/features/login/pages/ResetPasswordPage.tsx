@@ -6,6 +6,7 @@ import { LinkExpired } from '../components/LinkExpired'
 import { NewPasswordForm } from '../components/NewPasswordForm'
 import { AuthCard, AuthScreen, CardTitle } from '../components/ui'
 import { useLoginService } from '../data/loginServiceContext'
+import { useResetLink } from '../data/useResetLink'
 import { fromOf, loginPaths, type FromState } from '../paths'
 
 /** 設定新密碼：成功後請使用者用新密碼重新登入（不會自動登入） */
@@ -14,17 +15,21 @@ export function ResetPasswordPage() {
   const navigate = useNavigate()
   const from = fromOf(useLocation().state)
   const token = useSearchParams()[0].get('token') ?? ''
-  // 只在進入頁面時檢查：重設成功後連結會失效，對話框後面的表單仍要保留
-  const [info] = useState(() => service.resetInfo(token, new Date()))
-  // 已成功重設過的連結（例如重設完成後重新整理）：直接顯示「密碼已重設」
-  const [done, setDone] = useState(info?.status === 'used')
+  // 填寫期間跟著到期與其他分頁更新：連結被取代或到期時直接顯示失效，不必等到按下「確認重設」
+  const live = useResetLink(token)
+  // 進入頁面時的連結：本頁重設成功後，對話框後面的表單仍用它顯示帳號
+  const [initial] = useState(live)
+  const [done, setDone] = useState(false)
   const [expired, setExpired] = useState(false)
+  // 已成功重設過的連結（重設完成後重新整理，或另一個分頁用這個連結重設）：顯示「密碼已重設」
+  const showDone = done || live?.status === 'used'
+  const info = live ?? initial
 
-  if (!info || expired) return <LinkExpired />
+  if (!info || expired || (!live && !done)) return <LinkExpired />
 
   return (
     <AuthScreen>
-      <AuthCard wide inert={done}>
+      <AuthCard wide inert={showDone}>
         <CardTitle title="設定新密碼" subtitle={`帳號：${info.username}`} />
         <NewPasswordForm
           history={service.passwordHistory(info.userId)}
@@ -41,7 +46,7 @@ export function ResetPasswordPage() {
           }}
         />
       </AuthCard>
-      {done && (
+      {showDone && (
         <Dialog
           title="密碼已重設"
           actions={

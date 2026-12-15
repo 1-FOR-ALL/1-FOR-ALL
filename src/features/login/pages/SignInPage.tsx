@@ -7,7 +7,6 @@ import { TextField } from '../../../components/ui/TextField'
 import { AuthCard, AuthScreen, Brand, Notice } from '../components/ui'
 import { LOCK_MINUTES, LoginStorageError, MAX_ATTEMPTS, type SignInResult } from '../data/loginService'
 import { useLoginService } from '../data/loginServiceContext'
-import { parseLocal } from '../dates'
 import { loginPaths, type FromState, type SignInFlowState, type SignInNotice, type SignInPageState } from '../paths'
 
 /** storage：儲存失敗的提示，下一次送出時就清掉（其他提示，例如剩餘次數，留到有新結果再換） */
@@ -47,17 +46,17 @@ export function SignInPage() {
   const [lockedUntil, setLockedUntil] = useState<string | null>(restored?.lockedUntil ?? null)
   const locked = lockedUntil !== null
 
-  // 鎖定期間每秒檢查一次，到期後恢復可輸入
+  // 鎖定期間每秒檢查一次登入資料：鎖定到期，或其他分頁重設密碼解除鎖定後，恢復可輸入
   useEffect(() => {
     if (!lockedUntil) return
     const timer = setInterval(() => {
-      if (Date.now() >= parseLocal(lockedUntil).getTime()) {
+      if (!service.lockState(username, new Date())) {
         setLockedUntil(null)
         setBanner(null)
       }
     }, 1000)
     return () => clearInterval(timer)
-  }, [lockedUntil])
+  }, [lockedUntil, service, username])
 
   // 忘記密碼流程帶著原本要去的頁面，重設後用新密碼登入仍回到那一頁
   const toForgot = () => navigate(loginPaths.forgot, { state: { from } satisfies FromState })
