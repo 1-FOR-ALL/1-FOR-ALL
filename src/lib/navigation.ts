@@ -1,4 +1,5 @@
-import type { NavGroup, NavItem, Role } from '../types'
+import { canAccessPage } from '../auth/access'
+import type { NavGroup, NavItem, User } from '../types'
 
 export interface VisibleNavGroup {
   group: NavGroup
@@ -6,13 +7,13 @@ export interface VisibleNavGroup {
 }
 
 /**
- * 依角色過濾選單：保留原本順序，只回傳該角色看得到的項目，
+ * 依使用者過濾選單（roles 與 departmentRoles，見 canAccessPage）：保留原本順序，只回傳看得到的項目，
  * 沒有任何可見項目的群組（連同標題）不回傳。
  */
-export function getVisibleNavGroups(items: NavItem[], role: Role): VisibleNavGroup[] {
+export function getVisibleNavGroups(items: NavItem[], user: Pick<User, 'role' | 'department'>): VisibleNavGroup[] {
   const groups: VisibleNavGroup[] = []
   for (const item of items) {
-    if (!item.roles.includes(role)) continue
+    if (!canAccessPage(item, user)) continue
     const last = groups[groups.length - 1]
     if (last && last.group === item.group) {
       last.items.push(item)
