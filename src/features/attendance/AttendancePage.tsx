@@ -1,4 +1,5 @@
 import { useCurrentUser } from '../../auth/currentUserContext'
+import { AdminAttendance } from './AdminAttendance'
 import { useAttendance } from './attendanceContext'
 import { EmployeeAttendance } from './EmployeeAttendance'
 import { ManagerAttendance } from './ManagerAttendance'
@@ -17,6 +18,8 @@ export function AttendancePage() {
         <p role="status" className="text-sm text-ink-2">
           正在讀取出缺勤資料。
         </p>
+      ) : currentUser.role === 'admin' ? (
+        <AdminAttendance key={currentUser.id} />
       ) : currentUser.role === 'manager' ? (
         <ManagerAttendance key={currentUser.id} />
       ) : (

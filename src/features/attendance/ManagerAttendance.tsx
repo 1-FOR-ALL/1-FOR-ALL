@@ -1,4 +1,4 @@
-import { useState, useTransition, type ReactNode } from 'react'
+import { useState, useTransition } from 'react'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { TextArea } from '../../components/ui/TextArea'
@@ -6,6 +6,7 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { mockUsers } from '../../mocks/users'
 import { AttendanceDialog } from './AttendanceDialog'
 import { AttendanceRecords } from './AttendanceRecords'
+import { AttendanceRequestTable } from './AttendanceRequestTable'
 import { AttendanceTag } from './AttendanceTag'
 import { ProofButton } from './ProofButton'
 import { reviewRequest, type ReviewChoice } from './actions'
@@ -61,7 +62,7 @@ export function ManagerAttendance() {
       <h1 className="text-[28px] leading-9 font-black">出缺勤審核管理（主管）</h1>
       <section className="mt-6">
         <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">待審核申請</h2>
-        <ReviewTable
+        <AttendanceRequestTable
           label="待審核申請"
           requests={pending}
           action={(request) => (
@@ -75,7 +76,7 @@ export function ManagerAttendance() {
       {history.length > 0 && (
         <section className="mt-8">
           <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">審核紀錄</h2>
-          <ReviewTable
+          <AttendanceRequestTable
             label="審核紀錄"
             requests={history}
             action={(request) =>
@@ -94,72 +95,6 @@ export function ManagerAttendance() {
       )}
       {selected && <ReviewDialog key={selected.id} request={selected} onClose={close} onPreview={() => openPreview(selected.id)} />}
     </>
-  )
-}
-
-function ReviewTable({
-  label,
-  requests,
-  action,
-}: {
-  label: string
-  requests: AttendanceRequest[]
-  action: (request: AttendanceRequest) => ReactNode
-}) {
-  return (
-    <div className="mt-3.5 overflow-x-auto border-x border-t border-line">
-      <table
-        aria-label={label}
-        className="w-full border-collapse [&_th]:bg-paper-soft [&_th]:font-bold [&_tr>*]:h-12 [&_tr>*]:border-b [&_tr>*]:border-line [&_tr>*]:px-4 [&_tr>*]:py-1 [&_tr>*]:text-left [&_tr>*]:align-middle min-w-[900px] table-fixed"
-      >
-        <thead>
-          <tr>
-            <th scope="col" className="w-[14.7%]">
-              申請人
-            </th>
-            <th scope="col" className="w-[12.2%]">
-              類型
-            </th>
-            <th scope="col" className="w-[23.1%]">
-              日期／時間
-            </th>
-            <th scope="col" className="w-[16.4%]">
-              送出日期
-            </th>
-            <th scope="col" className="w-[14%]">
-              狀態
-            </th>
-            <th scope="col">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {requests.map((request) => {
-            const { application, decision } = request
-            const kind = application.type === 'leave' ? '請假' : '補登'
-            const subtype = application.type === 'leave' ? application.leaveType : PUNCH_LABELS[application.punch]
-            return (
-              <tr key={request.id}>
-                <td className="font-bold">{employeeName(request.employeeId)}</td>
-                <td>{decision ? `${kind}｜${subtype}` : kind}</td>
-                <td className="font-mono tabular-nums">{applicationPeriod(application, !decision)}</td>
-                <td className="font-mono tabular-nums">{formatSubmittedDate(request.submittedAt, true)}</td>
-                <td>
-                  {request.decision?.status === 'approved' ? (
-                    <AttendanceTag tone="approved">已核准</AttendanceTag>
-                  ) : request.decision ? (
-                    <AttendanceTag tone="missing">已駁回</AttendanceTag>
-                  ) : (
-                    <AttendanceTag tone="pending">待審核</AttendanceTag>
-                  )}
-                </td>
-                <td>{action(request)}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      {requests.length === 0 && <p className="border-b border-line p-6 text-sm text-ink-2">目前沒有{label}。</p>}
-    </div>
   )
 }
 

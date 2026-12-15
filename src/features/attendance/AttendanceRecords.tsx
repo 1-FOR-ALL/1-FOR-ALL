@@ -10,11 +10,13 @@ const punches: readonly Punch[] = ['clockIn', 'clockOut']
 
 export function AttendanceRecords({
   records,
+  title = '出缺勤紀錄',
   pending = [],
   onCorrection,
   focusDate,
 }: {
   records: AttendanceRecordList
+  title?: string
   pending?: AttendanceRequest[]
   onCorrection?: (date: string, punch: Punch) => void
   focusDate?: string
@@ -34,10 +36,10 @@ export function AttendanceRecords({
   }
   return (
     <section className="mt-7">
-      <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">出缺勤紀錄</h2>
+      <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">{title}</h2>
       <div className="mt-3.5 overflow-x-auto border-x border-t border-line">
         <table
-          aria-label="出缺勤紀錄"
+          aria-label={title}
           className="w-full border-collapse [&_th]:bg-paper-soft [&_th]:font-bold [&_tr>*]:h-12 [&_tr>*]:border-b [&_tr>*]:border-line [&_tr>*]:px-4 [&_tr>*]:py-1 [&_tr>*]:text-left [&_tr>*]:align-middle min-w-[540px] table-fixed"
         >
           <thead>

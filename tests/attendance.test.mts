@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { mockUsers } from '../src/mocks/users.ts'
 import { reviewRequest, submitCorrection, submitLeave } from '../src/features/attendance/actions.ts'
-import { PROOF_LIMIT, type AttendanceSnapshot } from '../src/features/attendance/model.ts'
+import { PROOF_LIMIT, type AttendanceRequest, type AttendanceSnapshot } from '../src/features/attendance/model.ts'
 import { attendanceNotificationsForUser } from '../src/features/attendance/notifications.ts'
 import { readProof } from '../src/features/attendance/proof.ts'
-import { attendanceForEmployee } from '../src/features/attendance/queries.ts'
+import { attendanceForEmployee, attendanceOverviewMonth } from '../src/features/attendance/queries.ts'
 import { createAttendanceStore } from '../src/features/attendance/storage.ts'
 
 function memoryStorage(initial: string | null = null) {
@@ -37,6 +37,27 @@ test('demo fixtures leave both missing punches available for submission', () => 
   assert.equal(records.find((record) => record.date === '2026-11-18')?.clockOut, null)
   assert.equal(requests.length, 1)
   assert.equal(requests[0].decision, null)
+})
+
+test('the overview opens the nearest month containing attendance data in Taipei time', () => {
+  const { snapshot } = createAttendanceStore(memoryStorage()).getState()
+  const employees = new Set([9])
+  const now = new Date('2026-11-30T16:00:00Z')
+  const endingAtMidnight = {
+    ...snapshot.requests[0],
+    application: { type: 'leave', leaveType: '事假', start: '2026-11-30T09:00', end: '2026-12-01T00:00', reason: '', proof: null },
+  } satisfies AttendanceRequest
+  const crossingTheMonth = { ...endingAtMidnight, application: { ...endingAtMidnight.application, end: '2026-12-01T00:01' } }
+  const upcomingRecord = { ...snapshot.records[0], date: '2027-01-01' }
+
+  assert.equal(attendanceOverviewMonth({ ...snapshot, records: [], requests: [] }, employees, now), '2026-12')
+  assert.equal(attendanceOverviewMonth({ ...snapshot, requests: [endingAtMidnight] }, employees, now), '2026-11')
+  assert.equal(attendanceOverviewMonth({ ...snapshot, requests: [crossingTheMonth] }, employees, now), '2026-12')
+  assert.equal(attendanceOverviewMonth({ ...snapshot, records: [...snapshot.records, upcomingRecord] }, employees, now), '2027-01')
+  assert.equal(
+    attendanceOverviewMonth({ ...snapshot, records: [...snapshot.records, { ...upcomingRecord, employeeId: 6 }] }, employees, now),
+    '2026-11',
+  )
 })
 
 test('loads and preserves the most recently committed snapshot', async () => {
@@ -93,8 +114,10 @@ test('review commits one eligible final decision and rejects any repeated decisi
   const storage = memoryStorage()
   const store = createAttendanceStore(storage)
   const { id } = store.getState().snapshot.requests[0]
+  const administrator = mockUsers.find((user) => user.role === 'admin')!
   const salesManager = mockUsers.find((user) => user.id === 8)!
   const financeManager = mockUsers.find((user) => user.id === 5)!
+  assert.match(await reviewRequest(store, administrator, id, { status: 'approved' }), /無法審核/)
   assert.match(await reviewRequest(store, financeManager, id, { status: 'approved' }), /無法審核/)
   assert.equal(store.getState().snapshot.requests[0].decision, null)
   assert.match(await reviewRequest(store, salesManager, id, { status: 'rejected', reason: '   ' }), /駁回原因/)

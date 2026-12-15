@@ -3,6 +3,7 @@ import { Button } from '../../components/ui/Button'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { AttendanceDialog } from './AttendanceDialog'
 import { AttendanceRecords } from './AttendanceRecords'
+import { AttendanceSummary } from './AttendanceSummary'
 import { AttendanceTag } from './AttendanceTag'
 import { CorrectionDialog } from './CorrectionDialog'
 import { LeaveDialog } from './LeaveDialog'
@@ -20,14 +21,6 @@ export function EmployeeAttendance() {
   const [leaveOpen, setLeaveOpen] = useState(false)
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const { pending } = attendance
-  if (currentUser.role === 'admin') {
-    return (
-      <>
-        <h1 className="text-[28px] leading-9 font-black">出缺勤管理首頁</h1>
-        <p className="mt-6 text-ink-2">目前沒有個人出勤紀錄。</p>
-      </>
-    )
-  }
   return (
     <>
       <h1 className="text-[28px] leading-9 font-black">出缺勤管理首頁</h1>
@@ -39,8 +32,8 @@ export function EmployeeAttendance() {
           </Button>
         </div>
         <div className="mt-3 grid grid-cols-1 divide-y divide-line rounded-lg border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <Summary label={`${Number(DEMO_MONTH.slice(5))} 月出勤`} value={`${attendance.completedDays} 天`} />
-          <Summary label="異常紀錄" value={`${attendance.anomalies} 筆`} />
+          <AttendanceSummary label={`${Number(DEMO_MONTH.slice(5))} 月出勤`} value={`${attendance.completedDays} 天`} />
+          <AttendanceSummary label="異常紀錄" value={`${attendance.anomalies} 筆`} />
           <button
             className="min-h-[114px] rounded-r-lg px-6 py-5 text-left hover:bg-paper-soft"
             type="button"
@@ -86,14 +79,5 @@ export function EmployeeAttendance() {
         </AttendanceDialog>
       )}
     </>
-  )
-}
-
-function Summary({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="px-6 py-5">
-      <p className="text-sm text-ink-2">{label}</p>
-      <p className="font-mono tabular-nums mt-2 text-[28px] leading-[38px] font-bold">{value}</p>
-    </div>
   )
 }

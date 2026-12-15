@@ -37,3 +37,10 @@ export function formatSubmittedDate(instant: string, short = false) {
     day: '2-digit',
   }).format(new Date(instant))
 }
+
+export function formatTaipeiMonth(date: Date) {
+  const parts = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit' }).formatToParts(date)
+  const year = parts.find((part) => part.type === 'year')!.value
+  const month = parts.find((part) => part.type === 'month')!.value
+  return `${year}-${month}`
+}

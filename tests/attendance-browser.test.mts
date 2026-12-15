@@ -235,8 +235,8 @@ const rejectedClockOut: AttendanceRequest = {
 async function startAttendanceReload() {
   await evaluate(() => {
     Object.assign(window, { attendanceReloadMarker: true })
-    location.reload()
   })
+  await send('Page.reload')
 }
 
 async function reloadAttendance() {
@@ -346,7 +346,9 @@ async function selectProof(name: string, type: string, base64: string) {
 test('existing route opens the current role’s attendance view', { skip }, async () => {
   await seedAttendance()
   assert.equal(await mainHeading(), '出缺勤管理首頁')
-  assert.equal(await evaluate(() => document.querySelectorAll('main button').length), 0)
+  assert.match(await evaluate(() => document.querySelector('main h2')?.textContent ?? ''), /出缺勤總覽/)
+  assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('main input[type="month"]')?.value), '2026-11')
+  assert.equal(await evaluate(() => document.querySelectorAll('main table button, main button[aria-label="請假申請"]').length), 0)
   await chooseUser(9)
   assert.equal(await mainHeading(), '出缺勤管理首頁')
   await clickAttendanceButton('待審核申請')
@@ -354,6 +356,80 @@ test('existing route opens the current role’s attendance view', { skip }, asyn
   await chooseUser(8)
   assert.equal(await mainHeading(), '出缺勤審核管理（主管）')
   assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
+})
+
+test('administrator filters requests and records across departments and sees the manager’s decision', { skip }, async () => {
+  const financeLeave: AttendanceRequest = {
+    ...leaveWithoutProof,
+    employeeId: 6,
+    application: { type: 'leave', leaveType: '事假', start: '2026-11-30T13:00', end: '2026-12-01T12:00', reason: '', proof: null },
+    decision: { ...decision, status: 'approved', reviewerId: 5 },
+  }
+  await seedAttendance(missingClockIn, financeLeave)
+  assert.ok(await evaluate(() => document.querySelector<HTMLTableElement>('main table[aria-label="請假與補登申請"]')?.clientWidth))
+  await setField('main input[type="month"]', '2026-11')
+  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /王小明.*業務部.*待審核.*蔡佩珊.*財務部/s)
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /2026-11 完整打卡6 人日/)
+  const departmentSelect = 'main select[name="department"]'
+  await evaluate(() => document.querySelector<HTMLSelectElement>('main select[name="department"]')?.focus())
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+  assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('main select[name="department"]')?.value), 'hr')
+  await setField(departmentSelect, 'finance')
+  assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 1)
+  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /蔡佩珊/)
+  await setField('main select[name="employee"]', '6')
+  await setField('main input[type="month"]', '')
+  assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('main input[type="month"]')?.value), '')
+  assert.match(await evaluate(() => document.querySelector('main [role="alert"]')?.textContent ?? ''), /請輸入有效月份/)
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /2026-11 完整打卡0 天/)
+  await evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('main input[type="month"]')!
+    input.type = 'text'
+    // Emulate the native text fallback when the browser does not support month fields.
+    Object.defineProperty(input, 'type', { get: () => 'text', set: () => undefined })
+  })
+  await setField('main input[placeholder="YYYY-MM"]', '2026-1')
+  assert.equal(
+    await evaluate(() => document.querySelector<HTMLInputElement>('main input[placeholder="YYYY-MM"]')?.value),
+    '2026-1',
+  )
+  await setField('main input[placeholder="YYYY-MM"]', '2026-12')
+  assert.equal(await evaluate(() => document.querySelector('main [role="alert"]')), null)
+  assert.match(
+    await evaluate(() => document.querySelector('main table[aria-label="蔡佩珊的出缺勤紀錄"] tbody')?.textContent ?? ''),
+    /12\/01.*事假｜00:00–12:00/s,
+  )
+  assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="蔡佩珊的出缺勤紀錄"] tbody tr').length), 1)
+
+  await chooseUser(8)
+  await clickRequestAction('11/19', '查看詳情')
+  await clickAttendanceButton('核准')
+  await clickAttendanceButton('確認核准')
+  await chooseUser(1)
+  await setField('main input[type="month"]', '2026-11')
+  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /王小明.*2026\/11\/19.*已核准/s)
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /2026-11 完整打卡7 人日/)
+  assert.equal(await evaluate(() => document.querySelectorAll('main table button').length), 0)
+  try {
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: false })
+    const narrowView = await evaluate(() => {
+      const list = document.querySelector<HTMLUListElement>('main ul[aria-label="請假與補登申請"]')!
+      const table = document.querySelector<HTMLTableElement>('main table[aria-label="請假與補登申請"]')!
+      return {
+        cardsVisible: list.clientWidth > 0,
+        tableVisible: table.clientWidth > 0,
+        scrollsHorizontally: list.scrollWidth > list.clientWidth,
+        firstCard: list.firstElementChild?.textContent,
+      }
+    })
+    assert.equal(narrowView.cardsVisible, true)
+    assert.equal(narrowView.tableVisible, false)
+    assert.equal(narrowView.scrollsHorizontally, false)
+    assert.match(narrowView.firstCard ?? '', /王小明.*已核准.*業務部.*補登.*11\/19/s)
+  } finally {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false })
+  }
 })
 
 test('reload shows a loading status until the saved attendance is ready', { skip }, async () => {
@@ -375,9 +451,10 @@ test('reload shows a loading status until the saved attendance is ready', { skip
       return request
     }
   }
+  await send('Page.enable')
   const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${holdAttendanceRead})()` })
   try {
-    await startAttendanceReload()
+    await send('Page.reload')
     await waitFor(
       () => evaluate(() => document.querySelector('main [role="status"]')?.textContent?.includes('正在讀取出缺勤資料')),
       'Attendance did not show a loading status',
