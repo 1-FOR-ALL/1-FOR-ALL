@@ -9,6 +9,8 @@ export interface MessagesContextValue {
   saving: boolean
   writeError: string
   clearWriteError: () => void
+  drafts: Partial<Record<string, string>>
+  updateDraft: (id: string, update: (draft: string) => string) => void
   addRoom: (room: Room) => Promise<boolean>
   updateRoom: (id: string, update: (room: Room) => Room | null) => Promise<boolean>
   leaveGroup: (id: string) => Promise<boolean>

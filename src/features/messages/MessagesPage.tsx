@@ -48,7 +48,8 @@ export function MessagesPage() {
 }
 
 function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
-  const { rooms, loadState, reload, saving, writeError, clearWriteError, addRoom, updateRoom, markRead } = useMessages()
+  const { rooms, loadState, reload, saving, writeError, clearWriteError, drafts, updateDraft, addRoom, updateRoom, markRead } =
+    useMessages()
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string } | null>(null)
   const [messageTarget, setMessageTarget] = useState<{ roomId: string; id: string }>()
@@ -57,6 +58,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   const openRoomId = room?.id
   const activeRoom = room ?? rooms[0]
   const activeRoomId = activeRoom?.id
+  const draft = activeRoomId ? (drafts[activeRoomId] ?? '') : ''
   const readCount = room?.settings[user.id]?.readCount ?? 0
   const latestCount = room?.messages.length ?? 0
   const actionRoom = typeof dialog === 'object' && dialog ? rooms.find(({ id }) => id === dialog.roomId) : undefined
@@ -122,18 +124,27 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
     if (await addRoom(entry)) openRoom(entry.id)
   }
 
-  function sendMessage(text: string, attachment?: File) {
-    if (!activeRoomId) return Promise.resolve(false)
-    const message: Message = { id: crypto.randomUUID(), authorId: user.id, text, sentAt: new Date().toISOString(), attachment }
-    return updateRoom(activeRoomId, (current) => ({ ...current, messages: [...current.messages, message] }))
+  async function sendMessage(attachment?: File) {
+    if (!activeRoomId) return false
+    const message: Message = {
+      id: crypto.randomUUID(),
+      authorId: user.id,
+      text: draft.trim(),
+      sentAt: new Date().toISOString(),
+      attachment,
+    }
+    const sent = await updateRoom(activeRoomId, (current) => ({ ...current, messages: [...current.messages, message] }))
+    if (sent) updateDraft(activeRoomId, (current) => (current === draft ? '' : current))
+    return sent
   }
 
-  function togglePin(id: string) {
+  function setPinned(id: string, pinned: boolean) {
     if (!activeRoomId) return
     void updateRoom(activeRoomId, (current) => {
       if (!current.messages.some((entry) => entry.id === id)) return null
       const pins = pinnedMessageIds(current)
-      return { ...current, pinnedIds: pins.includes(id) ? pins.filter((pin) => pin !== id) : [id, ...pins] }
+      if (pins.includes(id) === pinned) return current
+      return { ...current, pinnedIds: pinned ? [id, ...pins] : pins.filter((pin) => pin !== id) }
     })
   }
 
@@ -272,9 +283,11 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
               room={activeRoom}
               userId={user.id}
               onBack={backToList}
+              draft={draft}
+              onDraftChange={(text) => updateDraft(activeRoom.id, () => text)}
               onSend={sendMessage}
               saving={saving}
-              onPin={togglePin}
+              onSetPinned={setPinned}
               onAction={roomAction}
               messageTarget={messageTarget?.roomId === activeRoomId ? messageTarget : undefined}
               onMessageSelect={jumpToMessage}

@@ -15,9 +15,11 @@ export function ConversationPanel({
   room,
   userId,
   onBack,
+  draft,
+  onDraftChange,
   onSend,
   saving,
-  onPin,
+  onSetPinned,
   onAction,
   messageTarget,
   onMessageSelect,
@@ -25,14 +27,15 @@ export function ConversationPanel({
   room: Room
   userId: number
   onBack: () => void
-  onSend: (text: string, attachment?: File) => Promise<boolean>
+  draft: string
+  onDraftChange: (draft: string) => void
+  onSend: (attachment?: File) => Promise<boolean>
   saving: boolean
-  onPin: (id: string) => void
+  onSetPinned: (id: string, pinned: boolean) => void
   onAction: (action: RoomAction) => void
   messageTarget?: { id: string }
   onMessageSelect: (id: string) => void
 }) {
-  const [message, setMessage] = useState('')
   const keyboardHint = useId()
   const timeline = useRef<HTMLDivElement>(null)
   const [attachmentOpen, setAttachmentOpen] = useState(false)
@@ -58,10 +61,10 @@ export function ConversationPanel({
     entry.focus({ preventScroll: true })
   }, [messageTarget])
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!message.trim() || saving) return
-    if (await onSend(message.trim())) setMessage('')
+    if (!draft.trim() || saving) return
+    void onSend()
   }
 
   function handleMessageKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -95,7 +98,8 @@ export function ConversationPanel({
           messageIds={pins}
           messages={room.messages}
           onSelect={onMessageSelect}
-          onUnpin={onPin}
+          saving={saving}
+          onUnpin={(id) => onSetPinned(id, false)}
           onClearLast={() => timeline.current?.focus()}
         />
       )}
@@ -104,6 +108,7 @@ export function ConversationPanel({
           <ul className="flex flex-col gap-4">
             {room.messages.map(({ id, authorId, text, sentAt, attachment, automated }, index) => {
               const isMine = authorId === userId
+              const pinned = pins.includes(id)
               const author = contactName(authorId)
               const date = messageDay.format(new Date(sentAt))
               const previous = room.messages[index - 1]
@@ -145,13 +150,14 @@ export function ConversationPanel({
                       {messageMenu === id && (
                         <Button
                           variant="secondary"
+                          disabled={saving}
                           onClick={(event) => {
                             event.currentTarget.parentElement?.querySelector('button')?.focus()
-                            onPin(id)
+                            onSetPinned(id, !pinned)
                             setMessageMenu(undefined)
                           }}
                         >
-                          {pins.includes(id) ? '取消釘選' : '釘選這則訊息'}
+                          {pinned ? '取消釘選' : '釘選這則訊息'}
                         </Button>
                       )}
                     </div>
@@ -179,12 +185,12 @@ export function ConversationPanel({
           aria-describedby={keyboardHint}
           placeholder="輸入訊息…"
           className="min-w-0 [&>div:last-child]:hidden [&>textarea]:h-20 [&>textarea]:min-h-16"
-          value={message}
+          value={draft}
           readOnly={saving}
-          onChange={(event) => setMessage(event.target.value)}
+          onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={handleMessageKey}
         />
-        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={!message.trim() || saving}>
+        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={!draft.trim() || saving}>
           傳送訊息
         </Button>
         <p id={keyboardHint} className="text-xs text-ink-2 @md:col-start-2">
@@ -195,8 +201,7 @@ export function ConversationPanel({
         <AttachmentDialog
           onClose={() => setAttachmentOpen(false)}
           onSend={async (file) => {
-            if (!(await onSend(message.trim(), file))) return false
-            setMessage('')
+            if (!(await onSend(file))) return false
             setAttachmentOpen(false)
             return true
           }}

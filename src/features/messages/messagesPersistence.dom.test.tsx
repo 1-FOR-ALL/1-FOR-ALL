@@ -25,7 +25,7 @@ const fixtureFile = new File(['attachment text'], 'report.txt', { type: 'text/pl
 const fixtureAvatar = new File(['avatar data'], 'group.png', { type: 'image/png' })
 const getRoom = (rooms: Room[], id: string) => rooms.find((room) => room.id === id)
 
-let root: Root | undefined
+const roots: Root[] = []
 let auth: AuthContextValue
 let messages: MessagesContextValue
 let pendingCount: number
@@ -53,7 +53,7 @@ function SignedInLayout() {
   )
 }
 
-async function mount(path = '/messages') {
+async function mount(path = '/messages', container = document.body.appendChild(document.createElement('div'))) {
   const router = createMemoryRouter(
     buildRootRoutes({
       navItems: navItems.filter(({ path }) => path === '/messages'),
@@ -66,9 +66,10 @@ async function mount(path = '/messages') {
     }),
     { initialEntries: [path] },
   )
-  root = createRoot(document.body.appendChild(document.createElement('div')))
+  const root = createRoot(container)
+  roots.push(root)
   await act(async () => {
-    root!.render(
+    root.render(
       <AuthProvider>
         <AuthProbe />
         <RouterProvider router={router} />
@@ -91,11 +92,103 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  await act(async () => root?.unmount())
-  root = undefined
+  await act(async () => roots.splice(0).forEach((root) => root.unmount()))
   document.body.replaceChildren()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
+
+function controlIndexedDbWrites() {
+  vi.restoreAllMocks()
+  const put = vi.fn()
+  let nextWrite: Promise<boolean> | undefined
+
+  vi.stubGlobal('indexedDB', {
+    open() {
+      const open: { result: unknown; onsuccess?: () => void } = {
+        result: {
+          close() {},
+          transaction() {
+            let pendingSnapshot: Room[] | undefined
+            const read: { result?: Room[]; onsuccess?: () => void } = {}
+            const transaction = {
+              oncomplete: () => {},
+              onabort: () => {},
+              error: new DOMException('儲存空間不足', 'QuotaExceededError'),
+              objectStore: () => ({
+                get() {
+                  return read
+                },
+                put(rooms: Room[], key: string) {
+                  put(rooms, key)
+                  pendingSnapshot = rooms
+                },
+              }),
+            }
+            queueMicrotask(async () => {
+              read.result = saved
+              read.onsuccess?.()
+              if (pendingSnapshot && nextWrite) {
+                const completion = nextWrite
+                nextWrite = undefined
+                if (!(await completion)) {
+                  transaction.onabort()
+                  return
+                }
+              }
+              if (pendingSnapshot) saved = pendingSnapshot
+              transaction.oncomplete()
+            })
+            return transaction
+          },
+        },
+      }
+      queueMicrotask(() => open.onsuccess?.())
+      return open
+    },
+  })
+
+  return {
+    put,
+    pauseNextWrite() {
+      let finish!: (committed: boolean) => void
+      nextWrite = new Promise<boolean>((resolve) => {
+        finish = resolve
+      })
+      return finish
+    },
+  }
+}
+
+function seedDirectRoom(pinnedIds: string[] = []) {
+  const direct = newRoom({ id: roomId, title: '', kind: 'direct', memberIds: [employeeId, supervisorId] })
+  const messages = ['第一則', '第二則', '第三則'].map((text, index) => ({
+    id: String(index + 1),
+    text,
+    authorId: employeeId,
+    sentAt: '2026-12-15T00:00:00Z',
+  }))
+  saved = [...saved, { ...direct, messages, pinnedIds, settings: { [employeeId]: { readCount: messages.length } } }]
+}
+
+const composer = () => document.querySelector<HTMLTextAreaElement>('textarea')!
+const submitButton = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!
+
+async function typeDraft(text: string) {
+  await act(async () => {
+    const input = composer()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+function buttonNamed(name: string, container: ParentNode = document) {
+  const button = Array.from(container.querySelectorAll('button')).find(
+    (entry) => (entry.getAttribute('aria-label') ?? entry.textContent?.trim()) === name,
+  )
+  if (!button) throw new Error(`找不到按鈕：${name}`)
+  return button
+}
 
 describe('通訊資料跨登入工作階段保留', () => {
   it('員工寫入訊息、附件與個人記事，登出後主管能讀取共同聊天室', async () => {
@@ -175,5 +268,117 @@ describe('通訊資料跨登入工作階段保留', () => {
     await act(async () => submit.click())
     expect(input.value).toBe('')
     expect(getRoom(saved, notesRoomId(employeeId))?.messages[0].text).toBe('要保留的草稿')
+  })
+})
+
+describe('聊天室草稿與釘選寫入', () => {
+  it('同一間聊天室的草稿依登入帳號分開', async () => {
+    seedDirectRoom()
+    const router = await mount(chatPath)
+    await typeDraft('員工的草稿')
+    await act(async () => auth.signIn(supervisorId))
+    await act(async () => router.navigate(chatPath))
+    expect(composer().value).toBe('')
+    await typeDraft('主管的草稿')
+    await act(async () => auth.signIn(employeeId))
+    await act(async () => router.navigate(chatPath))
+    expect(composer().value).toBe('員工的草稿')
+  })
+
+  it('切換聊天室後仍保留失敗的草稿，重試成功只送出一次並保留另一間的草稿', async () => {
+    const db = controlIndexedDbWrites()
+    seedDirectRoom()
+    const notesPath = `/messages/chat/${notesRoomId(employeeId)}`
+    const router = await mount(notesPath)
+    await typeDraft('保留原文  ')
+    await act(async () => router.navigate(chatPath))
+    await typeDraft('另一間的草稿')
+    await act(async () => router.navigate(notesPath))
+
+    const finish = db.pauseNextWrite()
+    await act(async () => submitButton().click())
+    expect(submitButton().disabled).toBe(true)
+    await act(async () => router.navigate(chatPath))
+    expect(composer().value).toBe('另一間的草稿')
+    await act(async () => finish(false))
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('無法儲存通訊資料')
+
+    await act(async () => router.navigate(notesPath))
+    expect(composer().value).toBe('保留原文  ')
+    expect(getRoom(saved, notesRoomId(employeeId))?.messages).toEqual([])
+    const finishRetry = db.pauseNextWrite()
+    await act(async () => submitButton().click())
+    await act(async () => router.navigate(chatPath))
+    await act(async () => finishRetry(true))
+    expect(composer().value).toBe('另一間的草稿')
+    await act(async () => router.navigate(notesPath))
+    expect(composer().value).toBe('')
+    expect(getRoom(saved, notesRoomId(employeeId))?.messages.map(({ text }) => text)).toEqual(['保留原文'])
+  })
+
+  it('傳送進行中停用訊息選單和釘選列的釘選操作，完成後恢復', async () => {
+    const db = controlIndexedDbWrites()
+    seedDirectRoom(['2', '1'])
+    await mount(chatPath)
+    await typeDraft('延遲儲存的訊息')
+    const finish = db.pauseNextWrite()
+    await act(async () => submitButton().click())
+    await act(async () => buttonNamed('訊息操作：第三則').click())
+    const pin = buttonNamed('釘選這則訊息')
+    expect(pin.disabled).toBe(true)
+    await act(async () => pin.click())
+    await act(async () => buttonNamed('訊息操作：第二則').click())
+    const unpin = buttonNamed('取消釘選')
+    expect(unpin.disabled).toBe(true)
+    await act(async () => unpin.click())
+    await act(async () => buttonNamed('展開過往釘選').click())
+    for (const text of ['第二則', '第一則']) {
+      const button = buttonNamed(`取消釘選：${text}`)
+      expect(button.disabled).toBe(true)
+      await act(async () => button.click())
+    }
+    expect(db.put).toHaveBeenCalledOnce()
+    expect(getRoom(saved, roomId)?.pinnedIds).toEqual(['2', '1'])
+
+    await act(async () => finish(true))
+    expect(unpin.disabled).toBe(false)
+    expect(buttonNamed('取消釘選：第二則').disabled).toBe(false)
+    const older = buttonNamed('取消釘選：第一則')
+    expect(older.disabled).toBe(false)
+    await act(async () => older.click())
+    expect(getRoom(saved, roomId)?.pinnedIds).toEqual(['2'])
+    await act(async () => unpin.click())
+    expect(getRoom(saved, roomId)?.pinnedIds).toEqual([])
+    await act(async () => buttonNamed('訊息操作：第三則').click())
+    expect(buttonNamed('釘選這則訊息').disabled).toBe(false)
+    await act(async () => buttonNamed('釘選這則訊息').click())
+    expect(getRoom(saved, roomId)?.pinnedIds).toEqual(['3'])
+    await act(async () => buttonNamed('取消釘選：第三則').click())
+    expect(getRoom(saved, roomId)?.pinnedIds).toEqual([])
+  })
+
+  it('兩個分頁用舊畫面重複取消或釘選時，只在狀態改變時寫入', async () => {
+    const db = controlIndexedDbWrites()
+    seedDirectRoom(['1'])
+    const firstTab = document.body.appendChild(document.createElement('div'))
+    const secondTab = document.body.appendChild(document.createElement('div'))
+    await mount(chatPath, firstTab)
+    await mount(chatPath, secondTab)
+
+    await act(async () => buttonNamed('取消釘選：第一則', firstTab).click())
+    expect(getRoom(saved, roomId)?.pinnedIds).toEqual([])
+    await act(async () => buttonNamed('取消釘選：第一則', secondTab).click())
+    expect(getRoom(saved, roomId)?.pinnedIds).toEqual([])
+    expect(secondTab.querySelector('[aria-label="釘選訊息"]')).toBeNull()
+    expect(db.put).toHaveBeenCalledOnce()
+
+    for (const tab of [firstTab, secondTab]) {
+      await act(async () => buttonNamed('訊息操作：第一則', tab).click())
+      await act(async () => buttonNamed('釘選這則訊息', tab).click())
+      expect(getRoom(saved, roomId)?.pinnedIds).toEqual(['1'])
+    }
+    expect(buttonNamed('取消釘選：第一則', secondTab)).toBeDefined()
+    expect(db.put).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[role="alert"]')).toBeNull()
   })
 })

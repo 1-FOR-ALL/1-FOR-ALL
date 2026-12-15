@@ -12,6 +12,7 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [writeError, setWriteError] = useState('')
+  const [draftsByUser, setDraftsByUser] = useState<Partial<Record<number, MessagesDrafts>>>({})
   const writeInProgress = useRef(false)
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const rooms = allRooms.filter((room) => room.memberIds.includes(userId))
@@ -38,6 +39,18 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
     setLoadAttempt((attempt) => attempt + 1)
   }, [])
   const clearWriteError = useCallback(() => setWriteError(''), [])
+
+  const updateDraft = useCallback(
+    (id: string, update: (draft: string) => string) => {
+      setDraftsByUser((drafts) => {
+        const userDrafts = drafts[userId]
+        const previous = userDrafts?.[id] ?? ''
+        const next = update(previous)
+        return next === previous ? drafts : { ...drafts, [userId]: { ...userDrafts, [id]: next } }
+      })
+    },
+    [userId],
+  )
 
   const persist = useCallback((change: RoomChange) => {
     const operation = queue.current.then(async () => {
@@ -115,12 +128,28 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
 
   return (
     <MessagesContext.Provider
-      value={{ rooms, loadState, reload, saving, writeError, clearWriteError, addRoom, updateRoom, leaveGroup, setRoomSettings, markRead }}
+      value={{
+        rooms,
+        loadState,
+        reload,
+        saving,
+        writeError,
+        clearWriteError,
+        drafts: draftsByUser[userId] ?? {},
+        updateDraft,
+        addRoom,
+        updateRoom,
+        leaveGroup,
+        setRoomSettings,
+        markRead,
+      }}
     >
       {children}
     </MessagesContext.Provider>
   )
 }
+
+type MessagesDrafts = Partial<Record<string, string>>
 
 function changeMemberRoom(rooms: Room[], id: string, userId: number, update: (room: Room) => Room | null) {
   const room = rooms.find((entry) => entry.id === id && entry.memberIds.includes(userId))
