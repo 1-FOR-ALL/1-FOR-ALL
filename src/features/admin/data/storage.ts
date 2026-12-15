@@ -42,6 +42,7 @@ function isAdminUser(value: unknown): value is AdminUser {
   const text = (key: string) => typeof user[key] === 'string'
   return (
     Number.isInteger(user.id) &&
+    (user.uid === undefined || (typeof user.uid === 'string' && user.uid !== '')) &&
     text('name') &&
     typeof user.role === 'string' &&
     user.role in roleLabels &&
@@ -60,7 +61,9 @@ export function parseUsers(raw: string | null): AdminUser[] {
     const parsed: unknown = JSON.parse(raw)
     if (parsed && typeof parsed === 'object') {
       const { version, users } = parsed as { version?: unknown; users?: unknown }
-      if (version === 1 && Array.isArray(users) && users.every(isAdminUser)) return users
+      if (version === 1 && Array.isArray(users) && users.every(isAdminUser)) {
+        return users.map((user) => (user.uid ? user : { ...user, uid: `legacy-${user.id}` }))
+      }
     }
   } catch {
     // 存檔壞掉時改用種子資料
@@ -79,6 +82,11 @@ export function serializeUsers(users: AdminUser[]): string {
 
 export function saveUsers(storage: StorageLike | null, users: AdminUser[]): boolean {
   return writeItem(storage, USERS_KEY, serializeUsers(users))
+}
+
+/** 新增人員的 uid：只要不和其他人員重複（不用 crypto.randomUUID，非 https 網址沒有這個函式） */
+export function newUserUid(): string {
+  return `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
 /** 新增人員的 id：目前最大 id + 1 */

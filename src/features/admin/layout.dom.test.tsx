@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { seedUsers } from './data/seed'
 import { USERS_KEY } from './data/storage'
 import { TABS_KEY } from './tabs/openTabs'
@@ -122,5 +122,38 @@ describe('Closable top bar tabs with drafts', () => {
     await go(mounted, '/admin/users/9')
     await click(closeButton('編輯：王小明')!)
     expect(location(mounted)).toBe('/admin/users?status=disabled')
+  })
+})
+
+describe('Person data seed and persistence: storage blocked from the start', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('says that changes are not saved, and keeps them in this tab only', async () => {
+    localStorage.clear()
+    sessionStorage.clear()
+    const spy = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    })
+    try {
+      await mountAdmin('/admin/users', { keepStorage: true })
+      expect(document.querySelector('[role="note"]')?.textContent).toBe(
+        '瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。',
+      )
+      const disable = document.querySelector<HTMLButtonElement>('button[aria-label="停用「林冠宇」"]')!
+      await click(disable)
+      await click(dialogButton('停用'))
+      expect(mainText()).toContain('已停用「林冠宇」')
+      expect(mainText()).toContain('共 15 人')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(localStorage.getItem(USERS_KEY)).toBeNull()
+  })
+
+  it('does not show the note when storage works', async () => {
+    await mountAdmin('/admin/users')
+    expect(document.querySelector('[role="note"]')).toBeNull()
   })
 })

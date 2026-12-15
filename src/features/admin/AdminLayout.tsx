@@ -4,23 +4,32 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
-import { AdminContext, type AdminContextValue, type ListState } from './adminContext'
+import { AdminContext, type AdminContextValue, type ListState, type SaveResult } from './adminContext'
 import { useToast } from './useToast'
-import {
-  ADMIN_ONLY_TEXT,
-  ADMIN_ROLE_ONLY_TEXT,
-  applyDraft,
-  canEnable,
-  canManageUser,
-  draftFromUser,
-  mergeDraft,
-  validateUserDraft,
-} from './data/rules'
-import { browserStorage, loadUsers, nextUserId, parseUsers, readItem, serializeUsers, USERS_KEY, writeItem } from './data/storage'
+import { canManageUser } from './data/rules'
+import { browserStorage, loadUsers, readItem, USERS_KEY, writeItem } from './data/storage'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
+import {
+  addUserStep,
+  applyUpdate,
+  ensureSeeded,
+  findTarget,
+  statusStep,
+  updateUserStep,
+  withUsersLock,
+  type UpdateOutcome,
+  type UpdateStep,
+} from './data/usersStore'
 import * as tabsLib from './tabs/openTabs'
 
 const INITIAL_LIST: ListState = { role: 'all', department: 'all', query: '', page: 1 }
+
+/** 新增／編輯的結果轉成表單用的 SaveResult */
+function toSaveResult(outcome: UpdateOutcome<AdminUser>): SaveResult {
+  if (outcome.ok) return { ok: true, user: outcome.value }
+  if (outcome.kind === 'invalid') return { ok: false, errors: outcome.errors }
+  return { ok: false, errors: {}, reason: outcome.reason }
+}
 
 /**
  * /admin 的版面：
@@ -42,10 +51,15 @@ export function AdminLayout() {
 
   const current = tabsLib.tabIdFromPath(pathname)
   const role = currentUser.role
-  // 能開的頁籤：新增人員，以及存在且目前使用者能變更的人員（人資部主管不開管理員的編輯頁籤）
+  // 能開的頁籤：新增人員，以及存在且目前使用者能變更的人員（人資部主管不開管理員的編輯頁籤）。
+  // 編輯頁籤記得開啟時的人員 uid：存檔被重設後同一個 id 換成另一位人員時，舊頁籤不再顯示
   const userExists = useCallback(
-    (id: tabsLib.AdminTabId) => id === 'new' || users.some((user) => user.id === tabsLib.userIdOfTab(id) && canManageUser(role, user)),
-    [users, role],
+    (id: tabsLib.AdminTabId) => {
+      if (id === 'new') return true
+      const user = findTarget(users, tabsLib.userIdOfTab(id) ?? 0, tabs.tabs.find((tab) => tab.id === id)?.uid)
+      return !!user && canManageUser(role, user)
+    },
+    [users, role, tabs],
   )
 
   // 網址改變時（含直接開啟網址）：記住列表網址、開啟或切到對應頁籤（人員不存在時不開）。
@@ -55,52 +69,50 @@ export function AdminLayout() {
   if (seen !== location) {
     setSeen(location)
     if (current === 'list') setListPath(location)
-    else if (current && userExists(current)) setTabs(tabsLib.openTab(tabs, current))
+    else if (current && current !== 'new') {
+      // 編輯頁籤：沒有草稿的舊頁籤指向已不存在的人員時（存檔被重設），換成目前這個 id 的人員；有草稿的保留，讓編輯頁說明原因
+      const user = users.find((item) => item.id === tabsLib.userIdOfTab(current))
+      const open = tabs.tabs.find((tab) => tab.id === current)
+      const base = open && !open.dirty && open.uid !== user?.uid ? tabsLib.closeTab(tabs, current) : tabs
+      if (user && canManageUser(role, user)) setTabs(tabsLib.openTab(base, current, user.uid))
+    } else if (current) setTabs(tabsLib.openTab(tabs, current))
   }
 
-  // 人員資料的寫入一律以最新資料為底，檢查規則後寫回並更新畫面。
-  // syncedRaw 是這個分頁最後一次讀到或成功寫入的存檔字串：儲存裡的值與它相同，代表其他分頁沒改過，
-  // 以記憶體中的資料為底（寫入失敗後也是如此，記憶體才有最新的修改）；不同時改用儲存裡的值。
+  // 人員資料：畫面顯示的清單（users）與記憶體裡的最新一份（usersRef，封鎖儲存時就是唯一的一份）。
+  // 所有寫入都經過 mutate：在跨分頁鎖裡讀最新存檔、檢查、寫入，並在鎖裡更新畫面（成功才顯示新資料）。
+  const persistent = local !== null
   const usersRef = useRef(users)
-  const syncedRaw = useRef<string | null>(null)
-  const latestUsers = useCallback(() => {
-    const raw = readItem(local, USERS_KEY)
-    if (raw === null || raw === syncedRaw.current) return usersRef.current
-    syncedRaw.current = raw
-    usersRef.current = parseUsers(raw)
-    return usersRef.current
-  }, [local])
-  const commitUsers = useCallback(
-    (next: AdminUser[]) => {
-      const serialized = serializeUsers(next)
-      if (writeItem(local, USERS_KEY, serialized)) syncedRaw.current = serialized
-      usersRef.current = next
-      setUsers(next)
-    },
-    [local],
+  const show = useCallback((next: AdminUser[]) => {
+    usersRef.current = next
+    setUsers(next)
+  }, [])
+  const mutate = useCallback(
+    <T,>(step: UpdateStep<T>) =>
+      withUsersLock(() => {
+        const outcome = applyUpdate(local, usersRef.current, step)
+        show(outcome.latest)
+        return outcome
+      }),
+    [local, show],
   )
-  /** 沒有寫入時把畫面更新成 latestUsers 讀到的最新資料 */
-  const showLatest = useCallback((latest: AdminUser[]) => setUsers(latest), [])
 
-  // 記下開啟時讀到的存檔；儲存裡還沒有資料（第一次開啟）時先存一份種子資料，讓其他分頁讀到同一份
+  // 儲存裡還沒有資料（第一次開啟）時先存一份種子資料，讓其他分頁讀到同一份；同樣在鎖裡做，避免兩個分頁同時寫種子
   useEffect(() => {
-    const raw = readItem(local, USERS_KEY)
-    if (raw === null) commitUsers(usersRef.current)
-    else syncedRaw.current = raw
-  }, [local, commitUsers])
+    void withUsersLock(() => show(ensureSeeded(local, usersRef.current)))
+  }, [local, show])
 
-  // 其他分頁寫入時同步（storage 事件只會在「其他」分頁觸發）
+  // 其他分頁寫入或清除時同步（storage 事件只會在「其他」分頁觸發）。一律重讀目前的存檔，不使用事件帶來的值：
+  // 事件可能晚到，用它會把畫面倒回舊資料；存檔被移除或 clear() 時回到種子資料，之後的寫入也以種子資料為底
   useEffect(() => {
+    if (!local) return
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== USERS_KEY || event.newValue === null) return
-      syncedRaw.current = event.newValue
-      const next = parseUsers(event.newValue)
-      usersRef.current = next
-      setUsers(next)
+      if (event.key !== null && event.key !== USERS_KEY) return
+      if (event.storageArea && event.storageArea !== local) return
+      show(loadUsers(local))
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
-  }, [])
+  }, [local, show])
 
   useEffect(() => {
     writeItem(session, tabsLib.TABS_KEY, JSON.stringify(tabs))
@@ -128,59 +140,14 @@ export function AdminLayout() {
       users,
       currentUserId: currentUser.id,
       currentUserRole: role,
-      addUser: (draft: UserDraft) => {
-        const base = latestUsers()
-        const errors = validateUserDraft(draft, base)
-        if (draft.role === 'admin' && role !== 'admin') errors.role = ADMIN_ROLE_ONLY_TEXT
-        if (Object.keys(errors).length > 0) {
-          showLatest(base)
-          return { ok: false, errors }
-        }
-        const user = applyDraft(draft, { id: nextUserId(base), status: 'active' })
-        commitUsers([...base, user])
-        return { ok: true, user }
-      },
-      updateUser: (id: number, draft: UserDraft, original: UserDraft) => {
-        const base = latestUsers()
-        const existing = base.find((user) => user.id === id)
-        // 找不到人員，或人員已變成管理員（人資部主管沒有權限）：更新畫面，編輯頁改顯示對應的狀態
-        if (!existing || !canManageUser(role, existing)) {
-          showLatest(base)
-          return { ok: false, errors: {} }
-        }
-        const merged = mergeDraft(original, draft, draftFromUser(existing))
-        // 不能變更自己的角色與部門（人資部主管改掉就會失去後臺權限）
-        if (id === currentUser.id) {
-          merged.role = existing.role
-          merged.department = existing.department ?? ''
-        }
-        const errors = validateUserDraft(merged, base, existing)
-        if (merged.role === 'admin' && role !== 'admin') errors.role = ADMIN_ROLE_ONLY_TEXT
-        if (Object.keys(errors).length > 0) {
-          showLatest(base)
-          return { ok: false, errors }
-        }
-        const user = applyDraft(merged, existing)
-        commitUsers(base.map((item) => (item.id === id ? user : item)))
-        return { ok: true, user }
-      },
-      setUserStatus: (id: number, status: AdminUserStatus) => {
-        const base = latestUsers()
-        const user = base.find((item) => item.id === id)
-        if (user && !canManageUser(role, user)) {
-          showLatest(base)
-          return { ok: false, reason: ADMIN_ONLY_TEXT }
-        }
-        if (user && status === 'active') {
-          const result = canEnable(user, base)
-          if (!result.ok) {
-            showLatest(base)
-            return result
-          }
-        }
-        commitUsers(base.map((item) => (item.id === id ? { ...item, status } : item)))
-        return { ok: true }
-      },
+      persistent,
+      addUser: (draft: UserDraft) => mutate(addUserStep(draft, role)).then(toSaveResult),
+      updateUser: (id: number, uid: string | undefined, draft: UserDraft, original: UserDraft) =>
+        mutate(updateUserStep({ id, uid }, draft, original, { id: currentUser.id, role })).then(toSaveResult),
+      setUserStatus: (id: number, uid: string, status: AdminUserStatus) =>
+        mutate(statusStep({ id, uid }, status, role)).then((outcome) =>
+          outcome.ok ? { ok: true as const } : { ok: false as const, reason: outcome.kind === 'invalid' ? '' : outcome.reason },
+        ),
       list,
       setList: (patch) => setListState((prev) => ({ ...prev, ...patch })),
       listPath,
@@ -190,7 +157,7 @@ export function AdminLayout() {
       requestCloseTab,
       closeTabNow: (id) => setTabs((prev) => tabsLib.closeTab(prev, id)),
     }),
-    [users, currentUser.id, role, latestUsers, commitUsers, showLatest, list, listPath, showToast, tabs, requestCloseTab],
+    [users, currentUser.id, role, persistent, mutate, list, listPath, showToast, tabs, requestCloseTab],
   )
 
   const topBarTabs = useMemo<TopBarTab[]>(() => {
@@ -219,6 +186,11 @@ export function AdminLayout() {
     <AdminContext.Provider value={value}>
       <div className="relative">
         {toast}
+        {!persistent && (
+          <p role="note" className="mx-8 mt-6 rounded border border-line bg-paper-soft px-4 py-3 text-[13px] leading-5 text-ink-2">
+            瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。
+          </p>
+        )}
         <Outlet />
       </div>
       {confirmClose && (

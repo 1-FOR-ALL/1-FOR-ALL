@@ -30,3 +30,10 @@
 - [x] 6.1 [after: 1.3] 依「人資部主管有限制地使用後臺」在 `rules.ts` 新增 `canManageUser` 與 `assignableRoles`，context 提供 `currentUserRole`，`AdminLayout` 的寫入以最新資料檢查權限、不為不能變更的人員開頁籤、自己的角色與部門不變。驗證：`src/features/admin/data/rules.test.ts` 的 HR manager permissions。
 - [x] 6.2 [after: 6.1, 3.2, 4.1] 完成 HR manager access 畫面：管理員列顯示「僅限管理員操作」、管理員編輯頁顯示「沒有權限編輯這位人員」、角色選項只有主管與員工、自己的部門停用並顯示「不能變更自己的部門」、停用被擋時顯示提示列。驗證：`src/features/admin/pages/hrManager.dom.test.tsx` 覆蓋 Administrator rows are read-only、Administrator edit page blocked、No administrator role option、HR manager's own role and department locked、Person promoted in another tab，以及管理員仍可編輯另一位管理員。
 - [ ] 6.3 [after: 6.2] 共用 PR #50 合併後，合併最新 `dev`，用 Other managers have no access 情境與人資部主管在瀏覽器手動確認（側欄入口、進入、限制），結果記錄在 PR 說明。
+
+## 7. 多分頁寫入與寫入失敗（andy、ke92199 對 d8f4587 的審查）
+
+- [x] 7.1 依「寫入集中在 `usersStore`，以 Web Locks 串起各分頁」新增 `src/features/admin/data/usersStore.ts`：`withUsersLock`（`navigator.locks`，沒有時同分頁排隊）、`applyUpdate`（讀最新存檔、存檔被移除時回到種子、寫入失敗回傳原因且不改資料）、`ensureSeeded`、`addUserStep`／`updateUserStep`／`statusStep`；人員加 `uid`（種子 `seed-<id>`、新增隨機、舊存檔補 `legacy-<id>`）。驗證：`src/features/admin/data/usersStore.test.ts` 以共用儲存與排隊的假鎖讓兩個分頁交錯送出——不同 Email 都保留、同一 Email 或同一主管名額只有一筆成功並回傳欄位錯誤（拿掉鎖時這三項會失敗）；寫入與讀取失敗、清除後不寫回舊清單、id 重複使用時回傳 `gone`。
+- [x] 7.2 [after: 7.1] `AdminLayout` 改由 `usersStore` 寫入並在鎖裡更新畫面；`storage` 事件（含 `clear()`）重讀存檔；一開始就封鎖儲存時顯示說明。表單寫入成功才離開、失敗時保留草稿並在儲存按鈕上方顯示原因；列表的停用與啟用等寫入成功才顯示完成；編輯頁籤記住 `uid`，換了人時有草稿的頁籤顯示找不到並可關閉、停用確認視窗改為只能關閉。驗證：`src/features/admin/pages/sync.dom.test.tsx`（寫入失敗保留草稿與重試、重新整理後草稿仍在、停用失敗不顯示完成、晚到的事件、清除後回到種子、id 重複使用的草稿與確認視窗）、`src/features/admin/layout.dom.test.tsx`（封鎖儲存的說明）。
+- [x] 7.3 依「重設密碼標示尚未開放」與停用文案修改 `UserActionDialogs.tsx`。驗證：`src/features/admin/pages/actions.dom.test.tsx` 的停用文案、重設密碼沒有「寄送」也沒有提示列。
+- [ ] 7.4 [after: 7.2] 搭配 #45 在同一瀏覽器的兩個分頁驗證並行送出、清除存檔後的操作與寫入失敗，結果記錄在 PR 回覆。

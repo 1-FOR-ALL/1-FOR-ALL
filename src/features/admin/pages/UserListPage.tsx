@@ -12,7 +12,7 @@ import { departmentLabels, roleLabels, type Department, type Role } from '../../
 import { useAdmin } from '../adminContext'
 import { DisableDialog, ResetPasswordDialog } from '../components/UserActionDialogs'
 import { filterUsers, paginate, type DepartmentFilter, type RoleFilter } from '../data/filter'
-import { ADMIN_ONLY_TEXT, canDisable, canManageUser } from '../data/rules'
+import { canDisable, canManageUser } from '../data/rules'
 import type { AdminUser, AdminUserStatus } from '../data/types'
 import { LIST_PATH, tabPath } from '../tabs/openTabs'
 
@@ -53,6 +53,9 @@ export function UserListPage() {
   const status: AdminUserStatus = searchParams.get('status') === 'disabled' ? 'disabled' : 'active'
   const [draft, setDraft] = useState(list.query)
   const [disabling, setDisabling] = useState<AdminUser | null>(null)
+  const [disableSaving, setDisableSaving] = useState(false)
+  /** 正在寫入啟用的人員 uid（寫入完成前不重複送出） */
+  const [enabling, setEnabling] = useState<string | null>(null)
   const [resetting, setResetting] = useState<AdminUser | null>(null)
 
   const filtered = filterUsers(users, { status, role: list.role, department: list.department, query: list.query })
@@ -68,15 +71,29 @@ export function UserListPage() {
     applySearch(draft)
   }
 
-  const enable = (user: AdminUser) => {
-    // 以儲存裡的最新資料檢查主管規則（其他分頁可能剛改過）
-    const result = setUserStatus(user.id, 'active')
+  const enable = async (user: AdminUser) => {
+    if (enabling) return
+    // 以儲存裡的最新資料檢查主管規則與權限（其他分頁可能剛改過）；寫入成功後才顯示已啟用
+    setEnabling(user.uid)
+    const result = await setUserStatus(user.id, user.uid, 'active')
+    setEnabling(null)
     if (!result.ok) {
-      // 沒有權限（其他分頁剛把這位人員改成管理員）時直接顯示原因；主管衝突時提示先調整
-      showToast(result.reason === ADMIN_ONLY_TEXT ? result.reason : `${result.reason}，請先調整後再啟用`, 'blocked')
+      showToast(result.reason, 'blocked')
       return
     }
     showToast(`已啟用「${user.name}」`)
+  }
+
+  const confirmDisable = async (user: AdminUser) => {
+    setDisableSaving(true)
+    const result = await setUserStatus(user.id, user.uid, 'disabled')
+    setDisableSaving(false)
+    setDisabling(null)
+    if (!result.ok) {
+      showToast(result.reason, 'blocked')
+      return
+    }
+    showToast(`已停用「${user.name}」`)
   }
 
   const emptyTitle = query
@@ -211,7 +228,7 @@ export function UserListPage() {
                               )}
                             </>
                           ) : (
-                            <RowAction icon={UserCheck} label="啟用" name={user.name} onClick={() => enable(user)} />
+                            <RowAction icon={UserCheck} label="啟用" name={user.name} onClick={() => void enable(user)} />
                           )}
                         </div>
                       ) : (
@@ -235,28 +252,13 @@ export function UserListPage() {
       {disabling && (
         <DisableDialog
           user={disabling}
+          gone={!users.some((user) => user.uid === disabling.uid)}
+          saving={disableSaving}
           onCancel={() => setDisabling(null)}
-          onConfirm={() => {
-            const result = setUserStatus(disabling.id, 'disabled')
-            setDisabling(null)
-            if (!result.ok) {
-              showToast(result.reason, 'blocked')
-              return
-            }
-            showToast(`已停用「${disabling.name}」`)
-          }}
+          onConfirm={() => void confirmDisable(disabling)}
         />
       )}
-      {resetting && (
-        <ResetPasswordDialog
-          user={resetting}
-          onCancel={() => setResetting(null)}
-          onConfirm={() => {
-            showToast(`已寄送重設密碼信至 ${resetting.email}`)
-            setResetting(null)
-          }}
-        />
-      )}
+      {resetting && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />}
     </section>
   )
 }

@@ -6,7 +6,10 @@ import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
 import type { ToastKind } from './useToast'
 import type { AdminTabEntry, AdminTabId } from './tabs/openTabs'
 
-export type SaveResult = { ok: true; user: AdminUser } | { ok: false; errors: DraftErrors }
+/** 儲存結果：欄位錯誤顯示在欄位下方；reason 是不屬於任何欄位的原因（目標已不存在、沒有權限、寫入失敗），顯示在表單上 */
+export type SaveResult = { ok: true; user: AdminUser } | { ok: false; errors: DraftErrors; reason?: string }
+
+export type StatusResult = { ok: true } | { ok: false; reason: string }
 
 /** 人員列表的篩選狀態：放在版面裡，切換頁籤、從表單回來都保留（啟用狀態寫在網址 query） */
 export interface ListState {
@@ -22,19 +25,21 @@ export interface AdminContextValue {
   currentUserId: number
   /** 目前登入者的角色：管理員或人資部主管；人資部主管不能變更管理員帳號、不能指定管理員角色 */
   currentUserRole: Role
+  /** 資料會存進瀏覽器；false 代表瀏覽器從一開始就封鎖儲存，修改只保留在這個分頁的記憶體 */
+  persistent: boolean
   /**
-   * 以下寫入都以儲存裡的最新資料（其他分頁可能剛改過）重新檢查規則後才寫入；
-   * 沒通過時不寫入，並把畫面更新成最新資料。
+   * 以下寫入都經過 data/usersStore 的跨分頁鎖：在鎖裡讀取儲存的最新資料（其他分頁可能剛改過）、檢查規則與目標，
+   * 通過才寫入。寫入成功後才更新畫面；沒通過或寫入失敗時不改資料，並把畫面更新成儲存裡的最新資料。
+   * uid 是開始操作時看到的人員 uid：存檔被重設後同一個 id 已是另一位人員，這時回傳原因、不寫入。
    */
-  /** 新增人員，回傳新的人員或欄位錯誤 */
-  addUser: (draft: UserDraft) => SaveResult
+  /** 新增人員，回傳新的人員、欄位錯誤或原因 */
+  addUser: (draft: UserDraft) => Promise<SaveResult>
   /**
-   * 更新人員欄位（狀態不變）：只套用 draft 與 original（開始編輯時的資料）不同的欄位，
-   * 其他欄位保留最新值；找不到人員時 errors 為空物件
+   * 更新人員欄位（狀態不變）：只套用 draft 與 original（開始編輯時的資料）不同的欄位，其他欄位保留最新值
    */
-  updateUser: (id: number, draft: UserDraft, original: UserDraft) => SaveResult
-  /** 停用或啟用；啟用違反主管規則（例如「業務部已有主管王小明」）或沒有權限變更這位人員時回傳原因 */
-  setUserStatus: (id: number, status: AdminUserStatus) => { ok: true } | { ok: false; reason: string }
+  updateUser: (id: number, uid: string | undefined, draft: UserDraft, original: UserDraft) => Promise<SaveResult>
+  /** 停用或啟用；違反主管規則、沒有權限、目標已不存在或寫入失敗時回傳原因（可直接顯示） */
+  setUserStatus: (id: number, uid: string, status: AdminUserStatus) => Promise<StatusResult>
 
   list: ListState
   setList: (patch: Partial<ListState>) => void
@@ -45,7 +50,7 @@ export interface AdminContextValue {
   showToast: (message: string, kind?: ToastKind) => void
 
   getTab: (id: AdminTabId) => AdminTabEntry | undefined
-  /** 保存表單草稿；dirty 為 false 時清掉草稿。base 為開始修改時的人員資料 */
+  /** 保存表單草稿；dirty 為 false 時清掉草稿。base 為開始修改時的人員資料（頁籤記住的人員 uid 不變） */
   saveDraft: (id: AdminTabId, draft: UserDraft, dirty: boolean, base?: UserDraft) => void
   /** 關閉頁籤：有未儲存修改時先確認；關閉的是目前頁籤時回到人員列表 */
   requestCloseTab: (id: AdminTabId) => void

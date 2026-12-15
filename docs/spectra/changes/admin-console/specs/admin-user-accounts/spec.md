@@ -49,7 +49,9 @@ The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab
 
 ### Requirement: Person data seed and persistence
 
-The module SHALL keep its person list in localStorage key `eip.admin.users.v1` as `{ version: 1, users: AdminUser[] }`, where each person has id, name, role, department, job title, Email, phone and status (`active` or `disabled`). When the key is missing, is not valid JSON, has a version other than 1, or `users` is not an array, the module SHALL use the seed: the 16 people of the shared mock users with the same id, name, role and department, a job title, Email and phone for each, and status `active`. When storage is blocked, the module SHALL keep working with in-memory data. A new person SHALL get the current largest id plus 1. Changes in the admin console SHALL NOT change the shared mock users, the current user, the sidebar or other modules.
+The module SHALL keep its person list in localStorage key `eip.admin.users.v1` as `{ version: 1, users: AdminUser[] }`, where each person has id, a uid that is never reused, name, role, department, job title, Email, phone and status (`active` or `disabled`). When the key is missing, is not valid JSON, has a version other than 1, or `users` is not an array, the module SHALL use the seed: the 16 people of the shared mock users with the same id, name, role and department, a job title, Email and phone for each, and status `active`. When storage is blocked from the start, the module SHALL keep working with in-memory data and SHALL show the note 瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。 A new person SHALL get the current largest id plus 1 and a new uid; seed people SHALL have the uid `seed-<id>`.
+
+Adding, editing, disabling, enabling and writing the seed SHALL go through one update entry that, under the cross-tab lock `eip.admin.users.v1` (Web Locks), reads the latest stored value, checks the rules and that the target still has the same id and uid, and writes, so that updates from several browser tabs run one after another. When the stored value was removed, the update SHALL start from the seed instead of the tab's in-memory list. When the write fails, the module SHALL NOT report success, SHALL keep the stored data and SHALL show the reason (for a full storage: 瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次). On a `storage` event for the key or for `clear()`, the module SHALL re-read the stored value instead of using the event's value. Changes in the admin console SHALL NOT change the shared mock users, the current user, the sidebar or other modules.
 
 #### Scenario: First visit uses the seed
 
@@ -65,6 +67,37 @@ The module SHALL keep its person list in localStorage key `eip.admin.users.v1` a
 
 - **WHEN** an administrator disables 王小明 and reloads the page
 - **THEN** 王小明 is listed in the 已停用 tab and not in the 啟用中 tab
+
+#### Scenario: Two tabs submit at the same time
+
+- **WHEN** two tabs add 周子涵 and 許文華 with different Emails at the same time
+- **THEN** both are stored, with id 17 and 18
+
+- **WHEN** two tabs add people with the same Email, or both add a manager for 業務部 after 陳志豪 was disabled, at the same time
+- **THEN** only the first is stored, and the other tab shows 這個 Email 已有人使用 or 業務部已有主管<name> under the field
+
+#### Scenario: Write fails
+
+- **WHEN** writing `eip.admin.users.v1` throws `QuotaExceededError` while an administrator saves the 新增人員 form
+- **THEN** the form stays open with the draft and shows 瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次; after the storage works again, pressing 儲存 adds the person
+
+- **WHEN** the write fails while disabling 林冠宇
+- **THEN** no 已停用 toast is shown, the reason is shown, and 林冠宇 stays in the 啟用中 tab
+
+#### Scenario: Storage cleared in another tab
+
+- **WHEN** another tab clears the storage after this tab disabled 林冠宇, and this tab then disables 王小明
+- **THEN** the list shows the seed when the event arrives, and the stored data is the seed with only 王小明 disabled
+
+#### Scenario: Id reused after a reset
+
+- **WHEN** an administrator has unsaved changes for 周子涵 (id 17) or the 停用帳號 dialog for her open, and another tab resets the data and adds 許文華, who gets id 17
+- **THEN** nothing is written to 許文華; the edit page shows 找不到這位人員 and says the unsaved changes cannot be applied, and the dialog says 周子涵 no longer exists and offers only 關閉 (or, when confirmed before the change arrives, the toast 這位人員已不存在，或人員資料已被其他分頁重設，這次的變更沒有儲存 is shown)
+
+#### Scenario: Storage blocked from the start
+
+- **WHEN** the browser blocks localStorage and an administrator disables 林冠宇
+- **THEN** the note about unsaved changes is shown and 林冠宇 moves to the 已停用 tab in this tab only
 
 ### Requirement: Person list filtering and search
 
@@ -155,7 +188,7 @@ A department SHALL have at most one person with role 主管 and status `active`.
 
 ### Requirement: Disable, enable and reset password
 
-On the 啟用中 tab each row SHALL offer 編輯, 重設密碼 and 停用; on the 已停用 tab each row SHALL offer 編輯 and 啟用 and SHALL show a `StatusTag` of type 暫停取消 with text 已停用 next to the name. 停用 SHALL open the dialog 停用帳號 with text 停用後，<name> 將無法登入系統。 and buttons 取消 and 停用; confirming SHALL set the status to `disabled` and show the toast 已停用「<name>」. 啟用 SHALL set the status to `active` without a dialog and show the toast 已啟用「<name>」, subject to the one-active-manager rule. 重設密碼 SHALL open the dialog 重設密碼 with text 將寄送重設密碼信至 <Email>。 and buttons 取消 and 寄送; confirming SHALL show the toast 已寄送重設密碼信至 <Email> and SHALL NOT change any data. Toasts SHALL disappear after 2 seconds, and a new toast SHALL replace the current one.
+On the 啟用中 tab each row SHALL offer 編輯, 重設密碼 and 停用; on the 已停用 tab each row SHALL offer 編輯 and 啟用 and SHALL show a `StatusTag` of type 暫停取消 with text 已停用 next to the name. 停用 SHALL open the dialog 停用帳號 with text 停用後，<name> 在後臺會列為「已停用」。這只變更後臺的示範狀態，帳號仍可登入。 and buttons 取消 and 停用; confirming SHALL set the status to `disabled` and, after the write succeeds, show the toast 已停用「<name>」. 啟用 SHALL set the status to `active` without a dialog and, after the write succeeds, show the toast 已啟用「<name>」, subject to the one-active-manager rule. 重設密碼 is not available yet: it SHALL open the dialog 重設密碼（尚未開放） with text 重設密碼尚未開放：後端完成後，才會寄送重設密碼信至 <Email>。目前不會寄出任何信件，也不會變更資料。 and only the button 知道了, and SHALL NOT show a toast or change any data. Toasts SHALL disappear after 2 seconds, and a new toast SHALL replace the current one.
 
 #### Scenario: Disable a person
 
@@ -169,8 +202,8 @@ On the 啟用中 tab each row SHALL offer 編輯, 重設密碼 and 停用; on th
 
 #### Scenario: Reset password
 
-- **WHEN** an administrator presses 重設密碼 on 王小明 and then 寄送
-- **THEN** the toast 已寄送重設密碼信至 xiaoming.wang@company.com is shown and the stored data is unchanged
+- **WHEN** an administrator presses 重設密碼 on 王小明
+- **THEN** the dialog 重設密碼（尚未開放） explains that no mail is sent, there is no 寄送 button, and after 知道了 no toast is shown and the stored data is unchanged
 
 ### Requirement: Self protection
 

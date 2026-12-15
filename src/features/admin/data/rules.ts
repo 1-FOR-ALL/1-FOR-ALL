@@ -81,10 +81,11 @@ export function mergeDraft(original: UserDraft, draft: UserDraft, latest: UserDr
 }
 
 /** 把通過檢查的表單內容套到人員資料上（去掉前後空白；管理員沒有部門） */
-export function applyDraft(draft: UserDraft, base: Pick<AdminUser, 'id' | 'status'>): AdminUser {
+export function applyDraft(draft: UserDraft, base: Pick<AdminUser, 'id' | 'uid' | 'status'>): AdminUser {
   const role = draft.role || 'employee'
   return {
     id: base.id,
+    uid: base.uid,
     name: draft.name.trim(),
     email: draft.email.trim(),
     role,

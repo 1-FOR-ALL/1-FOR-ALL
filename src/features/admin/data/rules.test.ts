@@ -88,8 +88,9 @@ describe('Self protection', () => {
 
 describe('applyDraft', () => {
   it('trims text, keeps id and status, and drops the department of an admin', () => {
-    expect(applyDraft({ ...valid, name: ' 周子涵 ', role: 'admin', department: 'it' }, { id: 17, status: 'active' })).toEqual({
+    expect(applyDraft({ ...valid, name: ' 周子涵 ', role: 'admin', department: 'it' }, { id: 17, uid: 'u-17', status: 'active' })).toEqual({
       id: 17,
+      uid: 'u-17',
       name: '周子涵',
       email: 'zihan.chou@company.com',
       role: 'admin',

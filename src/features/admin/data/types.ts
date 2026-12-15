@@ -5,6 +5,11 @@ export type AdminUserStatus = 'active' | 'disabled'
 /** 後臺管理的人員資料；只存在本模組，不影響共用的 mockUsers */
 export interface AdminUser {
   id: number
+  /**
+   * 不會重複使用的身分識別：存檔被清除後 id 會從 17 重新編號，比對 uid 才能確認操作的還是同一位人員。
+   * 種子人員固定為 `seed-<id>`（重設後仍是同一位），新增的人員為隨機值，舊存檔沒有時補 `legacy-<id>`
+   */
+  uid: string
   name: string
   role: Role
   /** 管理員一定是 null，其他角色一定有部門 */

@@ -28,6 +28,7 @@ const extras: Record<number, Pick<AdminUser, 'jobTitle' | 'email' | 'phone'>> = 
 export function seedUsers(): AdminUser[] {
   return mockUsers.map((user) => ({
     id: user.id,
+    uid: `seed-${user.id}`,
     name: user.name,
     role: user.role,
     department: user.department,
