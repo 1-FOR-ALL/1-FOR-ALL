@@ -8,7 +8,7 @@ import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
 import { useAuth, type AuthContextValue } from './authContext'
 import { useCurrentUser } from './currentUserContext'
 import { RequireAuth } from './RequireAuth'
-import { forgetSignOutInPage } from './signOutMarker'
+import { forgetSignOutInPage, writeMarkerFromAnotherPage } from './signOutMarker'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -454,32 +454,34 @@ describe('Signing out warns when other tabs may still be signed in', () => {
   })
 })
 
-/** 瀏覽器拒絕 sessionStorage 的某一種操作（只針對登出標記），其他照常 */
-function failSignOutMarker(operation: 'setItem' | 'removeItem') {
+/**
+ * 瀏覽器拒絕登出標記的某些寫入，其他照常：
+ * - 'signOut'：寫不進「已登出」
+ * - 'signIn'：寫不進「未登出」（刪除舊標記仍可以）
+ */
+function failSignOutMarker(failing: 'signOut' | 'signIn') {
   const real = window.sessionStorage
-  const failing = {
+  const rejectedPrefix = failing === 'signOut' ? '1' : '0'
+  const storage = {
     getItem: (key: string) => real.getItem(key),
     setItem: (key: string, value: string) => {
-      if (operation === 'setItem' && key === 'eip.auth.signedOut.v1' && value === '1') throw new Error('blocked')
+      if (key === 'eip.auth.signedOut.v1' && value.startsWith(rejectedPrefix)) throw new Error('blocked')
       real.setItem(key, value)
     },
-    removeItem: (key: string) => {
-      if (operation === 'removeItem' && key === 'eip.auth.signedOut.v1') throw new Error('blocked')
-      real.removeItem(key)
-    },
+    removeItem: (key: string) => real.removeItem(key),
     clear: () => real.clear(),
     key: (index: number) => real.key(index),
     get length() {
       return real.length
     },
   }
-  vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue(failing)
+  vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue(storage)
 }
 
 describe('Sign-out marker holds when the browser rejects one operation', () => {
   it('寫不進登出標記時，登出後按上一頁回到需登入頁面仍不記住原頁', async () => {
     localStorage.setItem(AUTH_STORAGE_KEY, '9')
-    failSignOutMarker('setItem')
+    failSignOutMarker('signOut')
     const router = await mountGuarded('/files')
     await act(async () => latest!.signOut())
     expect(router.state.location.pathname).toBe('/login')
@@ -489,9 +491,9 @@ describe('Sign-out marker holds when the browser rejects one operation', () => {
     expect(router.state.location.state).toBeNull()
   })
 
-  it('登入時刪不掉舊的登出標記，重新整理後仍是新的登入者', async () => {
+  it('登入時寫不進新標記（改為刪掉舊的登出標記），重新整理後仍是新的登入者', async () => {
     localStorage.setItem(AUTH_STORAGE_KEY, '9')
-    failSignOutMarker('removeItem')
+    failSignOutMarker('signIn')
     const auth = await mountAuth()
     await act(async () => auth().signOut())
     await act(async () => auth().signIn(1))
@@ -518,6 +520,39 @@ describe('Pages restored from the back-forward cache', () => {
     expect(latest!.userId).toBeNull()
     expect(router.state.location.pathname).toBe('/login')
     expect(router.state.location.state).toBeNull()
+  })
+
+  it('同分頁登入後整頁導覽、在新頁面登出（登入紀錄清不掉），按上一頁還原舊頁時仍是未登入並提示', async () => {
+    const real = window.localStorage
+    const router = await mountGuarded('/login')
+    await act(async () => latest!.signIn(9))
+    await act(async () => router.navigate('/files'))
+    expect(latest!.userId).toBe(9)
+
+    // 新頁面登出：登出標記寫進 sessionStorage，但 eip.auth.v1 刪不掉也改寫不了（仍是 9）
+    writeMarkerFromAnotherPage(true)
+    expect(real.getItem(AUTH_STORAGE_KEY)).toBe('9')
+
+    // 按上一頁：瀏覽器從往返快取還原舊頁面（記憶體裡是登入後的狀態）
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(latest!.userId).toBeNull()
+    expect(latest!.otherTabsMayStillBeSignedIn).toBe(true)
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.state).toBeNull()
+  })
+
+  it('舊頁面自己寫不進登出標記時，同分頁其他頁面較早的「未登出」不會蓋過它', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(false)
+    failSignOutMarker('signOut')
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(auth().userId).toBeNull()
   })
 
   it('一般載入頁面（登入狀態沒變）不會被當成登出', async () => {
