@@ -7,6 +7,12 @@ export interface AuthContextValue {
   signIn: (userId: number) => void
   /** 登出 */
   signOut: () => void
+  /**
+   * 這個分頁已登出，但共用的登入紀錄清不掉（瀏覽器拒絕刪除也拒絕改寫），其他分頁可能仍保持登入。
+   * 登入頁用來提示使用者；其他分頁登入或登出、或在這個分頁再登入後就不再成立。
+   * 選用欄位：測試裡自己組的假登入狀態不用補，沒有值視為 false。
+   */
+  otherTabsMayStillBeSignedIn?: boolean
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

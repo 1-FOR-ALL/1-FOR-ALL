@@ -349,6 +349,111 @@ describe('Signing out holds when the stored sign-in cannot be removed', () => {
   })
 })
 
+describe('Signing out warns when other tabs may still be signed in', () => {
+  /** 瀏覽器拒絕刪除、也拒絕改寫 localStorage 的登入存檔，但讀得到；sessionStorage 正常 */
+  function failClearingSignIn() {
+    const real = window.localStorage
+    const failing = {
+      getItem: (key: string) => real.getItem(key),
+      setItem: (key: string, value: string) => {
+        if (key === AUTH_STORAGE_KEY) throw new Error('blocked')
+        real.setItem(key, value)
+      },
+      removeItem: (key: string) => {
+        if (key === AUTH_STORAGE_KEY) throw new Error('blocked')
+        real.removeItem(key)
+      },
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    }
+    vi.spyOn(window, 'localStorage', 'get').mockReturnValue(failing)
+  }
+
+  it('刪除與改寫空值都失敗：這個分頁登出並提示其他分頁可能仍登入，重新整理後仍提示', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failClearingSignIn()
+    const auth = await mountAuth()
+    expect(auth().otherTabsMayStillBeSignedIn).toBe(false)
+
+    await act(async () => auth().signOut())
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBe('9')
+    expect(auth().userId).toBeNull()
+    expect(auth().otherTabsMayStillBeSignedIn).toBe(true)
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBeNull()
+    expect(reloaded().otherTabsMayStillBeSignedIn).toBe(true)
+  })
+
+  it('之後其他分頁登出或登入、或在這個分頁再登入時，不再提示', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    expect(auth().otherTabsMayStillBeSignedIn).toBe(true)
+
+    // 其他分頁改得動共用紀錄（例如在那邊登出）
+    vi.restoreAllMocks()
+    await changeInOtherTab(null)
+    expect(auth().otherTabsMayStillBeSignedIn).toBe(false)
+
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failClearingSignIn()
+    await act(async () => auth().signOut())
+    expect(auth().otherTabsMayStillBeSignedIn).toBe(true)
+    vi.restoreAllMocks()
+    await changeInOtherTab('1')
+    expect(auth().userId).toBe(1)
+    expect(auth().otherTabsMayStillBeSignedIn).toBe(false)
+
+    failClearingSignIn()
+    await act(async () => auth().signOut())
+    expect(auth().otherTabsMayStillBeSignedIn).toBe(true)
+    vi.restoreAllMocks()
+    await act(async () => auth().signIn(2))
+    expect(auth().otherTabsMayStillBeSignedIn).toBe(false)
+  })
+
+  it('一般登出、只刪不掉（改寫空值成功）、整個本機儲存被封鎖時都不提示', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const normal = await mountAuth()
+    await act(async () => normal().signOut())
+    expect(normal().otherTabsMayStillBeSignedIn).toBe(false)
+
+    reload()
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    const real = window.localStorage
+    vi.spyOn(window, 'localStorage', 'get').mockReturnValue({
+      ...real,
+      getItem: (key: string) => real.getItem(key),
+      setItem: (key: string, value: string) => real.setItem(key, value),
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    const removeFails = await mountAuth()
+    await act(async () => removeFails().signOut())
+    expect(removeFails().otherTabsMayStillBeSignedIn).toBe(false)
+
+    reload()
+    vi.restoreAllMocks()
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    const blocked = await mountAuth()
+    await act(async () => blocked().signIn(2))
+    await act(async () => blocked().signOut())
+    expect(blocked().otherTabsMayStillBeSignedIn).toBe(false)
+  })
+})
+
 /** 瀏覽器拒絕 sessionStorage 的某一種操作（只針對登出標記），其他照常 */
 function failSignOutMarker(operation: 'setItem' | 'removeItem') {
   const real = window.sessionStorage

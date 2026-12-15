@@ -21,8 +21,8 @@ function readStoredUserId(): number | null {
 
 /**
  * 清除登入存檔，讓其他分頁（storage 事件）與之後新開的分頁都讀到未登入。
- * 瀏覽器拒絕刪除時改寫成空字串（readStoredUserId 視為未登入）；兩種都不行通常代表本機儲存整個被封鎖，
- * 其他分頁也讀不到舊存檔，這個分頁靠登出標記維持登出。
+ * 瀏覽器拒絕刪除時改寫成空字串（readStoredUserId 視為未登入）。兩種都不行時這個分頁靠登出標記維持登出；
+ * 若舊存檔仍讀得到，其他分頁可能仍保持登入，由 otherTabsMayStillBeSignedIn 提示。
  */
 function clearStoredUserId() {
   try {
@@ -41,11 +41,20 @@ function readUserIdForThisTab(): number | null {
 }
 
 /**
+ * 這個分頁登出過，共用的登入紀錄卻仍是某位使用者：刪除與改寫空值都被拒絕，其他分頁可能仍保持登入。
+ * 依存檔判斷，所以重新整理後仍成立；其他分頁登出或登入、在這個分頁再登入後就不成立。
+ */
+function otherTabsMayStillBeSignedIn(userId: number | null): boolean {
+  return userId === null && wasSignedOutHere() && readStoredUserId() !== null
+}
+
+/**
  * 保存登入狀態，包在整個路由外層（src/main.tsx）。
  * 瀏覽器封鎖本機儲存時，登入與登出只在目前頁面有效，不會拋錯。
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState(readUserIdForThisTab)
+  const [othersMaySignedIn, setOthersMaySignedIn] = useState(() => otherTabsMayStillBeSignedIn(userId))
 
   // 依存檔重新決定登入者：
   // - 同一個瀏覽器的其他分頁登入、換人或登出時（storage 事件），舊分頁不會繼續以上一位登入者顯示與操作；
@@ -62,9 +71,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
     }
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === AUTH_STORAGE_KEY) sync(readStoredUserId())
+      if (event.key !== null && event.key !== AUTH_STORAGE_KEY) return
+      // 其他分頁改得動共用紀錄：不論登入或登出，其他分頁都和存檔一致了
+      setOthersMaySignedIn(false)
+      sync(readStoredUserId())
     }
-    const onPageShow = () => sync(readUserIdForThisTab())
+    const onPageShow = () => {
+      const next = readUserIdForThisTab()
+      setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
+      sync(next)
+    }
     window.addEventListener('storage', onStorage)
     window.addEventListener('pageshow', onPageShow)
     return () => {
@@ -81,14 +97,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeLocalPreference(AUTH_STORAGE_KEY, String(id))
         clearSignedOut()
         setUserId(id)
+        setOthersMaySignedIn(false)
       },
       signOut: () => {
         clearStoredUserId()
         markSignedOut()
         setUserId(null)
+        setOthersMaySignedIn(otherTabsMayStillBeSignedIn(null))
       },
+      otherTabsMayStillBeSignedIn: othersMaySignedIn,
     }),
-    [userId],
+    [userId, othersMaySignedIn],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
