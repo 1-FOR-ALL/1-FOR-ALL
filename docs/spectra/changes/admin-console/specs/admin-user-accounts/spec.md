@@ -174,7 +174,7 @@ On the 啟用中 tab each row SHALL offer 編輯, 重設密碼 and 停用; on th
 
 ### Requirement: Self protection
 
-The person matching the current user SHALL NOT be disabled from the admin console: their row SHALL NOT offer 停用. On the edit page of the current user the role field SHALL be disabled with the hint 不能變更自己的角色.
+The person matching the current user SHALL NOT be disabled from the admin console: their row SHALL NOT offer 停用. On the edit page of the current user the role field SHALL be disabled with the hint 不能變更自己的角色; when the current user is not an administrator the department field SHALL also be disabled with the hint 不能變更自己的部門, and saving SHALL keep their stored role and department.
 
 #### Scenario: Own row
 
@@ -185,3 +185,37 @@ The person matching the current user SHALL NOT be disabled from the admin consol
 
 - **WHEN** 張雅婷 opens her own edit page
 - **THEN** the role field is disabled and shows 不能變更自己的角色
+
+#### Scenario: HR manager's own role and department locked
+
+- **WHEN** 李美玲 (the current user, 人資部主管) opens her own edit page, changes 職稱 and presses 儲存
+- **THEN** the role and department fields are disabled with 不能變更自己的角色 and 不能變更自己的部門, and the stored role stays 主管 and department stays 人資部
+
+### Requirement: HR manager access
+
+Besides administrators, the HR department manager (role 主管, department 人資部, as given by the shared `departmentRoles` of `/admin`) SHALL be able to use the admin console. The HR manager SHALL see every person, but SHALL NOT change an administrator account: an administrator's row SHALL show 僅限管理員操作 instead of 編輯, 重設密碼, 停用 or 啟用, and the edit page of an administrator SHALL show the empty state 沒有權限編輯這位人員 (description 管理員帳號只有管理員可以編輯。) with a 返回人員列表 button and SHALL NOT open a top bar tab. The role field of the add and edit pages SHALL offer only 主管 and 員工 to the HR manager. Every write SHALL re-check these rules against the latest stored data: when a person has just become an administrator in another browser tab, saving the edit form SHALL write nothing and show 沒有權限編輯這位人員, and disabling or enabling SHALL write nothing and show the blocked toast 只有管理員可以變更管理員帳號. Administrators SHALL keep full access.
+
+#### Scenario: Administrator rows are read-only
+
+- **WHEN** 李美玲 opens `/admin/users`
+- **THEN** 張雅婷's row shows 僅限管理員操作 and no actions, while 王小明's row offers 編輯, 重設密碼 and 停用, and her own row offers 編輯 but no 停用
+
+#### Scenario: Administrator edit page blocked
+
+- **WHEN** 李美玲 opens `/admin/users/1`
+- **THEN** the page shows 沒有權限編輯這位人員 and the top bar has only 人員帳號
+
+#### Scenario: No administrator role option
+
+- **WHEN** 李美玲 opens the add page or the edit page of 王小明 and opens the role field
+- **THEN** the options are 主管 and 員工
+
+#### Scenario: Person promoted in another tab
+
+- **WHEN** 李美玲 is editing 王小明 or confirming to disable him, and another browser tab changes 王小明 to 管理員
+- **THEN** nothing is written; the edit page shows 沒有權限編輯這位人員, or the toast 只有管理員可以變更管理員帳號 is shown and his row shows 僅限管理員操作
+
+#### Scenario: Other managers have no access
+
+- **WHEN** 劉建宏 (財務部主管) or 黃怡君 (人資部員工) opens `/admin/users`
+- **THEN** the shared route guard shows the 沒有權限 page and the sidebar has no 系統管理 group

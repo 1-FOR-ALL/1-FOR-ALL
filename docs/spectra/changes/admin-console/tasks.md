@@ -24,3 +24,9 @@
 
 - [x] 5.1 [after: 3.2, 4.2] 全套檢查：`npm run build`、`npm run lint`、`npm test` 通過，`npx prettier --no-semi --single-quote --print-width 140 --check src/features/admin` 通過，`git diff --name-only origin/dev` 只列出 `src/features/admin/` 與 `docs/spectra/` 底下的檔案（沒有共用檔案）。
 - [x] 5.2 [after: 5.1] 共用 PR #45 合併後，rebase 到最新 `dev`（共用檔案衝突採用 `dev` 版本），在瀏覽器手動確認：管理員側欄在「首頁」下方有「系統管理／人員帳號」、點進去到人員列表；切成員工後開 `/admin/users` 顯示「沒有權限」頁；開發模式主控台沒有「略過 /admin」的警告。結果記錄在 PR 說明的驗證段落。
+
+## 6. 人資部主管
+
+- [x] 6.1 [after: 1.3] 依「人資部主管有限制地使用後臺」在 `rules.ts` 新增 `canManageUser` 與 `assignableRoles`，context 提供 `currentUserRole`，`AdminLayout` 的寫入以最新資料檢查權限、不為不能變更的人員開頁籤、自己的角色與部門不變。驗證：`src/features/admin/data/rules.test.ts` 的 HR manager permissions。
+- [x] 6.2 [after: 6.1, 3.2, 4.1] 完成 HR manager access 畫面：管理員列顯示「僅限管理員操作」、管理員編輯頁顯示「沒有權限編輯這位人員」、角色選項只有主管與員工、自己的部門停用並顯示「不能變更自己的部門」、停用被擋時顯示提示列。驗證：`src/features/admin/pages/hrManager.dom.test.tsx` 覆蓋 Administrator rows are read-only、Administrator edit page blocked、No administrator role option、HR manager's own role and department locked、Person promoted in another tab，以及管理員仍可編輯另一位管理員。
+- [ ] 6.3 [after: 6.2] 共用 PR #50 合併後，合併最新 `dev`，用 Other managers have no access 情境與人資部主管在瀏覽器手動確認（側欄入口、進入、限制），結果記錄在 PR 說明。

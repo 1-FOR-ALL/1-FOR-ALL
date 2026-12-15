@@ -12,7 +12,7 @@ import { departmentLabels, roleLabels, type Department, type Role } from '../../
 import { useAdmin } from '../adminContext'
 import { DisableDialog, ResetPasswordDialog } from '../components/UserActionDialogs'
 import { filterUsers, paginate, type DepartmentFilter, type RoleFilter } from '../data/filter'
-import { canDisable } from '../data/rules'
+import { ADMIN_ONLY_TEXT, canDisable, canManageUser } from '../data/rules'
 import type { AdminUser, AdminUserStatus } from '../data/types'
 import { LIST_PATH, tabPath } from '../tabs/openTabs'
 
@@ -47,7 +47,7 @@ function RowAction({ icon: Icon, label, name, onClick }: { icon: LucideIcon; lab
 
 /** 人員列表 /admin/users：啟用狀態頁籤（網址 ?status=disabled）、角色與部門篩選、搜尋、每頁 10 筆的表格 */
 export function UserListPage() {
-  const { users, currentUserId, list, setList, setUserStatus, showToast } = useAdmin()
+  const { users, currentUserId, currentUserRole, list, setList, setUserStatus, showToast } = useAdmin()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const status: AdminUserStatus = searchParams.get('status') === 'disabled' ? 'disabled' : 'active'
@@ -72,7 +72,8 @@ export function UserListPage() {
     // 以儲存裡的最新資料檢查主管規則（其他分頁可能剛改過）
     const result = setUserStatus(user.id, 'active')
     if (!result.ok) {
-      showToast(`${result.reason}，請先調整後再啟用`, 'blocked')
+      // 沒有權限（其他分頁剛把這位人員改成管理員）時直接顯示原因；主管衝突時提示先調整
+      showToast(result.reason === ADMIN_ONLY_TEXT ? result.reason : `${result.reason}，請先調整後再啟用`, 'blocked')
       return
     }
     showToast(`已啟用「${user.name}」`)
@@ -199,19 +200,23 @@ export function UserListPage() {
                     <td className="truncate px-2">{user.jobTitle || '—'}</td>
                     <td className="truncate px-2">{user.email}</td>
                     <td className="px-2">
-                      <div className="flex items-center gap-2">
-                        <RowAction icon={Pencil} label="編輯" name={user.name} onClick={() => navigate(tabPath(`edit:${user.id}`))} />
-                        {user.status === 'active' ? (
-                          <>
-                            <RowAction icon={KeyRound} label="重設密碼" name={user.name} onClick={() => setResetting(user)} />
-                            {canDisable(user, currentUserId) && (
-                              <RowAction icon={UserX} label="停用" name={user.name} onClick={() => setDisabling(user)} />
-                            )}
-                          </>
-                        ) : (
-                          <RowAction icon={UserCheck} label="啟用" name={user.name} onClick={() => enable(user)} />
-                        )}
-                      </div>
+                      {canManageUser(currentUserRole, user) ? (
+                        <div className="flex items-center gap-2">
+                          <RowAction icon={Pencil} label="編輯" name={user.name} onClick={() => navigate(tabPath(`edit:${user.id}`))} />
+                          {user.status === 'active' ? (
+                            <>
+                              <RowAction icon={KeyRound} label="重設密碼" name={user.name} onClick={() => setResetting(user)} />
+                              {canDisable(user, currentUserId) && (
+                                <RowAction icon={UserX} label="停用" name={user.name} onClick={() => setDisabling(user)} />
+                              )}
+                            </>
+                          ) : (
+                            <RowAction icon={UserCheck} label="啟用" name={user.name} onClick={() => enable(user)} />
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[13px] leading-5 text-ink-2">僅限管理員操作</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -232,9 +237,13 @@ export function UserListPage() {
           user={disabling}
           onCancel={() => setDisabling(null)}
           onConfirm={() => {
-            setUserStatus(disabling.id, 'disabled')
-            showToast(`已停用「${disabling.name}」`)
+            const result = setUserStatus(disabling.id, 'disabled')
             setDisabling(null)
+            if (!result.ok) {
+              showToast(result.reason, 'blocked')
+              return
+            }
+            showToast(`已停用「${disabling.name}」`)
           }}
         />
       )}

@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { Role } from '../../types'
 import type { DepartmentFilter, RoleFilter } from './data/filter'
 import type { DraftErrors } from './data/rules'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
@@ -17,8 +18,10 @@ export interface ListState {
 
 export interface AdminContextValue {
   users: AdminUser[]
-  /** 目前登入者的 id（不能停用自己、不能改自己的角色） */
+  /** 目前登入者的 id（不能停用自己、不能改自己的角色與部門） */
   currentUserId: number
+  /** 目前登入者的角色：管理員或人資部主管；人資部主管不能變更管理員帳號、不能指定管理員角色 */
+  currentUserRole: Role
   /**
    * 以下寫入都以儲存裡的最新資料（其他分頁可能剛改過）重新檢查規則後才寫入；
    * 沒通過時不寫入，並把畫面更新成最新資料。
@@ -30,7 +33,7 @@ export interface AdminContextValue {
    * 其他欄位保留最新值；找不到人員時 errors 為空物件
    */
   updateUser: (id: number, draft: UserDraft, original: UserDraft) => SaveResult
-  /** 停用或啟用；啟用違反主管規則時回傳原因（例如「業務部已有主管王小明」） */
+  /** 停用或啟用；啟用違反主管規則（例如「業務部已有主管王小明」）或沒有權限變更這位人員時回傳原因 */
   setUserStatus: (id: number, status: AdminUserStatus) => { ok: true } | { ok: false; reason: string }
 
   list: ListState

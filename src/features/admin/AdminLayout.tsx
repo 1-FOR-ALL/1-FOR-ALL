@@ -6,7 +6,16 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { AdminContext, type AdminContextValue, type ListState } from './adminContext'
 import { useToast } from './useToast'
-import { applyDraft, canEnable, draftFromUser, mergeDraft, validateUserDraft } from './data/rules'
+import {
+  ADMIN_ONLY_TEXT,
+  ADMIN_ROLE_ONLY_TEXT,
+  applyDraft,
+  canEnable,
+  canManageUser,
+  draftFromUser,
+  mergeDraft,
+  validateUserDraft,
+} from './data/rules'
 import { browserStorage, loadUsers, nextUserId, parseUsers, readItem, serializeUsers, USERS_KEY, writeItem } from './data/storage'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
 import * as tabsLib from './tabs/openTabs'
@@ -32,9 +41,11 @@ export function AdminLayout() {
   const { toast, showToast } = useToast()
 
   const current = tabsLib.tabIdFromPath(pathname)
+  const role = currentUser.role
+  // 能開的頁籤：新增人員，以及存在且目前使用者能變更的人員（人資部主管不開管理員的編輯頁籤）
   const userExists = useCallback(
-    (id: tabsLib.AdminTabId) => id === 'new' || users.some((user) => user.id === tabsLib.userIdOfTab(id)),
-    [users],
+    (id: tabsLib.AdminTabId) => id === 'new' || users.some((user) => user.id === tabsLib.userIdOfTab(id) && canManageUser(role, user)),
+    [users, role],
   )
 
   // 網址改變時（含直接開啟網址）：記住列表網址、開啟或切到對應頁籤（人員不存在時不開）。
@@ -116,9 +127,11 @@ export function AdminLayout() {
     () => ({
       users,
       currentUserId: currentUser.id,
+      currentUserRole: role,
       addUser: (draft: UserDraft) => {
         const base = latestUsers()
         const errors = validateUserDraft(draft, base)
+        if (draft.role === 'admin' && role !== 'admin') errors.role = ADMIN_ROLE_ONLY_TEXT
         if (Object.keys(errors).length > 0) {
           showLatest(base)
           return { ok: false, errors }
@@ -130,12 +143,19 @@ export function AdminLayout() {
       updateUser: (id: number, draft: UserDraft, original: UserDraft) => {
         const base = latestUsers()
         const existing = base.find((user) => user.id === id)
-        if (!existing) {
+        // 找不到人員，或人員已變成管理員（人資部主管沒有權限）：更新畫面，編輯頁改顯示對應的狀態
+        if (!existing || !canManageUser(role, existing)) {
           showLatest(base)
           return { ok: false, errors: {} }
         }
         const merged = mergeDraft(original, draft, draftFromUser(existing))
+        // 不能變更自己的角色與部門（人資部主管改掉就會失去後臺權限）
+        if (id === currentUser.id) {
+          merged.role = existing.role
+          merged.department = existing.department ?? ''
+        }
         const errors = validateUserDraft(merged, base, existing)
+        if (merged.role === 'admin' && role !== 'admin') errors.role = ADMIN_ROLE_ONLY_TEXT
         if (Object.keys(errors).length > 0) {
           showLatest(base)
           return { ok: false, errors }
@@ -147,6 +167,10 @@ export function AdminLayout() {
       setUserStatus: (id: number, status: AdminUserStatus) => {
         const base = latestUsers()
         const user = base.find((item) => item.id === id)
+        if (user && !canManageUser(role, user)) {
+          showLatest(base)
+          return { ok: false, reason: ADMIN_ONLY_TEXT }
+        }
         if (user && status === 'active') {
           const result = canEnable(user, base)
           if (!result.ok) {
@@ -166,7 +190,7 @@ export function AdminLayout() {
       requestCloseTab,
       closeTabNow: (id) => setTabs((prev) => tabsLib.closeTab(prev, id)),
     }),
-    [users, currentUser.id, latestUsers, commitUsers, showLatest, list, listPath, showToast, tabs, requestCloseTab],
+    [users, currentUser.id, role, latestUsers, commitUsers, showLatest, list, listPath, showToast, tabs, requestCloseTab],
   )
 
   const topBarTabs = useMemo<TopBarTab[]>(() => {

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { applyDraft, canDisable, canEnable, draftFromUser, emptyDraft, mergeDraft, validateUserDraft } from './rules'
+import {
+  applyDraft,
+  assignableRoles,
+  canDisable,
+  canEnable,
+  canManageUser,
+  draftFromUser,
+  emptyDraft,
+  mergeDraft,
+  validateUserDraft,
+} from './rules'
 import { seedUsers } from './seed'
 import type { AdminUser, UserDraft } from './types'
 
@@ -103,5 +113,19 @@ describe('mergeDraft', () => {
   it('clears the department when the merged role is admin', () => {
     const original = draftFromUser(seedUsers()[8])
     expect(mergeDraft(original, { ...original, role: 'admin', department: '' }, original)).toMatchObject({ role: 'admin', department: '' })
+  })
+})
+
+describe('HR manager permissions', () => {
+  it('canManageUser：管理員可以變更所有人，人資部主管不能變更管理員', () => {
+    expect(canManageUser('admin', { role: 'admin' })).toBe(true)
+    expect(canManageUser('manager', { role: 'admin' })).toBe(false)
+    expect(canManageUser('manager', { role: 'manager' })).toBe(true)
+    expect(canManageUser('manager', { role: 'employee' })).toBe(true)
+  })
+
+  it('assignableRoles：只有管理員能指定管理員角色', () => {
+    expect(assignableRoles('admin')).toEqual(['admin', 'manager', 'employee'])
+    expect(assignableRoles('manager')).toEqual(['manager', 'employee'])
   })
 })

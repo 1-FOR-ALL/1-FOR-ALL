@@ -1,4 +1,4 @@
-import { departmentLabels, type Department } from '../../../types'
+import { departmentLabels, roleLabels, type Department, type Role } from '../../../types'
 import type { AdminUser, UserDraft } from './types'
 
 export type DraftErrors = Partial<Record<keyof UserDraft, string>>
@@ -94,6 +94,23 @@ export function applyDraft(draft: UserDraft, base: Pick<AdminUser, 'id' | 'statu
     status: base.status,
   }
 }
+
+/**
+ * 操作者能不能變更這位人員（編輯、停用、啟用、重設密碼）：管理員都可以；
+ * 其他可進入後臺的人（人資部主管）不能變更管理員帳號。
+ */
+export function canManageUser(actorRole: Role, user: Pick<AdminUser, 'role'>): boolean {
+  return actorRole === 'admin' || user.role !== 'admin'
+}
+
+/** 操作者能指定的角色：只有管理員能把人設成管理員 */
+export function assignableRoles(actorRole: Role): Role[] {
+  const all = Object.keys(roleLabels) as Role[]
+  return actorRole === 'admin' ? all : all.filter((role) => role !== 'admin')
+}
+
+export const ADMIN_ONLY_TEXT = '只有管理員可以變更管理員帳號'
+export const ADMIN_ROLE_ONLY_TEXT = '只有管理員可以設定管理員角色'
 
 /** 不能停用自己，也不能再停用已停用的人員 */
 export function canDisable(user: AdminUser, currentUserId: number): boolean {

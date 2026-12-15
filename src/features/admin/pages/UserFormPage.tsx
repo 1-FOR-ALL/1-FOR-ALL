@@ -1,4 +1,4 @@
-import { ChevronLeft, UserX } from 'lucide-react'
+import { ChevronLeft, Lock, UserX } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Button } from '../../../components/ui/Button'
@@ -7,11 +7,13 @@ import { Select, type SelectOption } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
 import { departmentLabels, roleLabels, type Department, type Role } from '../../../types'
 import { useAdmin } from '../adminContext'
-import { draftFromUser, emptyDraft, sameDraft, type DraftErrors } from '../data/rules'
+import { assignableRoles, canManageUser, draftFromUser, emptyDraft, sameDraft, type DraftErrors } from '../data/rules'
 import type { AdminUser, UserDraft } from '../data/types'
 import { LIST_PATH, tabIdFromPath, userIdOfTab, type AdminTabId } from '../tabs/openTabs'
 
-const roleOptions: SelectOption<Role>[] = (Object.entries(roleLabels) as [Role, string][]).map(([value, label]) => ({ value, label }))
+/** 角色選項：人資部主管沒有「管理員」 */
+const roleOptionsFor = (actorRole: Role): SelectOption<Role>[] =>
+  assignableRoles(actorRole).map((value) => ({ value, label: roleLabels[value] }))
 const departmentOptions: SelectOption<Department>[] = (Object.entries(departmentLabels) as [Department, string][]).map(
   ([value, label]) => ({
     value,
@@ -39,7 +41,7 @@ function BackLink() {
  * 沒有修改時直接顯示人員目前的資料，其他分頁改過也會跟著更新。
  */
 function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
-  const { currentUserId, getTab, saveDraft, requestCloseTab, closeTabNow, addUser, updateUser, showToast } = useAdmin()
+  const { currentUserId, currentUserRole, getTab, saveDraft, requestCloseTab, closeTabNow, addUser, updateUser, showToast } = useAdmin()
   const navigate = useNavigate()
   const current = user ? draftFromUser(user) : emptyDraft()
   const tab = getTab(tabId)
@@ -53,7 +55,11 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
   const update = (patch: Partial<UserDraft>) => {
     const next = { ...draft, ...patch }
     if (next.role === 'admin') next.department = ''
-    if (isSelf && user) next.role = user.role
+    // 不能變更自己的角色與部門（人資部主管改掉就會失去後臺權限）
+    if (isSelf && user) {
+      next.role = user.role
+      next.department = user.department ?? ''
+    }
     saveDraft(tabId, next, !sameDraft(next, original), original)
     setErrors((prev) => {
       const rest = { ...prev }
@@ -104,23 +110,26 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
               label="角色 *"
               className="w-full"
               value={draft.role}
-              options={roleOptions}
+              options={roleOptionsFor(currentUserRole)}
               error={errors.role}
               disabled={isSelf}
               onChange={(role) => update({ role })}
             />
             {isSelf && <p className="text-[13px] leading-5 text-ink-2">不能變更自己的角色</p>}
           </div>
-          <Select
-            label="部門"
-            className="w-full"
-            value={draft.role === 'admin' ? '' : draft.department}
-            placeholder={draft.role === 'admin' ? '—' : '請選擇'}
-            options={departmentOptions}
-            error={errors.department}
-            disabled={draft.role === 'admin'}
-            onChange={(department) => update({ department })}
-          />
+          <div className="flex flex-col gap-1">
+            <Select
+              label="部門"
+              className="w-full"
+              value={draft.role === 'admin' ? '' : draft.department}
+              placeholder={draft.role === 'admin' ? '—' : '請選擇'}
+              options={departmentOptions}
+              error={errors.department}
+              disabled={draft.role === 'admin' || isSelf}
+              onChange={(department) => update({ department })}
+            />
+            {isSelf && draft.role !== 'admin' && <p className="text-[13px] leading-5 text-ink-2">不能變更自己的部門</p>}
+          </div>
           <TextField
             label="職稱"
             value={draft.jobTitle}
@@ -154,7 +163,7 @@ export function CreateUserPage() {
 /** 編輯人員 /admin/users/:id；找不到人員時顯示空狀態（不開頁籤） */
 export function EditUserPage() {
   const { id } = useParams()
-  const { users, listPath } = useAdmin()
+  const { users, listPath, currentUserRole } = useAdmin()
   const navigate = useNavigate()
   const tabId = tabIdFromPath(`${LIST_PATH}/${id ?? ''}`)
   const editTab = tabId && tabId !== 'list' && tabId !== 'new' ? tabId : null
@@ -167,6 +176,22 @@ export function EditUserPage() {
           icon={UserX}
           title="找不到這位人員"
           description="這位人員可能不存在，請回到人員列表重新選擇。"
+          action={
+            <Button variant="secondary" onClick={() => navigate(listPath)}>
+              返回人員列表
+            </Button>
+          }
+        />
+      </section>
+    )
+  }
+  if (!canManageUser(currentUserRole, user)) {
+    return (
+      <section className="flex flex-col gap-6 px-8 py-8">
+        <EmptyState
+          icon={Lock}
+          title="沒有權限編輯這位人員"
+          description="管理員帳號只有管理員可以編輯。"
           action={
             <Button variant="secondary" onClick={() => navigate(listPath)}>
               返回人員列表
