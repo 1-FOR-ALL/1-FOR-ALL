@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { Dialog } from '../../components/ui/Dialog'
+import { FieldError } from '../../components/ui/FieldError'
 import { TextField } from '../../components/ui/TextField'
 import { ImagePreview } from './AttachmentDialog'
 import { DirectoryDialog } from './DirectoryDialog'
@@ -100,7 +101,7 @@ export function RoomActionDialog({
   onExit: () => void
   onMessageSelect: (id: string) => void
 }) {
-  const { updateRoom, leaveGroup, setRoomSettings } = useMessages()
+  const { updateRoom, leaveGroup, setRoomSettings, saving, writeError, clearWriteError } = useMessages()
   const [query, setQuery] = useState('')
   const [muted, setMuted] = useState(room.settings[userId]?.muted ?? false)
   const [recipient, setRecipient] = useState<number>()
@@ -116,8 +117,9 @@ export function RoomActionDialog({
   const members = directory.filter(({ id }) => room.memberIds.includes(id))
   const eligibleMembers = members.filter(({ id }) => id !== userId)
   const title = roomTitle(room, userId)
+  const feedback = writeError && <FieldError>{writeError}</FieldError>
   const cancel = (
-    <Button variant="secondary" onClick={onClose}>
+    <Button variant="secondary" onClick={onClose} disabled={saving}>
       取消
     </Button>
   )
@@ -127,10 +129,16 @@ export function RoomActionDialog({
     </Button>
   )
 
-  function removeMember() {
-    updateRoom(room.id, (current) =>
-      current.managerId === userId ? { ...current, memberIds: current.memberIds.filter((id) => id !== removeId) } : current,
+  function cancelRemove() {
+    clearWriteError()
+    setRemoveId(undefined)
+  }
+
+  async function removeMember() {
+    const removed = await updateRoom(room.id, (current) =>
+      current.managerId === userId ? { ...current, memberIds: current.memberIds.filter((id) => id !== removeId) } : null,
     )
+    if (!removed) return
     setRemoveId(undefined)
     if (removeId !== undefined) setMemberFeedback(`已移除 ${contactName(removeId)}`)
   }
@@ -138,6 +146,7 @@ export function RoomActionDialog({
   if (action === 'info') {
     if (showAvatarEditor && isManager) {
       function closeAvatarEditor() {
+        clearWriteError()
         setShowAvatarEditor(false)
         setEditingAvatar(false)
       }
@@ -145,19 +154,20 @@ export function RoomActionDialog({
       return (
         <Dialog
           title="更換群組頭貼"
-          onClose={closeAvatarEditor}
+          onClose={saving ? undefined : closeAvatarEditor}
           actions={
             <>
-              <Button variant="secondary" onClick={closeAvatarEditor}>
+              <Button variant="secondary" onClick={closeAvatarEditor} disabled={saving}>
                 取消
               </Button>
               <Button
-                disabled={!draftAvatar || draftAvatar === room.avatar || editingAvatar}
-                onClick={() => {
+                disabled={!draftAvatar || draftAvatar === room.avatar || editingAvatar || saving}
+                onClick={async () => {
                   if (!draftAvatar || draftAvatar === room.avatar || editingAvatar) return
-                  updateRoom(room.id, (current) =>
-                    current.kind === 'group' && current.managerId === userId ? { ...current, avatar: draftAvatar } : current,
+                  const saved = await updateRoom(room.id, (current) =>
+                    current.kind === 'group' && current.managerId === userId ? { ...current, avatar: draftAvatar } : null,
                   )
+                  if (!saved) return
                   setMemberFeedback('群組頭貼已更新')
                   closeAvatarEditor()
                 }}
@@ -167,7 +177,10 @@ export function RoomActionDialog({
             </>
           }
         >
-          <GroupAvatarField value={draftAvatar} onChange={setDraftAvatar} onEditingChange={setEditingAvatar} />
+          {feedback}
+          <div inert={saving}>
+            <GroupAvatarField value={draftAvatar} onChange={setDraftAvatar} onEditingChange={setEditingAvatar} />
+          </div>
         </Dialog>
       )
     }
@@ -177,11 +190,15 @@ export function RoomActionDialog({
           mode="invite"
           contacts={directory.filter(({ id }) => id !== userId)}
           members={new Set(room.memberIds)}
-          onClose={() => setInviting(false)}
-          onInvite={(ids) => {
-            updateRoom(room.id, (current) =>
-              current.managerId === userId ? { ...current, memberIds: [...new Set([...current.memberIds, ...ids])] } : current,
+          onClose={() => {
+            clearWriteError()
+            setInviting(false)
+          }}
+          onInvite={async (ids) => {
+            const saved = await updateRoom(room.id, (current) =>
+              current.managerId === userId ? { ...current, memberIds: [...new Set([...current.memberIds, ...ids])] } : null,
             )
+            if (!saved) return
             setInviting(false)
             setMemberFeedback(`已邀請 ${ids.length} 位成員`)
           }}
@@ -191,19 +208,20 @@ export function RoomActionDialog({
       return (
         <Dialog
           title={`移除 ${contactName(removeId)}？`}
-          onClose={() => setRemoveId(undefined)}
+          onClose={saving ? undefined : cancelRemove}
           actions={
             <>
-              <Button variant="secondary" onClick={() => setRemoveId(undefined)}>
+              <Button variant="secondary" onClick={cancelRemove} disabled={saving}>
                 取消
               </Button>
-              <Button variant="danger" onClick={removeMember}>
+              <Button variant="danger" onClick={removeMember} disabled={saving}>
                 移除成員
               </Button>
             </>
           }
         >
           <p className="text-sm text-ink-2">移除後，這位員工將無法開啟此群組的對話。</p>
+          {feedback}
         </Dialog>
       )
 
@@ -312,14 +330,14 @@ export function RoomActionDialog({
     return (
       <Dialog
         title="通知設定"
-        onClose={onClose}
+        onClose={saving ? undefined : onClose}
         actions={
           <>
             {cancel}
             <Button
-              onClick={() => {
-                setRoomSettings(room.id, { muted })
-                onClose()
+              disabled={saving}
+              onClick={async () => {
+                if (await setRoomSettings(room.id, { muted })) onClose()
               }}
             >
               儲存設定
@@ -327,9 +345,10 @@ export function RoomActionDialog({
           </>
         }
       >
-        <Checkbox checked={muted} onChange={(event) => setMuted(event.target.checked)}>
+        <Checkbox checked={muted} disabled={saving} onChange={(event) => setMuted(event.target.checked)}>
           將此聊天室靜音
         </Checkbox>
+        {feedback}
       </Dialog>
     )
 
@@ -337,20 +356,20 @@ export function RoomActionDialog({
     return (
       <Dialog
         title="交接管理權限"
-        onClose={onClose}
+        onClose={saving ? undefined : onClose}
         actions={
           <>
             {cancel}
             <Button
-              disabled={!eligibleMembers.some(({ id }) => id === recipient)}
-              onClick={() => {
+              disabled={saving || !eligibleMembers.some(({ id }) => id === recipient)}
+              onClick={async () => {
                 if (recipient === undefined) return
-                updateRoom(room.id, (current) =>
+                const saved = await updateRoom(room.id, (current) =>
                   current.managerId === userId && recipient !== userId && current.memberIds.includes(recipient)
                     ? { ...current, managerId: recipient }
-                    : current,
+                    : null,
                 )
-                onClose()
+                if (saved) onClose()
               }}
             >
               交接權限
@@ -358,6 +377,7 @@ export function RoomActionDialog({
           </>
         }
       >
+        {feedback}
         <p className="text-sm text-ink-2">交接後，你會以一般成員身分留在群組。</p>
         {eligibleMembers.length ? (
           <fieldset className="min-w-0">
@@ -396,16 +416,15 @@ export function RoomActionDialog({
     return (
       <Dialog
         title={`離開 ${title}？`}
-        onClose={onClose}
+        onClose={saving ? undefined : onClose}
         actions={
           <>
             {cancel}
             <Button
               variant="danger"
-              disabled={mustTransfer}
-              onClick={() => {
-                leaveGroup(room.id)
-                onExit()
+              disabled={mustTransfer || saving}
+              onClick={async () => {
+                if (await leaveGroup(room.id)) onExit()
               }}
             >
               離開群組
@@ -413,6 +432,7 @@ export function RoomActionDialog({
           </>
         }
       >
+        {feedback}
         <p className="text-sm text-ink-2">
           {mustTransfer
             ? '請先交接群組管理權限，再離開群組。'
