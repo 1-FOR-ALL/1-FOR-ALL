@@ -17,6 +17,7 @@ import {
   statusStep,
   updateUserStep,
   usersBackendSource,
+  type BackendEvent,
   type UpdateOutcome,
   type UpdateStep,
   type UsersBackend,
@@ -26,6 +27,7 @@ import { forgetTabSave, registerSaveFinisher, startTabSave, tabSaveState } from 
 
 const INITIAL_LIST: ListState = { role: 'all', department: 'all', query: '', page: 1 }
 const LOAD_FAILED_TEXT = '無法讀取人員資料：瀏覽器的資料庫暫時開不了，請稍後按「重試」。'
+const STALE_TEXT = '無法讀取最新的人員資料：瀏覽器的資料庫暫時開不了，下面的名單可能不是最新的，請稍後按「重試」。'
 
 /** 新增／編輯的結果轉成表單用的 SaveResult */
 function toSaveResult(outcome: UpdateOutcome<AdminUser>): SaveResult {
@@ -61,6 +63,12 @@ export function AdminLayout() {
   const [loadFailed, setLoadFailed] = useState(false)
   /** 按「重試」的次數：改變時重新開啟 backend */
   const [loadTry, setLoadTry] = useState(0)
+  /** 已顯示名單後重讀失敗（例如背景重連用完仍開不了）：名單可能不是最新的 */
+  const [stale, setStale] = useState(false)
+  /** 按「重試」重讀中 */
+  const [rereading, setRereading] = useState(false)
+  /** 重讀目前 backend 的存檔；backend 開好之前與關閉後為 null */
+  const reread = useRef<(() => Promise<void>) | null>(null)
   const [users, setUsers] = useState<AdminUser[]>([])
   const [tabs, setTabs] = useState(() => tabsLib.parseTabsState(readItem(session, tabsLib.TABS_KEY)))
   const [list, setListState] = useState<ListState>(INITIAL_LIST)
@@ -112,6 +120,11 @@ export function AdminLayout() {
     if (at < shown.current) return
     shown.current = at
     setUsers(next)
+    setStale(false)
+  }, [])
+  /** 號碼 at 的讀取失敗：之後已經顯示過更新的資料時不提示 */
+  const markStale = useCallback((at: number) => {
+    if (at > shown.current) setStale(true)
   }, [])
   const mutate = useCallback(
     <T,>(step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
@@ -128,21 +141,30 @@ export function AdminLayout() {
   // 開啟 backend；其他分頁寫入成功（BroadcastChannel）或回到這個分頁時重讀存檔。
   // 資料庫被清除時重讀得到種子資料，之後的寫入也以種子資料為底，不會把舊清單寫回去。
   // 連讀取都失敗（例如 IndexedDB 重試用完仍開不了，結果沒有 latest）時顯示讀取失敗與「重試」，不把種子資料當成存檔顯示；
-  // 按「重試」時 loadTry 加一，重走一次開啟與讀取（舊的 backend 由 cleanup 關閉）
+  // 按「重試」時 loadTry 加一，重走一次開啟與讀取（舊的 backend 由 cleanup 關閉）。
+  // 已顯示名單後重讀失敗、或背景重連用完仍開不了（unreadable）時保留名單，但提示可能不是最新的並提供「重試」（重讀存檔）
   useEffect(() => {
     let active = true
     let opened: UsersBackend | null = null
     let unsubscribe = () => {}
-    const refresh = () => {
-      if (!opened) return
+    const refresh = (): Promise<void> => {
+      if (!opened) return Promise.resolve()
       const at = ++ticket.current
-      opened.read().then(
-        (next) => active && show(next, at),
-        () => undefined,
+      return opened.read().then(
+        (next) => {
+          if (active) show(next, at)
+        },
+        () => {
+          if (active) markStale(at)
+        },
       )
     }
+    const onEvent = (event: BackendEvent) => {
+      if (event === 'unreadable') markStale(++ticket.current)
+      else void refresh()
+    }
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refresh()
+      if (document.visibilityState === 'visible') void refresh()
     }
     void usersBackendSource.open().then(async (next) => {
       if (!active) return next.close()
@@ -156,19 +178,26 @@ export function AdminLayout() {
       }
       show(outcome.latest, at)
       setBackend(next)
-      unsubscribe = next.subscribe(refresh)
+      unsubscribe = next.subscribe(onEvent)
+      reread.current = refresh
       document.addEventListener('visibilitychange', onVisible)
     })
     return () => {
       active = false
       unsubscribe()
+      if (reread.current === refresh) reread.current = null
       document.removeEventListener('visibilitychange', onVisible)
       opened?.close()
     }
-  }, [show, loadTry])
+  }, [show, markStale, loadTry])
   const retryLoad = () => {
     setLoadFailed(false)
     setLoadTry((n) => n + 1)
+  }
+  const retryStale = () => {
+    if (!reread.current) return
+    setRereading(true)
+    void reread.current().finally(() => setRereading(false))
   }
 
   useEffect(() => {
@@ -271,6 +300,14 @@ export function AdminLayout() {
             <p className="text-[15px] leading-6 text-ink-2">{LOAD_FAILED_TEXT}</p>
             <Button variant="secondary" onClick={retryLoad}>
               重試
+            </Button>
+          </div>
+        )}
+        {backend && stale && (
+          <div role="alert" className="mx-8 mt-6 flex flex-col items-start gap-3 rounded border border-line bg-paper-soft px-4 py-3">
+            <p className="text-[13px] leading-5 text-ink-2">{STALE_TEXT}</p>
+            <Button variant="secondary" onClick={retryStale} disabled={rereading}>
+              {rereading ? '讀取中…' : '重試'}
             </Button>
           </div>
         )}

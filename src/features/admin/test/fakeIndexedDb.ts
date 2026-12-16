@@ -64,7 +64,10 @@ export function fakeDatabase(initial: unknown, options: { autoComplete?: boolean
   }
 }
 
-/** 一次開啟的結果：連線，或 null／錯誤名稱（例如 'AbortError'）代表這次開啟失敗 */
+/**
+ * 一次開啟的結果：連線，或 null／錯誤名稱（例如 'AbortError'）代表這次開啟失敗；
+ * 'pending' 代表一直排隊、不回報結果（例如資料庫刪除被其他分頁的舊連線擋住），直到測試呼叫 release()
+ */
 type OpenResult = IDBDatabase | string | null
 
 /**
@@ -72,11 +75,16 @@ type OpenResult = IDBDatabase | string | null
  */
 export function fakeFactory(databases: OpenResult[] | (() => OpenResult)) {
   let opened = 0
+  const waiting: { result?: IDBDatabase; onsuccess?: () => void }[] = []
   const factory = {
     open: () => {
       const db = typeof databases === 'function' ? databases() : databases[opened]
       opened++
       const request: { result?: IDBDatabase; error?: DOMException; onsuccess?: () => void; onerror?: () => void } = {}
+      if (db === 'pending') {
+        waiting.push(request)
+        return request
+      }
       queueMicrotask(() => {
         if (db && typeof db !== 'string') {
           request.result = db
@@ -89,5 +97,14 @@ export function fakeFactory(databases: OpenResult[] | (() => OpenResult)) {
       return request
     },
   }
-  return { factory: factory as unknown as IDBFactory, opened: () => opened }
+  return {
+    factory: factory as unknown as IDBFactory,
+    opened: () => opened,
+    /** 讓排隊中的開啟都成功，每一個各給 make() 產生的連線 */
+    release: (make: () => IDBDatabase) =>
+      waiting.splice(0).forEach((request) => {
+        request.result = make()
+        request.onsuccess?.()
+      }),
+  }
 }

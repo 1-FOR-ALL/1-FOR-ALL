@@ -117,6 +117,15 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 - **WHEN** an administrator comes back to the 已停用 tab, where 王小明 is stored as disabled, and the database still cannot be opened after all retries
 - **THEN** a load failure with a 重試 button is shown instead of the list (目前沒有已停用的人員 and the seed are not shown); after the database can be opened, pressing 重試 shows 王小明 without a reload, and the stored data is not replaced by the seed
 
+- **WHEN** the 已停用 tab shows 王小明 and the browser closes the database connection, and the database still cannot be opened after all retries
+- **THEN** 王小明 stays on the list with a notice that the list may be out of date and a 重試 button; after the database can be opened, pressing 重試 re-reads the stored data and the notice disappears
+
+- **WHEN** an administrator comes back to the admin console while deleting the database is blocked by another tab's old connection
+- **THEN** after the open time limit the load failure with a 重試 button is shown instead of 載入人員資料中 staying forever; after the database can be opened, pressing 重試 shows the stored list
+
+- **WHEN** a page that has opened IndexedDB successfully comes back to the admin console and reading `indexedDB` throws `SecurityError` for a while
+- **THEN** the page keeps using IndexedDB (no 瀏覽器封鎖了本機儲存 note), and reads the stored list once `indexedDB` can be read again
+
 #### Scenario: Id reused after a reset
 
 - **WHEN** an administrator has unsaved changes for 周子涵 (id 17) or the 停用帳號 dialog for her open, and another tab resets the data and adds 許文華, who gets id 17

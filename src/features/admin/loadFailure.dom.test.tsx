@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedUsers } from './data/seed'
 import { toRecord, usersFromRecord } from './data/storage'
-import { openBrowserBackend, REOPEN_DELAY_MS, REOPEN_TRIES, usersBackendSource } from './data/usersStore'
+import { OPEN_TIMEOUT_MS, openBrowserBackend, REOPEN_DELAY_MS, REOPEN_TRIES, usersBackendSource } from './data/usersStore'
 import { fakeDatabase, fakeFactory } from './test/fakeIndexedDb'
 import { byText, click, flush, mainText, mountAdmin, rowNames } from './test/mountAdmin'
 
@@ -17,16 +17,29 @@ const originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB
 /** 同一個瀏覽器的資料庫：每次開啟成功都給一條新連線，內容沿用上一條連線的存檔 */
 function browserDatabase(initial: unknown) {
   const connections: ReturnType<typeof fakeDatabase>[] = []
-  const state = { failing: false }
+  /** failing：開啟回 AbortError；waiting：開啟一直排隊（資料庫刪除被舊連線擋住） */
+  const state = { failing: false, waiting: false }
   const stored = () => (connections.length ? connections[connections.length - 1].stored() : initial)
   const { factory, opened } = fakeFactory(() => {
+    if (state.waiting) return 'pending'
     if (state.failing) return 'AbortError'
     const connection = fakeDatabase(stored(), { autoComplete: true })
     connections.push(connection)
     return connection.db
   })
   Object.defineProperty(globalThis, 'indexedDB', { value: factory, configurable: true })
-  return { state, stored, opened, puts: () => connections.reduce((sum, connection) => sum + connection.puts(), 0) }
+  return {
+    state,
+    stored,
+    opened,
+    puts: () => connections.reduce((sum, connection) => sum + connection.puts(), 0),
+    /** 瀏覽器關閉目前的連線（例如清除網站資料） */
+    closeConnection: () => {
+      const connection = connections[connections.length - 1].raw
+      connection.closed = true
+      connection.onclose?.()
+    },
+  }
 }
 
 const hasWang = () => rowNames().some((name) => name.startsWith('王小明'))
@@ -81,5 +94,51 @@ describe('Loading people from IndexedDB fails after all retries', () => {
     expect(alertText()).toBe('')
     expect(database.puts()).toBe(1)
     expect(usersFromRecord(database.stored())).toHaveLength(seedUsers().length)
+  })
+})
+
+describe('The database stays closed after the list was shown (ke92199-sudo, PR #53 review of fd33296)', () => {
+  it('keeps the list but says it may be out of date when the background reconnect runs out of tries, and re-reads on retry', async () => {
+    const database = browserDatabase(toRecord(wangDisabled()))
+    await mountAdmin('/admin/users?status=disabled')
+    expect(hasWang()).toBe(true)
+
+    vi.useFakeTimers()
+    database.state.failing = true
+    database.closeConnection()
+    await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
+    await flush()
+    expect(alertText()).toContain('無法讀取最新的人員資料')
+    expect(hasWang()).toBe(true)
+    const retry = byText('重試')
+    expect(retry.closest('button')?.disabled).toBe(false)
+
+    // 資料庫恢復後按「重試」：不用切換分頁就重讀，提示消失
+    database.state.failing = false
+    await click(retry)
+    await flush()
+    expect(alertText()).toBe('')
+    expect(hasWang()).toBe(true)
+    expect(database.puts()).toBe(0)
+  })
+
+  it('shows the load failure instead of loading forever when opening keeps waiting, and loads after retrying', async () => {
+    const database = browserDatabase(toRecord(wangDisabled()))
+    const mounted = await mountAdmin('/admin/users?status=disabled')
+    await mounted.leave()
+
+    database.state.waiting = true
+    vi.useFakeTimers()
+    await mounted.enter('/admin/users?status=disabled')
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS)
+    await flush()
+    expect(mainText()).not.toContain('載入人員資料中')
+    expect(alertText()).toContain('無法讀取人員資料')
+
+    database.state.waiting = false
+    await click(byText('重試'))
+    await flush()
+    expect(hasWang()).toBe(true)
+    expect(alertText()).toBe('')
   })
 })

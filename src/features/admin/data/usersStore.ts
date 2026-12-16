@@ -31,6 +31,11 @@ export const OPEN_FAILED_TEXT = '無法開啟瀏覽器的資料庫，這次的�
 /** 重新開啟資料庫（連線被關閉後、或已用過 IndexedDB 的分頁再次進入後臺）的最多次數與間隔 */
 export const REOPEN_TRIES = 10
 export const REOPEN_DELAY_MS = 300
+/**
+ * 一次開啟最多等多久。資料庫刪除被其他分頁的舊連線擋住時，開啟要求會一直排隊、不回報成功也不回報錯誤，
+ * 超過這個時間就當作這次開不了（不再重試：已經等得夠久），讓畫面顯示讀取失敗與「重試」
+ */
+export const OPEN_TIMEOUT_MS = REOPEN_TRIES * REOPEN_DELAY_MS
 
 export const LOADING_TEXT = '人員資料還在載入，請稍後再試一次'
 
@@ -68,6 +73,12 @@ export type UpdateOutcome<T> = (
   latest?: AdminUser[]
 }
 
+/**
+ * 通知訂閱者的事件：changed 代表資料可能變了（其他分頁寫入、資料庫被清除後重新連上），要重讀；
+ * unreadable 代表連線被關閉後重連用完仍開不了，畫面上的資料可能已經不是最新的
+ */
+export type BackendEvent = 'changed' | 'unreadable'
+
 /** 存放人員資料的地方：IndexedDB，或只存在記憶體（瀏覽器封鎖時與測試） */
 export interface UsersBackend {
   /** false 代表資料只存在這個分頁的記憶體 */
@@ -76,8 +87,8 @@ export interface UsersBackend {
   read: () => Promise<AdminUser[]>
   /** 在一筆交易裡讀取最新存檔、執行 step、寫入；不會拋錯 */
   transact: <T>(step: UpdateStep<T>) => Promise<UpdateOutcome<T>>
-  /** 其他分頁寫入成功時通知 */
-  subscribe: (listener: () => void) => () => void
+  /** 其他分頁寫入成功、或背景重連的結果出來時通知 */
+  subscribe: (listener: (event: BackendEvent) => void) => () => void
   close: () => void
 }
 
@@ -104,8 +115,11 @@ export interface RecordCell {
  * 記憶體版：交易依序執行。瀏覽器封鎖 IndexedDB 時以 persistent: false 使用；
  * 測試以共用的 cell 與 emit() 模擬其他分頁寫入後的通知
  */
-export function recordBackend(cell: RecordCell = { record: undefined }, persistent = false): UsersBackend & { emit: () => void } {
-  const listeners = new Set<() => void>()
+export function recordBackend(
+  cell: RecordCell = { record: undefined },
+  persistent = false,
+): UsersBackend & { emit: (event?: BackendEvent) => void } {
+  const listeners = new Set<(event: BackendEvent) => void>()
   let queue: Promise<unknown> = Promise.resolve()
   const enqueue = <T>(task: () => T): Promise<T> => {
     const run = queue.then(task)
@@ -129,17 +143,33 @@ export function recordBackend(cell: RecordCell = { record: undefined }, persiste
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    emit: () => listeners.forEach((listener) => listener()),
+    emit: (event = 'changed') => listeners.forEach((listener) => listener(event)),
     close: () => listeners.clear(),
   }
 }
 
+/** 開啟資料庫等太久（見 OPEN_TIMEOUT_MS） */
+class OpenTimeoutError extends Error {}
+
+/** 開啟資料庫。超過 OPEN_TIMEOUT_MS 還沒結果就失敗；之後才開好的連線直接關掉，不留著擋住其他分頁 */
 function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = factory.open(DB_NAME, 1)
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      reject(new OpenTimeoutError('開啟資料庫逾時'))
+    }, OPEN_TIMEOUT_MS)
     request.onupgradeneeded = () => request.result.createObjectStore(DB_STORE)
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error ?? new Error('無法開啟資料庫'))
+    request.onsuccess = () => {
+      clearTimeout(timer)
+      if (timedOut) request.result.close()
+      else resolve(request.result)
+    }
+    request.onerror = () => {
+      clearTimeout(timer)
+      reject(request.error ?? new Error('無法開啟資料庫'))
+    }
   })
 }
 
@@ -149,7 +179,7 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
  */
 function openWithRetry(factory: IDBFactory, tries: number, stop: () => boolean = () => false): Promise<IDBDatabase> {
   return openDatabase(factory).catch((error: unknown) => {
-    if (tries <= 1 || stop()) throw error
+    if (tries <= 1 || stop() || error instanceof OpenTimeoutError) throw error
     return new Promise<void>((resolve) => setTimeout(resolve, REOPEN_DELAY_MS)).then(() =>
       stop() ? Promise.reject(error) : openWithRetry(factory, tries - 1, stop),
     )
@@ -175,14 +205,15 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
   let database: Promise<IDBDatabase> | null = null
   /** 目前使用的連線；舊連線晚到的事件不清掉新開的連線 */
   let current: IDBDatabase | null = null
-  const listeners = new Set<() => void>()
-  const notify = () => listeners.forEach((listener) => listener())
-  channel?.addEventListener('message', notify)
+  const listeners = new Set<(event: BackendEvent) => void>()
+  const notify = (event: BackendEvent) => listeners.forEach((listener) => listener(event))
+  const onMessage = () => notify('changed')
+  channel?.addEventListener('message', onMessage)
   /** 還沒完成的交易數。close() 時還有交易在排隊（例如儲存中離開後臺），等最後一筆完成、送出通知後才關閉 channel 與連線 */
   let pending = 0
   let closed = false
   const shutdown = () => {
-    channel?.removeEventListener('message', notify)
+    channel?.removeEventListener('message', onMessage)
     channel?.close()
     void database?.then(
       (db) => db.close(),
@@ -209,10 +240,15 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
     return true
   }
   // 資料庫被刪除（versionchange），或連線被瀏覽器關閉（close：例如 Chrome 清除網站資料時直接中斷連線）時，
-  // 關閉這條連線並在背景重新開啟、通知訂閱者重讀，讀到種子資料，不會拿已關閉的連線寫入而失敗
+  // 關閉這條連線並在背景重新開啟、通知訂閱者重讀，讀到種子資料，不會拿已關閉的連線寫入而失敗。
+  // 重連用完仍開不了時通知 unreadable，讓畫面說明名單可能不是最新的，不默默留著舊名單
   const watch = (db: IDBDatabase) => {
     const drop = () => {
-      if (invalidate(db) && !closed) connect().then(notify, () => undefined)
+      if (invalidate(db) && !closed)
+        connect().then(
+          () => notify('changed'),
+          () => notify('unreadable'),
+        )
     }
     db.onversionchange = drop
     db.onclose = drop
@@ -314,6 +350,18 @@ function browserIndexedDb(): IDBFactory | null {
 }
 
 /**
+ * 每次開啟時才取得瀏覽器的 IndexedDB。已成功用過 IndexedDB 的分頁再次進入後臺時使用：
+ * 這時暫時取不到（例如存取 indexedDB 拋出 SecurityError）只算這次開啟失敗、照常有限次數重試，不改用記憶體
+ */
+const browserIndexedDbOnOpen = {
+  open: (name: string, version?: number) => {
+    const factory = browserIndexedDb()
+    if (!factory) throw new DOMException('無法使用瀏覽器的資料庫', 'SecurityError')
+    return factory.open(name, version)
+  },
+} as IDBFactory
+
+/**
  * 瀏覽器沒有或封鎖 IndexedDB 時的資料：整個頁面共用一份，離開後臺再回來仍在，重新整理或關閉分頁才消失
  * （每次進入後臺都開新的記憶體會讓資料在切到其他模組後就不見）
  */
@@ -333,12 +381,12 @@ const fallBackToMemory = () => {
 /** 開啟瀏覽器的 IndexedDB；沒有或被封鎖時改用整個頁面共用的記憶體 */
 export async function openBrowserBackend(): Promise<UsersBackend> {
   if (pageMemory.active) return pageMemoryBackend()
-  const factory = browserIndexedDb()
-  if (!factory) return fallBackToMemory()
   // 同一個頁面由第一次開啟的結果決定：之後（包含同時發生的，例如開發模式 StrictMode 重複掛載）都等第一次的結果，
   // 第一次失敗就一律用記憶體，不會一個用記憶體、一個用 IndexedDB
   const first = pageMemory.firstOpen
   if (!first) {
+    const factory = browserIndexedDb()
+    if (!factory) return fallBackToMemory()
     const opening = openDatabase(factory)
     pageMemory.firstOpen = opening.then(
       () => true,
@@ -351,13 +399,9 @@ export async function openBrowserBackend(): Promise<UsersBackend> {
     }
   }
   if (!(await first)) return pageMemoryBackend()
-  // 第一次成功過：再次進入時就算暫時開不了（例如清除網站資料還沒結束）也不改用記憶體，改在第一次讀寫時有限次數重試，
-  // 否則之後的修改都只存在記憶體，重新整理就消失
-  try {
-    return indexedDbBackend(factory, await openDatabase(factory))
-  } catch {
-    return indexedDbBackend(factory, null)
-  }
+  // 第一次成功過：再次進入時就算暫時開不了（例如清除網站資料還沒結束、存取 indexedDB 暫時拋錯）也不改用記憶體，
+  // 在第一次讀寫時才開啟並有限次數重試，否則之後的修改都只存在記憶體，重新整理就消失
+  return indexedDbBackend(browserIndexedDbOnOpen, null)
 }
 
 /** AdminLayout 取得 backend 的地方；測試換成共用記憶體的版本 */

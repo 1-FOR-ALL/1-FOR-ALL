@@ -7,15 +7,18 @@ import {
   addUserStep,
   decide,
   GONE_TEXT,
+  OPEN_TIMEOUT_MS,
   indexedDbBackend,
   openBrowserBackend,
   pageMemory,
   pageMemoryCell,
   REOPEN_DELAY_MS,
+  REOPEN_TRIES,
   recordBackend,
   seedStep,
   statusStep,
   updateUserStep,
+  type BackendEvent,
   type RecordCell,
   type TabChannel,
 } from './usersStore'
@@ -413,6 +416,92 @@ describe('openBrowserBackend: falling back to memory', () => {
       expect(opened()).toBe(1)
       expect((await second.read()).map((user) => user.name)).toContain('周子涵')
     } finally {
+      if (original) Object.defineProperty(globalThis, 'indexedDB', original)
+      else delete (globalThis as { indexedDB?: unknown }).indexedDB
+      pageMemory.active = false
+      pageMemory.firstOpen = null
+      pageMemoryCell.record = undefined
+    }
+  })
+})
+
+describe('indexedDbBackend: the database stays closed (ke92199-sudo, PR #53 review of fd33296)', () => {
+  it('tells subscribers the data is unreadable when the background reconnect runs out of tries', async () => {
+    vi.useFakeTimers()
+    try {
+      const old = fakeDatabase(toRecord(seedUsers()))
+      const { factory, opened } = fakeFactory(() => 'AbortError')
+      const backend = indexedDbBackend(factory, old.db, null)
+      const events: BackendEvent[] = []
+      backend.subscribe((event) => events.push(event))
+      old.raw.closed = true
+      old.raw.onclose?.()
+      await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
+      expect(opened()).toBe(REOPEN_TRIES)
+      expect(events).toEqual(['unreadable'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives up on an open that keeps waiting (deletion blocked by an old connection) and closes it if it opens later', async () => {
+    vi.useFakeTimers()
+    try {
+      const { factory, opened, release } = fakeFactory(['pending'])
+      const backend = indexedDbBackend(factory, null, null)
+      const loading = backend.transact(seedStep)
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS)
+      const outcome = await loading
+      expect(outcome).toMatchObject({ ok: false, kind: 'saveFailed' })
+      expect(outcome.latest).toBeUndefined()
+      // 已經等得夠久：逾時不再重試，不會再排一個開啟要求
+      expect(opened()).toBe(1)
+
+      const late = fakeDatabase(undefined)
+      release(() => late.db)
+      expect(late.raw.closed).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('openBrowserBackend: indexedDB itself throws after the first open succeeded', () => {
+  it('keeps using IndexedDB and reads the saved list once indexedDB is available again', async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+    const saved = toRecord(seedUsers().map((user) => (user.id === 9 ? { ...user, status: 'disabled' as const } : user)))
+    const { factory } = fakeFactory(() => fakeDatabase(saved, { autoComplete: true }).db)
+    const access = { blocked: false }
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      get: () => {
+        if (access.blocked) throw new DOMException('The operation is insecure.', 'SecurityError')
+        return factory
+      },
+    })
+    pageMemory.active = false
+    pageMemory.firstOpen = null
+    pageMemoryCell.record = undefined
+    vi.useFakeTimers()
+    try {
+      const first = await openBrowserBackend()
+      expect(first.persistent).toBe(true)
+      first.close()
+
+      access.blocked = true
+      const second = await openBrowserBackend()
+      expect(second.persistent).toBe(true)
+      expect(pageMemory.active).toBe(false)
+      const loading = second.transact(seedStep)
+      await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 2)
+      access.blocked = false
+      await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 2)
+      const outcome = await loading
+      expect(outcome.ok).toBe(true)
+      expect(outcome.latest?.find((user) => user.id === 9)?.status).toBe('disabled')
+      expect(pageMemoryCell.record).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
       if (original) Object.defineProperty(globalThis, 'indexedDB', original)
       else delete (globalThis as { indexedDB?: unknown }).indexedDB
       pageMemory.active = false
