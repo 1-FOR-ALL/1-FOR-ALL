@@ -42,15 +42,15 @@ export function AttendanceRecords({
       {stackOnNarrow && visible.length > 0 && (
         <ul aria-label={title} className="mt-3.5 divide-y divide-line rounded border border-line @[542px]:hidden">
           {visible.map((record) => (
-            <li key={record.date} className="space-y-2 px-3 py-3 text-sm">
+            <li key={record.date} className="space-y-2 px-2 py-3 text-sm">
               <p className="font-mono tabular-nums font-bold">{formatShortDate(record.date)}</p>
               <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2">
                 <dt className="text-ink-2">上班</dt>
                 <dd className="font-mono tabular-nums">{record.clockIn ?? '—'}</dd>
                 <dt className="text-ink-2">下班</dt>
                 <dd className="font-mono tabular-nums">{record.clockOut ?? '—'}</dd>
-                <dt className="text-ink-2">狀態</dt>
-                <dd className="wrap-anywhere">
+                <dt className="col-span-2 text-ink-2">狀態</dt>
+                <dd className="col-span-2 min-w-0 wrap-anywhere [&_span.inline-flex]:h-auto [&_span.inline-flex]:min-h-6 [&_span.inline-flex]:max-w-full [&_span.inline-flex]:whitespace-normal [&_svg]:shrink-0">
                   <RecordStatus record={record} pending={pending} onCorrection={onCorrection} />
                 </dd>
               </dl>
@@ -99,7 +99,9 @@ export function AttendanceRecords({
         </p>
       )}
       {records.count > 0 && (
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm">
+        <div
+          className={`mt-5 flex flex-wrap items-center justify-center gap-3 text-sm ${stackOnNarrow ? '[&_nav]:min-w-0 [&_nav]:flex-wrap [&_nav]:justify-center' : ''}`}
+        >
           <p className="font-mono tabular-nums text-ink-2">
             第 {offset + 1}–{offset + visible.length} 筆，共 {records.count} 筆
           </p>
