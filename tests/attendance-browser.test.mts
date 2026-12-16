@@ -427,10 +427,11 @@ test('administrator filters requests and records across departments and sees the
     const narrowRecords = await evaluate(() => {
       const list = document.querySelector<HTMLUListElement>('main ul[aria-label="王小明的出缺勤紀錄"]')!
       const table = document.querySelector<HTMLTableElement>('main table[aria-label="王小明的出缺勤紀錄"]')!
+      const panel = list.closest('section')!
       return {
         listVisible: list.clientWidth > 0,
         tableVisible: table.clientWidth > 0,
-        scrollsHorizontally: list.scrollWidth > list.clientWidth,
+        scrollsHorizontally: panel.scrollWidth > panel.clientWidth,
         cards: [...list.children].map((card) => card.textContent ?? ''),
         hasCorrectionAction: Boolean(list.querySelector('button')),
       }
