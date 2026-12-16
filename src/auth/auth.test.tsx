@@ -1146,4 +1146,55 @@ describe('Sign-out marker survives a reload when sessionStorage rejects every wr
     })
     expect(auth().userId).toBe(1)
   })
+  it('補讀排定後才按登出（舊存檔清不掉）：補讀不撤銷這次登出，重新整理後仍未登入', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, '1')
+      const auth = await mountAuth()
+      // 其他分頁換成 2 號
+      localStorage.setItem(AUTH_STORAGE_KEY, '2')
+      const real = window.localStorage
+      let failNextRead = true
+      vi.spyOn(window, 'localStorage', 'get').mockReturnValue({
+        getItem: (key: string) => {
+          if (key === AUTH_STORAGE_KEY && failNextRead) {
+            failNextRead = false
+            throw new Error('read failed')
+          }
+          return real.getItem(key)
+        },
+        setItem: (key: string, value: string) => {
+          if (key === AUTH_STORAGE_KEY) throw new Error('blocked')
+          real.setItem(key, value)
+        },
+        removeItem: (key: string) => {
+          if (key === AUTH_STORAGE_KEY) throw new Error('blocked')
+          real.removeItem(key)
+        },
+        clear: () => real.clear(),
+        key: (index: number) => real.key(index),
+        get length() {
+          return real.length
+        },
+      })
+      // 收到事件時讀不到存檔：維持 1 號並排定補讀
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, storageArea: window.localStorage }))
+      })
+      expect(auth().userId).toBe(1)
+
+      // 補讀前按登出，存檔（2 號）清不掉
+      await act(async () => auth().signOut())
+      expect(auth().userId).toBeNull()
+      await act(async () => {
+        vi.advanceTimersByTime(AUTH_READ_RETRY_MS)
+      })
+      expect(auth().userId).toBeNull()
+
+      reload()
+      expect((await mountAuth())().userId).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

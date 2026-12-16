@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 import { mockUsers } from '../mocks/users'
 import { AuthContext } from './authContext'
@@ -87,6 +87,8 @@ function otherTabsMayStillBeSignedIn(userId: number | null): boolean {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState(readUserIdForThisTab)
   const [othersMaySignedIn, setOthersMaySignedIn] = useState(() => otherTabsMayStillBeSignedIn(userId))
+  /** 取消已排定的補讀：手動登入或登出發生在後面，以它為準，較早排定的補讀不可再依存檔改掉（例如撤銷剛按下的登出） */
+  const cancelRetries = useRef<() => void>(() => {})
 
   // 依存檔重新決定登入者：
   // - 同一個瀏覽器的其他分頁登入、換人或登出時（storage 事件），舊分頁不會繼續以上一位登入者顯示與操作；
@@ -146,6 +148,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
       sync(next)
     }
+    cancelRetries.current = () => {
+      if (retryTimer !== undefined) clearTimeout(retryTimer)
+      retryTimer = undefined
+      retryStorage = retryPageShow = false
+    }
     const onStorage = (event: StorageEvent) => {
       if (!isLocalStorageEvent(event)) return
       if (event.key !== null && event.key !== AUTH_STORAGE_KEY) return
@@ -165,6 +172,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       userId,
       signIn: (id: number) => {
         if (!isKnownUserId(id)) return
+        cancelRetries.current()
         // 新的登入者已存檔，才把「未登出」存下來；寫不進去時（瀏覽器拒絕寫入），存檔可能仍是上一位，
         // 重新整理不可因此以上一位的身分恢復登入。寫入成功就不再讀回確認（讀取偶爾失敗時不會誤判成沒存進去）；
         // 寫入失敗時讀回比對，存檔本來就是同一位的話照樣算已存檔
@@ -175,6 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setOthersMaySignedIn(false)
       },
       signOut: () => {
+        cancelRetries.current()
         clearStoredUserId()
         markSignedOut()
         setUserId(null)
