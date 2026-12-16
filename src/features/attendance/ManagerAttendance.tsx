@@ -13,19 +13,22 @@ import { reviewRequest, type ReviewChoice } from './actions'
 import { useAttendance } from './attendanceContext'
 import { applicationPeriod, formatSubmittedDate } from './format'
 import { PUNCH_LABELS, type AttendanceRequest } from './model'
-import { attendanceForEmployee, canReview, newestApplicationFirst } from './queries'
+import { attendanceForEmployee, canReview, newestApplicationFirst, pendingLeaveRequests } from './queries'
 
 function employeeName(id: number) {
   return mockUsers.find((user) => user.id === id)?.name ?? '未知員工'
 }
 
-export function ManagerAttendance() {
+export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean; onShowAll: () => void }) {
   const { currentUser } = useCurrentUser()
   const { snapshot } = useAttendance()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const eligible = snapshot.requests.filter((request) => canReview(currentUser, request))
-  const pending = eligible.filter((request) => !request.decision).sort(newestApplicationFirst)
+  const pending = leaveOnly
+    ? pendingLeaveRequests(snapshot, currentUser)
+    : eligible.filter((request) => !request.decision).sort(newestApplicationFirst)
+  const pendingTitle = leaveOnly ? '待審核請假' : '待審核申請'
   const history = eligible
     .filter((request) => request.decision)
     .sort((left, right) => Date.parse(right.decision!.decidedAt) - Date.parse(left.decision!.decidedAt) || left.id.localeCompare(right.id))
@@ -61,9 +64,16 @@ export function ManagerAttendance() {
     <>
       <h1 className="text-[28px] leading-9 font-black">出缺勤審核管理（主管）</h1>
       <section className="mt-6">
-        <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">待審核申請</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink pb-3">
+          <h2 className="text-xl leading-7 font-black">{pendingTitle}</h2>
+          {leaveOnly && (
+            <Button variant="text" onClick={onShowAll}>
+              查看全部待審核申請
+            </Button>
+          )}
+        </div>
         <AttendanceRequestTable
-          label="待審核申請"
+          label={pendingTitle}
           requests={pending}
           action={(request) => (
             <Button type="button" aria-haspopup="dialog" variant="secondary" onClick={() => setSelectedId(request.id)}>
@@ -73,7 +83,7 @@ export function ManagerAttendance() {
         />
         {pending.length > 0 && <p className="font-mono tabular-nums mt-4 text-center text-sm text-ink-2">共 {pending.length} 筆</p>}
       </section>
-      {history.length > 0 && (
+      {!leaveOnly && history.length > 0 && (
         <section className="mt-8">
           <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">審核紀錄</h2>
           <AttendanceRequestTable
