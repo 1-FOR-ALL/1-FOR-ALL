@@ -28,6 +28,8 @@ interface Marker {
 
 /** 目前頁面最後一次標記的結果；null 表示這個頁面還沒有登出或登入過，以 sessionStorage 為準 */
 let inPage: Marker | null = null
+/** 目前頁面最後一次標記是 markSignedInThisPageOnly（登入了，但新的登入者沒存進 localStorage） */
+let inPageOnly = false
 
 function readSession(): Marker | null {
   try {
@@ -93,11 +95,13 @@ function store(marker: Marker) {
 }
 
 export function markSignedOut() {
+  inPageOnly = false
   inPage = nextMarker(true)
   store(inPage)
 }
 
 export function clearSignedOut() {
+  inPageOnly = false
   inPage = nextMarker(false)
   store(inPage)
 }
@@ -111,6 +115,17 @@ export function markSignedInThisPageOnly() {
   const stored = nextMarker(true)
   store(stored)
   inPage = { signedOut: false, at: stored.at + 1 }
+  inPageOnly = true
+}
+
+/**
+ * 目前頁面是「只在目前頁面登入」，而且之後沒有更新的登出或登入（同分頁其他頁面寫進的標記序號較新時就不成立）。
+ * 成立時存檔裡仍是上一位，不能依存檔決定登入者：例如按上一頁從往返快取還原這個頁面時，要維持目前的登入者
+ */
+export function isSignedInThisPageOnly(): boolean {
+  if (!inPageOnly || inPage === null) return false
+  const stored = readStored()
+  return stored === null || stored.at <= inPage.at
 }
 
 export function wasSignedOutHere(): boolean {
@@ -122,6 +137,7 @@ export function wasSignedOutHere(): boolean {
 /** 測試用：清掉目前頁面的記憶，模擬重新整理（window.name 跟瀏覽器一樣保留） */
 export function forgetSignOutInPage() {
   inPage = null
+  inPageOnly = false
 }
 
 /** 測試用：清掉 window.name 裡的標記，模擬新開的分頁 */

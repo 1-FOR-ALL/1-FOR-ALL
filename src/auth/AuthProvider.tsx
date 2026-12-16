@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 import { mockUsers } from '../mocks/users'
 import { AuthContext } from './authContext'
-import { clearSignedOut, markSignedInThisPageOnly, markSignedOut, wasSignedOutHere } from './signOutMarker'
+import { clearSignedOut, isSignedInThisPageOnly, markSignedInThisPageOnly, markSignedOut, wasSignedOutHere } from './signOutMarker'
 
 /** localStorage 裡存登入者 id 的鍵；舊的開發用切換鍵不再讀取 */
 export const AUTH_STORAGE_KEY = 'eip.auth.v1'
@@ -60,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // - 同一個瀏覽器的其他分頁登入、換人或登出時（storage 事件），舊分頁不會繼續以上一位登入者顯示與操作；
   //   這是其他分頁真的改了登入狀態，以存檔為準
   // - 按上一頁從瀏覽器的往返快取還原頁面時（pageshow，一般載入也會觸發），頁面裡還是還原前的狀態，例如登出前的登入者；
-  //   和載入時一樣，這個分頁登出過就維持未登入
+  //   和載入時一樣，這個分頁登出過就維持未登入；只在目前頁面登入（新的登入者沒存進去）時維持目前的登入者，存檔裡的是上一位
   useEffect(() => {
     const sync = (next: number | null) => {
       setUserId((current) => {
@@ -77,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sync(readStoredUserId())
     }
     const onPageShow = () => {
+      if (isSignedInThisPageOnly()) return
       const next = readUserIdForThisTab()
       setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
       sync(next)
@@ -94,10 +95,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       userId,
       signIn: (id: number) => {
         if (!isKnownUserId(id)) return
-        writeLocalPreference(AUTH_STORAGE_KEY, String(id))
-        // 確認新的登入者已存檔，才把「未登出」存下來；沒存進去時（瀏覽器拒絕寫入），存檔可能仍是上一位，
-        // 重新整理不可因此以上一位的身分恢復登入
-        if (readStoredUserId() === id) clearSignedOut()
+        // 新的登入者已存檔，才把「未登出」存下來；寫不進去時（瀏覽器拒絕寫入），存檔可能仍是上一位，
+        // 重新整理不可因此以上一位的身分恢復登入。寫入成功就不再讀回確認（讀取偶爾失敗時不會誤判成沒存進去）；
+        // 寫入失敗時讀回比對，存檔本來就是同一位的話照樣算已存檔
+        const saved = writeLocalPreference(AUTH_STORAGE_KEY, String(id))
+        if (saved || readStoredUserId() === id) clearSignedOut()
         else markSignedInThisPageOnly()
         setUserId(id)
         setOthersMaySignedIn(false)

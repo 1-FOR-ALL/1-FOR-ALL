@@ -714,6 +714,77 @@ describe('Sign-out marker survives a reload when sessionStorage rejects every wr
     expect(reloaded().userId).toBe(9)
   })
 
+  it('新的登入者存不進去時，按上一頁從往返快取還原頁面仍是新的登入者，之後重新整理也不恢復上一位', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(1))
+
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(auth().userId).toBe(1)
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBeNull()
+  })
+
+  it('只在目前頁面登入後，同分頁其他頁面登出了：還原這個頁面時是未登入', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(1))
+
+    writeMarkerFromAnotherPage(true)
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(auth().userId).toBeNull()
+  })
+
+  it('新的登入者已存檔、緊接著的讀取失敗一次，重新整理後仍是新的登入者', async () => {
+    writeMarkerFromAnotherPage(true)
+    const real = window.localStorage
+    let failNextRead = false
+    const flaky = {
+      getItem: (key: string) => {
+        if (key === AUTH_STORAGE_KEY && failNextRead) {
+          failNextRead = false
+          throw new Error('read failed')
+        }
+        return real.getItem(key)
+      },
+      setItem: (key: string, value: string) => {
+        real.setItem(key, value)
+        if (key === AUTH_STORAGE_KEY) failNextRead = true
+      },
+      removeItem: (key: string) => real.removeItem(key),
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    }
+    vi.spyOn(window, 'localStorage', 'get').mockReturnValue(flaky)
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(1))
+    expect(real.getItem(AUTH_STORAGE_KEY)).toBe('1')
+
+    // 讀取失敗只發生在寫入後緊接著那一次（登入流程沒讀的話也不延到重新整理）
+    failNextRead = false
+    reload()
+    const reloaded = await mountAuth()
+    expect(reloaded().userId).toBe(1)
+  })
+
   it('window.name 原有的內容一字不差保留（包含開頭的換行）', async () => {
     window.name = '\n\nother-app-state\n'
     failEveryMarkerWrite()
