@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AUTH_STORAGE_KEY, AuthProvider } from '../auth/AuthProvider'
-import { markSignedOut, forgetSignOutInPage } from '../auth/signOutMarker'
+import { markSignedOut, clearSignOutWindowName, forgetSignOutInPage } from '../auth/signOutMarker'
 import { FallbackSignInPage } from './FallbackSignInPage'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -31,6 +31,7 @@ beforeEach(() => {
   sessionStorage.clear()
   localStorage.clear()
   forgetSignOutInPage()
+  clearSignOutWindowName()
 })
 
 afterEach(() => {
