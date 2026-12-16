@@ -807,6 +807,36 @@ test('the leave confirmation reports a failed save and can retry the same draft 
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
 })
 
+test('withdrawal mentions released hours only for leave that reserves working time', { skip }, async () => {
+  const legacyWeekendLeave = pendingRequest('legacy-weekend-leave', {
+    type: 'leave',
+    leaveType: '事假',
+    start: '2026-11-28T09:00',
+    end: '2026-11-28T10:00',
+    reason: '',
+    proof: null,
+  })
+  await seedAttendance(legacyWeekendLeave)
+  await chooseUser(9)
+  await clickAttendanceButton('待審核申請')
+  await clickAttendanceButton('撤回請假 事假 2026/11/25 09:00–18:00')
+  const confirmationText = () => evaluate(() => document.querySelector('[role="dialog"][aria-label="確定撤回請假？"]')?.textContent ?? '')
+  assert.match(await confirmationText(), /預留的請假時數會釋回/)
+  await clickAttendanceButton('取消')
+
+  await clickAttendanceButton('撤回請假 事假 2026/11/28 09:00–10:00')
+  const weekendText = await confirmationText()
+  assert.match(weekendText, /主管的待審核清單會移除這筆假單/)
+  assert.doesNotMatch(weekendText, /預留的請假時數會釋回/)
+  await clickAttendanceButton('確認撤回')
+  await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"] [role="status"]')?.textContent?.includes('請假已撤回')),
+    'The legacy weekend leave was not withdrawn',
+  )
+  assert.equal((await persistedRequests()).find((request) => request.id === legacyWeekendLeave.id)?.decision?.status, 'withdrawn')
+  await clickAttendanceButton('關閉')
+})
+
 test('withdrawal can retry a failed save and its history is available with zero pending requests', { skip }, async () => {
   await seedAttendance()
   await chooseUser(9)

@@ -8,7 +8,7 @@ import { ProofButton } from './ProofButton'
 import { withdrawLeave } from './actions'
 import { useAttendance } from './attendanceContext'
 import { applicationPeriod, applicationTitle, DECISION_LABELS, formatSubmittedDate } from './format'
-import { usesPersonalLeaveQuota } from './leavePolicy'
+import { demoWorkHours, usesPersonalLeaveQuota } from './leavePolicy'
 import type { AttendanceRequest } from './model'
 
 export function EmployeeApplicationsDialog({
@@ -50,7 +50,10 @@ export function EmployeeApplicationsDialog({
   }
 
   if (selected?.application.type === 'leave') {
+    const { application } = selected
     const status = selected.decision?.status
+    const hasReservedHours =
+      !status && usesPersonalLeaveQuota(application.leaveType) && demoWorkHours(application.start, application.end) > 0
     return (
       <AttendanceDialog
         title={status ? DECISION_LABELS[status] : '確定撤回請假？'}
@@ -82,8 +85,8 @@ export function EmployeeApplicationsDialog({
           </>
         }
       >
-        <p className="font-bold">{applicationTitle(selected.application)}</p>
-        <p className="mt-1 font-mono text-sm text-ink-2 tabular-nums">{applicationPeriod(selected.application)}</p>
+        <p className="font-bold">{applicationTitle(application)}</p>
+        <p className="mt-1 font-mono text-sm text-ink-2 tabular-nums">{applicationPeriod(application)}</p>
         {status ? (
           <div role="status" className="mt-4 space-y-2 text-sm text-ink-2">
             <p>這筆假單{DECISION_LABELS[status]}。</p>
@@ -97,7 +100,7 @@ export function EmployeeApplicationsDialog({
         ) : (
           <p className="mt-4 text-sm text-ink-2">
             撤回後，主管的待審核清單會移除這筆假單。
-            {usesPersonalLeaveQuota(selected.application.leaveType) && '預留的請假時數會釋回。'}
+            {hasReservedHours && '預留的請假時數會釋回。'}
           </p>
         )}
         {error && !status && <FieldError>{error}</FieldError>}
