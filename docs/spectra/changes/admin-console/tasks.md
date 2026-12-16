@@ -54,3 +54,6 @@
 - [x] 10.1 `indexedDbBackend` 收到連線的 `close`（例如清除網站資料）時與 `versionchange` 一樣丟掉連線，並以 `REOPEN_TRIES`／`REOPEN_DELAY_MS` 重試開啟，成功才通知重讀；開交易遇到 `InvalidStateError` 時重連再試一次。驗證：`src/features/admin/data/usersStore.test.ts`（close 後從新連線讀到種子、沒收到 close 時第一次儲存仍成功、清除中開啟失敗會重試到成功才通知）。
 - [x] 10.2 `openBrowserBackend` 由同一個頁面第一次開啟的結果決定，改用記憶體後維持到重新整理。驗證：`src/features/admin/data/usersStore.test.ts`（第一次失敗後再開仍是記憶體且資料還在、同時開啟時都等第一次的結果）。
 - [x] 10.3 [after: 10.1, 10.2] Edge 實測：以 CDP `Storage.clearDataForOrigin` 清除 IndexedDB 後列表自動回到種子、在頁面內切到編輯頁第一次儲存就成功；讓 `eip-admin` 第一次開啟失敗，記憶體模式停用王小明，切到首頁再回來仍是已停用並顯示提示。以 `77e1305` 對照，結果記錄在 PR 說明。
+- [x] 10.4 [after: 10.1] 背景重連、讀取與儲存共用涵蓋整段重試的連線 Promise（`openWithRetry`），丟掉失效連線只在它仍是目前連線時清除，後臺離開且沒有等著完成的交易時才關閉連線（andy 對 6472409 的審查 1、3）。驗證：`src/features/admin/data/usersStore.test.ts`（重連還在重試時儲存一次就成功且只寫一次、沒收到 close 時儲存也等重試、讀取與儲存同時遇到已關閉的連線只重開一次且離開後臺時關閉新連線）。
+- [x] 10.5 [after: 10.2] `openBrowserBackend` 第一次開啟成功的頁面，再次進入時暫時開不了也不改用記憶體，改由第一次讀寫重試（andy 對 6472409 的審查 2）。驗證：`src/features/admin/data/usersStore.test.ts`（第一次成功、再次進入時暫時失敗、之後可開啟，仍由 IndexedDB 讀寫；原有「第一次失敗後持續使用記憶體」測試保留）。
+- [ ] 10.6 [after: 10.4, 10.5] Edge 實測：清除 IndexedDB 時立刻送出的第一次儲存，以及清除期間離開後臺再返回，結果記錄在 PR 回覆。

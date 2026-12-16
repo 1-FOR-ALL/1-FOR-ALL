@@ -28,7 +28,7 @@ export const CHANNEL_NAME = 'eip-admin-users'
 
 export const GONE_TEXT = '這位人員已不存在，或人員資料已被其他分頁重設，這次的變更沒有儲存'
 export const OPEN_FAILED_TEXT = '無法開啟瀏覽器的資料庫，這次的變更沒有儲存，請稍後再試一次'
-/** 連線被關閉後重新開啟的次數與間隔 */
+/** 重新開啟資料庫（連線被關閉後、或已用過 IndexedDB 的分頁再次進入後臺）的最多次數與間隔 */
 export const REOPEN_TRIES = 10
 export const REOPEN_DELAY_MS = 300
 
@@ -143,6 +143,19 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   })
 }
 
+/**
+ * 開啟資料庫，失敗時稍等再試，最多 tries 次。Chrome 清除網站資料還沒結束前開啟會得到 AbortError，等一下就能開；
+ * stop() 為 true 時不再重試（例如後臺已離開、也沒有等著完成的交易）
+ */
+function openWithRetry(factory: IDBFactory, tries: number, stop: () => boolean = () => false): Promise<IDBDatabase> {
+  return openDatabase(factory).catch((error: unknown) => {
+    if (tries <= 1 || stop()) throw error
+    return new Promise<void>((resolve) => setTimeout(resolve, REOPEN_DELAY_MS)).then(() =>
+      stop() ? Promise.reject(error) : openWithRetry(factory, tries - 1, stop),
+    )
+  })
+}
+
 /** BroadcastChannel 的最小介面 */
 export type TabChannel = Pick<BroadcastChannel, 'postMessage' | 'addEventListener' | 'removeEventListener' | 'close'>
 
@@ -155,21 +168,26 @@ function openChannel(): TabChannel | null {
 }
 
 /**
- * IndexedDB 版。資料庫被刪除（例如清除網站資料）時關閉連線並通知訂閱者重讀：重讀會等刪除完成後重新開啟，得到種子資料
+ * IndexedDB 版。資料庫被刪除（例如清除網站資料）時關閉連線並通知訂閱者重讀：重讀會等刪除完成後重新開啟，得到種子資料。
+ * first 是已開好的連線；null 代表第一次讀寫時才開啟（開啟時同樣有限次數重試）
  */
-export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channel: TabChannel | null = openChannel()): UsersBackend {
+export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null, channel: TabChannel | null = openChannel()): UsersBackend {
   let database: Promise<IDBDatabase> | null = null
   /** 目前使用的連線；舊連線晚到的事件不清掉新開的連線 */
   let current: IDBDatabase | null = null
   const listeners = new Set<() => void>()
   const notify = () => listeners.forEach((listener) => listener())
   channel?.addEventListener('message', notify)
-  /** 還沒完成的交易數。close() 時還有交易在排隊（例如儲存中離開後臺），等最後一筆完成、送出通知後才關閉 channel */
+  /** 還沒完成的交易數。close() 時還有交易在排隊（例如儲存中離開後臺），等最後一筆完成、送出通知後才關閉 channel 與連線 */
   let pending = 0
   let closed = false
-  const closeChannel = () => {
+  const shutdown = () => {
     channel?.removeEventListener('message', notify)
     channel?.close()
+    void database?.then(
+      (db) => db.close(),
+      () => undefined,
+    )
   }
   /** 通知其他分頁重讀。通知失敗（例如 channel 已關閉）不影響這筆交易的結果，其他分頁回到前景時仍會重讀 */
   const announce = () => {
@@ -180,40 +198,43 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
     }
   }
   /**
-   * 重新開啟資料庫，成功後通知訂閱者重讀。Chrome 清除網站資料時會先關閉連線（close），清除還沒結束前重新開啟會得到
-   * AbortError，所以失敗時稍等再試（最多 REOPEN_TRIES 次）；資料庫被刪除（versionchange）時開啟會等刪除完成
+   * 丟掉失效的連線。只有它仍是目前的連線時才清除：其他操作可能已經開始重新連線，不能把進行中的重連蓋掉（否則會開出兩條連線）。
+   * 回傳是否清除了目前的連線
    */
-  const reopen = (tries: number) => {
-    if (closed) return
-    connect().then(notify, () => {
-      if (tries > 1) setTimeout(() => reopen(tries - 1), REOPEN_DELAY_MS)
-    })
+  const invalidate = (db: IDBDatabase) => {
+    db.close()
+    if (current !== db) return false
+    current = null
+    database = null
+    return true
   }
   // 資料庫被刪除（versionchange），或連線被瀏覽器關閉（close：例如 Chrome 清除網站資料時直接中斷連線）時，
-  // 關閉這條連線並重新開啟、重讀，讀到種子資料，不會拿已關閉的連線寫入而失敗
+  // 關閉這條連線並在背景重新開啟、通知訂閱者重讀，讀到種子資料，不會拿已關閉的連線寫入而失敗
   const watch = (db: IDBDatabase) => {
     const drop = () => {
-      db.close()
-      if (current !== db) return
-      current = null
-      database = null
-      reopen(REOPEN_TRIES)
+      if (invalidate(db) && !closed) connect().then(notify, () => undefined)
     }
     db.onversionchange = drop
     db.onclose = drop
     current = db
     return db
   }
-  database = Promise.resolve(watch(first))
+  database = first ? Promise.resolve(watch(first)) : null
+  /**
+   * 取得連線。背景重連、讀取與儲存都等同一個 Promise，它涵蓋整段有限次數的重試（包含等待間隔），
+   * 所以清除網站資料期間按下儲存，會等重連完成後才寫入，不會在第一次開啟失敗時就回報失敗。
+   * 後臺已離開、也沒有等著完成的交易時不再重試
+   */
   const connect = () =>
-    (database ??= openDatabase(factory).then(watch, (error: unknown) => {
+    (database ??= openWithRetry(factory, REOPEN_TRIES, () => closed && pending === 0).then(watch, (error: unknown) => {
       database = null
       throw error
     }))
 
   /**
    * 一次讀寫。連線已被瀏覽器關閉、但還沒收到 close 事件時（例如剛清除網站資料），開交易會丟出 InvalidStateError：
-   * 這時丟掉舊連線、重新開啟資料庫再試一次，不讓使用者的第一次儲存白白失敗
+   * 這時丟掉舊連線、走同一條重連（包含有限次數重試）再試一次，不讓使用者的第一次儲存白白失敗。
+   * 交易已經開始後失敗就不重送（可能已經寫入）
    */
   const attempt = <T>(mode: IDBTransactionMode, step: UpdateStep<T>, retry: boolean): Promise<UpdateOutcome<T>> =>
     connect().then(
@@ -223,8 +244,7 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
           try {
             transaction = db.transaction(DB_STORE, mode)
           } catch (error) {
-            database = null
-            current = null
+            invalidate(db)
             if (retry && error instanceof DOMException && error.name === 'InvalidStateError') resolve(attempt(mode, step, false))
             else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(error) })
             return
@@ -263,7 +283,7 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
     pending++
     return attempt(mode, step, true).finally(() => {
       pending--
-      if (closed && pending === 0) closeChannel()
+      if (closed && pending === 0) shutdown()
     })
   }
 
@@ -280,11 +300,7 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channe
       if (closed) return
       closed = true
       listeners.clear()
-      if (pending === 0) closeChannel()
-      void database?.then(
-        (db) => db.close(),
-        () => undefined,
-      )
+      if (pending === 0) shutdown()
     },
   }
 }
@@ -304,10 +320,11 @@ function browserIndexedDb(): IDBFactory | null {
 export const pageMemoryCell: RecordCell = { record: undefined }
 export const pageMemoryBackend = () => recordBackend(pageMemoryCell)
 /**
- * 這個頁面是否已改用記憶體。一旦改用就維持到重新整理：之後 IndexedDB 就算能開了也不切回去，
+ * 這個頁面用哪一種存放方式，由第一次開啟的結果決定（firstOpen 為 true 代表 IndexedDB）。
+ * 第一次就改用記憶體時維持到重新整理：之後 IndexedDB 就算能開了也不切回去，
  * 否則記憶體裡的修改會從清單消失，也和「只保留到關閉或重新整理這個分頁」的說明不符
  */
-export const pageMemory: { active: boolean; firstOpen: Promise<unknown> | null } = { active: false, firstOpen: null }
+export const pageMemory: { active: boolean; firstOpen: Promise<boolean> | null } = { active: false, firstOpen: null }
 const fallBackToMemory = () => {
   pageMemory.active = true
   return pageMemoryBackend()
@@ -321,12 +338,25 @@ export async function openBrowserBackend(): Promise<UsersBackend> {
   // 同一個頁面由第一次開啟的結果決定：之後（包含同時發生的，例如開發模式 StrictMode 重複掛載）都等第一次的結果，
   // 第一次失敗就一律用記憶體，不會一個用記憶體、一個用 IndexedDB
   const first = pageMemory.firstOpen
-  const opening = first ? first.then(() => openDatabase(factory)) : openDatabase(factory)
-  if (!first) pageMemory.firstOpen = opening
+  if (!first) {
+    const opening = openDatabase(factory)
+    pageMemory.firstOpen = opening.then(
+      () => true,
+      () => false,
+    )
+    try {
+      return indexedDbBackend(factory, await opening)
+    } catch {
+      return fallBackToMemory()
+    }
+  }
+  if (!(await first)) return pageMemoryBackend()
+  // 第一次成功過：再次進入時就算暫時開不了（例如清除網站資料還沒結束）也不改用記憶體，改在第一次讀寫時有限次數重試，
+  // 否則之後的修改都只存在記憶體，重新整理就消失
   try {
-    return indexedDbBackend(factory, await opening)
+    return indexedDbBackend(factory, await openDatabase(factory))
   } catch {
-    return fallBackToMemory()
+    return indexedDbBackend(factory, null)
   }
 }
 

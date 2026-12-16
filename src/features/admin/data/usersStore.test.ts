@@ -170,6 +170,7 @@ describe('usersFromRecord', () => {
  */
 function fakeDatabase(initial: unknown) {
   let record = initial
+  let puts = 0
   const open: (() => void)[] = []
   const db = {
     onversionchange: null as null | (() => void),
@@ -195,6 +196,7 @@ function fakeDatabase(initial: unknown) {
               return request
             },
             put: (value: unknown) => {
+              puts++
               written = { value }
             },
           }) as unknown as IDBObjectStore,
@@ -210,6 +212,8 @@ function fakeDatabase(initial: unknown) {
     db: db as unknown as IDBDatabase,
     raw: db,
     stored: () => record,
+    /** 寫入（put）的次數 */
+    puts: () => puts,
     /** 結束目前所有交易（寫入生效並觸發 oncomplete） */
     completeAll: async () => {
       for (let i = 0; i < 10; i++) await Promise.resolve()
@@ -270,19 +274,19 @@ describe('indexedDbBackend: closing while a write waits', () => {
   })
 })
 
-/** 假的 IDBFactory：每次 open 依序回傳 databases 裡的下一個連線；null 代表這次開啟失敗 */
-function fakeFactory(databases: (IDBDatabase | null)[]) {
+/** 假的 IDBFactory：每次 open 依序回傳 databases 裡的下一個連線；null 或錯誤名稱（例如 'AbortError'）代表這次開啟失敗 */
+function fakeFactory(databases: (IDBDatabase | string | null)[]) {
   let opened = 0
   const factory = {
     open: () => {
       const db = databases[opened++]
       const request: { result?: IDBDatabase; error?: DOMException; onsuccess?: () => void; onerror?: () => void } = {}
       queueMicrotask(() => {
-        if (db) {
+        if (db && typeof db !== 'string') {
           request.result = db
           request.onsuccess?.()
         } else {
-          request.error = new DOMException('blocked', 'SecurityError')
+          request.error = new DOMException('blocked', db ?? 'SecurityError')
           request.onerror?.()
         }
       })
@@ -291,6 +295,8 @@ function fakeFactory(databases: (IDBDatabase | null)[]) {
   }
   return { factory: factory as unknown as IDBFactory, opened: () => opened }
 }
+
+const names = (database: ReturnType<typeof fakeDatabase>) => usersFromRecord(database.stored()).map((user) => user.name)
 
 const settle = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve()
@@ -350,9 +356,107 @@ describe('indexedDbBackend: reopening while the browser is still clearing', () =
       vi.useRealTimers()
     }
   })
+
+  it('saves on the first click while the reconnect is still retrying, and writes only once', async () => {
+    vi.useFakeTimers()
+    try {
+      const old = fakeDatabase(toRecord(seedUsers()))
+      const fresh = fakeDatabase(undefined)
+      const { factory, opened } = fakeFactory(['AbortError', 'AbortError', fresh.db])
+      const backend = indexedDbBackend(factory, old.db, null)
+      old.raw.closed = true
+      old.raw.onclose?.()
+
+      const saving = backend.transact(addUserStep(zihan, 'admin'))
+      await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 3)
+      await fresh.completeAll()
+      await expect(saving).resolves.toMatchObject({ ok: true })
+      expect(opened()).toBe(3)
+      expect(fresh.puts()).toBe(1)
+      expect(names(fresh)).toContain('周子涵')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('also waits for the retries when the closed connection is only noticed when the save starts', async () => {
+    vi.useFakeTimers()
+    try {
+      const old = fakeDatabase(toRecord(seedUsers()))
+      const fresh = fakeDatabase(undefined)
+      const { factory, opened } = fakeFactory(['AbortError', 'AbortError', fresh.db])
+      const backend = indexedDbBackend(factory, old.db, null)
+      old.raw.closed = true
+
+      const saving = backend.transact(addUserStep(zihan, 'admin'))
+      await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 3)
+      await fresh.completeAll()
+      await expect(saving).resolves.toMatchObject({ ok: true })
+      expect(opened()).toBe(3)
+      expect(fresh.puts()).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('indexedDbBackend: several operations find the same closed connection', () => {
+  it('opens only one new connection for a read and a save at the same time, and closes it when the console closes', async () => {
+    const old = fakeDatabase(toRecord(seedUsers()))
+    const fresh = fakeDatabase(toRecord(seedUsers()))
+    const { factory, opened } = fakeFactory([fresh.db, fakeDatabase(undefined).db])
+    const backend = indexedDbBackend(factory, old.db, null)
+    old.raw.closed = true
+
+    const reading = backend.read()
+    const saving = backend.transact(addUserStep(zihan, 'admin'))
+    await settle()
+    await fresh.completeAll()
+    await expect(reading).resolves.toHaveLength(16)
+    await expect(saving).resolves.toMatchObject({ ok: true })
+    expect(opened()).toBe(1)
+    expect(names(fresh)).toContain('周子涵')
+
+    backend.close()
+    await settle()
+    expect(fresh.raw.closed).toBe(true)
+  })
 })
 
 describe('openBrowserBackend: falling back to memory', () => {
+  it('keeps using IndexedDB after a temporary failure when the first open of the page succeeded', async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+    const firstDb = fakeDatabase(toRecord(seedUsers()))
+    const fresh = fakeDatabase(toRecord(seedUsers()))
+    const { factory, opened } = fakeFactory([firstDb.db, 'AbortError', 'AbortError', 'AbortError', fresh.db])
+    Object.defineProperty(globalThis, 'indexedDB', { value: factory, configurable: true })
+    pageMemory.active = false
+    pageMemory.firstOpen = null
+    vi.useFakeTimers()
+    try {
+      const first = await openBrowserBackend()
+      expect(first.persistent).toBe(true)
+      first.close()
+
+      // 離開後臺再進入時，清除網站資料還沒結束：前幾次開啟得到 AbortError
+      const second = await openBrowserBackend()
+      expect(second.persistent).toBe(true)
+      expect(pageMemory.active).toBe(false)
+      const saving = second.transact(addUserStep(zihan, 'admin'))
+      await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS * 3)
+      await fresh.completeAll()
+      await expect(saving).resolves.toMatchObject({ ok: true })
+      expect(opened()).toBe(5)
+      expect(names(fresh)).toContain('周子涵')
+    } finally {
+      vi.useRealTimers()
+      if (original) Object.defineProperty(globalThis, 'indexedDB', original)
+      else delete (globalThis as { indexedDB?: unknown }).indexedDB
+      pageMemory.active = false
+      pageMemory.firstOpen = null
+    }
+  })
+
   it('lets the first open decide for calls made at the same time', async () => {
     const original = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
     const { factory, opened } = fakeFactory([null, fakeDatabase(undefined).db])
