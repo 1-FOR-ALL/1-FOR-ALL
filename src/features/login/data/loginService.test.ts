@@ -503,3 +503,96 @@ describe('storage failures', () => {
     expect(service.passwordHistory(16)).toEqual(['Passw0rd!'])
   })
 })
+
+// 帳號資訊的「密碼與隱私」「變更密碼」頁讀寫的就是這裡的密碼資料
+describe('password change by a signed-in user', () => {
+  // spectra-scenario: account-security / Sign in with the new password
+  it('the new password signs in and the old one no longer does', () => {
+    const { storage, service } = setup()
+    expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))).toEqual({ ok: true, dueDate: '2027-03-08T14:00' })
+    expect(service.passwordStatus(9, at(15))).toEqual({ passwords: ['Abcdef1!', 'Passw0rd!'], changedAt: '2026-12-08T14:00' })
+    const reloaded = createLoginService({ storage })
+    expect(reloaded.signIn('user009', 'Abcdef1!', at(15))).toEqual({ status: 'ok', userId: 9 })
+    expect(reloaded.signIn('user009', 'Passw0rd!', at(15))).toEqual({ status: 'invalid', remaining: 4 })
+  })
+
+  // spectra-scenario: account-security / Default status
+  it('without a change in this browser, the status uses the default change time', () => {
+    const { service } = setup()
+    expect(service.passwordStatus(9, new Date(2026, 11, 15, 10, 0))).toEqual({ passwords: ['Passw0rd!'], changedAt: '2026-11-15T10:00' })
+    expect(service.passwordStatus(16, new Date(2026, 11, 15, 10, 0)).changedAt).toBe('2026-08-15T10:00')
+  })
+
+  // spectra-scenario: account-security / Password changed in another tab meanwhile
+  it('a wrong current password or a recent password changes nothing', () => {
+    const { storage, service } = setup()
+    service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))
+    const saved = storage.data.get(LOGIN_STORAGE_KEY)
+    expect(service.changePassword(9, 'Passw0rd!', 'Bcdefg2@', at(15))).toEqual({ ok: false, reason: 'current' })
+    expect(service.changePassword(9, 'Abcdef1!', 'Passw0rd!', at(15))).toEqual({ ok: false, reason: 'history' })
+    expect(storage.data.get(LOGIN_STORAGE_KEY)).toBe(saved)
+  })
+
+  // spectra-scenario: account-security / Save fails
+  it.each([
+    [true, 'full'],
+    ['blocked', 'blocked'],
+  ] as const)('setItem failure %s is reported as %s and keeps the old password', (failWrites, reason) => {
+    const { storage, service } = setup()
+    storage.failWrites = failWrites
+    expect(() => service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))).toThrow(LoginStorageError)
+    try {
+      service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))
+    } catch (error) {
+      expect((error as LoginStorageError).reason).toBe(reason)
+    }
+    storage.failWrites = false
+    expect(service.passwordHistory(9)).toEqual(['Passw0rd!'])
+  })
+
+  it('without usable storage the change is refused as blocked', () => {
+    const service = createLoginService({ storage: null })
+    expect(() => service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))).toThrow('無法儲存，瀏覽器已封鎖本機儲存')
+    expect(service.signIn('user009', 'Passw0rd!', at(14)).status).toBe('ok')
+  })
+
+  it("a change ends the user's pending forced change, like a reset", () => {
+    const { service } = setup()
+    const expired = service.signIn('user016', 'Passw0rd!', at(10))
+    if (expired.status !== 'expired') throw new Error('expected an expired password')
+    expect(service.changePassword(16, 'Passw0rd!', 'Abcdef1!', at(10, 1)).ok).toBe(true)
+    expect(service.ticketUserId(expired.ticket, at(10, 2))).toBeNull()
+  })
+})
+
+// spectra-scenario: account-security / Changed in another tab
+describe('subscribe', () => {
+  const storageEvent = (key: string | null) => Object.assign(new Event('storage'), { key })
+
+  it('notifies after a successful write of this page and after another tab changes the login data', () => {
+    const events = new EventTarget()
+    const storage = memoryStorage()
+    const service = createLoginService({ storage, events })
+    let calls = 0
+    const unsubscribe = service.subscribe(() => calls++)
+
+    service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))
+    expect(calls).toBe(1)
+
+    storage.failWrites = true
+    expect(() => service.changePassword(9, 'Abcdef1!', 'Bcdefg2@', at(14))).toThrow(LoginStorageError)
+    expect(calls).toBe(1)
+
+    events.dispatchEvent(storageEvent('eip.account.v1'))
+    expect(calls).toBe(1)
+    events.dispatchEvent(storageEvent(LOGIN_STORAGE_KEY))
+    events.dispatchEvent(storageEvent(null))
+    expect(calls).toBe(3)
+
+    unsubscribe()
+    events.dispatchEvent(storageEvent(LOGIN_STORAGE_KEY))
+    storage.failWrites = false
+    service.changePassword(9, 'Abcdef1!', 'Bcdefg2@', at(15))
+    expect(calls).toBe(3)
+  })
+})

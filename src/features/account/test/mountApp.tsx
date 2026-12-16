@@ -8,6 +8,8 @@ import { CurrentUserContext } from '../../../auth/currentUserContext'
 import { navItems, standalonePages } from '../../../config/navItems'
 import { AppLayout } from '../../../layouts/AppLayout'
 import { mockUsers } from '../../../mocks/users'
+import { LoginServiceProvider } from '../../login/data/LoginServiceProvider'
+import { createLoginService, type LoginService } from '../../login/data/loginService'
 import { createAccountStore, setAccountStore, type AccountStore, type StorageLike } from '../data/accountStore'
 export { memoryStorage } from './memoryStorage'
 import { createAccountTabsStore, setAccountTabsStore, type SessionStorageLike } from '../tabs/useAccountTabs'
@@ -24,6 +26,8 @@ export interface Mounted {
   container: HTMLElement
   router: ReturnType<typeof createMemoryRouter>
   store: AccountStore
+  /** 密碼資料（登入模組，和帳號資料用同一個 storage） */
+  login: LoginService
   setUser: (userId: number) => Promise<void>
   /** useAuth().signOut() 被呼叫的次數 */
   signOutCalls: () => number
@@ -33,7 +37,7 @@ export interface Mounted {
 let current: { root: Root; container: HTMLElement } | null = null
 
 export interface MountOptions {
-  /** 帳號資料的儲存位置；預設為清空的 localStorage，null 表示瀏覽器封鎖本機儲存 */
+  /** 帳號資料與密碼資料（登入模組）的儲存位置；預設為清空的 localStorage，null 表示瀏覽器封鎖本機儲存 */
   storage?: StorageLike | null
   /** 已開頁籤的儲存位置；預設不保存（每次掛載都是新的） */
   session?: SessionStorageLike | null
@@ -46,8 +50,10 @@ export async function mountAccount(path: string, userId: number, options: MountO
   document.body.innerHTML = ''
   if (options.storage === undefined) localStorage.clear()
 
-  const store = createAccountStore(options.storage === undefined ? localStorage : options.storage)
+  const storage = options.storage === undefined ? localStorage : options.storage
+  const store = createAccountStore(storage)
   setAccountStore(store)
+  const login = createLoginService({ storage })
   setAccountTabsStore(createAccountTabsStore(options.session ?? null))
 
   const routes = [{ path: '/', element: <AppLayout />, children: buildAppRoutes({ navItems, standalonePages, moduleRoutes }) }]
@@ -64,7 +70,7 @@ export async function mountAccount(path: string, userId: number, options: MountO
     root.render(
       <AuthContext.Provider value={{ ...auth, userId: id }}>
         <CurrentUserContext.Provider value={{ currentUser: mockUsers.find((user) => user.id === id)!, setCurrentUserId: () => {} }}>
-          {withModuleProviders(<RouterProvider router={router} />)}
+          <LoginServiceProvider service={login}>{withModuleProviders(<RouterProvider router={router} />)}</LoginServiceProvider>
         </CurrentUserContext.Provider>
       </AuthContext.Provider>,
     )
@@ -74,6 +80,7 @@ export async function mountAccount(path: string, userId: number, options: MountO
     container,
     router,
     store,
+    login,
     setUser: (id) => act(async () => render(id)),
     signOutCalls: () => signOuts,
     unmount: () => {

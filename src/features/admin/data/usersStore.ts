@@ -1,0 +1,347 @@
+import type { Role } from '../../../types'
+import {
+  ADMIN_ONLY_TEXT,
+  ADMIN_ROLE_ONLY_TEXT,
+  applyDraft,
+  canEnable,
+  canManageUser,
+  draftFromUser,
+  mergeDraft,
+  validateUserDraft,
+  type DraftErrors,
+} from './rules'
+import { newUserUid, nextUserId, toRecord, usersFromRecord } from './storage'
+import type { AdminUser, AdminUserStatus, UserDraft } from './types'
+
+/**
+ * 人員資料的存放與寫入入口。資料存在 IndexedDB（資料庫 eip-admin、物件倉庫 users、一筆 key 為 list 的 { version: 1, users }）。
+ * 新增、編輯、啟用、停用與第一次寫入種子資料都在同一筆 readwrite 交易裡「讀取最新存檔 → 檢查規則與操作目標 → 寫入」；
+ * 瀏覽器讓同一個倉庫的 readwrite 交易依序執行，兩個分頁同時送出時，後執行的一方一定讀得到先執行的一方寫入的結果。
+ * （localStorage 不行：各分頁的 localStorage 是各自的快取，其他分頁寫入後要過一下子才同步過來，就算加鎖也會讀到舊值。）
+ * 寫入成功後以 BroadcastChannel 通知其他分頁重新讀取。瀏覽器沒有或封鎖 IndexedDB 時改用只存在這個分頁的記憶體。
+ */
+
+export const DB_NAME = 'eip-admin'
+export const DB_STORE = 'users'
+export const RECORD_KEY = 'list'
+export const CHANNEL_NAME = 'eip-admin-users'
+
+export const GONE_TEXT = '這位人員已不存在，或人員資料已被其他分頁重設，這次的變更沒有儲存'
+export const OPEN_FAILED_TEXT = '無法開啟瀏覽器的資料庫，這次的變更沒有儲存，請稍後再試一次'
+export const LOADING_TEXT = '人員資料還在載入，請稍後再試一次'
+
+/** 寫入失敗的原因（容量已滿與其他錯誤分開說明） */
+export function saveFailedText(error: unknown): string {
+  return error instanceof DOMException && error.name === 'QuotaExceededError'
+    ? '瀏覽器儲存空間已滿，這次的變更沒有儲存，請清出空間後再試一次'
+    : '瀏覽器拒絕寫入，這次的變更沒有儲存，請稍後再試一次'
+}
+
+/** 規則或目標檢查沒通過 */
+export type UpdateRefusal =
+  | { ok: false; kind: 'invalid'; errors: DraftErrors }
+  /** 目標已不存在，或 id 已被重設後的另一位人員使用 */
+  | { ok: false; kind: 'gone'; reason: string }
+  /** 沒有權限、主管衝突等 */
+  | { ok: false; kind: 'blocked'; reason: string }
+
+/**
+ * 一次更新：由最新資料算出新的清單，或拒絕。empty 代表還沒有存檔（latest 是種子資料）；
+ * write 為 false 時不寫入（只讀取）
+ */
+export type UpdateStep<T> = (
+  latest: AdminUser[],
+  info: { empty: boolean },
+) => { ok: true; users: AdminUser[]; value: T; write?: boolean } | UpdateRefusal
+
+export type UpdateOutcome<T> = (
+  | { ok: true; value: T }
+  | UpdateRefusal
+  /** 檢查通過但沒有寫進儲存，資料維持原樣 */
+  | { ok: false; kind: 'saveFailed'; reason: string }
+) & {
+  /** 畫面該顯示的最新資料：成功時是新清單，失敗時是儲存裡原本的資料；連讀取都失敗時沒有 */
+  latest?: AdminUser[]
+}
+
+/** 存放人員資料的地方：IndexedDB，或只存在記憶體（瀏覽器封鎖時與測試） */
+export interface UsersBackend {
+  /** false 代表資料只存在這個分頁的記憶體 */
+  persistent: boolean
+  /** 讀取目前的人員清單（沒有存檔時為種子資料） */
+  read: () => Promise<AdminUser[]>
+  /** 在一筆交易裡讀取最新存檔、執行 step、寫入；不會拋錯 */
+  transact: <T>(step: UpdateStep<T>) => Promise<UpdateOutcome<T>>
+  /** 其他分頁寫入成功時通知 */
+  subscribe: (listener: () => void) => () => void
+  close: () => void
+}
+
+/** 由存檔與 step 算出結果與要寫入的存檔（undefined 代表不寫入） */
+export function decide<T>(record: unknown, step: UpdateStep<T>): { outcome: UpdateOutcome<T>; write?: unknown } {
+  const latest = usersFromRecord(record)
+  const result = step(latest, { empty: record === undefined })
+  if (!result.ok) return { outcome: { ...result, latest } }
+  const outcome: UpdateOutcome<T> = { ok: true, value: result.value, latest: result.users }
+  return result.write === false ? { outcome } : { outcome, write: toRecord(result.users) }
+}
+
+/** 第一次開啟、還沒有存檔時寫入種子資料，讓其他分頁讀到同一份；已有存檔時只讀取 */
+export const seedStep: UpdateStep<null> = (latest, { empty }) => ({ ok: true, users: latest, value: null, write: empty })
+
+/** 存在記憶體的存檔，可讓多個 backend 共用（測試用它模擬同一個瀏覽器的多個分頁） */
+export interface RecordCell {
+  record: unknown
+  /** 設定時寫入以這個錯誤失敗（測試用） */
+  failWrites?: unknown
+}
+
+/**
+ * 記憶體版：交易依序執行。瀏覽器封鎖 IndexedDB 時以 persistent: false 使用；
+ * 測試以共用的 cell 與 emit() 模擬其他分頁寫入後的通知
+ */
+export function recordBackend(cell: RecordCell = { record: undefined }, persistent = false): UsersBackend & { emit: () => void } {
+  const listeners = new Set<() => void>()
+  let queue: Promise<unknown> = Promise.resolve()
+  const enqueue = <T>(task: () => T): Promise<T> => {
+    const run = queue.then(task)
+    queue = run.catch(() => undefined)
+    return run
+  }
+  return {
+    persistent,
+    read: () => enqueue(() => usersFromRecord(cell.record)),
+    transact: <T>(step: UpdateStep<T>) =>
+      enqueue((): UpdateOutcome<T> => {
+        const { outcome, write } = decide(cell.record, step)
+        if (write === undefined) return outcome
+        if (cell.failWrites) {
+          return { ok: false, kind: 'saveFailed', reason: saveFailedText(cell.failWrites), latest: usersFromRecord(cell.record) }
+        }
+        cell.record = structuredClone(write)
+        return outcome
+      }),
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    emit: () => listeners.forEach((listener) => listener()),
+    close: () => listeners.clear(),
+  }
+}
+
+function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open(DB_NAME, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore(DB_STORE)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error('無法開啟資料庫'))
+  })
+}
+
+/** BroadcastChannel 的最小介面 */
+export type TabChannel = Pick<BroadcastChannel, 'postMessage' | 'addEventListener' | 'removeEventListener' | 'close'>
+
+function openChannel(): TabChannel | null {
+  try {
+    return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL_NAME)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * IndexedDB 版。資料庫被刪除（例如清除網站資料）時關閉連線並通知訂閱者重讀：重讀會等刪除完成後重新開啟，得到種子資料
+ */
+export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase, channel: TabChannel | null = openChannel()): UsersBackend {
+  let database: Promise<IDBDatabase> | null = null
+  const listeners = new Set<() => void>()
+  const notify = () => listeners.forEach((listener) => listener())
+  channel?.addEventListener('message', notify)
+  /** 還沒完成的交易數。close() 時還有交易在排隊（例如儲存中離開後臺），等最後一筆完成、送出通知後才關閉 channel */
+  let pending = 0
+  let closed = false
+  const closeChannel = () => {
+    channel?.removeEventListener('message', notify)
+    channel?.close()
+  }
+  /** 通知其他分頁重讀。通知失敗（例如 channel 已關閉）不影響這筆交易的結果，其他分頁回到前景時仍會重讀 */
+  const announce = () => {
+    try {
+      channel?.postMessage('changed')
+    } catch {
+      // 資料已經寫入，只是這次沒通知到
+    }
+  }
+  const watch = (db: IDBDatabase) => {
+    db.onversionchange = () => {
+      db.close()
+      database = null
+      notify()
+    }
+    return db
+  }
+  database = Promise.resolve(watch(first))
+  const connect = () =>
+    (database ??= openDatabase(factory).then(watch, (error: unknown) => {
+      database = null
+      throw error
+    }))
+
+  const run = <T>(mode: IDBTransactionMode, step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
+    pending++
+    return connect()
+      .then(
+        (db) =>
+          new Promise<UpdateOutcome<T>>((resolve) => {
+            let transaction: IDBTransaction
+            try {
+              transaction = db.transaction(DB_STORE, mode)
+            } catch (error) {
+              database = null
+              resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(error) })
+              return
+            }
+            const store = transaction.objectStore(DB_STORE)
+            let outcome: UpdateOutcome<T> | undefined
+            let latest: AdminUser[] | undefined
+            let wrote = false
+            const request = store.get(RECORD_KEY)
+            request.onsuccess = () => {
+              const decided = decide(request.result, step)
+              latest = usersFromRecord(request.result)
+              outcome = decided.outcome
+              if (decided.write === undefined) return
+              try {
+                store.put(decided.write, RECORD_KEY)
+                wrote = true
+              } catch (error) {
+                outcome = { ok: false, kind: 'saveFailed', reason: saveFailedText(error), latest }
+                transaction.abort()
+              }
+            }
+            transaction.oncomplete = () => {
+              resolve(outcome ?? { ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT })
+              if (wrote) announce()
+            }
+            transaction.onabort = () => {
+              if (outcome && !outcome.ok && outcome.kind === 'saveFailed') resolve(outcome)
+              else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(transaction.error), latest })
+            }
+          }),
+        (): UpdateOutcome<T> => ({ ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT }),
+      )
+      .finally(() => {
+        pending--
+        if (closed && pending === 0) closeChannel()
+      })
+  }
+
+  const readStep: UpdateStep<AdminUser[]> = (latest) => ({ ok: true, users: latest, value: latest, write: false })
+  return {
+    persistent: true,
+    read: () => run('readonly', readStep).then((outcome) => (outcome.ok ? outcome.value : Promise.reject(new Error(OPEN_FAILED_TEXT)))),
+    transact: (step) => run('readwrite', step),
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    close: () => {
+      if (closed) return
+      closed = true
+      listeners.clear()
+      if (pending === 0) closeChannel()
+      void database?.then(
+        (db) => db.close(),
+        () => undefined,
+      )
+    },
+  }
+}
+
+function browserIndexedDb(): IDBFactory | null {
+  try {
+    return typeof indexedDB === 'undefined' ? null : indexedDB
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 瀏覽器沒有或封鎖 IndexedDB 時的資料：整個頁面共用一份，離開後臺再回來仍在，重新整理或關閉分頁才消失
+ * （每次進入後臺都開新的記憶體會讓資料在切到其他模組後就不見）
+ */
+export const pageMemoryCell: RecordCell = { record: undefined }
+export const pageMemoryBackend = () => recordBackend(pageMemoryCell)
+
+/** 開啟瀏覽器的 IndexedDB；沒有或被封鎖時改用整個頁面共用的記憶體 */
+export async function openBrowserBackend(): Promise<UsersBackend> {
+  const factory = browserIndexedDb()
+  if (!factory) return pageMemoryBackend()
+  try {
+    return indexedDbBackend(factory, await openDatabase(factory))
+  } catch {
+    return pageMemoryBackend()
+  }
+}
+
+/** AdminLayout 取得 backend 的地方；測試換成共用記憶體的版本 */
+export const usersBackendSource: { open: () => Promise<UsersBackend> } = { open: openBrowserBackend }
+
+/** 找出操作目標：id 相同且 uid 相同（uid 省略時只比 id）；找不到回傳 null */
+export function findTarget(users: AdminUser[], id: number, uid?: string): AdminUser | null {
+  const user = users.find((item) => item.id === id)
+  return user && (!uid || user.uid === uid) ? user : null
+}
+
+/** 新增人員：以最新資料檢查欄位與主管規則，通過時給新的 id 與 uid */
+export function addUserStep(draft: UserDraft, actorRole: Role): UpdateStep<AdminUser> {
+  return (latest) => {
+    const errors = validateUserDraft(draft, latest)
+    if (draft.role === 'admin' && actorRole !== 'admin') errors.role = ADMIN_ROLE_ONLY_TEXT
+    if (Object.keys(errors).length > 0) return { ok: false, kind: 'invalid', errors }
+    const user = applyDraft(draft, { id: nextUserId(latest), uid: newUserUid(), status: 'active' })
+    return { ok: true, users: [...latest, user], value: user }
+  }
+}
+
+/**
+ * 編輯人員：目標要仍是同一位（uid 相同）且操作者能變更；只套用 draft 與 original 不同的欄位，
+ * 不能變更自己的角色與部門（人資部主管改掉就會失去後臺權限）
+ */
+export function updateUserStep(
+  target: { id: number; uid?: string },
+  draft: UserDraft,
+  original: UserDraft,
+  actor: { id: number; role: Role },
+): UpdateStep<AdminUser> {
+  return (latest) => {
+    const existing = findTarget(latest, target.id, target.uid)
+    if (!existing) return { ok: false, kind: 'gone', reason: GONE_TEXT }
+    if (!canManageUser(actor.role, existing)) return { ok: false, kind: 'blocked', reason: ADMIN_ONLY_TEXT }
+    const merged = mergeDraft(original, draft, draftFromUser(existing))
+    if (existing.id === actor.id) {
+      merged.role = existing.role
+      merged.department = existing.department ?? ''
+    }
+    const errors = validateUserDraft(merged, latest, existing)
+    if (merged.role === 'admin' && actor.role !== 'admin') errors.role = ADMIN_ROLE_ONLY_TEXT
+    if (Object.keys(errors).length > 0) return { ok: false, kind: 'invalid', errors }
+    const user = applyDraft(merged, existing)
+    return { ok: true, users: latest.map((item) => (item.id === existing.id ? user : item)), value: user }
+  }
+}
+
+/** 停用或啟用：目標要仍是同一位且操作者能變更；啟用時套用主管唯一規則 */
+export function statusStep(target: { id: number; uid: string }, status: AdminUserStatus, actorRole: Role): UpdateStep<null> {
+  return (latest) => {
+    const user = findTarget(latest, target.id, target.uid)
+    if (!user) return { ok: false, kind: 'gone', reason: GONE_TEXT }
+    if (!canManageUser(actorRole, user)) return { ok: false, kind: 'blocked', reason: ADMIN_ONLY_TEXT }
+    if (status === 'active') {
+      const result = canEnable(user, latest)
+      if (!result.ok) return { ok: false, kind: 'blocked', reason: `${result.reason}，請先調整後再啟用` }
+    }
+    return { ok: true, users: latest.map((item) => (item.id === user.id ? { ...item, status } : item)), value: null }
+  }
+}

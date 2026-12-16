@@ -52,6 +52,20 @@ export interface LoginService {
   resetPassword(token: string, next: string, now: Date): { ok: true } | { ok: false; reason: 'token' | 'history' }
   /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
   passwordHistory(userId: number): string[]
+  /** 最近的密碼與上次變更時間（本地時間 ISO，到分鐘）；在這個瀏覽器從未變更過時，變更時間依 now 計算 */
+  passwordStatus(userId: number, now: Date): { passwords: string[]; changedAt: string }
+  /**
+   * 已登入的使用者變更密碼（帳號資訊的「變更密碼」頁）：current 不是目前密碼回 current，next 與最近 3 次相同回 history，
+   * 兩者都不寫入；無法儲存時丟 LoginStorageError，資料不變。成功時作廢這位使用者的強制改密碼通行，回傳新密碼的下次須變更日期。
+   */
+  changePassword(
+    userId: number,
+    current: string,
+    next: string,
+    now: Date,
+  ): { ok: true; dueDate: string } | { ok: false; reason: 'current' | 'history' }
+  /** 這個頁面寫入成功，或其他分頁改了登入資料時通知；回傳取消訂閱的函式 */
+  subscribe(listener: () => void): () => void
 }
 
 export interface StorageLike {
@@ -193,12 +207,27 @@ export interface LoginServiceOptions {
    */
   storage?: StorageLike | null
   createToken?: () => string
+  /** 收到其他分頁 storage 事件的對象；預設為瀏覽器的 window（沒有時不接收） */
+  events?: EventTarget | null
 }
 
-export function createLoginService({ storage, createToken = () => crypto.randomUUID() }: LoginServiceOptions = {}): LoginService {
+export function createLoginService({
+  storage,
+  createToken = () => crypto.randomUUID(),
+  events = typeof window === 'undefined' ? null : window,
+}: LoginServiceOptions = {}): LoginService {
   /** 沒有可用的 storage：資料只在記憶體 */
   let blocked = !storage
   let local = storage ?? memoryStorage()
+
+  const listeners = new Set<() => void>()
+  const emit = () => {
+    for (const listener of [...listeners]) listener()
+  }
+  const onStorage = (event: Event) => {
+    const key = (event as StorageEvent).key
+    if (key === null || key === LOGIN_STORAGE_KEY) emit()
+  }
 
   /**
    * 登入成功、但「清除失敗次數」沒能存下來的帳號，對應登入成功當時讀到的那筆失敗紀錄（序列化後的字串）。
@@ -235,6 +264,7 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
     }
     // 寫入的資料是 read() 讀出來的，已套用待清除的紀錄
     pendingClears.clear()
+    emit()
   }
   /** 變更密碼必須真的存下來：沒有可用的 storage 時拒絕，不假裝成功 */
   const requirePersistence = () => {
@@ -431,6 +461,33 @@ export function createLoginService({ storage, createToken = () => crypto.randomU
 
     passwordHistory(userId) {
       return passwordsOf(read(), userId)
+    },
+
+    passwordStatus(userId, now) {
+      const account = accountOf(read(), userId, now)
+      return { passwords: account.passwords, changedAt: account.passwordChangedAt }
+    },
+
+    changePassword(userId, current, next, now) {
+      const data = read()
+      const passwords = passwordsOf(data, userId)
+      if (passwords[0] !== current) return { ok: false, reason: 'current' }
+      if (passwords.includes(next)) return { ok: false, reason: 'history' }
+      requirePersistence()
+      savePassword(data, userId, next, now)
+      // 密碼已換新：這位使用者還沒完成的強制改密碼通行一併作廢（同一次寫入，失敗時都不變）
+      for (const [key, ticket] of Object.entries(data.tickets)) if (ticket.userId === userId) delete data.tickets[key]
+      write(data)
+      return { ok: true, dueDate: passwordDueDate(toLocalIso(now)) }
+    },
+
+    subscribe(listener) {
+      if (listeners.size === 0) events?.addEventListener('storage', onStorage)
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size === 0) events?.removeEventListener('storage', onStorage)
+      }
     },
   }
 }

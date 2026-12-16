@@ -1,17 +1,16 @@
-import { INITIAL_PASSWORD, profileSeedOf } from './accountMock'
+import { profileSeedOf } from './accountMock'
 
 export const ACCOUNT_STORAGE_KEY = 'eip.account.v1'
 
-/** 一位使用者存在 localStorage 的修改；沒有的欄位沿用 mock */
+/**
+ * 一位使用者存在 localStorage 的修改；沒有的欄位沿用 mock。
+ * 密碼不存在這裡：由登入模組管理（eip.login.v1，見 usePasswordStatus）；舊版存下的密碼欄位不讀取，下次儲存時移除。
+ */
 export interface StoredAccount {
   email?: string
   phone?: string
   /** 頭像 data URL；null 表示使用者移除了頭像 */
   avatar?: string | null
-  /** 第一個為目前密碼，最多 3 個 */
-  passwords?: string[]
-  /** 本地時間 ISO，不含時區 */
-  passwordChangedAt?: string
 }
 
 /** 頁面用的帳號資料：mock 為底、localStorage 覆蓋 */
@@ -22,8 +21,6 @@ export interface AccountData {
   phone: string
   hireDate: string
   avatar: string | null
-  passwords: string[]
-  passwordChangedAt: string
 }
 
 export interface StorageLike {
@@ -55,13 +52,7 @@ function isQuotaError(error: unknown): boolean {
   return error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
 }
 
-const PASSWORD_HISTORY = 3
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string')
-}
-
-/** 只保留型別正確的欄位，其餘忽略 */
+/** 只保留型別正確的欄位，其餘（包含舊版存下的密碼欄位）忽略 */
 function sanitize(value: unknown): StoredAccount | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const raw = value as Record<string, unknown>
@@ -69,8 +60,6 @@ function sanitize(value: unknown): StoredAccount | null {
   if (typeof raw.email === 'string') result.email = raw.email
   if (typeof raw.phone === 'string') result.phone = raw.phone
   if (typeof raw.avatar === 'string' || raw.avatar === null) result.avatar = raw.avatar
-  if (isStringArray(raw.passwords) && raw.passwords.length > 0) result.passwords = raw.passwords.slice(0, PASSWORD_HISTORY)
-  if (typeof raw.passwordChangedAt === 'string') result.passwordChangedAt = raw.passwordChangedAt
   return result
 }
 
@@ -100,8 +89,6 @@ export function mergeAccount(userId: number, stored: StoredAccount | undefined):
     email: stored?.email ?? seed.email,
     phone: stored?.phone ?? seed.phone,
     avatar: stored?.avatar ?? null,
-    passwords: stored?.passwords ?? [INITIAL_PASSWORD],
-    passwordChangedAt: stored?.passwordChangedAt ?? seed.passwordChangedAt,
   }
 }
 
@@ -197,11 +184,6 @@ export function createAccountStore(storage: StorageLike | null): AccountStore {
       }
     },
   }
-}
-
-/** 新密碼放在最前面，保留最近 3 個 */
-export function pushPassword(history: string[], password: string): string[] {
-  return [password, ...history].slice(0, PASSWORD_HISTORY)
 }
 
 let singleton: AccountStore | null = null

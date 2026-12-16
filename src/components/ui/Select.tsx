@@ -44,8 +44,17 @@ export function Select<V extends string>({
     const close = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
+    // 用 Tab 把焦點移到元件外（例如下一個欄位）時收起選單，焦點留在使用者移到的位置；在下拉按鈕和選項之間移動時保持展開。
+    // 用 focusin 而不是 blur：blur 時焦點還沒移到下一個欄位，這時移除有焦點的選項，焦點會掉到 body
+    const leave = (event: FocusEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    document.addEventListener('focusin', leave)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('focusin', leave)
+    }
   }, [open])
 
   /** 收起選單並把焦點還給下拉按鈕，避免焦點掉回頁面本體；下一次按 Tab 就能移到下一個欄位 */
@@ -74,7 +83,13 @@ export function Select<V extends string>({
           aria-labelledby={label ? `${id}-label` : undefined}
           aria-invalid={error ? true : undefined}
           onClick={() => setOpen((value) => !value)}
-          onKeyDown={(event) => event.key === 'Escape' && setOpen(false)}
+          onKeyDown={(event) => {
+            // 選單展開時 Esc 只收起選單：攔下事件，外層的對話框不會跟著關閉
+            if (event.key === 'Escape' && open) {
+              event.preventDefault()
+              setOpen(false)
+            }
+          }}
           className={`flex h-9 w-full items-center justify-between rounded border bg-white px-3 text-left text-[15px] leading-6 focus:border-ink focus:outline-none disabled:cursor-not-allowed disabled:border-line disabled:bg-paper-soft disabled:text-ink-3 ${border} ${current ? 'text-ink' : 'text-ink-3'}`}
         >
           <span className="truncate">{current?.label ?? placeholder}</span>
@@ -105,7 +120,11 @@ export function Select<V extends string>({
                       onChange(option.value)
                       closeAndRefocus()
                     }
-                    if (event.key === 'Escape') closeAndRefocus()
+                    if (event.key === 'Escape') {
+                      // 同上：只收起選單，不關閉外層的對話框
+                      event.preventDefault()
+                      closeAndRefocus()
+                    }
                   }}
                   className={`flex h-9 cursor-pointer items-center rounded px-2 text-[15px] leading-6 text-ink hover:bg-paper-soft ${selected ? 'bg-teal-50 font-bold hover:bg-teal-50' : ''}`}
                 >
