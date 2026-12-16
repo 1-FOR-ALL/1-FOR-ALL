@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedUsers } from './data/seed'
 import { toRecord, usersFromRecord } from './data/storage'
-import { openBrowserBackend, REOPEN_DELAY_MS, REOPEN_TRIES, usersBackendSource } from './data/usersStore'
+import { openBrowserBackend, pageMemory, RECONNECT_LIMIT_MS, REOPEN_DELAY_MS, usersBackendSource } from './data/usersStore'
 import { fakeDatabase, fakeFactory } from './test/fakeIndexedDb'
 import { byText, click, flush, mainText, mountAdmin, rowNames } from './test/mountAdmin'
 
@@ -45,11 +45,11 @@ function browserDatabase(initial: unknown) {
 }
 
 /**
- * 每次推進假時鐘一個重試間隔，直到 done() 成立，最多推進整段重試時間的兩倍。
- * 不一次推進剛好 REOPEN_TRIES * REOPEN_DELAY_MS：機器忙時下一次重試的計時器可能晚一步才登記，剛好的時間會不夠（zxc56123tw 對 d0aaf55 的審查）
+ * 每次推進假時鐘一個重試間隔，直到 done() 成立，最多推進整段重連上限的兩倍。
+ * 不一次推進剛好的時間：機器忙時下一次重試的計時器可能晚一步才登記，剛好的時間會不夠（zxc56123tw 對 d0aaf55 的審查）
  */
 async function advanceUntil(done: () => boolean) {
-  for (let waited = 0; waited < 2 * REOPEN_TRIES * REOPEN_DELAY_MS && !done(); waited += REOPEN_DELAY_MS) {
+  for (let waited = 0; waited < 2 * RECONNECT_LIMIT_MS && !done(); waited += REOPEN_DELAY_MS) {
     await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS)
     await flush()
   }
@@ -207,5 +207,25 @@ describe('Out-of-date notice from saves and late reads (ke92199-sudo, PR #53 rev
     await flush()
     expect(staleShown()).toBe(true)
     expect(hasWang()).toBe(true)
+  })
+})
+
+describe('The first open of the page only times out (ke92199-sudo, PR #53 review of 8852bbf)', () => {
+  it('shows the load failure instead of switching to memory, and uses the saved list after retrying', async () => {
+    const database = browserDatabase(toRecord(wangDisabled()))
+    database.state.waiting = true
+    vi.useFakeTimers()
+    await mountAdmin('/admin/users?status=disabled')
+    await advanceUntil(() => alertText().includes('無法讀取人員資料'))
+    expect(alertText()).toContain('無法讀取人員資料')
+    expect(mainText()).not.toContain('瀏覽器封鎖了本機儲存')
+    expect(pageMemory.active).toBe(false)
+
+    database.state.waiting = false
+    await click(byText('重試'))
+    await flush()
+    expect(hasWang()).toBe(true)
+    expect(mainText()).not.toContain('瀏覽器封鎖了本機儲存')
+    expect(alertText()).toBe('')
   })
 })

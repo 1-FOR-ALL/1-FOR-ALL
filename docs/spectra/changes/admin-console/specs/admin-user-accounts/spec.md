@@ -126,6 +126,12 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 - **WHEN** a read started before the reconnect failed arrives after the notice is shown, while the database still cannot be opened
 - **THEN** the notice stays
 
+- **WHEN** the first open of a page only times out or gets `AbortError`
+- **THEN** the load failure with a 重試 button is shown, the 瀏覽器封鎖了本機儲存 note is not shown, and after the database can be opened, pressing 重試 shows the stored list and changes are kept after a reload; a first open that is refused (for example `SecurityError`) still keeps changes in memory
+
+- **WHEN** every open during a reconnect waits a long time before failing
+- **THEN** the reconnect gives up within the reconnect time limit and the 重試 button is offered, instead of waiting for all retries
+
 - **WHEN** an administrator comes back to the admin console while deleting the database is blocked by another tab's old connection
 - **THEN** after the open time limit the load failure with a 重試 button is shown instead of 載入人員資料中 staying forever; after the database can be opened, pressing 重試 shows the stored list
 

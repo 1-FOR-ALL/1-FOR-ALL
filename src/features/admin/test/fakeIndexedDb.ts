@@ -82,7 +82,9 @@ export function fakeDatabase(initial: unknown, options: { autoComplete?: boolean
  * 一次開啟的結果：連線，或 null／錯誤名稱（例如 'AbortError'）代表這次開啟失敗；
  * 'pending' 代表一直排隊、不回報結果（例如資料庫刪除被其他分頁的舊連線擋住），直到測試呼叫 release()
  */
-type OpenResult = IDBDatabase | string | null
+type OpenResult = IDBDatabase | string | null | Delayed
+/** 過 delayMs 毫秒才回傳 result（例如每次開啟都要等很久才失敗） */
+type Delayed = { delayMs: number; result: IDBDatabase | string | null }
 
 /**
  * 假的 IDBFactory：每次 open 依序回傳 databases 裡的下一個結果；傳入函式時每次開啟呼叫它決定結果
@@ -92,14 +94,17 @@ export function fakeFactory(databases: OpenResult[] | (() => OpenResult)) {
   const waiting: { result?: IDBDatabase; onsuccess?: () => void }[] = []
   const factory = {
     open: () => {
-      const db = typeof databases === 'function' ? databases() : databases[opened]
+      const planned = typeof databases === 'function' ? databases() : databases[opened]
       opened++
+      const delayed = planned && typeof planned === 'object' && 'delayMs' in planned ? planned : null
+      const db = delayed ? delayed.result : (planned as IDBDatabase | string | null)
       const request: { result?: IDBDatabase; error?: DOMException; onsuccess?: () => void; onerror?: () => void } = {}
       if (db === 'pending') {
         waiting.push(request)
         return request
       }
-      queueMicrotask(() => {
+      const settle = (deliver: () => void) => (delayed ? setTimeout(deliver, delayed.delayMs) : queueMicrotask(deliver))
+      settle(() => {
         if (db && typeof db !== 'string') {
           request.result = db
           request.onsuccess?.()

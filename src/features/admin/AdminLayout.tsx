@@ -173,22 +173,28 @@ export function AdminLayout() {
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refresh()
     }
-    void usersBackendSource.open().then(async (next) => {
-      if (!active) return next.close()
-      opened = next
-      const at = ++ticket.current
-      const outcome = await next.transact(seedStep)
-      if (!active) return
-      if (!outcome.latest) {
-        setLoadFailed(true)
-        return
-      }
-      show(outcome.latest, at)
-      setBackend(next)
-      unsubscribe = next.subscribe(onEvent)
-      reread.current = refresh
-      document.addEventListener('visibilitychange', onVisible)
-    })
+    void usersBackendSource.open().then(
+      async (next) => {
+        if (!active) return next.close()
+        opened = next
+        const at = ++ticket.current
+        const outcome = await next.transact(seedStep)
+        if (!active) return
+        if (!outcome.latest) {
+          setLoadFailed(true)
+          return
+        }
+        show(outcome.latest, at)
+        setBackend(next)
+        unsubscribe = next.subscribe(onEvent)
+        reread.current = refresh
+        document.addEventListener('visibilitychange', onVisible)
+      },
+      () => {
+        // 開不了（例如第一次開啟只是暫時開不了，還沒決定用哪一種存放方式）：顯示讀取失敗與「重試」
+        if (active) setLoadFailed(true)
+      },
+    )
     return () => {
       active = false
       unsubscribe()

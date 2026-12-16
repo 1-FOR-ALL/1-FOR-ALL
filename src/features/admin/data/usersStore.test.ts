@@ -14,6 +14,7 @@ import {
   pageMemoryCell,
   REOPEN_DELAY_MS,
   REOPEN_TRIES,
+  RECONNECT_LIMIT_MS,
   recordBackend,
   seedStep,
   statusStep,
@@ -508,5 +509,75 @@ describe('openBrowserBackend: indexedDB itself throws after the first open succe
       pageMemory.firstOpen = null
       pageMemoryCell.record = undefined
     }
+  })
+})
+
+describe('First open and reconnect time limits (ke92199-sudo, PR #53 review of 8852bbf)', () => {
+  const withIndexedDb = async (factory: IDBFactory, run: () => Promise<void>) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+    Object.defineProperty(globalThis, 'indexedDB', { value: factory, configurable: true })
+    pageMemory.active = false
+    pageMemory.firstOpen = null
+    pageMemoryCell.record = undefined
+    vi.useFakeTimers()
+    try {
+      await run()
+    } finally {
+      vi.useRealTimers()
+      if (original) Object.defineProperty(globalThis, 'indexedDB', original)
+      else delete (globalThis as { indexedDB?: unknown }).indexedDB
+      pageMemory.active = false
+      pageMemory.firstOpen = null
+      pageMemoryCell.record = undefined
+    }
+  }
+  const saved = () => toRecord(seedUsers().map((user) => (user.id === 9 ? { ...user, status: 'disabled' as const } : user)))
+
+  it('does not switch to memory when the first open only times out, and uses IndexedDB once it opens', async () => {
+    const later = fakeDatabase(saved(), { autoComplete: true })
+    const { factory } = fakeFactory(['pending', later.db])
+    await withIndexedDb(factory, async () => {
+      const first = openBrowserBackend()
+      const failed = expect(first).rejects.toThrow()
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS)
+      await failed
+      expect(pageMemory.active).toBe(false)
+
+      const second = await openBrowserBackend()
+      expect(second.persistent).toBe(true)
+      const outcome = await second.transact(seedStep)
+      expect(outcome.latest?.find((user) => user.id === 9)?.status).toBe('disabled')
+    })
+  })
+
+  it('treats AbortError on the first open as temporary, also for calls made at the same time', async () => {
+    const { factory } = fakeFactory(['AbortError', fakeDatabase(saved(), { autoComplete: true }).db])
+    await withIndexedDb(factory, async () => {
+      const results = await Promise.allSettled([openBrowserBackend(), openBrowserBackend()])
+      expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+      expect(pageMemory.active).toBe(false)
+      expect((await openBrowserBackend()).persistent).toBe(true)
+    })
+  })
+
+  it('still falls back to memory when the first open is refused (for example SecurityError)', async () => {
+    const { factory } = fakeFactory(['SecurityError'])
+    await withIndexedDb(factory, async () => {
+      expect((await openBrowserBackend()).persistent).toBe(false)
+      expect(pageMemory.active).toBe(true)
+    })
+  })
+
+  it('gives up the whole reconnect within RECONNECT_LIMIT_MS even when every open fails slowly', async () => {
+    const { factory, opened } = fakeFactory(() => ({ delayMs: 2900, result: 'AbortError' }))
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, null, null)
+      let outcome: Awaited<ReturnType<typeof backend.transact>> | undefined
+      void backend.transact(seedStep).then((result) => (outcome = result))
+      await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS)
+      expect(outcome).toMatchObject({ ok: false, kind: 'saveFailed' })
+      expect(outcome?.latest).toBeUndefined()
+      expect(opened()).toBeLessThan(REOPEN_TRIES)
+    })
   })
 })

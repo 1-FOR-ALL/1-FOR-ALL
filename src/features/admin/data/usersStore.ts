@@ -36,6 +36,11 @@ export const REOPEN_DELAY_MS = 300
  * 超過這個時間就當作這次開不了（不再重試：已經等得夠久），讓畫面顯示讀取失敗與「重試」
  */
 export const OPEN_TIMEOUT_MS = REOPEN_TRIES * REOPEN_DELAY_MS
+/**
+ * 整段重連（含每次開啟的等待與重試間隔）最多等多久。每次開啟都要等很久才失敗時，只限制次數會讓整段拖到半分鐘以上，
+ * 期間送出的儲存也跟著等；超過就當作開不了，讓畫面提供「重試」
+ */
+export const RECONNECT_LIMIT_MS = 2 * REOPEN_TRIES * REOPEN_DELAY_MS
 
 export const LOADING_TEXT = '人員資料還在載入，請稍後再試一次'
 
@@ -151,15 +156,26 @@ export function recordBackend(
 /** 開啟資料庫等太久（見 OPEN_TIMEOUT_MS） */
 class OpenTimeoutError extends Error {}
 
-/** 開啟資料庫。超過 OPEN_TIMEOUT_MS 還沒結果就失敗；之後才開好的連線直接關掉，不留著擋住其他分頁 */
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+/**
+ * 暫時開不了（等一下可能就能開）：開啟逾時，或 Chrome 清除網站資料還沒結束時的 AbortError。
+ * 不能用來判斷瀏覽器封鎖了 IndexedDB
+ */
+function isTemporaryOpenError(error: unknown): boolean {
+  return error instanceof OpenTimeoutError || (error instanceof DOMException && error.name === 'AbortError')
+}
+
+/** 第一次開啟只是暫時開不了：這次讀取失敗，由畫面提供「重試」，還不決定這個頁面用哪一種存放方式 */
+export const FIRST_OPEN_PENDING_TEXT = '瀏覽器的資料庫暫時開不了'
+
+/** 開啟資料庫。超過 timeout（預設 OPEN_TIMEOUT_MS）還沒結果就失敗；之後才開好的連線直接關掉，不留著擋住其他分頁 */
+function openDatabase(factory: IDBFactory, timeout = OPEN_TIMEOUT_MS): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = factory.open(DB_NAME, 1)
     let timedOut = false
     const timer = setTimeout(() => {
       timedOut = true
       reject(new OpenTimeoutError('開啟資料庫逾時'))
-    }, OPEN_TIMEOUT_MS)
+    }, timeout)
     request.onupgradeneeded = () => request.result.createObjectStore(DB_STORE)
     request.onsuccess = () => {
       clearTimeout(timer)
@@ -174,14 +190,20 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
 }
 
 /**
- * 開啟資料庫，失敗時稍等再試，最多 tries 次。Chrome 清除網站資料還沒結束前開啟會得到 AbortError，等一下就能開；
+ * 開啟資料庫，失敗時稍等再試，最多 tries 次，整段最多到 deadline（預設從現在起 RECONNECT_LIMIT_MS）。
+ * Chrome 清除網站資料還沒結束前開啟會得到 AbortError，等一下就能開；每次開啟的等待不超過剩下的時間。
  * stop() 為 true 時不再重試（例如後臺已離開、也沒有等著完成的交易）
  */
-function openWithRetry(factory: IDBFactory, tries: number, stop: () => boolean = () => false): Promise<IDBDatabase> {
-  return openDatabase(factory).catch((error: unknown) => {
-    if (tries <= 1 || stop() || error instanceof OpenTimeoutError) throw error
+function openWithRetry(
+  factory: IDBFactory,
+  tries: number,
+  stop: () => boolean = () => false,
+  deadline = Date.now() + RECONNECT_LIMIT_MS,
+): Promise<IDBDatabase> {
+  return openDatabase(factory, Math.min(OPEN_TIMEOUT_MS, deadline - Date.now())).catch((error: unknown) => {
+    if (tries <= 1 || stop() || error instanceof OpenTimeoutError || Date.now() + REOPEN_DELAY_MS >= deadline) throw error
     return new Promise<void>((resolve) => setTimeout(resolve, REOPEN_DELAY_MS)).then(() =>
-      stop() ? Promise.reject(error) : openWithRetry(factory, tries - 1, stop),
+      stop() ? Promise.reject(error) : openWithRetry(factory, tries - 1, stop, deadline),
     )
   })
 }
@@ -368,37 +390,47 @@ const browserIndexedDbOnOpen = {
 export const pageMemoryCell: RecordCell = { record: undefined }
 export const pageMemoryBackend = () => recordBackend(pageMemoryCell)
 /**
- * 這個頁面用哪一種存放方式，由第一次開啟的結果決定（firstOpen 為 true 代表 IndexedDB）。
+ * 這個頁面用哪一種存放方式，由第一次開啟的結果決定（firstOpen 為 true 代表 IndexedDB、false 代表記憶體；
+ * null 代表第一次只是暫時開不了，還沒決定，下一次進入或按「重試」時重新判斷）。
  * 第一次就改用記憶體時維持到重新整理：之後 IndexedDB 就算能開了也不切回去，
  * 否則記憶體裡的修改會從清單消失，也和「只保留到關閉或重新整理這個分頁」的說明不符
  */
-export const pageMemory: { active: boolean; firstOpen: Promise<boolean> | null } = { active: false, firstOpen: null }
+export const pageMemory: { active: boolean; firstOpen: Promise<boolean | null> | null } = { active: false, firstOpen: null }
 const fallBackToMemory = () => {
   pageMemory.active = true
   return pageMemoryBackend()
 }
 
-/** 開啟瀏覽器的 IndexedDB；沒有或被封鎖時改用整個頁面共用的記憶體 */
+/** 開啟瀏覽器的 IndexedDB；沒有或被封鎖時改用整個頁面共用的記憶體；第一次只是暫時開不了時拋錯（畫面顯示「重試」） */
 export async function openBrowserBackend(): Promise<UsersBackend> {
   if (pageMemory.active) return pageMemoryBackend()
   // 同一個頁面由第一次開啟的結果決定：之後（包含同時發生的，例如開發模式 StrictMode 重複掛載）都等第一次的結果，
-  // 第一次失敗就一律用記憶體，不會一個用記憶體、一個用 IndexedDB
+  // 第一次確定開不了（例如封鎖）就一律用記憶體，不會一個用記憶體、一個用 IndexedDB。
+  // 第一次只是暫時開不了（逾時、清除網站資料還沒結束）時不決定：這次讀取失敗、畫面顯示「重試」，
+  // 否則一次暫時的失敗就讓整個分頁只改記憶體，重新整理後修改消失
   const first = pageMemory.firstOpen
   if (!first) {
     const factory = browserIndexedDb()
     if (!factory) return fallBackToMemory()
     const opening = openDatabase(factory)
-    pageMemory.firstOpen = opening.then(
+    const decided = opening.then(
       () => true,
-      () => false,
+      (error: unknown) => (isTemporaryOpenError(error) ? null : false),
     )
+    pageMemory.firstOpen = decided
+    void decided.then((result) => {
+      if (result === null && pageMemory.firstOpen === decided) pageMemory.firstOpen = null
+    })
     try {
       return indexedDbBackend(factory, await opening)
-    } catch {
+    } catch (error) {
+      if (isTemporaryOpenError(error)) throw new Error(FIRST_OPEN_PENDING_TEXT, { cause: error })
       return fallBackToMemory()
     }
   }
-  if (!(await first)) return pageMemoryBackend()
+  const result = await first
+  if (result === null) throw new Error(FIRST_OPEN_PENDING_TEXT)
+  if (!result) return pageMemoryBackend()
   // 第一次成功過：再次進入時就算暫時開不了（例如清除網站資料還沒結束、存取 indexedDB 暫時拋錯）也不改用記憶體，
   // 在第一次讀寫時才開啟並有限次數重試，否則之後的修改都只存在記憶體，重新整理就消失
   return indexedDbBackend(browserIndexedDbOnOpen, null)
