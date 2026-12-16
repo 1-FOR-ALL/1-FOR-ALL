@@ -11,7 +11,7 @@ import { ProofButton } from './ProofButton'
 import { reviewRequest, type ReviewChoice } from './actions'
 import { useAttendance } from './attendanceContext'
 import { applicationPeriod, DECISION_LABELS, formatDemoWorkHours, formatSubmittedDate } from './format'
-import { usesPersonalLeaveQuota } from './leavePolicy'
+import { firstLeaveDate, usesPersonalLeaveQuota } from './leavePolicy'
 import { PUNCH_LABELS, type AttendanceRequest } from './model'
 import { attendanceForEmployee, canReview, newestApplicationFirst, newestDecisionFirst, pendingLeaveRequests } from './queries'
 
@@ -43,7 +43,7 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
   if (preview) {
     const { application } = preview
     const attendance = attendanceForEmployee(snapshot, preview.employeeId)
-    const date = application.type === 'correction' ? application.date : application.start.slice(0, 10)
+    const date = application.type === 'correction' ? application.date : firstLeaveDate(application)
     return (
       <>
         <div className="flex flex-wrap items-center justify-between gap-4">

@@ -1,6 +1,6 @@
 import type { User } from '../../types.ts'
 import { formatDate } from './format.ts'
-import { CHILDCARE_POLICY_START, validateLeaveQuota, validateLeaveWorkTime } from './leavePolicy.ts'
+import { CHILDCARE_POLICY_START, leavePeriodsOverlap, validateLeaveQuota, validateLeaveWorkTime } from './leavePolicy.ts'
 import {
   PROOF_LIMIT,
   isDate,
@@ -63,8 +63,7 @@ export async function submitLeave(store: AttendanceStore, user: User, applicatio
         item.employeeId === user.id &&
         isPendingOrApproved(item.decision) &&
         item.application.type === 'leave' &&
-        item.application.start < application.end &&
-        application.start < item.application.end,
+        leavePeriodsOverlap(item.application, application),
     )
     if (overlaps) return '請假時段與待審核或已核准的申請重疊。'
     const quotaError = validateLeaveQuota(snapshot, user.id, application)

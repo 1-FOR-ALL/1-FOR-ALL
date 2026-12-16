@@ -257,6 +257,74 @@ test('overlap checks the latest pending or approved leave for the same employee'
   assert.equal(await submitLeave(secondTab, employee, { ...application, start: application.end, end: overlap.end }), '')
 })
 
+test('approved family care marks only working hours and leaves the weekend available for sick leave', async () => {
+  const store = createAttendanceStore(memoryStorage())
+  const employee = mockUsers.find((user) => user.id === 9)!
+  const manager = mockUsers.find((user) => user.id === 8)!
+  const familyCare = {
+    type: 'leave',
+    leaveType: '家庭照顧假',
+    start: '2026-11-27T17:00',
+    end: '2026-11-30T10:00',
+    reason: '',
+    proof: null,
+  } as const
+  const weekendSickLeave = { ...familyCare, leaveType: '病假', start: '2026-11-28T09:00', end: '2026-11-28T10:00' } as const
+  const overlappingSickLeave = { ...weekendSickLeave, start: '2026-11-30T09:00', end: '2026-11-30T09:30' }
+
+  assert.equal(demoWorkHours(familyCare.start, familyCare.end), 2)
+  assert.equal(await submitLeave(store, employee, familyCare), '')
+  const familyCareId = store.getState().snapshot.requests.at(-1)!.id
+  assert.match(await submitLeave(store, employee, overlappingSickLeave), /時段.*重疊/)
+  assert.equal(await reviewRequest(store, manager, familyCareId, { status: 'approved' }), '')
+
+  const { records } = attendanceForEmployee(store.getState().snapshot, employee.id)
+  const firstDays = records.slice(0, 2).map(({ date, leave }) => ({ date, leave }))
+  assert.deepEqual(firstDays, [
+    { date: '2026-11-30', leave: [{ leaveType: '家庭照顧假', start: '09:00', end: '10:00' }] },
+    { date: '2026-11-27', leave: [{ leaveType: '家庭照顧假', start: '17:00', end: '18:00' }] },
+  ])
+  assert.equal(records.indexOf('2026-11-28'), -1)
+  assert.equal(records.indexOf('2026-11-29'), -1)
+  assert.equal(records.indexOf('2026-11-27'), 1)
+  assert.match(await submitLeave(store, employee, overlappingSickLeave), /時段.*重疊/)
+  assert.equal(await submitLeave(store, employee, weekendSickLeave), '')
+  const weekendId = store.getState().snapshot.requests.at(-1)!.id
+  assert.equal(await reviewRequest(store, manager, weekendId, { status: 'approved' }), '')
+  const withWeekendLeave = attendanceForEmployee(store.getState().snapshot, employee.id).records
+  assert.deepEqual(withWeekendLeave.slice(withWeekendLeave.indexOf('2026-11-28'), 1)[0]?.leave, [
+    { leaveType: '病假', start: '09:00', end: '10:00' },
+  ])
+})
+
+test('personal leave excludes the lunch break from overlap and attendance intervals', async () => {
+  const store = createAttendanceStore(memoryStorage())
+  const employee = mockUsers.find((user) => user.id === 9)!
+  const manager = mockUsers.find((user) => user.id === 8)!
+  const sickLeave = {
+    type: 'leave',
+    leaveType: '病假',
+    start: '2026-12-01T12:00',
+    end: '2026-12-01T13:00',
+    reason: '',
+    proof: null,
+  } as const
+  const personalLeave = { ...sickLeave, leaveType: '事假', start: '2026-12-01T11:00', end: '2026-12-01T14:00' } as const
+  assert.equal(await submitLeave(store, employee, sickLeave), '')
+  const sickLeaveId = store.getState().snapshot.requests.at(-1)!.id
+  assert.equal(await submitLeave(store, employee, personalLeave), '')
+  const id = store.getState().snapshot.requests.at(-1)!.id
+  assert.equal(await reviewRequest(store, manager, id, { status: 'approved' }), '')
+  assert.equal(await reviewRequest(store, manager, sickLeaveId, { status: 'approved' }), '')
+
+  const { records } = attendanceForEmployee(store.getState().snapshot, employee.id)
+  assert.deepEqual(records.slice(records.indexOf('2026-12-01'), 1)[0]?.leave, [
+    { leaveType: '事假', start: '11:00', end: '12:00' },
+    { leaveType: '病假', start: '12:00', end: '13:00' },
+    { leaveType: '事假', start: '13:00', end: '14:00' },
+  ])
+})
+
 test('family care uses working hours, reserves both quotas, and frees the hours on rejection', async () => {
   const storage = memoryStorage()
   const store = createAttendanceStore(storage)
@@ -351,16 +419,17 @@ test('approved leave displays each covered day, preserves punches, and excludes 
   const initial = store.getState().snapshot
   const seed = initial.requests[0]
   assert.equal(seed.application.type, 'leave')
+  const sickLeave = { ...seed.application, leaveType: '病假' } as const
   const approved = { status: 'approved', reviewerId: 8, decidedAt: '2026-11-30T02:00:00Z' } as const
   const sample = {
     ...initial,
     requests: [
-      { ...seed, decision: approved, application: { ...seed.application, start: '2026-11-19T13:00', end: '2026-11-22T00:00' } },
+      { ...seed, decision: approved, application: { ...sickLeave, start: '2026-11-19T13:00', end: '2026-11-22T00:00' } },
       {
         ...seed,
         id: 'overlap',
         decision: approved,
-        application: { ...seed.application, start: '2026-11-20T14:00', end: '2026-11-20T16:00' },
+        application: { ...sickLeave, start: '2026-11-20T14:00', end: '2026-11-20T16:00' },
       },
     ],
   }
@@ -368,14 +437,14 @@ test('approved leave displays each covered day, preserves punches, and excludes 
   assert.equal(records.count, 9)
   const [saturday, friday, thursday] = records.slice(0, 3)
   assert.equal(saturday.date, '2026-11-21')
-  assert.deepEqual(saturday.leave, [{ leaveType: '事假', start: '00:00', end: '24:00' }])
+  assert.deepEqual(saturday.leave, [{ leaveType: '病假', start: '00:00', end: '24:00' }])
   assert.equal(friday.clockIn, '09:02')
   assert.deepEqual(friday.leave, [
-    { leaveType: '事假', start: '00:00', end: '24:00' },
-    { leaveType: '事假', start: '14:00', end: '16:00' },
+    { leaveType: '病假', start: '00:00', end: '24:00' },
+    { leaveType: '病假', start: '14:00', end: '16:00' },
   ])
   assert.equal(thursday.clockOut, '18:10')
-  assert.deepEqual(thursday.leave, [{ leaveType: '事假', start: '13:00', end: '24:00' }])
+  assert.deepEqual(thursday.leave, [{ leaveType: '病假', start: '13:00', end: '24:00' }])
   assert.equal(records.indexOf('2026-11-22'), -1)
   assert.equal(completedDays, 6)
   assert.equal(anomalies, 2)

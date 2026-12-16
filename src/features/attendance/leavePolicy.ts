@@ -4,7 +4,8 @@ import { CARE_PERSONAL_LEAVE, isPendingOrApproved, type Application, type Attend
 // https://www.mol.gov.tw/1607/1632/1633/102456/post
 export const CHILDCARE_POLICY_START = '2027-01-01'
 const MINUTE_MS = 60_000
-const DAY_MS = 24 * 60 * MINUTE_MS
+export const DAY_MS = 24 * 60 * MINUTE_MS
+const WORKDAYS_PER_WEEK = 5
 const DEMO_WORK_INTERVALS = [
   [9, 12],
   [13, 18],
@@ -53,14 +54,33 @@ function localInstant(value: string) {
   return Date.parse(`${value}Z`)
 }
 
-function workMinutesOnDay(midnight: number, start: number, end: number) {
-  const weekday = new Date(midnight).getUTCDay()
-  if (weekday === 0 || weekday === 6) return 0
-  return DEMO_WORK_INTERVALS.reduce((minutes, [from, to]) => {
-    const first = Math.max(start, midnight + from * 60 * MINUTE_MS)
-    const last = Math.min(end, midnight + to * 60 * MINUTE_MS)
-    return minutes + Math.max(0, last - first) / MINUTE_MS
-  }, 0)
+export function isDemoWorkday(day: number) {
+  const weekday = new Date(day * DAY_MS).getUTCDay()
+  return weekday >= 1 && weekday <= 5
+}
+
+export function countDemoWorkdays(first: number, last: number) {
+  const days = last - first + 1
+  let count = Math.floor(days / 7) * WORKDAYS_PER_WEEK
+  for (let day = first; day < first + (days % 7); day++) {
+    if (isDemoWorkday(day)) count++
+  }
+  return count
+}
+
+export function demoWorkPeriods(day: number, start: number, end: number) {
+  if (!isDemoWorkday(day)) return []
+
+  const midnight = day * DAY_MS
+  return DEMO_WORK_INTERVALS.flatMap(([from, to]) => {
+    const periodStart = Math.max(start, midnight + from * 60 * MINUTE_MS)
+    const periodEnd = Math.min(end, midnight + to * 60 * MINUTE_MS)
+    return periodStart < periodEnd ? [{ start: periodStart, end: periodEnd }] : []
+  })
+}
+
+function workMinutesOnDay(day: number, start: number, end: number) {
+  return demoWorkPeriods(day, start, end).reduce((minutes, period) => minutes + (period.end - period.start) / MINUTE_MS, 0)
 }
 
 function demoWorkMinutes(start: string, end: string, year?: number) {
@@ -69,18 +89,44 @@ function demoWorkMinutes(start: string, end: string, year?: number) {
   const endMs = year === undefined || year === 9999 ? localInstant(end) : Math.min(localInstant(end), yearBoundary(year + 1))
   if (startMs >= endMs) return 0
 
-  const firstDay = Math.floor(startMs / DAY_MS) * DAY_MS
-  const fullDaysStart = firstDay + DAY_MS
-  const fullWeeks = Math.max(0, Math.floor((endMs - fullDaysStart) / (7 * DAY_MS)))
-  let minutes = workMinutesOnDay(firstDay, startMs, endMs) + fullWeeks * 5 * WORKDAY_HOURS * 60
-  for (let midnight = fullDaysStart + fullWeeks * 7 * DAY_MS; midnight < endMs; midnight += DAY_MS) {
-    minutes += workMinutesOnDay(midnight, startMs, endMs)
+  const firstDay = Math.floor(startMs / DAY_MS)
+  const fullDaysStart = firstDay + 1
+  const fullWeeks = Math.max(0, Math.floor((endMs - fullDaysStart * DAY_MS) / (7 * DAY_MS)))
+  let minutes = workMinutesOnDay(firstDay, startMs, endMs) + fullWeeks * WORKDAYS_PER_WEEK * WORKDAY_HOURS * 60
+  for (let day = fullDaysStart + fullWeeks * 7; day * DAY_MS < endMs; day++) {
+    minutes += workMinutesOnDay(day, startMs, endMs)
   }
   return minutes
 }
 
 export function demoWorkHours(start: string, end: string) {
   return demoWorkMinutes(start, end) / 60
+}
+
+export function leavePeriodsOverlap(left: LeaveApplication, right: LeaveApplication) {
+  const start = left.start > right.start ? left.start : right.start
+  const end = left.end < right.end ? left.end : right.end
+  if (start >= end) return false
+  const workHoursOnly = usesPersonalLeaveQuota(left.leaveType) || usesPersonalLeaveQuota(right.leaveType)
+  return !workHoursOnly || demoWorkMinutes(start, end) > 0
+}
+
+export function leaveCoverage(application: LeaveApplication) {
+  const start = localInstant(application.start)
+  const end = localInstant(application.end)
+  const weekdaysOnly = usesPersonalLeaveQuota(application.leaveType)
+  let first = Math.floor(start / DAY_MS)
+  let last = Math.floor((end - 1) / DAY_MS)
+  if (weekdaysOnly) {
+    while (first <= last && demoWorkPeriods(first, start, end).length === 0) first++
+    while (last >= first && demoWorkPeriods(last, start, end).length === 0) last--
+  }
+  if (first <= last) return { first, last, start, end, weekdaysOnly }
+}
+
+export function firstLeaveDate(application: LeaveApplication) {
+  const coverage = leaveCoverage(application)
+  return coverage && new Date(coverage.first * DAY_MS).toISOString().slice(0, 10)
 }
 
 function* workingMinutesByYear(start: string, end: string) {

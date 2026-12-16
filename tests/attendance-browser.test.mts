@@ -688,7 +688,12 @@ test('approved review updates employee attendance and managers can only preview 
   await clickAttendanceButton('核准')
   await clickAttendanceButton('確認核准')
   await clickAttendanceButton('預覽員工結果')
-  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/25.*事假｜09:00–18:00/s)
+  const approvedLeaveRow = await evaluate(
+    () =>
+      [...document.querySelectorAll('main tbody tr')].find((row) => row.firstElementChild?.textContent?.startsWith('11/25'))?.textContent ??
+      '',
+  )
+  assert.match(approvedLeaveRow, /事假｜09:00–12:00.*事假｜13:00–18:00/s)
   await clickAttendanceButton('返回審核清單')
   await chooseUser(9)
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /2 筆/)
