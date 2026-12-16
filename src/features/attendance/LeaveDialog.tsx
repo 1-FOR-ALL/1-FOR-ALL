@@ -6,6 +6,7 @@ import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
 import { TextArea } from '../../components/ui/TextArea'
 import { TextField } from '../../components/ui/TextField'
+import { mockUsers } from '../../mocks/users'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { AttendanceDialog } from './AttendanceDialog'
 import { AttendanceTag } from './AttendanceTag'
@@ -85,6 +86,15 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
     moreTypesField.current?.querySelector('button')?.focus()
   }
 
+  function closeForm() {
+    if (moreTypesOpen) {
+      setMoreTypesOpen(false)
+      focusMoreTypesButton()
+      return
+    }
+    onClose()
+  }
+
   async function selectFile(file: File | undefined) {
     if (!file) return
     setReadingFile(true)
@@ -99,6 +109,8 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   }
 
   if (phase === 'hr') {
+    const hrContacts = mockUsers.filter((user) => user.department === 'hr' && user.id !== currentUser.id)
+    const hrContact = hrContacts.find((user) => user.role === 'manager') ?? hrContacts[0]
     return (
       <AttendanceDialog
         title="育嬰留職停薪申請"
@@ -109,7 +121,12 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
           </Button>
         }
       >
-        <p className="text-sm text-ink-2">請先準備預計留停起訖日，再聯絡人資部確認申請資格及應備文件。人資會協助辦理留停和復職。</p>
+        <p className="text-sm text-ink-2">
+          請先準備預計留停起訖日，再聯絡{hrContact ? `人資部的${hrContact.name}` : '人資部'}確認申請資格及應備文件。
+        </p>
+        <p className="mt-2 text-sm text-ink-2">
+          已加入好友時可直接開啟對話。第一次聯絡時，在通訊管理選「加入好友」，並在企業通訊錄搜尋「{hrContact?.name ?? '人資部'}」。
+        </p>
         <Link className="mt-3 inline-flex font-bold text-ink underline underline-offset-4" to="/messages" target="_blank" rel="noopener">
           在新分頁開啟通訊管理
         </Link>
@@ -181,7 +198,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   return (
     <AttendanceDialog
       title="請假申請"
-      onClose={onClose}
+      onClose={closeForm}
       footer={
         <>
           <Button variant="secondary" type="button" onClick={onClose}>
@@ -235,16 +252,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
               }}
             />
           </div>
-          <div
-            ref={moreTypesField}
-            className="grid gap-2"
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || !moreTypesOpen) return
-              event.stopPropagation()
-              setMoreTypesOpen(false)
-              focusMoreTypesButton()
-            }}
-          >
+          <div ref={moreTypesField} className="grid gap-2">
             <Button
               variant="text"
               className="group h-11 w-full rounded-md border border-line bg-paper-soft transition-colors hover:border-teal-300 aria-expanded:border-teal-300 aria-expanded:bg-teal-50 sm:h-10"

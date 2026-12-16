@@ -257,6 +257,43 @@ test('overlap checks the latest pending or approved leave for the same employee'
   assert.equal(await submitLeave(secondTab, employee, { ...application, start: application.end, end: overlap.end }), '')
 })
 
+test('loading an older approval preserves its original personal leave period', async () => {
+  const employee = mockUsers.find((user) => user.id === 9)!
+  const legacyLeave = {
+    type: 'leave',
+    leaveType: '事假',
+    start: '2026-11-28T09:00',
+    end: '2026-11-28T10:00',
+    reason: '',
+    proof: null,
+  } as const
+  const snapshot: AttendanceSnapshot = {
+    version: 1,
+    records: [],
+    requests: [
+      {
+        id: 'legacy-weekend-leave',
+        employeeId: employee.id,
+        submittedAt: '2026-11-20T02:00:00Z',
+        application: legacyLeave,
+        decision: { status: 'approved', reviewerId: 8, decidedAt: '2026-11-21T02:00:00Z' },
+      },
+    ],
+  }
+  const stored = JSON.stringify(snapshot)
+  const storage = memoryStorage(stored)
+  const store = createAttendanceStore(storage)
+  await store.refresh()
+
+  const restored = store.getState().snapshot
+  assert.deepEqual(restored, snapshot)
+  assert.equal(storage.readRaw(), stored)
+  const { records } = attendanceForEmployee(restored, employee.id)
+  assert.equal(records.indexOf('2026-11-28'), 0)
+  assert.deepEqual(records.slice(0, 1)[0]?.leave, [{ leaveType: '事假', start: '09:00', end: '10:00' }])
+  assert.match(await submitLeave(store, employee, { ...legacyLeave, leaveType: '病假' }), /時段.*重疊/)
+})
+
 test('approved family care marks only working hours and leaves the weekend available for sick leave', async () => {
   const store = createAttendanceStore(memoryStorage())
   const employee = mockUsers.find((user) => user.id === 9)!

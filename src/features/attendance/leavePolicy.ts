@@ -103,18 +103,23 @@ export function demoWorkHours(start: string, end: string) {
   return demoWorkMinutes(start, end) / 60
 }
 
+function usesWorkHoursForPeriod(application: LeaveApplication) {
+  // 舊版事假沒有這個標記，沿用原申請時段。後來新增的照顧假別一律依班表。
+  return application.leaveType === '事假' ? application.workHoursOnly === true : usesPersonalLeaveQuota(application.leaveType)
+}
+
 export function leavePeriodsOverlap(left: LeaveApplication, right: LeaveApplication) {
   const start = left.start > right.start ? left.start : right.start
   const end = left.end < right.end ? left.end : right.end
   if (start >= end) return false
-  const workHoursOnly = usesPersonalLeaveQuota(left.leaveType) || usesPersonalLeaveQuota(right.leaveType)
+  const workHoursOnly = usesWorkHoursForPeriod(left) || usesWorkHoursForPeriod(right)
   return !workHoursOnly || demoWorkMinutes(start, end) > 0
 }
 
 export function leaveCoverage(application: LeaveApplication) {
   const start = localInstant(application.start)
   const end = localInstant(application.end)
-  const weekdaysOnly = usesPersonalLeaveQuota(application.leaveType)
+  const weekdaysOnly = usesWorkHoursForPeriod(application)
   let first = Math.floor(start / DAY_MS)
   let last = Math.floor((end - 1) / DAY_MS)
   if (weekdaysOnly) {

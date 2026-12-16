@@ -37,7 +37,7 @@ export interface Proof {
 
 export type Application =
   | { type: 'correction'; date: string; punch: Punch; time: string }
-  | { type: 'leave'; leaveType: LeaveType; start: string; end: string; reason: string; proof: Proof | null }
+  | { type: 'leave'; leaveType: LeaveType; start: string; end: string; reason: string; proof: Proof | null; workHoursOnly?: true }
 
 export type Decision =
   | { status: 'approved'; reviewerId: number; decidedAt: string }

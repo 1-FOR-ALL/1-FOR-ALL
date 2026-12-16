@@ -57,18 +57,21 @@ export async function submitLeave(store: AttendanceStore, user: User, applicatio
   const error = validateLeave(application.leaveType, application.start, application.end)
   if (error) return error
   if (application.proof && !isProof(application.proof, PROOF_LIMIT)) return '請選擇有效的證明文件。'
+  const submitted = { ...application, reason: application.reason.trim() }
+  if (submitted.leaveType === '事假') submitted.workHoursOnly = true
+  else delete submitted.workHoursOnly
   return store.update((snapshot) => {
     const overlaps = snapshot.requests.some(
       (item) =>
         item.employeeId === user.id &&
         isPendingOrApproved(item.decision) &&
         item.application.type === 'leave' &&
-        leavePeriodsOverlap(item.application, application),
+        leavePeriodsOverlap(item.application, submitted),
     )
     if (overlaps) return '請假時段與待審核或已核准的申請重疊。'
-    const quotaError = validateLeaveQuota(snapshot, user.id, application)
+    const quotaError = validateLeaveQuota(snapshot, user.id, submitted)
     if (quotaError) return quotaError
-    return appendApplication(snapshot, user, { ...application, reason: application.reason.trim() })
+    return appendApplication(snapshot, user, submitted)
   })
 }
 

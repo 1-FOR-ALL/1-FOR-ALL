@@ -898,6 +898,21 @@ test('more leave types fits a narrow screen and Escape keeps the draft open', { 
     assert.deepEqual(closeState, { expanded: 'false', focused: true, draft: '草稿原因' })
 
     await clickAttendanceButton('更多假別')
+    await evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.focus())
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    const closedFromReason = await evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      const toggle = dialog?.querySelector('button[aria-controls]')
+      return {
+        expanded: toggle?.getAttribute('aria-expanded'),
+        focused: document.activeElement === toggle,
+        draft: dialog?.querySelector('textarea')?.value,
+      }
+    })
+    assert.deepEqual(closedFromReason, { expanded: 'false', focused: true, draft: '草稿原因' })
+
+    await clickAttendanceButton('更多假別')
     await clickAttendanceButton('家庭照顧假')
     const selectedState = await evaluate(() => {
       const dialog = document.querySelector('[role="dialog"]')
@@ -912,7 +927,14 @@ test('more leave types fits a narrow screen and Escape keeps the draft open', { 
 
     await clickAttendanceButton('更多假別')
     await clickAttendanceButton('育嬰留職停薪申請')
-    assert.equal(await evaluate(() => document.querySelector('[role="dialog"] a')?.getAttribute('target')), '_blank')
+    const hrEntry = await evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      const link = dialog?.querySelector('a')
+      return { text: dialog?.textContent ?? '', href: link?.getAttribute('href'), target: link?.target }
+    })
+    assert.match(hrEntry.text, /人資部的李美玲.*加入好友.*搜尋「李美玲」/)
+    assert.equal(hrEntry.href, '/messages')
+    assert.equal(hrEntry.target, '_blank')
     await clickAttendanceButton('返回請假表單')
     const returnedState = await evaluate(() => ({
       focused: document.activeElement?.textContent.trim(),

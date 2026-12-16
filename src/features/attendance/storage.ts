@@ -23,6 +23,7 @@ function demoSnapshot(): AttendanceSnapshot {
         application: {
           type: 'leave',
           leaveType: '事假',
+          workHoursOnly: true,
           start: '2026-11-25T09:00',
           end: '2026-11-25T18:00',
           reason: '個人事務',
@@ -63,6 +64,7 @@ function isApplication(value: unknown) {
     isLocalDateTime(value.start) &&
     isLocalDateTime(value.end) &&
     value.start < value.end &&
+    (value.workHoursOnly === undefined || (value.leaveType === '事假' && value.workHoursOnly === true)) &&
     typeof value.reason === 'string' &&
     (value.proof === null || isProof(value.proof))
   )
