@@ -2,9 +2,11 @@ import { useId, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { Dialog } from '../../components/ui/Dialog'
+import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
 import { TextField } from '../../components/ui/TextField'
 import { GroupAvatarField } from './GroupAvatarField'
+import { useMessages } from './messagesContext'
 import type { DirectoryContact } from './messagesData'
 
 type DirectoryDialogProps = {
@@ -17,6 +19,7 @@ type DirectoryDialogProps = {
 )
 
 export function DirectoryDialog(props: DirectoryDialogProps) {
+  const { saving, writeError } = useMessages()
   const formId = useId()
   const [query, setQuery] = useState('')
   const [name, setName] = useState('')
@@ -54,6 +57,7 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (saving) return
     if (props.mode === 'group' && name.trim() && selected.length && !editingAvatar) props.onCreateGroup(name.trim(), selected, avatar)
     if (props.mode === 'friend' && selected.length && !props.friends.has(selected[0])) props.onAddFriend(selected[0])
     if (props.mode === 'invite' && selected.length) props.onInvite(selected)
@@ -62,19 +66,20 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
   return (
     <Dialog
       title={creatingGroup ? '建立員工自訂群組' : props.mode === 'invite' ? '邀請群組成員' : '加入好友'}
-      onClose={props.onClose}
+      onClose={saving ? undefined : props.onClose}
       actions={
         <>
-          <Button variant="secondary" onClick={props.onClose}>
+          <Button variant="secondary" onClick={props.onClose} disabled={saving}>
             取消
           </Button>
-          <Button type="submit" form={formId} disabled={!selected.length || (creatingGroup && (!name.trim() || editingAvatar))}>
+          <Button type="submit" form={formId} disabled={saving || !selected.length || (creatingGroup && (!name.trim() || editingAvatar))}>
             {creatingGroup ? '建立群組' : props.mode === 'invite' ? '邀請成員' : '加入好友'}
           </Button>
         </>
       }
     >
-      <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
+      {writeError && <FieldError>{writeError}</FieldError>}
+      <form id={formId} onSubmit={submit} inert={saving} className="flex flex-col gap-4">
         {creatingGroup && (
           <TextField
             autoFocus

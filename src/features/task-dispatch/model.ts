@@ -55,6 +55,13 @@ export interface TaskSnapshot {
   tasks: Task[]
 }
 
+export function pendingTaskSubmission(task: Task) {
+  const submission = task.submissions.at(-1)
+  return task.status === 'pendingReview' && submission && submission.id === task.pendingSubmissionId && submission.review === null
+    ? submission
+    : undefined
+}
+
 export interface TaskDraft {
   title: string
   description: string

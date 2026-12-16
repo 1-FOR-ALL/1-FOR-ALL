@@ -1,6 +1,7 @@
+import { isProjectParticipant } from '../projects/api.ts'
 import { peerView, taskWorkspace, type TaskWorkspace } from './access.ts'
-import { canManageTask } from './directory.ts'
-import type { Task, TaskDraft, TaskSnapshot } from './model.ts'
+import { canManageTask, findTaskUser, taskLocked } from './directory.ts'
+import { pendingTaskSubmission, type Task, type TaskDraft, type TaskSnapshot } from './model.ts'
 
 /**
  * 任務派發放進專案頁的任務分頁時用的範圍：
@@ -64,4 +65,16 @@ export function managesTask(
   if (workspace.role === 'employee') return false
   const here = view.projectId ? true : workspace.role === 'manager' && !view.myTasks
   return here && canManageTask(actorId, task)
+}
+
+export function pendingTaskReviews(tasks: readonly Task[], actorId: number) {
+  const actor = findTaskUser(actorId)
+  if (actor?.role !== 'manager') return []
+  return tasks.filter(
+    (task) =>
+      pendingTaskSubmission(task) &&
+      !taskLocked(task) &&
+      canManageTask(actorId, task) &&
+      (task.department === actor.department || (task.projectId !== null && isProjectParticipant(actor, task.projectId))),
+  )
 }

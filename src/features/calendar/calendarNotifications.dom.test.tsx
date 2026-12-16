@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useContext, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router'
 import { expect, it, vi } from 'vitest'
 import { PendingCountsProvider } from '../../app/PendingCountsProvider'
 import { PendingCountsContext } from '../../app/pendingCountsContext'
@@ -63,7 +64,13 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
   const noticeRows = () => [...container.querySelectorAll('[aria-label="通知清單"] li p')].map((row) => row.textContent)
 
   try {
-    await act(() => root.render(<App />))
+    await act(() =>
+      root.render(
+        <MemoryRouter>
+          <App />
+        </MemoryRouter>,
+      ),
+    )
     expect(container.querySelector('[title="月初公告"]')).toBeTruthy()
     expect(container.querySelector('.calendar-invitation-dot')).toBeNull()
     expect(pendingCount()).toBe('0')

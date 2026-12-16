@@ -15,8 +15,11 @@ export function ConversationPanel({
   room,
   userId,
   onBack,
+  draft,
+  onDraftChange,
   onSend,
-  onPin,
+  saving,
+  onSetPinned,
   onAction,
   messageTarget,
   onMessageSelect,
@@ -24,13 +27,15 @@ export function ConversationPanel({
   room: Room
   userId: number
   onBack: () => void
-  onSend: (text: string, attachment?: File) => void
-  onPin: (id: string) => void
+  draft: string
+  onDraftChange: (draft: string) => void
+  onSend: (attachment?: File) => Promise<boolean>
+  saving: boolean
+  onSetPinned: (id: string, pinned: boolean) => void
   onAction: (action: RoomAction) => void
   messageTarget?: { id: string }
   onMessageSelect: (id: string) => void
 }) {
-  const [message, setMessage] = useState('')
   const keyboardHint = useId()
   const timeline = useRef<HTMLDivElement>(null)
   const [attachmentOpen, setAttachmentOpen] = useState(false)
@@ -58,9 +63,8 @@ export function ConversationPanel({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!message.trim()) return
-    onSend(message.trim())
-    setMessage('')
+    if (!draft.trim() || saving) return
+    void onSend()
   }
 
   function handleMessageKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -94,7 +98,8 @@ export function ConversationPanel({
           messageIds={pins}
           messages={room.messages}
           onSelect={onMessageSelect}
-          onUnpin={onPin}
+          saving={saving}
+          onUnpin={(id) => onSetPinned(id, false)}
           onClearLast={() => timeline.current?.focus()}
         />
       )}
@@ -103,6 +108,7 @@ export function ConversationPanel({
           <ul className="flex flex-col gap-4">
             {room.messages.map(({ id, authorId, text, sentAt, attachment, automated }, index) => {
               const isMine = authorId === userId
+              const pinned = pins.includes(id)
               const author = contactName(authorId)
               const date = messageDay.format(new Date(sentAt))
               const previous = room.messages[index - 1]
@@ -144,13 +150,14 @@ export function ConversationPanel({
                       {messageMenu === id && (
                         <Button
                           variant="secondary"
+                          disabled={saving}
                           onClick={(event) => {
                             event.currentTarget.parentElement?.querySelector('button')?.focus()
-                            onPin(id)
+                            onSetPinned(id, !pinned)
                             setMessageMenu(undefined)
                           }}
                         >
-                          {pins.includes(id) ? '取消釘選' : '釘選這則訊息'}
+                          {pinned ? '取消釘選' : '釘選這則訊息'}
                         </Button>
                       )}
                     </div>
@@ -170,7 +177,7 @@ export function ConversationPanel({
         )}
       </div>
       <form onSubmit={submit} className="grid gap-x-2 gap-y-1 border-t border-line p-4 @md:grid-cols-[auto_minmax(0,1fr)_auto] @3xl:px-6">
-        <Button variant="secondary" aria-label="加入附件" className="w-fit" onClick={() => setAttachmentOpen(true)}>
+        <Button variant="secondary" aria-label="加入附件" className="w-fit" disabled={saving} onClick={() => setAttachmentOpen(true)}>
           <Paperclip size={16} aria-hidden="true" />
         </Button>
         <TextArea
@@ -178,11 +185,12 @@ export function ConversationPanel({
           aria-describedby={keyboardHint}
           placeholder="輸入訊息…"
           className="min-w-0 [&>div:last-child]:hidden [&>textarea]:h-20 [&>textarea]:min-h-16"
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
+          value={draft}
+          readOnly={saving}
+          onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={handleMessageKey}
         />
-        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={!message.trim()}>
+        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={!draft.trim() || saving}>
           傳送訊息
         </Button>
         <p id={keyboardHint} className="text-xs text-ink-2 @md:col-start-2">
@@ -192,10 +200,10 @@ export function ConversationPanel({
       {attachmentOpen && (
         <AttachmentDialog
           onClose={() => setAttachmentOpen(false)}
-          onSend={(file) => {
-            onSend(message.trim(), file)
-            setMessage('')
+          onSend={async (file) => {
+            if (!(await onSend(file))) return false
             setAttachmentOpen(false)
+            return true
           }}
         />
       )}
