@@ -2,7 +2,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 import { mockUsers } from '../mocks/users'
 import { AuthContext } from './authContext'
-import { clearSignedOut, isSignedInThisPageOnly, markSignedInThisPageOnly, markSignedOut, wasSignedOutHere } from './signOutMarker'
+import {
+  clearSignedOut,
+  isSignOutUnknown,
+  isSignedInThisPageOnly,
+  markSignedInThisPageOnly,
+  markSignedOut,
+  wasSignedOutHere,
+} from './signOutMarker'
 
 /** localStorage 裡存登入者 id 的鍵；舊的開發用切換鍵不再讀取 */
 export const AUTH_STORAGE_KEY = 'eip.auth.v1'
@@ -52,7 +59,17 @@ function clearStoredUserId() {
  * 登出時刪除存檔可能失敗（瀏覽器拒絕寫入），存檔仍是登出前的人，重新整理不可因此恢復登入。
  */
 function readUserIdForThisTab(): number | null {
-  return wasSignedOutHere() ? null : readStoredUserId()
+  // 讀不到登出標記時不知道這個分頁有沒有登出：先維持未登入（存檔裡可能是上一位），不寫下任何標記
+  return isSignOutUnknown() || wasSignedOutHere() ? null : readStoredUserId()
+}
+
+/** sessionStorage 的 storage 事件（例如同源 iframe 清除 sessionStorage，key 也是 null）：和共用的登入紀錄無關 */
+function isSessionStorageEvent(event: StorageEvent): boolean {
+  try {
+    return event.storageArea !== null && event.storageArea === window.sessionStorage
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -91,13 +108,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
     }
     const onStorage = (event: StorageEvent) => {
+      if (isSessionStorageEvent(event)) return
       if (event.key !== null && event.key !== AUTH_STORAGE_KEY) return
+      const stored = tryReadStoredUserId()
+      // 這次讀不到存檔：不知道其他分頁改成誰，維持目前的登入者與標記（當成登出會把「已登出」存下來）
+      if (stored === UNREADABLE) return
       // 其他分頁改得動共用紀錄：不論登入或登出，其他分頁都和存檔一致了
       setOthersMaySignedIn(false)
-      sync(readStoredUserId())
+      sync(stored)
     }
     const onPageShow = () => {
-      if (isSignedInThisPageOnly()) return
+      // 讀不到登出標記：不知道這個分頁有沒有登出，維持目前的登入者，也不寫下標記
+      if (isSignedInThisPageOnly() || isSignOutUnknown()) return
       let next: number | null = null
       if (!wasSignedOutHere()) {
         const stored = tryReadStoredUserId()

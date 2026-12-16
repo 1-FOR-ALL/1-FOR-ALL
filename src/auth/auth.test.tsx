@@ -908,4 +908,97 @@ describe('Sign-out marker survives a reload when sessionStorage rejects every wr
     expect(reloaded().userId).toBe(1)
     window.name = ''
   })
+  /** sessionStorage 的登出標記讀取拋錯（寫入照常） */
+  function failReadingMarker() {
+    const real = window.sessionStorage
+    const storage = {
+      getItem: (key: string) => {
+        if (key === 'eip.auth.signedOut.v1') throw new Error('blocked')
+        return real.getItem(key)
+      },
+      setItem: (key: string, value: string) => real.setItem(key, value),
+      removeItem: (key: string) => real.removeItem(key),
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    }
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue(storage)
+  }
+
+  it('只在目前頁面登入後，重新整理時讀不到登出標記：維持未登入，不恢復上一位', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(1))
+    expect(auth().userId).toBe(1)
+    expect(sessionStorage.getItem('eip.auth.signedOut.v1')).toMatch(/^1:/)
+
+    reload()
+    failReadingMarker()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBeNull()
+    expect(reloaded().otherTabsMayStillBeSignedIn).toBe(false)
+
+    // 讀得到之後重新整理：標記仍是「已登出」（讀不到期間沒有寫下任何標記）
+    vi.restoreAllMocks()
+    failClearingSignIn()
+    reload()
+    expect((await mountAuth())().userId).toBeNull()
+  })
+
+  it('sessionStorage 被清除的 storage 事件（例如同源 iframe）不會讓只在目前頁面登入的人切回上一位', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(1))
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: window.sessionStorage }))
+    })
+    expect(auth().userId).toBe(1)
+
+    reload()
+    expect((await mountAuth())().userId).toBeNull()
+  })
+
+  it('其他分頁換人登入時這個分頁剛好讀不到存檔：維持目前的登入者，不寫下登出標記', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '1')
+    const auth = await mountAuth()
+    expect(auth().userId).toBe(1)
+    localStorage.setItem(AUTH_STORAGE_KEY, '2')
+
+    const real = window.localStorage
+    let failNextRead = true
+    vi.spyOn(window, 'localStorage', 'get').mockReturnValue({
+      getItem: (key: string) => {
+        if (key === AUTH_STORAGE_KEY && failNextRead) {
+          failNextRead = false
+          throw new Error('read failed')
+        }
+        return real.getItem(key)
+      },
+      setItem: (key: string, value: string) => real.setItem(key, value),
+      removeItem: (key: string) => real.removeItem(key),
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    })
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, newValue: '2' }))
+    })
+    expect(auth().userId).toBe(1)
+
+    vi.restoreAllMocks()
+    reload()
+    expect((await mountAuth())().userId).toBe(2)
+  })
 })

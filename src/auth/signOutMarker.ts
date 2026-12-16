@@ -31,12 +31,15 @@ let inPage: Marker | null = null
 /** 目前頁面最後一次標記是 markSignedInThisPageOnly（登入了，但新的登入者沒存進 localStorage） */
 let inPageOnly = false
 
-function readSession(): Marker | null {
+/** 這次讀取 sessionStorage 拋錯：不知道裡面有沒有標記，不可當成「沒有標記」 */
+const UNREADABLE = 'unreadable'
+
+function readSession(): Marker | null | typeof UNREADABLE {
   try {
     const match = /^([01])(?::(\d+))?$/.exec(window.sessionStorage.getItem(SIGNED_OUT_KEY) ?? '')
     return match ? { signedOut: match[1] === '1', at: Number(match[2] ?? 0) } : null
   } catch {
-    return null
+    return UNREADABLE
   }
 }
 
@@ -52,7 +55,8 @@ function windowNameWithoutMarker(): string {
 
 /** 存下來的標記（重新整理後仍在）：sessionStorage 與 window.name 取序號較新的一份 */
 function readStored(): Marker | null {
-  const session = readSession()
+  const read = readSession()
+  const session = read === UNREADABLE ? null : read
   const named = readWindowName()
   if (!session || !named) return session ?? named
   return named.at > session.at ? named : session
@@ -128,6 +132,15 @@ export function isSignedInThisPageOnly(): boolean {
   if (!inPageOnly || inPage === null) return false
   const stored = readStored()
   return stored === null || stored.at <= inPage.at
+}
+
+/**
+ * 這個頁面還沒有登出或登入過，而且這次讀不到 sessionStorage、window.name 也沒有備援標記：不知道這個分頁有沒有登出。
+ * window.name 有標記時以它為準（sessionStorage 寫入成功時會清掉它，所以它在的話就是最新的一份）。
+ * 成立時呼叫端不可依存檔恢復登入（標記可能是「已登出」，存檔裡是上一位），也不可寫下任何標記
+ */
+export function isSignOutUnknown(): boolean {
+  return inPage === null && readWindowName() === null && readSession() === UNREADABLE
 }
 
 export function wasSignedOutHere(): boolean {
