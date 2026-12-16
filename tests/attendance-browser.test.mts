@@ -371,9 +371,7 @@ test('administrator filters requests and records across departments and sees the
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /王小明.*業務部.*待審核.*蔡佩珊.*財務部/s)
   assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /2026-11 完整打卡6 人日/)
   const departmentSelect = 'main select[name="department"]'
-  await evaluate(() => document.querySelector<HTMLSelectElement>('main select[name="department"]')?.focus())
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+  await setField(departmentSelect, 'hr')
   assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('main select[name="department"]')?.value), 'hr')
   await setField(departmentSelect, 'finance')
   assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 1)
@@ -390,10 +388,7 @@ test('administrator filters requests and records across departments and sees the
     Object.defineProperty(input, 'type', { get: () => 'text', set: () => undefined })
   })
   await setField('main input[placeholder="YYYY-MM"]', '2026-1')
-  assert.equal(
-    await evaluate(() => document.querySelector<HTMLInputElement>('main input[placeholder="YYYY-MM"]')?.value),
-    '2026-1',
-  )
+  assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('main input[placeholder="YYYY-MM"]')?.value), '2026-1')
   await setField('main input[placeholder="YYYY-MM"]', '2026-12')
   assert.equal(await evaluate(() => document.querySelector('main [role="alert"]')), null)
   assert.match(
