@@ -1,11 +1,16 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useLoginService } from '../../login/data/loginServiceContext'
 
+/** 讀不到密碼資料時顯示的訊息 */
+export const PASSWORD_UNREADABLE = '目前讀不到密碼資料，請稍後再試；讀取恢復後會自動更新'
+
 export interface PasswordStatus {
   /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
   passwords: string[]
   /** 上次變更時間（本地時間 ISO，到分鐘） */
   changedAt: string
+  /** 這次讀不到密碼資料（暫時的讀取錯誤）：passwords、changedAt 是預設值，不可顯示或拿來判斷；讀取恢復後自動更新 */
+  unreadable: boolean
 }
 
 /**

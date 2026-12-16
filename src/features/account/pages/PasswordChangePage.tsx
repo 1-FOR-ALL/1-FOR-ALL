@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
@@ -8,7 +8,7 @@ import { TextField } from '../../../components/ui/TextField'
 import { LoginStorageError } from '../../login/data/loginService'
 import { useLoginService } from '../../login/data/loginServiceContext'
 import { Card, ErrorBanner, Page } from '../components/ui'
-import { usePasswordStatus } from '../data/usePasswordStatus'
+import { PASSWORD_UNREADABLE, usePasswordStatus } from '../data/usePasswordStatus'
 import { formatDate } from '../dates'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
@@ -34,7 +34,7 @@ export function PasswordChangePage() {
   const active = useIsActiveTab()
   const { currentUser } = useCurrentUser()
   const login = useLoginService()
-  const { passwords } = usePasswordStatus(currentUser.id)
+  const { passwords, unreadable } = usePasswordStatus(currentUser.id)
   const [form, setForm] = useState<PasswordForm>(EMPTY_FORM)
   const [errors, setErrors] = useState<PasswordFormErrors>({})
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -43,6 +43,15 @@ export function PasswordChangePage() {
 
   // 成功後新密碼已寫進紀錄；規則面板仍以送出前的紀錄判斷，避免在對話框後面顯示紅色 ✕
   const rules = passwordRules(form.next, success ? success.history : passwords)
+  /** 送出時讀不到密碼資料；登入模組通知重讀、而且讀得到時清除（輸入的內容保留，恢復後可直接再送出） */
+  const [readFailed, setReadFailed] = useState(false)
+  useEffect(() => {
+    if (!readFailed) return
+    return login.subscribe(() => {
+      if (!login.passwordStatus(currentUser.id, new Date()).unreadable) setReadFailed(false)
+    })
+  }, [readFailed, login, currentUser.id])
+  const showUnreadable = unreadable || readFailed
 
   const edit = (field: keyof PasswordForm, value: string) => {
     setForm((current) => ({ ...current, [field]: value }))
@@ -55,6 +64,12 @@ export function PasswordChangePage() {
   }
 
   const submit = () => {
+    // 讀不到密碼資料時，舊密碼與前 3 次密碼都沒有可靠的資料可比對，不送出
+    if (unreadable) {
+      setSaveError(null)
+      setReadFailed(true)
+      return
+    }
     const formErrors = validatePasswordForm(form, passwords)
     if (hasErrors(formErrors)) {
       setErrors(formErrors)
@@ -66,7 +81,11 @@ export function PasswordChangePage() {
       result = login.changePassword(currentUser.id, form.current, form.next, new Date())
     } catch (error) {
       if (error instanceof LoginStorageError) {
-        setSaveError(error.message)
+        // 這次讀取剛好失敗：顯示讀不到的提示，跟容量不足、寫入被拒的「儲存失敗」分開
+        if (error.reason === 'unreadable') {
+          setSaveError(null)
+          setReadFailed(true)
+        } else setSaveError(error.message)
         return
       }
       throw error
@@ -81,6 +100,7 @@ export function PasswordChangePage() {
     }
     setErrors({})
     setSaveError(null)
+    setReadFailed(false)
     setSuccess({ dueDate: result.dueDate, history: passwords })
   }
 
@@ -126,7 +146,10 @@ export function PasswordChangePage() {
             <h2 className="text-[16px] leading-6 font-bold">密碼規則</h2>
             <ul className="mt-3 flex flex-col gap-3 text-[15px] leading-6" aria-label="密碼規則">
               {PASSWORD_RULES.map((rule) => {
-                const state = form.next === '' ? 'neutral' : rules[rule.id] ? 'met' : 'unmet'
+                // 讀不到密碼紀錄時，「不可與前 3 次密碼相同」沒有可靠的資料可判斷，先顯示中性；恢復後用實際的紀錄重新判斷。
+                // 只看目前輸入的規則（長度、字元種類）照常更新
+                const unknown = rule.id === 'history' && unreadable && !success
+                const state = form.next === '' || unknown ? 'neutral' : rules[rule.id] ? 'met' : 'unmet'
                 return (
                   <li
                     key={rule.id}
@@ -150,7 +173,8 @@ export function PasswordChangePage() {
         </div>
 
         {errors.banner && <ErrorBanner title={errors.banner.title} message={errors.banner.message} />}
-        {saveError && <ErrorBanner title="儲存失敗" message={saveError} />}
+        {showUnreadable && <ErrorBanner title="讀取失敗" message={PASSWORD_UNREADABLE} />}
+        {!showUnreadable && saveError && <ErrorBanner title="儲存失敗" message={saveError} />}
 
         <div className="flex justify-end gap-2">
           <Button variant="secondary" className="h-11 px-4" onClick={leave}>

@@ -4,7 +4,7 @@ import { Button } from '../../../components/ui/Button'
 import { StatusTag } from '../../../components/ui/StatusTag'
 import { Card, Page } from '../components/ui'
 import { loginRecordsOf, recentLoginRecords } from '../data/accountMock'
-import { usePasswordStatus } from '../data/usePasswordStatus'
+import { PASSWORD_UNREADABLE, usePasswordStatus } from '../data/usePasswordStatus'
 import { formatCompactDateTime, formatDate, formatDateTime, passwordDueDate } from '../dates'
 import { accountPaths } from '../routes'
 
@@ -14,7 +14,7 @@ const columns = 'grid grid-cols-[280px_320px_240px_1fr] items-center gap-0 px-4'
 export function SecurityPage() {
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
-  const { changedAt } = usePasswordStatus(currentUser.id)
+  const { changedAt, unreadable } = usePasswordStatus(currentUser.id)
   const records = recentLoginRecords(loginRecordsOf(currentUser.id))
 
   return (
@@ -22,8 +22,18 @@ export function SecurityPage() {
       <Card className="flex items-center gap-6">
         <div className="min-w-0 flex-1">
           <h2 className="text-[16px] leading-6 font-bold">密碼</h2>
-          <p className="mt-1 text-[15px] leading-6">上次變更時間：{formatDateTime(changedAt)}</p>
-          <p className="mt-1 text-[13px] leading-5 text-ink-2">密碼每 3 個月須變更・下次到期日：{formatDate(passwordDueDate(changedAt))}</p>
+          {unreadable ? (
+            <p className="mt-1 text-[15px] leading-6" role="status">
+              {PASSWORD_UNREADABLE}
+            </p>
+          ) : (
+            <>
+              <p className="mt-1 text-[15px] leading-6">上次變更時間：{formatDateTime(changedAt)}</p>
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                密碼每 3 個月須變更・下次到期日：{formatDate(passwordDueDate(changedAt))}
+              </p>
+            </>
+          )}
         </div>
         <Button className="h-11 px-4" onClick={() => navigate(accountPaths.password)}>
           變更密碼
