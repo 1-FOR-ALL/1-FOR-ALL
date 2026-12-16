@@ -11,9 +11,10 @@ import { AttendanceTag } from './AttendanceTag'
 import { ProofButton } from './ProofButton'
 import { reviewRequest, type ReviewChoice } from './actions'
 import { useAttendance } from './attendanceContext'
-import { applicationPeriod, formatSubmittedDate } from './format'
+import { applicationPeriod, DECISION_LABELS, formatDemoWorkHours, formatSubmittedDate } from './format'
+import { firstLeaveDate, usesPersonalLeaveQuota } from './leavePolicy'
 import { PUNCH_LABELS, type AttendanceRequest } from './model'
-import { attendanceForEmployee, canReview, newestApplicationFirst, pendingLeaveRequests } from './queries'
+import { attendanceForEmployee, canReview, newestApplicationFirst, newestDecisionFirst, pendingLeaveRequests } from './queries'
 
 function employeeName(id: number) {
   return mockUsers.find((user) => user.id === id)?.name ?? '未知員工'
@@ -29,9 +30,7 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
     ? pendingLeaveRequests(snapshot, currentUser)
     : eligible.filter((request) => !request.decision).sort(newestApplicationFirst)
   const pendingTitle = leaveOnly ? '待審核請假' : '待審核申請'
-  const history = eligible
-    .filter((request) => request.decision)
-    .sort((left, right) => Date.parse(right.decision!.decidedAt) - Date.parse(left.decision!.decidedAt) || left.id.localeCompare(right.id))
+  const history = eligible.filter((request) => request.decision).sort(newestDecisionFirst)
   const selected = eligible.find((request) => request.id === selectedId)
   const close = () => setSelectedId(null)
   const preview = eligible.find((request) => request.id === previewId && request.decision?.status === 'approved')
@@ -43,7 +42,7 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
   if (preview) {
     const { application } = preview
     const attendance = attendanceForEmployee(snapshot, preview.employeeId)
-    const date = application.type === 'correction' ? application.date : application.start.slice(0, 10)
+    const date = application.type === 'correction' ? application.date : firstLeaveDate(application)
     return (
       <>
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -96,7 +95,7 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
                 </Button>
               ) : (
                 <Button type="button" aria-haspopup="dialog" variant="secondary" onClick={() => setSelectedId(request.id)}>
-                  查看駁回原因
+                  {request.decision?.status === 'withdrawn' ? '查看撤回紀錄' : '查看駁回原因'}
                 </Button>
               )
             }
@@ -140,7 +139,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
   if (decision) {
     return (
       <AttendanceDialog
-        title={decision.status === 'rejected' ? '已駁回' : '已核准'}
+        title={DECISION_LABELS[decision.status]}
         onClose={onClose}
         footer={
           <>
@@ -156,14 +155,20 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
         }
       >
         {summary}
-        {decision.status === 'rejected' ? (
+        {decision.status === 'rejected' && (
           <div className="mt-4 rounded border border-line p-3 text-sm">
             <p className="font-bold">駁回原因</p>
             <p className="mt-1 wrap-anywhere whitespace-pre-wrap">{decision.reason}</p>
           </div>
-        ) : (
+        )}
+        {decision.status === 'approved' && (
           <p className="mt-4 text-sm text-ink-2">
             {application.type === 'leave' ? `請假時段已標記為${application.leaveType}。` : '已更新缺漏的打卡時間。'}
+          </p>
+        )}
+        {decision.status === 'withdrawn' && (
+          <p className="mt-4 text-sm text-ink-2">
+            撤回日期 <time dateTime={decision.decidedAt}>{formatSubmittedDate(decision.decidedAt)}</time>
           </p>
         )}
       </AttendanceDialog>
@@ -314,6 +319,18 @@ function RequestDetails({ request }: { request: AttendanceRequest }) {
         <>
           <dt>假別</dt>
           <dd>{application.leaveType}</dd>
+          {usesPersonalLeaveQuota(application.leaveType) && (
+            <>
+              <dt>示範扣帳時數</dt>
+              <dd>{formatDemoWorkHours(application.start, application.end)}</dd>
+            </>
+          )}
+          {application.leaveType === '補休' && (
+            <>
+              <dt>補休額度</dt>
+              <dd>請向人資確認加班補休餘額。</dd>
+            </>
+          )}
           <dt>請假原因</dt>
           <dd className="wrap-anywhere whitespace-pre-wrap">{application.reason || '—'}</dd>
           <dt>證明文件</dt>

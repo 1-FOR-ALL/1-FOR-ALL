@@ -30,9 +30,11 @@ export function AttendanceDialog({
 
     function keepFocusInDialog(event: KeyboardEvent) {
       if (event.key !== 'Tab' || !panel) return
-      const controls = panel.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], [role="option"]',
-      )
+      const controls = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary, [role="option"]',
+        ),
+      ).filter((control) => control.getClientRects().length > 0)
       const first = controls[0]
       const last = controls[controls.length - 1]
       if (!first || !last) return

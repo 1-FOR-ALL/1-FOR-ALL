@@ -281,6 +281,26 @@ async function persistedRequests(): Promise<AttendanceRequest[]> {
   return (response.result as { value: AttendanceRequest[] }).value
 }
 
+async function approvePersistedRequest(id: string) {
+  const response = await send('Runtime.evaluate', {
+    expression: `(async () => {
+      const [{ reviewRequest }, { createAttendanceStore }, { indexedAttendanceStorage }, { mockUsers }] = await Promise.all([
+        import('/src/features/attendance/actions.ts'),
+        import('/src/features/attendance/storage.ts'),
+        import('/src/features/attendance/indexedAttendanceStorage.ts'),
+        import('/src/mocks/users.ts'),
+      ])
+      const manager = mockUsers.find((user) => user.id === ${decision.reviewerId});
+      if (!manager) throw new Error('The test manager was not found');
+      return reviewRequest(createAttendanceStore(indexedAttendanceStorage), manager, ${JSON.stringify(id)}, { status: 'approved' });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  })
+  assert.equal(response.exceptionDetails, undefined)
+  assert.equal((response.result as { value?: string }).value, '')
+}
+
 async function clickAttendanceButton(label: string) {
   const expression = `(() => {
     const scope = document.querySelector('[role="dialog"]') ?? document.querySelector('main');
@@ -481,7 +501,8 @@ test('reload shows a loading status until the saved attendance is ready', { skip
   await send('Page.enable')
   const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${holdAttendanceRead})()` })
   try {
-    await send('Page.reload')
+    await startAttendanceReload()
+    await waitFor(() => evaluate(() => 'finishAttendanceRead' in window), 'The reload did not install the attendance read gate')
     await waitFor(
       () => evaluate(() => document.querySelector('main [role="status"]')?.textContent?.includes('正在讀取出缺勤資料')),
       'Attendance did not show a loading status',
@@ -790,7 +811,12 @@ test('approved review updates employee attendance and managers can only preview 
   await clickAttendanceButton('核准')
   await clickAttendanceButton('確認核准')
   await clickAttendanceButton('預覽員工結果')
-  assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /11\/25.*事假｜09:00–18:00/s)
+  const approvedLeaveRow = await evaluate(
+    () =>
+      [...document.querySelectorAll('main tbody tr')].find((row) => row.firstElementChild?.textContent?.startsWith('11/25'))?.textContent ??
+      '',
+  )
+  assert.match(approvedLeaveRow, /事假｜09:00–12:00.*事假｜13:00–18:00/s)
   await clickAttendanceButton('返回審核清單')
   await chooseUser(9)
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /2 筆/)
@@ -839,21 +865,13 @@ test('shared bell shows persisted review notices only to the applicant', { skip:
   assert.match(otherNotices, /年終尾牙報名開始/)
 })
 
-// spectra-scenario: attendance-management / Save failure leaves the request uncommitted
-test('the leave confirmation reports a failed save and can retry the same draft once', { skip }, async () => {
-  await seedAttendance(leaveWithProof)
-  await chooseUser(9)
-  const before = await persistedRequests()
-  await clickAttendanceButton('請假申請')
-  await chooseLeaveType('事假')
-  await setField('[role="dialog"] input[name="start"]', '2026-11-28T09:00')
-  await setField('[role="dialog"] input[name="end"]', '2026-11-28T18:00')
-  await clickAttendanceButton('送出申請')
+async function blockAttendanceWrites() {
   await evaluate(() => {
     const original = IDBObjectStore.prototype.put
     Object.assign(window, {
       restoreAttendanceStorage: () => {
         IDBObjectStore.prototype.put = original
+        Reflect.deleteProperty(window, 'restoreAttendanceStorage')
       },
     })
     IDBObjectStore.prototype.put = function (value, key) {
@@ -861,13 +879,30 @@ test('the leave confirmation reports a failed save and can retry the same draft 
       return original.call(this, value, key)
     }
   })
+}
+
+async function restoreAttendanceWrites() {
+  await evaluate(() => (window as Window & { restoreAttendanceStorage?: () => void }).restoreAttendanceStorage?.())
+}
+
+// spectra-scenario: attendance-management / Save failure leaves the request uncommitted
+test('the leave confirmation reports a failed save and can retry the same draft once', { skip }, async () => {
+  await seedAttendance(leaveWithProof)
+  await chooseUser(9)
+  const before = await persistedRequests()
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2026-11-30T09:00')
+  await setField('[role="dialog"] input[name="end"]', '2026-11-30T18:00')
+  await clickAttendanceButton('送出申請')
+  await blockAttendanceWrites()
   try {
     await clickAttendanceButton('確定送出')
     assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確定送出/)
     assert.ok(await evaluate(() => Boolean(document.querySelector('[role="dialog"] [role="alert"]'))))
     assert.deepEqual(await persistedRequests(), before)
   } finally {
-    await evaluate(() => (window as unknown as { restoreAttendanceStorage: () => void }).restoreAttendanceStorage())
+    await restoreAttendanceWrites()
   }
   await clickAttendanceButton('確定送出')
   assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /請假申請已送出/)
@@ -875,8 +910,73 @@ test('the leave confirmation reports a failed save and can retry the same draft 
   assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /3 筆/)
 })
 
+test('withdrawal mentions released hours only for leave that reserves working time', { skip }, async () => {
+  const legacyWeekendLeave = pendingRequest('legacy-weekend-leave', {
+    type: 'leave',
+    leaveType: '事假',
+    start: '2026-11-28T09:00',
+    end: '2026-11-28T10:00',
+    reason: '',
+    proof: null,
+  })
+  await seedAttendance(legacyWeekendLeave)
+  await chooseUser(9)
+  await clickAttendanceButton('待審核申請')
+  await clickAttendanceButton('撤回請假 事假 2026/11/25 09:00–18:00')
+  const confirmationText = () => evaluate(() => document.querySelector('[role="dialog"][aria-label="確定撤回請假？"]')?.textContent ?? '')
+  assert.match(await confirmationText(), /預留的請假時數會釋回/)
+  await clickAttendanceButton('取消')
+
+  await clickAttendanceButton('撤回請假 事假 2026/11/28 09:00–10:00')
+  const weekendText = await confirmationText()
+  assert.match(weekendText, /主管的待審核清單會移除這筆假單/)
+  assert.doesNotMatch(weekendText, /預留的請假時數會釋回/)
+  await clickAttendanceButton('確認撤回')
+  await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"] [role="status"]')?.textContent?.includes('請假已撤回')),
+    'The legacy weekend leave was not withdrawn',
+  )
+  assert.equal((await persistedRequests()).find((request) => request.id === legacyWeekendLeave.id)?.decision?.status, 'withdrawn')
+  await clickAttendanceButton('關閉')
+})
+
+test('withdrawal can retry a failed save and its history is available with zero pending requests', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  const before = await persistedRequests()
+  await clickAttendanceButton('待審核申請')
+  await clickAttendanceButton('撤回請假 事假 2026/11/25 09:00–18:00')
+  await blockAttendanceWrites()
+  try {
+    await clickAttendanceButton('確認撤回')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent ?? ''), /無法儲存/)
+    assert.deepEqual(await persistedRequests(), before)
+  } finally {
+    await restoreAttendanceWrites()
+  }
+  await clickAttendanceButton('確認撤回')
+  await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent === '待審核申請'),
+    'Withdrawal did not finish',
+  )
+  await clickAttendanceButton('關閉')
+  assert.match(await evaluate(() => document.querySelector('main button[aria-label="待審核申請"]')?.textContent ?? ''), /0 筆/)
+  await clickAttendanceButton('查看撤回紀錄')
+  const history = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+  assert.match(history, /撤回紀錄.*共 1 筆.*2026\/11\/25.*已撤回/)
+  await clickAttendanceButton('關閉')
+})
+
 async function blockLocalStorage() {
   await evaluate(() => {
+    const original = Object.getOwnPropertyDescriptor(window, 'localStorage')
+    Object.assign(window, {
+      restoreAttendanceLocalStorage: () => {
+        if (original) Object.defineProperty(window, 'localStorage', original)
+        else Reflect.deleteProperty(window, 'localStorage')
+        Reflect.deleteProperty(window, 'restoreAttendanceLocalStorage')
+      },
+    })
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
       get() {
@@ -886,8 +986,172 @@ async function blockLocalStorage() {
   })
 }
 
+async function restoreLocalStorage() {
+  await evaluate(() => (window as Window & { restoreAttendanceLocalStorage?: () => void }).restoreAttendanceLocalStorage?.())
+}
+
+test('more leave types fits a narrow screen and Escape keeps the draft open', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: true })
+  try {
+    await clickAttendanceButton('請假申請')
+    await setField('[role="dialog"] textarea', '草稿原因')
+    await clickAttendanceButton('假別')
+    assert.ok(await evaluate(() => document.querySelector('[role="dialog"] [role="listbox"]') !== null))
+    await clickAttendanceButton('更多假別')
+    assert.ok(await evaluate(() => document.querySelector('[role="dialog"] [role="listbox"]') === null))
+    await clickAttendanceButton('假別')
+    assert.equal(
+      await evaluate(() => document.querySelector('[role="dialog"] button[aria-controls]')?.getAttribute('aria-expanded')),
+      'false',
+    )
+    await clickAttendanceButton('更多假別')
+    const openState = await evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')!
+      const toggle = dialog.querySelector<HTMLButtonElement>('button[aria-controls]')!
+      const options = document.getElementById(toggle.getAttribute('aria-controls')!)!
+      Array.from(options.querySelectorAll('button'))
+        .find((button) => button.textContent.includes('照顧家庭成員'))
+        ?.focus()
+      return { expanded: toggle.getAttribute('aria-expanded'), fits: dialog.scrollWidth <= dialog.clientWidth, height: toggle.offsetHeight }
+    })
+    assert.deepEqual(openState, { expanded: 'true', fits: true, height: 44 })
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    const closeState = await evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      const toggle = dialog?.querySelector('button[aria-controls]')
+      return {
+        expanded: toggle?.getAttribute('aria-expanded'),
+        focused: document.activeElement === toggle,
+        draft: dialog?.querySelector('textarea')?.value,
+      }
+    })
+    assert.deepEqual(closeState, { expanded: 'false', focused: true, draft: '草稿原因' })
+
+    await clickAttendanceButton('更多假別')
+    await evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.focus())
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    const closedFromReason = await evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      const toggle = dialog?.querySelector('button[aria-controls]')
+      return {
+        expanded: toggle?.getAttribute('aria-expanded'),
+        focused: document.activeElement === toggle,
+        draft: dialog?.querySelector('textarea')?.value,
+      }
+    })
+    assert.deepEqual(closedFromReason, { expanded: 'false', focused: true, draft: '草稿原因' })
+
+    await clickAttendanceButton('更多假別')
+    await clickAttendanceButton('家庭照顧假')
+    const selectedState = await evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      const toggle = dialog?.querySelector('button[aria-controls]')
+      return {
+        selected: dialog?.querySelector('button[aria-label="假別"]')?.textContent.trim(),
+        expanded: toggle?.getAttribute('aria-expanded'),
+        focused: document.activeElement === toggle,
+      }
+    })
+    assert.deepEqual(selectedState, { selected: '家庭照顧假', expanded: 'false', focused: true })
+
+    await clickAttendanceButton('更多假別')
+    await clickAttendanceButton('育嬰留職停薪申請')
+    const hrEntry = await evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      const link = dialog?.querySelector('a')
+      return { text: dialog?.textContent ?? '', href: link?.getAttribute('href'), target: link?.target }
+    })
+    assert.match(hrEntry.text, /人資部的李美玲.*加入好友.*搜尋「李美玲」/)
+    assert.equal(hrEntry.href, '/messages')
+    assert.equal(hrEntry.target, '_blank')
+    await clickAttendanceButton('返回請假表單')
+    const returnedState = await evaluate(() => ({
+      focused: document.activeElement?.textContent.trim(),
+      draft: document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.value,
+    }))
+    assert.deepEqual(returnedState, { focused: '育嬰留職停薪申請', draft: '草稿原因' })
+    await clickAttendanceButton('取消')
+  } finally {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false })
+  }
+})
+
+test('switching between timed and full-day leave requires a new period', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  await clickAttendanceButton('請假申請')
+  await chooseLeaveType('事假')
+  await setField('[role="dialog"] input[name="start"]', '2027-01-04T09:00')
+  await setField('[role="dialog"] input[name="end"]', '2027-01-04T12:00')
+  await setField('[role="dialog"] textarea', '請假草稿')
+
+  const period = () =>
+    evaluate(() =>
+      [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[name="start"], [role="dialog"] input[name="end"]')].map(
+        ({ type, value }) => [type, value],
+      ),
+    )
+
+  await chooseLeaveType('病假')
+  assert.deepEqual(await period(), [
+    ['datetime-local', '2027-01-04T09:00'],
+    ['datetime-local', '2027-01-04T12:00'],
+  ])
+
+  await clickAttendanceButton('更多假別')
+  await clickAttendanceButton('育兒假')
+  assert.deepEqual(await period(), [
+    ['date', ''],
+    ['date', ''],
+  ])
+  await clickAttendanceButton('送出申請')
+  assert.equal(await evaluate(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent), '請輸入有效的開始與結束日期。')
+
+  await setField('[role="dialog"] input[name="start"]', '2027-01-04')
+  await setField('[role="dialog"] input[name="end"]', '2027-01-04')
+  await chooseLeaveType('事假')
+  assert.deepEqual(await period(), [
+    ['datetime-local', ''],
+    ['datetime-local', ''],
+  ])
+  assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.value), '請假草稿')
+  await clickAttendanceButton('取消')
+})
+
+test('childcare leave submits an inclusive calendar day without a time field', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(9)
+  await clickAttendanceButton('請假申請')
+  await clickAttendanceButton('更多假別')
+  await clickAttendanceButton('育兒假')
+  const dateFields = await evaluate(() =>
+    [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="date"]')].map((field) => field.name),
+  )
+  assert.deepEqual(dateFields, ['start', 'end'])
+  await setField('[role="dialog"] input[name="start"]', '2027-01-04')
+  await setField('[role="dialog"] input[name="end"]', '2027-01-04')
+  await clickAttendanceButton('送出申請')
+  const confirmation = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+  assert.match(confirmation, /2027\/01\/04/)
+  assert.doesNotMatch(confirmation, /2027\/01\/05|00:00/)
+  await clickAttendanceButton('確定送出')
+  assert.deepEqual((await persistedRequests()).at(-1)?.application, {
+    type: 'leave',
+    leaveType: '育兒假',
+    start: '2027-01-04T00:00',
+    end: '2027-01-05T00:00',
+    reason: '',
+    proof: null,
+  })
+  await clickAttendanceButton('完成')
+})
+
 // spectra-scenario: attendance-management / Use the prototype without localStorage
-test('with localStorage blocked, another open tab receives and reviews the leave with its proof', { skip }, async () => {
+test('with localStorage blocked, another open tab receives and reviews family care leave with its proof', { skip }, async () => {
   await seedAttendance()
   await blockLocalStorage()
   await chooseUser(9)
@@ -907,9 +1171,19 @@ test('with localStorage blocked, another open tab receives and reviews the leave
 
     socket = employeeTab
     await clickAttendanceButton('請假申請')
-    await chooseLeaveType('事假')
+    await clickAttendanceButton('假別')
+    assert.deepEqual(
+      await evaluate(() => [...document.querySelectorAll('[role="dialog"] [role="option"]')].map((option) => option.textContent.trim())),
+      ['事假', '病假', '特休'],
+    )
+    await clickAttendanceButton('更多假別')
+    await clickAttendanceButton('育嬰留職停薪申請')
+    assert.equal(await evaluate(() => document.querySelector('[role="dialog"] a')?.getAttribute('href')), '/messages')
+    await clickAttendanceButton('返回請假表單')
+    await clickAttendanceButton('家庭照顧假')
     await setField('[role="dialog"] input[name="start"]', '2026-12-01T09:00')
     await setField('[role="dialog"] input[name="end"]', '2026-12-01T12:00')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /本次申請 3 小時，計入事假額度/)
     await selectProof(proofName, 'image/png', pngAtProofLimit())
     await waitFor(
       () => evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label="預覽附件 事假證明.png"]'))),
@@ -930,6 +1204,7 @@ test('with localStorage blocked, another open tab receives and reviews the leave
       'The new request did not reach the open manager tab',
     )
     await clickRequestAction('12/01', '查看詳情')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /家庭照顧假/)
     await evaluate(() => {
       window.open = (url) => {
         Object.assign(window, { previewedProof: String(url) })
@@ -956,7 +1231,272 @@ test('with localStorage blocked, another open tab receives and reviews the leave
   } finally {
     socket = employeeTab
     managerTab?.close()
-    await evaluate(() => Reflect.deleteProperty(window, 'localStorage'))
+    await restoreLocalStorage()
     if (targetId) await send('Target.closeTarget', { targetId }, browserSocket)
   }
+})
+
+test('an employee can withdraw a pending leave while a manager has its review open', { skip }, async () => {
+  await seedAttendance(leaveWithProof, missingClockIn)
+  await chooseUser(9)
+  const employeeTab = socket
+  let managerTab: WebSocket | undefined
+  let targetId: unknown
+  try {
+    const target = await send('Target.createTarget', { url: appUrl }, browserSocket)
+    targetId = target.targetId
+    socket = managerTab = await connectToPage((tab) => tab.id === targetId)
+    await waitFor(() => evaluate(() => Boolean(document.querySelector('label:has(select) select'))), 'Manager tab did not load')
+    await blockLocalStorage()
+    await chooseUser(8)
+    await waitFor(async () => /出缺勤審核管理/.test(await mainHeading()), 'Manager attendance did not finish loading')
+    await clickRequestAction('11/27', '查看詳情')
+    await clickAttendanceButton('核准')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent ?? ''), /確認核准/)
+
+    socket = employeeTab
+    await blockLocalStorage()
+    await clickAttendanceButton('待審核申請')
+    const buttonLabels = await evaluate(() =>
+      [...document.querySelectorAll('[role="dialog"] button[aria-label^="撤回請假"]')].map((button) => button.getAttribute('aria-label')),
+    )
+    assert.equal(buttonLabels.length, 2)
+    const targetLabel = buttonLabels.find((label) => label?.includes('11/27'))!
+    await clickAttendanceButton(targetLabel)
+    await clickAttendanceButton('取消')
+    assert.equal(await evaluate(() => document.activeElement?.getAttribute('aria-label')), targetLabel)
+    assert.equal((await persistedRequests()).find((request) => request.id === leaveWithProof.id)?.decision, null)
+    await clickAttendanceButton(targetLabel)
+    await clickAttendanceButton('確認撤回')
+    await waitFor(
+      () => evaluate(() => document.querySelector('[role="dialog"] [role="status"]')?.textContent?.includes('請假已撤回')),
+      'The employee did not see the withdrawal confirmation',
+    )
+    const withdrawn = (await persistedRequests()).find((request) => request.id === leaveWithProof.id)!
+    assert.equal(withdrawn.decision?.status, 'withdrawn')
+    assert.deepEqual(withdrawn.application, leaveWithProof.application)
+
+    socket = managerTab
+    await waitFor(
+      () => evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent === '已撤回'),
+      'The open manager review did not reflect the withdrawal',
+    )
+    await clickAttendanceButton('返回審核清單')
+    const managerLists = await evaluate(() => ({
+      pending: document.querySelector('main table[aria-label="待審核申請"] tbody')?.textContent,
+      history: document.querySelector('main table[aria-label="審核紀錄"] tbody')?.textContent,
+    }))
+    assert.doesNotMatch(managerLists.pending ?? '', /11\/27/)
+    assert.match(managerLists.history ?? '', /11\/27.*已撤回/)
+
+    socket = employeeTab
+    await restoreLocalStorage()
+    await reloadAttendance()
+    await clickAttendanceButton('查看撤回紀錄')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /撤回紀錄.*2026\/11\/27.*已撤回/)
+    await clickAttendanceButton('關閉')
+
+    await clickAttendanceButton('待審核申請')
+    await clickAttendanceButton('撤回請假 事假 2026/11/25 09:00–18:00')
+    socket = managerTab
+    await clickRequestAction('11/25', '查看詳情')
+    await clickAttendanceButton('駁回')
+    await setField('[role="dialog"] textarea[name="rejectionReason"]', '請確認請假日期。')
+    await clickAttendanceButton('確認駁回')
+    await clickAttendanceButton('確定駁回')
+
+    socket = employeeTab
+    await waitFor(
+      () => evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent === '已駁回'),
+      'The withdrawal confirmation did not reflect the manager’s decision',
+    )
+    const reviewDialog = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+    assert.match(reviewDialog, /駁回原因.*請確認請假日期。/)
+    assert.doesNotMatch(reviewDialog, /確認撤回/)
+    await clickAttendanceButton('返回清單')
+    await clickAttendanceButton('關閉')
+  } finally {
+    socket = employeeTab
+    managerTab?.close()
+    await restoreLocalStorage()
+    if (targetId) await send('Target.closeTarget', { targetId }, browserSocket)
+  }
+
+  await chooseUser(1)
+  await setField('main input[type="month"]', '2026-11')
+  assert.match(
+    await evaluate(() => document.querySelector('main table[aria-label="請假與補登申請"] tbody')?.textContent ?? ''),
+    /11\/27.*已撤回/,
+  )
+  assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="請假與補登申請"] button').length), 0)
+  try {
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: false })
+    assert.match(await evaluate(() => document.querySelector('main ul[aria-label="請假與補登申請"]')?.textContent ?? ''), /已撤回.*11\/27/s)
+  } finally {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false })
+  }
+})
+
+const homeLink = 'nav[aria-label="主選單"] a[href="/"]'
+const attendanceLink = 'nav[aria-label="主選單"] a[href="/attendance"]'
+const homeLeaveLink = '[aria-labelledby="home-pending"] a[href="/attendance?show=pending-leave"]'
+
+async function clickLink(selector: string) {
+  const href = await waitFor(async () => {
+    const response = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const link = document.querySelector(${JSON.stringify(selector)});
+        if (!link?.getClientRects().length) return;
+        link.click();
+        return link.href;
+      })()`,
+      returnByValue: true,
+    })
+    assert.equal(response.exceptionDetails, undefined, `Could not click ${selector}`)
+    return (response.result as { value?: string }).value
+  }, `Could not find a visible link for ${selector}`)
+  await waitFor(async () => (await evaluate(() => location.href)) === href, `Could not navigate to ${href}`)
+}
+
+test('home leave entries preserve withdrawal, full attendance lists, and a completed review', { skip }, async () => {
+  await seedAttendance(leaveWithProof, missingClockIn)
+  await chooseUser(9)
+
+  await clickLink(homeLink)
+  const homeLeaveCount = await waitFor(
+    () =>
+      evaluate(() => {
+        const row = document.querySelector<HTMLElement>('[aria-labelledby="home-pending"] a[href="/attendance?show=pending-leave"]')
+        const text = row?.innerText ?? ''
+        if (row?.getClientRects().length && /待審核 \d+ 筆|目前無待審核請假/.test(text)) return text
+      }),
+    'The home leave row did not show its pending count',
+  )
+  assert.match(homeLeaveCount, /待審核 2 筆/)
+  await clickLink(homeLeaveLink)
+  const homeDialog = await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"][aria-label="待審核請假"]')?.textContent),
+    'The employee leave dialog did not render',
+  )
+  assert.match(homeDialog, /待審核請假.*共 2 筆/)
+  assert.doesNotMatch(homeDialog, /補登/)
+  await clickAttendanceButton('撤回請假 事假 2026/11/27 13:00–18:00')
+  await clickAttendanceButton('確認撤回')
+  const filteredAfterWithdrawal = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+  assert.match(filteredAfterWithdrawal, /待審核請假.*請假已撤回。.*共 1 筆/)
+  assert.doesNotMatch(filteredAfterWithdrawal, /11\/27|補登/)
+  await clickAttendanceButton('關閉')
+  assert.equal(await evaluate(() => location.search), '')
+
+  await clickLink(homeLink)
+  await clickLink(attendanceLink)
+  await waitFor(
+    () => evaluate(() => [...document.querySelectorAll('main button')].some((button) => button.textContent?.trim() === '查看撤回紀錄')),
+    'The employee attendance page did not show the withdrawal history entry',
+  )
+  await clickAttendanceButton('查看撤回紀錄')
+  assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /11\/27.*已撤回/)
+  await clickAttendanceButton('關閉')
+  await clickAttendanceButton('待審核申請')
+  const fullEmployeeList = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
+  assert.match(fullEmployeeList, /待審核申請.*共 2 筆.*補登/)
+  await clickAttendanceButton('撤回請假 事假 2026/11/25 09:00–18:00')
+  await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"][aria-label="確定撤回請假？"]') !== null),
+    'The employee withdrawal confirmation did not open',
+  )
+
+  const pending = (await persistedRequests()).find(
+    ({ application }) => application.type === 'leave' && application.start === '2026-11-25T09:00',
+  )
+  assert.ok(pending)
+  assert.equal(pending.decision, null)
+  // 透過既有審核與儲存流程寫入結果，保留員工視窗的登入身分。
+  await approvePersistedRequest(pending.id)
+  await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"] h2')?.textContent === '已核准'),
+    'The open withdrawal confirmation did not show the approval',
+  )
+  assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('body label.fixed select')?.value), '9')
+  assert.equal(
+    await evaluate(() =>
+      [...document.querySelectorAll('[role="dialog"] button')].some((button) => button.textContent?.trim() === '確認撤回'),
+    ),
+    false,
+  )
+  await clickAttendanceButton('返回清單')
+  await clickAttendanceButton('關閉')
+  await clickLink(homeLink)
+  await clickLink(homeLeaveLink)
+  const emptyLeaveDialog = await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"][aria-label="待審核請假"]')?.textContent),
+    'The empty employee leave dialog did not render',
+  )
+  assert.match(emptyLeaveDialog, /目前沒有待審核請假/)
+  assert.doesNotMatch(emptyLeaveDialog, /補登|撤回紀錄|11\/2[57]/)
+  await clickAttendanceButton('關閉')
+})
+
+test('manager home leave entry opens the filtered list and can show withdrawal history', { skip }, async () => {
+  await seedAttendance({ ...leaveWithProof, decision: { status: 'withdrawn', decidedAt: decision.decidedAt } }, missingClockIn)
+  await chooseUser(8)
+  await waitFor(async () => /出缺勤審核管理/.test(await mainHeading()), 'Manager attendance did not finish loading')
+  await clickLink(homeLink)
+  await clickLink(homeLeaveLink)
+  const filteredManagerList = await waitFor(
+    () => evaluate(() => document.querySelector('main table[aria-label="待審核請假"] tbody')?.textContent),
+    'The manager leave list did not render',
+  )
+  assert.match(filteredManagerList, /11\/25/)
+  assert.doesNotMatch(filteredManagerList, /11\/27|補登/)
+  assert.equal(await evaluate(() => document.querySelector('main table[aria-label="審核紀錄"]') !== null), false)
+
+  await clickAttendanceButton('查看全部待審核申請')
+  const fullManagerList = await waitFor(
+    () => evaluate(() => document.querySelector('main table[aria-label="待審核申請"] tbody')?.textContent),
+    'The full manager attendance list did not render',
+  )
+  assert.equal(await evaluate(() => location.search), '')
+  assert.match(fullManagerList, /補登/)
+  await clickRequestAction('11/27', '查看撤回紀錄')
+  const withdrawnDetails = await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"][aria-label="已撤回"]')?.textContent),
+    'The withdrawal details did not render',
+  )
+  assert.match(withdrawnDetails, /已撤回.*撤回日期/)
+  await clickAttendanceButton('返回審核清單')
+})
+
+test('closing the homepage leave dialog with Escape focuses the pending applications button', { skip }, async () => {
+  await seedAttendance(leaveWithProof, missingClockIn)
+  await chooseUser(9)
+  await clickLink(homeLink)
+  await waitFor(
+    () =>
+      evaluate(() => {
+        const link = document.querySelector<HTMLAnchorElement>('[aria-labelledby="home-pending"] a[href="/attendance?show=pending-leave"]')
+        link?.focus()
+        return link !== null && document.activeElement === link
+      }),
+    'The home leave link did not receive focus',
+  )
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await waitFor(
+    () => evaluate(() => document.activeElement === document.querySelector('[role="dialog"][aria-label="待審核請假"]')),
+    'The pending leave dialog did not receive focus',
+  )
+
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await waitFor(
+    () =>
+      evaluate(
+        () =>
+          !document.querySelector('[role="dialog"]') &&
+          !new URLSearchParams(location.search).has('show') &&
+          document.activeElement === document.querySelector('main button[aria-label="待審核申請"]'),
+      ),
+    'Closing the homepage leave dialog did not focus the pending applications button',
+  )
 })

@@ -1,15 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { useCurrentUser } from '../../auth/currentUserContext'
-import { AttendanceDialog } from './AttendanceDialog'
 import { AttendanceRecords } from './AttendanceRecords'
 import { AttendanceSummary } from './AttendanceSummary'
-import { AttendanceTag } from './AttendanceTag'
 import { CorrectionDialog } from './CorrectionDialog'
+import { EmployeeApplicationsDialog } from './EmployeeApplicationsDialog'
 import { LeaveDialog } from './LeaveDialog'
-import { ProofButton } from './ProofButton'
 import { useAttendance } from './attendanceContext'
-import { applicationPeriod, applicationTitle } from './format'
 import { DEMO_MONTH, type Punch } from './model'
 import { attendanceForEmployee, pendingLeaveRequests } from './queries'
 
@@ -24,16 +21,28 @@ export function EmployeeAttendance({
 }) {
   const { currentUser } = useCurrentUser()
   const { snapshot } = useAttendance()
-  const [pendingOpen, setPendingOpen] = useState(false)
-  const closePending = () => {
-    setPendingOpen(false)
-    if (showPending) onClosePending()
-  }
+  const [applicationsView, setApplicationsView] = useState<'pending' | 'withdrawn' | null>(null)
   const [correction, setCorrection] = useState<{ date: string; punch: Punch } | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
+  const pendingApplicationsButton = useRef<HTMLButtonElement>(null)
+  const focusPendingAfterClose = useRef(false)
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
-  const { pending } = attendance
+  const { pending, withdrawn } = attendance
+  const dialogView = leaveOnly ? 'pending-leave' : showPending ? 'pending' : applicationsView
   const dialogRequests = leaveOnly ? pendingLeaveRequests(snapshot, currentUser) : pending
+
+  useEffect(() => {
+    if (dialogView || !focusPendingAfterClose.current) return
+    focusPendingAfterClose.current = false
+    pendingApplicationsButton.current?.focus()
+  }, [dialogView])
+
+  function closeApplications() {
+    if (leaveOnly) focusPendingAfterClose.current = true
+    setApplicationsView(null)
+    if (showPending) onClosePending()
+  }
+
   return (
     <>
       <h1 className="text-[28px] leading-9 font-black">出缺勤管理首頁</h1>
@@ -48,48 +57,36 @@ export function EmployeeAttendance({
           <AttendanceSummary label={`${Number(DEMO_MONTH.slice(5))} 月出勤`} value={`${attendance.completedDays} 天`} />
           <AttendanceSummary label="異常紀錄" value={`${attendance.anomalies} 筆`} />
           <button
+            ref={pendingApplicationsButton}
             className="min-h-[114px] rounded-r-lg px-6 py-5 text-left hover:bg-paper-soft"
             type="button"
             aria-label="待審核申請"
             aria-haspopup="dialog"
-            onClick={() => setPendingOpen(true)}
+            onClick={() => setApplicationsView('pending')}
           >
             <span className="block text-sm text-ink-2">待審核申請</span>
             <strong className="font-mono tabular-nums mt-2 block text-[28px] leading-[38px] font-bold">{pending.length} 筆</strong>
           </button>
         </div>
+        {withdrawn.length > 0 && (
+          <div className="mt-2 flex justify-end">
+            <Button variant="text" aria-haspopup="dialog" onClick={() => setApplicationsView('withdrawn')}>
+              查看撤回紀錄
+            </Button>
+          </div>
+        )}
       </section>
       <AttendanceRecords records={attendance.records} pending={pending} onCorrection={(date, punch) => setCorrection({ date, punch })} />
       {correction && <CorrectionDialog {...correction} onClose={() => setCorrection(null)} />}
       {leaveOpen && <LeaveDialog onClose={() => setLeaveOpen(false)} />}
-      {(pendingOpen || showPending) && (
-        <AttendanceDialog
-          title={leaveOnly ? '待審核請假' : '待審核申請'}
-          onClose={closePending}
-          footer={
-            <Button variant="secondary" type="button" onClick={closePending}>
-              關閉
-            </Button>
-          }
-        >
-          <p className="font-mono tabular-nums mb-3 text-sm text-ink-2">共 {dialogRequests.length} 筆</p>
-          {dialogRequests.length === 0 ? (
-            <p>{leaveOnly ? '目前沒有待審核請假。' : '目前沒有待審核申請。'}</p>
-          ) : (
-            <ul className="space-y-2">
-              {dialogRequests.map((request) => (
-                <li key={request.id} className="flex items-center justify-between gap-2 rounded border border-line px-4 py-3">
-                  <div>
-                    <p className="font-bold">{applicationTitle(request.application)}</p>
-                    <p className="font-mono tabular-nums mt-1 text-sm text-ink-2">{applicationPeriod(request.application)}</p>
-                    {request.application.type === 'leave' && request.application.proof && <ProofButton proof={request.application.proof} />}
-                  </div>
-                  <AttendanceTag tone="pending">待審核</AttendanceTag>
-                </li>
-              ))}
-            </ul>
-          )}
-        </AttendanceDialog>
+      {dialogView && (
+        <EmployeeApplicationsDialog
+          key={dialogView}
+          view={dialogView}
+          pending={dialogRequests}
+          withdrawn={withdrawn}
+          onClose={closeApplications}
+        />
       )}
     </>
   )

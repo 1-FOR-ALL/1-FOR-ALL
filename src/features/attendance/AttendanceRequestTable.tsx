@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { mockUsers } from '../../mocks/users'
 import { departmentLabels } from '../../types'
 import { AttendanceTag } from './AttendanceTag'
-import { applicationPeriod, formatSubmittedDate } from './format'
+import { applicationPeriod, DECISION_LABELS, formatSubmittedDate } from './format'
 import { PUNCH_LABELS, type AttendanceRequest } from './model'
 
 export function AttendanceRequestTable({
@@ -115,10 +115,9 @@ export function AttendanceRequestTable({
   )
 }
 
-const decisionLabels = { approved: '已核准', rejected: '已駁回', withdrawn: '已撤回' }
 const decisionTone = { approved: 'approved', rejected: 'missing', withdrawn: 'withdrawn' } as const
 
-function RequestStatus({ status }: { status: keyof typeof decisionLabels | undefined }) {
+function RequestStatus({ status }: { status: keyof typeof DECISION_LABELS | undefined }) {
   if (!status) return <AttendanceTag tone="pending">待審核</AttendanceTag>
-  return <AttendanceTag tone={decisionTone[status]}>{decisionLabels[status]}</AttendanceTag>
+  return <AttendanceTag tone={decisionTone[status]}>{DECISION_LABELS[status]}</AttendanceTag>
 }
