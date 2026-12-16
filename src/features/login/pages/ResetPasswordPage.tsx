@@ -3,9 +3,9 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Button } from '../../../components/ui/Button'
 import { Dialog } from '../../../components/ui/Dialog'
 import { LinkExpired } from '../components/LinkExpired'
-import { LinkUnreadable } from '../components/LinkUnreadable'
+import { LINK_UNREADABLE_TEXT, LinkUnreadable } from '../components/LinkUnreadable'
 import { NewPasswordForm } from '../components/NewPasswordForm'
-import { AuthCard, AuthScreen, CardTitle } from '../components/ui'
+import { AuthCard, AuthScreen, CardTitle, Notice } from '../components/ui'
 import { useLoginService } from '../data/loginServiceContext'
 import { useResetLink } from '../data/useResetLink'
 import { fromOf, loginPaths, type FromState } from '../paths'
@@ -30,8 +30,11 @@ export function ResetPasswordPage() {
   const showDone = done || live?.status === 'used'
   const info = live ?? initial
 
-  if (unreadable && !done && !expired) return <LinkUnreadable />
-  if (!info || expired || (!live && !done)) return <LinkExpired />
+  // 已顯示過表單（這個連結確認有效）後才讀不到：保留表單與輸入，在頁內提示並停用送出；恢復後依實際的連結狀態處理
+  // （仍有效就恢復送出，已失效就換成失效畫面、輸入跟著清掉）。一開頁就讀不到時還沒有表單，顯示整頁的讀取提示
+  const keepForm = unreadable && initial?.status === 'valid'
+  if (unreadable && !keepForm && !done && !expired) return <LinkUnreadable />
+  if (!info || expired || (!live && !done && !keepForm)) return <LinkExpired />
 
   return (
     <AuthScreen>
@@ -40,6 +43,8 @@ export function ResetPasswordPage() {
         <NewPasswordForm
           history={service.passwordHistory(info.userId)}
           submitLabel="確認重設"
+          unreadable={keepForm && !done}
+          notice={keepForm && !done ? <Notice tone="error" title="讀取失敗" message={LINK_UNREADABLE_TEXT} /> : undefined}
           onSave={(next) => {
             const result = service.resetPassword(token, next, new Date())
             if (result.ok) {

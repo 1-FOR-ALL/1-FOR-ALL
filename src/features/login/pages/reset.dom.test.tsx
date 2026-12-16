@@ -391,7 +391,7 @@ describe('Reset link while the login data is temporarily unreadable', () => {
     }
     const service = createLoginService({ storage, events: null, createToken: () => 't1' })
     service.requestReset('xiaoming.wang@company.com', new Date())
-    return { state, service }
+    return { state, service, real }
   }
 
   const recover = () =>
@@ -446,6 +446,56 @@ describe('Reset link while the login data is temporarily unreadable', () => {
     await recover()
     expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
     expect(byText('開啟重設信件（demo）').closest('button')?.disabled).toBe(false)
+  })
+
+  // 已顯示表單後才讀不到（例如 pageshow 重讀時）：表單不卸載，輸入保留；恢復後依實際的連結狀態處理
+  const reread = () =>
+    act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+  const submitButton = () => byText('確認重設').closest('button') as HTMLButtonElement
+
+  it('設定新密碼：填寫中讀取失敗一次時保留輸入並停用送出，恢復後可直接送出', async () => {
+    const { state, service } = flakyService()
+    await mountLogin('/reset-password?token=t1', { service })
+    await type(field('新密碼 *'), 'Abcdef1!')
+    await type(field('確認新密碼 *'), 'Abcdef1!')
+
+    state.failNext = 1
+    await reread()
+    expect(pageText()).toContain('讀取失敗')
+    expect(pageText()).toContain('設定新密碼')
+    expect(submitButton().disabled).toBe(true)
+    expect(field('新密碼 *').value).toBe('Abcdef1!')
+    expect(field('確認新密碼 *').value).toBe('Abcdef1!')
+    // 讀不到密碼紀錄：歷史規則先顯示中性，其他規則照常判斷
+    expect(ruleStates()).toMatchObject({ history: 'neutral', length: 'met' })
+
+    await recover()
+    expect(pageText()).not.toContain('讀取失敗')
+    expect(submitButton().disabled).toBe(false)
+    expect(field('新密碼 *').value).toBe('Abcdef1!')
+    expect(field('確認新密碼 *').value).toBe('Abcdef1!')
+    expect(ruleStates().history).toBe('met')
+    await click(submitButton())
+    expect(dialog()?.textContent).toContain('密碼已重設')
+    expect(service.signIn('user009', 'Abcdef1!', new Date()).status).toBe('ok')
+  })
+
+  it('設定新密碼：填寫中讀不到、期間連結被重新寄送取代時，恢復後顯示「連結已失效」並清掉輸入', async () => {
+    const { state, service, real } = flakyService()
+    await mountLogin('/reset-password?token=t1', { service })
+    await type(field('新密碼 *'), 'Abcdef1!')
+    await type(field('確認新密碼 *'), 'Abcdef1!')
+
+    state.failNext = 1
+    await reread()
+    expect(submitButton().disabled).toBe(true)
+    // 另一個分頁重新寄送（還沒收到 storage 事件）：這個連結已被取代
+    createLoginService({ storage: real, events: null, createToken: () => 't2' }).requestReset('xiaoming.wang@company.com', new Date())
+    await recover()
+    expect(pageText()).toContain('連結已失效')
+    expect(document.querySelector('input[type="password"]')).toBeNull()
   })
 
   it('連結真的失效時，恢復後仍顯示「連結已失效」', async () => {
