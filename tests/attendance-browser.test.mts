@@ -422,6 +422,37 @@ test('administrator filters requests and records across departments and sees the
     assert.equal(narrowView.tableVisible, false)
     assert.equal(narrowView.scrollsHorizontally, false)
     assert.match(narrowView.firstCard ?? '', /王小明.*已核准.*業務部.*補登.*11\/19/s)
+
+    await setField('main select[name="employee"]', '9')
+    const narrowRecords = await evaluate(() => {
+      const list = document.querySelector<HTMLUListElement>('main ul[aria-label="王小明的出缺勤紀錄"]')!
+      const table = document.querySelector<HTMLTableElement>('main table[aria-label="王小明的出缺勤紀錄"]')!
+      return {
+        listVisible: list.clientWidth > 0,
+        tableVisible: table.clientWidth > 0,
+        scrollsHorizontally: list.scrollWidth > list.clientWidth,
+        cards: [...list.children].map((card) => card.textContent ?? ''),
+        hasCorrectionAction: Boolean(list.querySelector('button')),
+      }
+    })
+    assert.equal(narrowRecords.listVisible, true)
+    assert.equal(narrowRecords.tableVisible, false)
+    assert.equal(narrowRecords.scrollsHorizontally, false)
+    assert.equal(narrowRecords.hasCorrectionAction, false)
+    assert.equal(narrowRecords.cards.length, 5)
+    assert.ok(narrowRecords.cards.some((card) => /11\/19.*上班09:00.*下班18:10.*補登已核准/s.test(card)))
+    assert.ok(narrowRecords.cards.some((card) => /11\/18.*異常.*缺下班打卡/s.test(card)))
+
+    await clickAttendanceButton('下一頁')
+    assert.equal(await evaluate(() => document.querySelector('main ul[aria-label="王小明的出缺勤紀錄"]')?.children.length), 3)
+    await setField('main input[type="month"]', '2026-10')
+    assert.ok(
+      await evaluate(() =>
+        [...document.querySelectorAll('main section p')].some(
+          (paragraph) => paragraph.textContent === '目前沒有出缺勤紀錄。' && paragraph.getClientRects().length > 0,
+        ),
+      ),
+    )
   } finally {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false })
   }

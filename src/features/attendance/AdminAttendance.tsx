@@ -81,6 +81,7 @@ export function AdminAttendance() {
         <AttendanceRecords
           key={`${selectedEmployee.id}-${month}`}
           records={attendance[0].records}
+          stackOnNarrow
           title={`${selectedEmployee.name}的出缺勤紀錄`}
         />
       ) : (
