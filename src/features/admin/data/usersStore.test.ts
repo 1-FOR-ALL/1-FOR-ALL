@@ -639,3 +639,55 @@ describe('First open errors, one deadline per save, monotonic clock (ke92199-sud
     })
   })
 })
+
+describe('Each save keeps its own deadline (ke92199-sudo, PR #53 review of e2afadd)', () => {
+  it('lets a save that joined a running reconnect late keep waiting after that round ends', async () => {
+    const late = fakeDatabase(undefined)
+    const fresh = fakeDatabase(saved(), { autoComplete: true })
+    const plan = [
+      { delayMs: 2500, result: 'AbortError' },
+      { delayMs: 2500, result: 'AbortError' },
+      // 第三次開啟晚於這一輪的期限才開好：這一輪逾時結束
+      { delayMs: 500, result: late.db },
+      fresh.db,
+    ]
+    let next = 0
+    const { factory, opened } = fakeFactory(() => plan[next++] ?? 'pending')
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, null, null)
+      let first: Awaited<ReturnType<typeof backend.transact>> | undefined
+      let second: Awaited<ReturnType<typeof backend.transact>> | undefined
+      void backend.transact(seedStep).then((result) => (first = result))
+      await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS - 600)
+      void backend.transact(statusStep({ id: 10, uid: 'seed-10' }, 'disabled', 'admin')).then((result) => (second = result))
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(first).toMatchObject({ ok: false, kind: 'saveFailed' })
+      expect(second).toMatchObject({ ok: true })
+      expect(opened()).toBe(4)
+      expect(fresh.puts()).toBe(1)
+    })
+  })
+
+  it('does not start writing when the connection arrives after the save deadline, before the timeout callback runs', async () => {
+    const fresh = fakeDatabase(undefined)
+    const { factory, release } = fakeFactory(['pending'])
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, null, null)
+      let outcome: Awaited<ReturnType<typeof backend.transact>> | undefined
+      void backend.transact(seedStep).then((result) => (outcome = result))
+      await vi.advanceTimersByTimeAsync(0)
+      // 時間已經超過期限，但逾時計時器還沒輪到：開好的事件先被處理
+      const past = performance.now() + RECONNECT_LIMIT_MS + 1
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(past)
+      try {
+        release(() => fresh.db)
+        await vi.advanceTimersByTimeAsync(0)
+        await fresh.completeAll()
+        expect(outcome).toMatchObject({ ok: false, kind: 'saveFailed' })
+        expect(fresh.puts()).toBe(0)
+      } finally {
+        clock.mockRestore()
+      }
+    })
+  })
+})

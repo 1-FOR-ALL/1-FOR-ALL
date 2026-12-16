@@ -229,6 +229,8 @@ function openChannel(): TabChannel | null {
  */
 export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null, channel: TabChannel | null = openChannel()): UsersBackend {
   let database: Promise<IDBDatabase> | null = null
+  /** 目前這一輪共用重連的期限（從它開始起算 RECONNECT_LIMIT_MS），跟哪一筆讀寫先觸發無關 */
+  let roundDeadline = 0
   /** 目前使用的連線；舊連線晚到的事件不清掉新開的連線 */
   let current: IDBDatabase | null = null
   const listeners = new Set<(event: BackendEvent) => void>()
@@ -286,18 +288,21 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
    * 取得連線。背景重連、讀取與儲存都等同一個 Promise，它涵蓋整段有限次數的重試（包含等待間隔），
    * 所以清除網站資料期間按下儲存，會等重連完成後才寫入，不會在第一次開啟失敗時就回報失敗。
    * 後臺已離開、也沒有等著完成的交易時不再重試。
-   * deadline 是呼叫者最多等到什麼時候：新開始的重連以它為期限；等別人已開始的重連時，超過它就不再等（重連照常在背景繼續）
+   * 每一輪共用重連有自己的期限（roundDeadline）；deadline 是呼叫者自己最多等到什麼時候，超過就不再等（重連照常在背景繼續）。
+   * 較晚加入的呼叫者，共用的這一輪可能比它的期限先結束：它還有時間的話再等新的一輪，不被前一筆的期限提早中止
    */
   const connect = (deadline = now() + RECONNECT_LIMIT_MS): Promise<IDBDatabase> => {
-    const shared = (database ??= openWithRetry(factory, REOPEN_TRIES, () => closed && pending === 0, deadline).then(
-      watch,
-      (error: unknown) => {
-        database = null
-        throw error
-      },
-    ))
     const remaining = deadline - now()
     if (remaining <= 0) return Promise.reject(new OpenTimeoutError('開啟資料庫逾時'))
+    if (!database) {
+      roundDeadline = now() + RECONNECT_LIMIT_MS
+      database = openWithRetry(factory, REOPEN_TRIES, () => closed && pending === 0, roundDeadline).then(watch, (error: unknown) => {
+        database = null
+        throw error
+      })
+    }
+    const shared = database
+    const joinedLater = deadline > roundDeadline
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new OpenTimeoutError('開啟資料庫逾時')), remaining)
       shared.then(
@@ -307,7 +312,8 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
         },
         (error: unknown) => {
           clearTimeout(timer)
-          reject(error)
+          if (joinedLater && !closed && deadline - now() > REOPEN_DELAY_MS) resolve(connect(deadline))
+          else reject(error)
         },
       )
     })
@@ -317,12 +323,17 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
    * 一次讀寫。連線已被瀏覽器關閉、但還沒收到 close 事件時（例如剛清除網站資料），開交易會丟出 InvalidStateError：
    * 這時丟掉舊連線、走同一條重連（包含有限次數重試）再試一次，不讓使用者的第一次儲存白白失敗。
    * 再試一次沿用這筆讀寫剩下的等待時間（deadline），整筆最多等 RECONNECT_LIMIT_MS，不會因為再試而重新計時。
+   * 拿到連線時已經超過這筆的期限（開好的事件比逾時計時器先被處理）就不開交易，超過期限的讀寫一律不再開始寫入。
    * 交易已經開始後失敗就不重送（可能已經寫入）
    */
   const attempt = <T>(mode: IDBTransactionMode, step: UpdateStep<T>, retry: boolean, deadline: number): Promise<UpdateOutcome<T>> =>
     connect(deadline).then(
       (db) =>
         new Promise<UpdateOutcome<T>>((resolve) => {
+          if (now() >= deadline) {
+            resolve({ ok: false, kind: 'saveFailed', reason: OPEN_FAILED_TEXT })
+            return
+          }
           let transaction: IDBTransaction
           try {
             transaction = db.transaction(DB_STORE, mode)
