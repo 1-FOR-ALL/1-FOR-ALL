@@ -19,6 +19,7 @@ import {
   type RecordCell,
   type TabChannel,
 } from './usersStore'
+import { fakeDatabase, fakeFactory } from '../test/fakeIndexedDb'
 
 const draft = (patch: Partial<UserDraft>): UserDraft => ({ ...emptyDraft(), role: 'employee', department: 'it', ...patch })
 const zihan = draft({ name: '周子涵', email: 'zihan.chou@company.com' })
@@ -165,64 +166,6 @@ describe('usersFromRecord', () => {
   })
 })
 
-/**
- * 最小的假 IndexedDB：一個物件倉庫、一筆資料；交易要等測試呼叫 completeAll() 才結束，用來模擬交易還在排隊
- */
-function fakeDatabase(initial: unknown) {
-  let record = initial
-  let puts = 0
-  const open: (() => void)[] = []
-  const db = {
-    onversionchange: null as null | (() => void),
-    onclose: null as null | (() => void),
-    closed: false,
-    close: () => {
-      db.closed = true
-    },
-    transaction: () => {
-      if (db.closed) throw new DOMException('The database connection is closing.', 'InvalidStateError')
-      let written: { value: unknown } | null = null
-      const transaction: Partial<IDBTransaction> & { oncomplete?: () => void } = {
-        error: null,
-        abort: () => {},
-        objectStore: () =>
-          ({
-            get: () => {
-              const request: { result?: unknown; onsuccess?: () => void } = {}
-              queueMicrotask(() => {
-                request.result = structuredClone(record)
-                request.onsuccess?.()
-              })
-              return request
-            },
-            put: (value: unknown) => {
-              puts++
-              written = { value }
-            },
-          }) as unknown as IDBObjectStore,
-      }
-      open.push(() => {
-        if (written) record = written.value
-        transaction.oncomplete?.()
-      })
-      return transaction as IDBTransaction
-    },
-  }
-  return {
-    db: db as unknown as IDBDatabase,
-    raw: db,
-    stored: () => record,
-    /** 寫入（put）的次數 */
-    puts: () => puts,
-    /** 結束目前所有交易（寫入生效並觸發 oncomplete） */
-    completeAll: async () => {
-      for (let i = 0; i < 10; i++) await Promise.resolve()
-      open.splice(0).forEach((complete) => complete())
-      for (let i = 0; i < 5; i++) await Promise.resolve()
-    },
-  }
-}
-
 /** 假的 BroadcastChannel：關閉後 postMessage 跟瀏覽器一樣丟出 InvalidStateError */
 function fakeChannel() {
   const log: string[] = []
@@ -273,28 +216,6 @@ describe('indexedDbBackend: closing while a write waits', () => {
     await expect(saving).resolves.toMatchObject({ ok: true })
   })
 })
-
-/** 假的 IDBFactory：每次 open 依序回傳 databases 裡的下一個連線；null 或錯誤名稱（例如 'AbortError'）代表這次開啟失敗 */
-function fakeFactory(databases: (IDBDatabase | string | null)[]) {
-  let opened = 0
-  const factory = {
-    open: () => {
-      const db = databases[opened++]
-      const request: { result?: IDBDatabase; error?: DOMException; onsuccess?: () => void; onerror?: () => void } = {}
-      queueMicrotask(() => {
-        if (db && typeof db !== 'string') {
-          request.result = db
-          request.onsuccess?.()
-        } else {
-          request.error = new DOMException('blocked', db ?? 'SecurityError')
-          request.onerror?.()
-        }
-      })
-      return request
-    },
-  }
-  return { factory: factory as unknown as IDBFactory, opened: () => opened }
-}
 
 const names = (database: ReturnType<typeof fakeDatabase>) => usersFromRecord(database.stored()).map((user) => user.name)
 

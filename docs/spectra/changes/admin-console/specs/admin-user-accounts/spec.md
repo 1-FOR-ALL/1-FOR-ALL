@@ -114,6 +114,9 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 - **WHEN** an administrator leaves the admin console while the site data is being cleared and comes back before it finishes
 - **THEN** the 瀏覽器封鎖了本機儲存 note is not shown, and changes made afterwards are still there after a reload
 
+- **WHEN** an administrator comes back to the 已停用 tab, where 王小明 is stored as disabled, and the database still cannot be opened after all retries
+- **THEN** a load failure with a 重試 button is shown instead of the list (目前沒有已停用的人員 and the seed are not shown); after the database can be opened, pressing 重試 shows 王小明 without a reload, and the stored data is not replaced by the seed
+
 #### Scenario: Id reused after a reset
 
 - **WHEN** an administrator has unsaved changes for 周子涵 (id 17) or the 停用帳號 dialog for her open, and another tab resets the data and adds 許文華, who gets id 17

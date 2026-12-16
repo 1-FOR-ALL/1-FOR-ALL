@@ -1,0 +1,85 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { seedUsers } from './data/seed'
+import { toRecord, usersFromRecord } from './data/storage'
+import { openBrowserBackend, REOPEN_DELAY_MS, REOPEN_TRIES, usersBackendSource } from './data/usersStore'
+import { fakeDatabase, fakeFactory } from './test/fakeIndexedDb'
+import { byText, click, flush, mainText, mountAdmin, rowNames } from './test/mountAdmin'
+
+/*
+ * 用真正的 IndexedDB 後端（openBrowserBackend）掛載後臺，注入可控制的假 IndexedDB：
+ * 已成功用過 IndexedDB 的分頁再次進入後臺時，有限次數的重試用完仍開不了，要顯示讀取失敗與「重試」，不能把種子資料當成存檔顯示
+ */
+
+const testOpen = usersBackendSource.open
+const originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+
+/** 同一個瀏覽器的資料庫：每次開啟成功都給一條新連線，內容沿用上一條連線的存檔 */
+function browserDatabase(initial: unknown) {
+  const connections: ReturnType<typeof fakeDatabase>[] = []
+  const state = { failing: false }
+  const stored = () => (connections.length ? connections[connections.length - 1].stored() : initial)
+  const { factory, opened } = fakeFactory(() => {
+    if (state.failing) return 'AbortError'
+    const connection = fakeDatabase(stored(), { autoComplete: true })
+    connections.push(connection)
+    return connection.db
+  })
+  Object.defineProperty(globalThis, 'indexedDB', { value: factory, configurable: true })
+  return { state, stored, opened, puts: () => connections.reduce((sum, connection) => sum + connection.puts(), 0) }
+}
+
+const hasWang = () => rowNames().some((name) => name.startsWith('王小明'))
+const alertText = () => document.querySelector('[role="alert"]')?.textContent ?? ''
+const wangDisabled = () => seedUsers().map((user) => (user.id === 9 ? { ...user, status: 'disabled' as const } : user))
+
+beforeEach(() => {
+  usersBackendSource.open = openBrowserBackend
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  usersBackendSource.open = testOpen
+  if (originalIndexedDb) Object.defineProperty(globalThis, 'indexedDB', originalIndexedDb)
+  else delete (globalThis as { indexedDB?: unknown }).indexedDB
+})
+
+describe('Loading people from IndexedDB fails after all retries', () => {
+  it('shows a load failure with a retry button instead of the seed list, and reads the saved list after retrying', async () => {
+    const database = browserDatabase(toRecord(wangDisabled()))
+    const mounted = await mountAdmin('/admin/users?status=disabled')
+    expect(hasWang()).toBe(true)
+
+    // 離開後臺；再回來時資料庫一直開不了（例如清除網站資料卡住）
+    await mounted.leave()
+    database.state.failing = true
+    vi.useFakeTimers()
+    await mounted.enter('/admin/users?status=disabled')
+    await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
+    await flush()
+
+    expect(alertText()).toContain('無法讀取人員資料')
+    expect(mainText()).not.toContain('目前沒有已停用的人員')
+    expect(mainText()).not.toContain('載入人員資料中')
+    const retry = byText('重試')
+    expect(retry.closest('button')?.disabled).toBe(false)
+
+    // 資料庫恢復後，在原畫面按「重試」：不用重新整理或切換分頁就讀回存檔，存檔沒有被種子資料覆寫
+    database.state.failing = false
+    await click(retry)
+    await flush()
+    expect(hasWang()).toBe(true)
+    expect(alertText()).toBe('')
+    expect(usersFromRecord(database.stored()).find((user) => user.id === 9)?.status).toBe('disabled')
+    expect(database.puts()).toBe(0)
+  })
+
+  it('still shows and stores the seed list when the database opens with no saved list', async () => {
+    const database = browserDatabase(undefined)
+    await mountAdmin('/admin/users')
+    expect(hasWang()).toBe(true)
+    expect(alertText()).toBe('')
+    expect(database.puts()).toBe(1)
+    expect(usersFromRecord(database.stored())).toHaveLength(seedUsers().length)
+  })
+})

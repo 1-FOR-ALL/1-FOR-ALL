@@ -7,7 +7,6 @@ import { Dialog } from '../../components/ui/Dialog'
 import { AdminContext, type AdminContextValue, type ListState, type SaveResult } from './adminContext'
 import { useToast } from './useToast'
 import { canManageUser } from './data/rules'
-import { seedUsers } from './data/seed'
 import { browserStorage, readItem, writeItem } from './data/storage'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
 import {
@@ -26,6 +25,7 @@ import * as tabsLib from './tabs/openTabs'
 import { forgetTabSave, registerSaveFinisher, startTabSave, tabSaveState } from './tabs/tabSaves'
 
 const INITIAL_LIST: ListState = { role: 'all', department: 'all', query: '', page: 1 }
+const LOAD_FAILED_TEXT = '無法讀取人員資料：瀏覽器的資料庫暫時開不了，請稍後按「重試」。'
 
 /** 新增／編輯的結果轉成表單用的 SaveResult */
 function toSaveResult(outcome: UpdateOutcome<AdminUser>): SaveResult {
@@ -57,6 +57,10 @@ export function AdminLayout() {
   const { currentUser } = useCurrentUser()
   const [session] = useState(() => browserStorage('sessionStorage'))
   const [backend, setBackend] = useState<UsersBackend | null>(null)
+  /** 開啟或第一次讀取失敗（沒有可顯示的資料） */
+  const [loadFailed, setLoadFailed] = useState(false)
+  /** 按「重試」的次數：改變時重新開啟 backend */
+  const [loadTry, setLoadTry] = useState(0)
   const [users, setUsers] = useState<AdminUser[]>([])
   const [tabs, setTabs] = useState(() => tabsLib.parseTabsState(readItem(session, tabsLib.TABS_KEY)))
   const [list, setListState] = useState<ListState>(INITIAL_LIST)
@@ -122,7 +126,9 @@ export function AdminLayout() {
   )
 
   // 開啟 backend；其他分頁寫入成功（BroadcastChannel）或回到這個分頁時重讀存檔。
-  // 資料庫被清除時重讀得到種子資料，之後的寫入也以種子資料為底，不會把舊清單寫回去
+  // 資料庫被清除時重讀得到種子資料，之後的寫入也以種子資料為底，不會把舊清單寫回去。
+  // 連讀取都失敗（例如 IndexedDB 重試用完仍開不了，結果沒有 latest）時顯示讀取失敗與「重試」，不把種子資料當成存檔顯示；
+  // 按「重試」時 loadTry 加一，重走一次開啟與讀取（舊的 backend 由 cleanup 關閉）
   useEffect(() => {
     let active = true
     let opened: UsersBackend | null = null
@@ -144,7 +150,11 @@ export function AdminLayout() {
       const at = ++ticket.current
       const outcome = await next.transact(seedStep)
       if (!active) return
-      show(outcome.latest ?? seedUsers(), at)
+      if (!outcome.latest) {
+        setLoadFailed(true)
+        return
+      }
+      show(outcome.latest, at)
       setBackend(next)
       unsubscribe = next.subscribe(refresh)
       document.addEventListener('visibilitychange', onVisible)
@@ -155,7 +165,11 @@ export function AdminLayout() {
       document.removeEventListener('visibilitychange', onVisible)
       opened?.close()
     }
-  }, [show])
+  }, [show, loadTry])
+  const retryLoad = () => {
+    setLoadFailed(false)
+    setLoadTry((n) => n + 1)
+  }
 
   useEffect(() => {
     writeItem(session, tabsLib.TABS_KEY, JSON.stringify(tabs))
@@ -251,7 +265,15 @@ export function AdminLayout() {
     <AdminContext.Provider value={value}>
       <div className="relative">
         {toast}
-        {!backend && <p className="px-8 py-8 text-[15px] leading-6 text-ink-2">載入人員資料中…</p>}
+        {!backend && !loadFailed && <p className="px-8 py-8 text-[15px] leading-6 text-ink-2">載入人員資料中…</p>}
+        {loadFailed && (
+          <div role="alert" className="flex flex-col items-start gap-3 px-8 py-8">
+            <p className="text-[15px] leading-6 text-ink-2">{LOAD_FAILED_TEXT}</p>
+            <Button variant="secondary" onClick={retryLoad}>
+              重試
+            </Button>
+          </div>
+        )}
         {!persistent && (
           <p role="note" className="mx-8 mt-6 rounded border border-line bg-paper-soft px-4 py-3 text-[13px] leading-5 text-ink-2">
             瀏覽器封鎖了本機儲存：這裡的修改沒有存起來，只保留到關閉或重新整理這個分頁。
