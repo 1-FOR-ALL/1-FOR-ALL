@@ -472,23 +472,8 @@ describe('storage failures', () => {
   })
 
   // spectra-scenario: login-signin / Error clears after a successful retry / failure classification
-  it.each([
-    ['localStorage unavailable', () => createLoginService({ storage: null, createToken: () => 't1' })],
-    [
-      'getItem throws',
-      () =>
-        createLoginService({
-          storage: {
-            getItem: () => {
-              throw new DOMException('The operation is insecure.', 'SecurityError')
-            },
-            setItem: () => undefined,
-          },
-          createToken: () => 't1',
-        }),
-    ],
-  ])('%s: sign-in still works but password changes are refused as blocked', (_, create) => {
-    const service = create()
+  it('localStorage unavailable: sign-in still works but password changes are refused as blocked', () => {
+    const service = createLoginService({ storage: null, createToken: () => 't1' })
     expect(service.signIn('user009', 'Passw0rd!', at(10))).toEqual({ status: 'ok', userId: 9 })
     // 失敗次數只在記憶體，但仍會計算
     expect(service.signIn('user009', 'x', at(10))).toEqual({ status: 'invalid', remaining: 4 })
@@ -501,6 +486,25 @@ describe('storage failures', () => {
     expect(service.signIn('user016', 'Passw0rd!', at(10)).status).toBe('expired')
     expect(() => service.changeExpiredPassword('t1', 'Abcdef1!', at(10))).toThrow('無法儲存，瀏覽器已封鎖本機儲存')
     expect(service.passwordHistory(16)).toEqual(['Passw0rd!'])
+  })
+
+  it('getItem throws: sign-in still works, but no reset link is created and password changes are refused as unreadable', () => {
+    const service = createLoginService({
+      storage: {
+        getItem: () => {
+          throw new DOMException('The operation is insecure.', 'SecurityError')
+        },
+        setItem: () => undefined,
+      },
+      createToken: () => 't1',
+    })
+    expect(service.signIn('user009', 'Passw0rd!', at(10))).toEqual({ status: 'ok', userId: 9 })
+    expect(service.signIn('user009', 'x', at(10))).toEqual({ status: 'invalid', remaining: 4 })
+    const unreadable = expect.objectContaining({ name: 'LoginStorageError', reason: 'unreadable' })
+    expect(() => service.requestReset('xiaoming.wang@company.com', at(10))).toThrow(unreadable)
+    expect(service.signIn('user016', 'Passw0rd!', at(10)).status).toBe('expired')
+    expect(() => service.changeExpiredPassword('t1', 'Abcdef1!', at(10))).toThrow(unreadable)
+    expect(() => service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(10))).toThrow(unreadable)
   })
 })
 
@@ -611,19 +615,84 @@ describe('a temporary read failure', () => {
     vi.useRealTimers()
   })
 
-  /** 依 failing 決定 getItem 是否拋錯；其他照常 */
+  /** 依 failing 決定 getItem 是否拋錯（failNext：接下來幾次拋錯）；failWrites 決定 setItem 是否拋錯；其他照常 */
   function flakyStorage() {
     const real = memoryStorage()
-    const state = { failing: false }
+    const state = { failing: false, failNext: 0, failWrites: false }
     const storage = {
       getItem: (key: string) => {
+        if (state.failNext > 0) {
+          state.failNext--
+          throw new DOMException('The operation is insecure.', 'SecurityError')
+        }
         if (state.failing) throw new DOMException('The operation is insecure.', 'SecurityError')
         return real.getItem(key)
       },
-      setItem: (key: string, value: string) => real.setItem(key, value),
+      setItem: (key: string, value: string) => {
+        if (state.failWrites) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+        real.setItem(key, value)
+      },
     }
     return { real, state, storage }
   }
+  const unreadableError = expect.objectContaining({ name: 'LoginStorageError', reason: 'unreadable' })
+
+  it('reports a temporary read error instead of judging the current password against the defaults', () => {
+    const { state, storage, real } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14)).ok).toBe(true)
+    const saved = real.getItem(LOGIN_STORAGE_KEY)
+
+    // 送出時的讀取剛好失敗一次：不可拿預設的 Passw0rd! 比對而回報舊密碼錯誤
+    state.failNext = 1
+    expect(() => service.changePassword(9, 'Abcdef1!', 'Newpass9!', at(15))).toThrow(unreadableError)
+    expect(real.getItem(LOGIN_STORAGE_KEY)).toBe(saved)
+
+    expect(service.changePassword(9, 'Abcdef1!', 'Newpass9!', at(15)).ok).toBe(true)
+    expect(service.signIn('user009', 'Newpass9!', at(16)).status).toBe('ok')
+  })
+
+  it('does not create a reset link while unreadable, and a link created after recovery can be looked up at once', () => {
+    const { state, storage, real } = flakyStorage()
+    const service = createLoginService({ storage, events: null, createToken: () => 't1' })
+    state.failNext = 1
+    expect(() => service.requestReset('xiaoming.wang@company.com', at(10))).toThrow(unreadableError)
+    expect(real.getItem(LOGIN_STORAGE_KEY)).toBeNull()
+
+    const result = service.requestReset('xiaoming.wang@company.com', at(10))
+    expect(result).toMatchObject({ ok: true, token: 't1' })
+    expect(service.resetInfo('t1', at(10, 1))).toMatchObject({ status: 'valid', userId: 9 })
+  })
+
+  it('keeps a pending clear of failed attempts through a read failure', () => {
+    const { state, storage } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    for (let i = 0; i < 4; i++) service.signIn('user009', 'wrong', at(10, i))
+    // 正確登入，但清除失敗次數的寫入被拒絕
+    state.failWrites = true
+    expect(service.signIn('user009', 'Passw0rd!', at(10, 5)).status).toBe('ok')
+    state.failWrites = false
+    // 一次讀取失敗：記憶體裡沒有這筆紀錄，不可因此丟掉待清除的標記
+    state.failNext = 1
+    expect(service.lockState('user009', at(10, 6))).toBeNull()
+
+    // 恢復後輸錯一次：從零開始算，剩 4 次
+    expect(service.signIn('user009', 'wrong', at(10, 7))).toEqual({ status: 'invalid', remaining: 4 })
+  })
+
+  it('keeps a pending clear when a failed attempt is only written to memory while unreadable', () => {
+    const { state, storage } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    for (let i = 0; i < 4; i++) service.signIn('user009', 'wrong', at(10, i))
+    state.failWrites = true
+    expect(service.signIn('user009', 'Passw0rd!', at(10, 5)).status).toBe('ok')
+    state.failWrites = false
+    // 讀不到時的寫入只進記憶體，還沒存回存檔：標記要保留
+    state.failNext = 1
+    service.signIn('user001', 'wrong', at(10, 6))
+
+    expect(service.signIn('user009', 'wrong', at(10, 7))).toEqual({ status: 'invalid', remaining: 4 })
+  })
 
   it('reports unreadable while it lasts and reads the stored data again once it recovers', () => {
     const { state, storage } = flakyStorage()
@@ -646,7 +715,7 @@ describe('a temporary read failure', () => {
     const { state, storage, real } = flakyStorage()
     const service = createLoginService({ storage, events: null })
     state.failing = true
-    expect(() => service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))).toThrow('無法儲存，瀏覽器已封鎖本機儲存')
+    expect(() => service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))).toThrow('無法儲存，目前讀不到瀏覽器裡的登入資料，請稍後再試')
     expect(real.getItem(LOGIN_STORAGE_KEY)).toBeNull()
 
     state.failing = false

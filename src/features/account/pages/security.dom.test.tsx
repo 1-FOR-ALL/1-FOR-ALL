@@ -253,9 +253,13 @@ describe('Password data temporarily unreadable', () => {
   /** 只有登入模組的密碼資料讀取會拋錯（由 state.failing 控制），帳號資料照常 */
   function flakyLoginStorage() {
     const real = memoryStorage()
-    const state = { failing: false }
+    const state = { failing: false, failNext: 0 }
     const storage = {
       getItem: (key: string) => {
+        if (state.failNext > 0 && key === LOGIN_STORAGE_KEY) {
+          state.failNext--
+          throw new DOMException('The operation is insecure.', 'SecurityError')
+        }
         if (state.failing && key === LOGIN_STORAGE_KEY) throw new DOMException('The operation is insecure.', 'SecurityError')
         return real.getItem(key)
       },
@@ -303,6 +307,32 @@ describe('Password data temporarily unreadable', () => {
     expect(banners()).toBe('')
     await click(byText('送出'))
     expect(dialog()).not.toBeNull()
+    expect(app.login.signIn('user009', 'Newpass9!', new Date(2026, 11, 15, 10, 5)).status).toBe('ok')
+  })
+
+  it('變更密碼：按下送出時的讀取剛好失敗，不判成舊密碼錯誤；恢復後清除提示，用同一組輸入再送出成功', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 15, 10, 0))
+    const { state, storage } = flakyLoginStorage()
+    app = await mountAccount('/account/security/password', 9, { storage })
+    expect(banners()).toBe('')
+    await fill('Abcdef1!', 'Newpass9!')
+
+    state.failNext = 1
+    await click(byText('送出'))
+    expect(banners()).toContain('目前讀不到密碼資料')
+    expect(banners()).not.toContain('舊密碼')
+    expect(mainText()).not.toContain('舊密碼錯誤')
+    expect(dialog()).toBeNull()
+    expect(app.login.signIn('user009', 'Abcdef1!', new Date(2026, 11, 15, 10, 1)).status).toBe('ok')
+    expect(field('舊密碼 *').value).toBe('Abcdef1!')
+
+    await act(async () => {
+      vi.advanceTimersByTime(READ_RETRY_MS)
+    })
+    expect(banners()).toBe('')
+    await click(byText('送出'))
+    expect(dialog()?.textContent).toContain('密碼已變更')
     expect(app.login.signIn('user009', 'Newpass9!', new Date(2026, 11, 15, 10, 5)).status).toBe('ok')
   })
 })

@@ -60,7 +60,7 @@ export interface LoginService {
   passwordStatus(userId: number, now: Date): { passwords: string[]; changedAt: string; unreadable: boolean }
   /**
    * 已登入的使用者變更密碼（帳號資訊的「變更密碼」頁）：current 不是目前密碼回 current，next 與最近 3 次相同回 history，
-   * 兩者都不寫入；無法儲存時丟 LoginStorageError，資料不變。成功時作廢這位使用者的強制改密碼通行，回傳新密碼的下次須變更日期。
+   * 兩者都不寫入；無法儲存時丟 LoginStorageError，資料不變（這次讀不到存檔時在比對前就丟，reason 為 unreadable）。成功時作廢這位使用者的強制改密碼通行，回傳新密碼的下次須變更日期。
    */
   changePassword(
     userId: number,
@@ -87,12 +87,16 @@ export const PASSWORD_HISTORY_SIZE = 3
 /** 讀不到存檔時，每隔多久通知訂閱者重讀一次（有訂閱者時才重試） */
 export const READ_RETRY_MS = 1000
 
-/** 寫入失敗的原因：full＝儲存空間不足，blocked＝瀏覽器封鎖本機儲存（或其他無法寫入的情況） */
-export type StorageFailure = 'full' | 'blocked'
+/**
+ * 無法儲存的原因：full＝儲存空間不足，blocked＝瀏覽器封鎖本機儲存（或其他無法寫入的情況），
+ * unreadable＝這次讀不到存檔（暫時的讀取錯誤），沒有可靠的資料可以比對或在上面修改
+ */
+export type StorageFailure = 'full' | 'blocked' | 'unreadable'
 
 const STORAGE_FAILURE_MESSAGES: Record<StorageFailure, string> = {
   full: '無法儲存，瀏覽器儲存空間不足',
   blocked: '無法儲存，瀏覽器已封鎖本機儲存',
+  unreadable: '無法儲存，目前讀不到瀏覽器裡的登入資料，請稍後再試',
 }
 
 /** 無法儲存；message 是給使用者看的提示 */
@@ -263,11 +267,9 @@ export function createLoginService({
     if (!storage) return parseStoredLogin(fallback.getItem(LOGIN_STORAGE_KEY))
     try {
       const raw = storage.getItem(LOGIN_STORAGE_KEY)
-      if (unreadable) {
-        // 讀取恢復：改回使用存檔（讀不到期間只存在記憶體的資料不再使用）
-        unreadable = false
-        stopRetry()
-      }
+      // 讀取恢復：改回使用存檔（讀不到期間只存在記憶體的資料不再使用）。已排定的重讀通知照常送出，
+      // 讓讀取失敗時顯示提示的畫面知道已經恢復
+      unreadable = false
       return parseStoredLogin(raw)
     } catch {
       // 讀取時拋錯：這次改用記憶體，下一次讀取再試；開著的畫面定時重讀
@@ -278,6 +280,8 @@ export function createLoginService({
   }
   const read = () => {
     const data = parse()
+    // 讀不到存檔時，記憶體裡沒有要比對的紀錄：保留待清除的標記，等讀得到存檔時再用實際的紀錄比對
+    if (unreadable) return data
     for (const [key, cleared] of pendingClears) {
       const entry = data.failures[key]
       if (entry && JSON.stringify(entry) === cleared) delete data.failures[key]
@@ -292,9 +296,18 @@ export function createLoginService({
     } catch (error) {
       throw new LoginStorageError(isQuotaError(error) ? 'full' : 'blocked')
     }
-    // 寫入的資料是 read() 讀出來的，已套用待清除的紀錄
-    pendingClears.clear()
+    // 寫入的資料是 read() 從存檔讀出來的，已套用待清除的紀錄；只寫進讀不到期間的記憶體時還沒存回，標記保留
+    if (!(storage && unreadable)) pendingClears.clear()
     emit()
+  }
+  /**
+   * 要拿存檔比對或修改、而且結果必須存下來的操作（變更密碼、重設、申請重設連結）：這次讀不到存檔時，
+   * 讀到的是記憶體裡的預設資料，比對結果不可靠（例如正確的舊密碼被判成錯誤），在比對前就回報暫時的讀取錯誤
+   */
+  const readStored = () => {
+    const data = read()
+    if (storage && unreadable) throw new LoginStorageError('unreadable')
+    return data
   }
   /** 變更密碼必須真的存下來：沒有可用的 storage、或這次讀不到存檔時拒絕，不假裝成功 */
   const requirePersistence = () => {
@@ -418,7 +431,7 @@ export function createLoginService({
     },
 
     changeExpiredPassword(ticket, next, now) {
-      const data = read()
+      const data = readStored()
       const entry = validTicket(data, ticket, now)
       if (!entry) return { ok: false, reason: 'ticket' }
       if (passwordsOf(data, entry.userId).includes(next)) return { ok: false, reason: 'history' }
@@ -450,7 +463,8 @@ export function createLoginService({
     requestReset(email, now) {
       const userId = userIdOfEmail(email)
       if (userId === null) return { ok: false, reason: 'unknown' }
-      const data = read()
+      // 讀不到存檔時不建立連結：只寫進記憶體的連結在讀取恢復後就查不到，不能回報已寄出
+      const data = readStored()
       // 同一帳號只保留最新的連結
       for (const [token, reset] of Object.entries(data.resets)) if (reset.userId === userId) delete data.resets[token]
       const token = createToken()
@@ -475,7 +489,7 @@ export function createLoginService({
     },
 
     resetPassword(token, next, now) {
-      const data = read()
+      const data = readStored()
       const reset = validReset(data, token, now)
       if (!reset) return { ok: false, reason: 'token' }
       if (passwordsOf(data, reset.userId).includes(next)) return { ok: false, reason: 'history' }
@@ -499,7 +513,7 @@ export function createLoginService({
     },
 
     changePassword(userId, current, next, now) {
-      const data = read()
+      const data = readStored()
       const passwords = passwordsOf(data, userId)
       if (passwords[0] !== current) return { ok: false, reason: 'current' }
       if (passwords.includes(next)) return { ok: false, reason: 'history' }
