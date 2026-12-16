@@ -5,6 +5,8 @@ import type { Announcement } from './types'
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 
+export const YEAR_END_PARTY_ANNOUNCEMENT_ID = 'seed-a1'
+
 /** 以「現在」為基準，往前或往後 days 天，對齊到指定整點 */
 function atHour(base: number, days: number, hour: number, minute = 0): string {
   const date = new Date(base + days * DAY)
@@ -346,7 +348,7 @@ export function createSeedAnnouncements(now: Date): Announcement[] {
     }
   }
   return [
-    ...ACTIVE.map((item, index) => build(item, `seed-a${index + 1}`)),
+    ...ACTIVE.map((item, index) => build(item, index === 0 ? YEAR_END_PARTY_ANNOUNCEMENT_ID : `seed-a${index + 1}`)),
     ...EXPIRED.map((item, index) => build(item, `seed-h${index + 1}`)),
   ]
 }

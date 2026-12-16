@@ -10,16 +10,29 @@ import { ProofButton } from './ProofButton'
 import { useAttendance } from './attendanceContext'
 import { applicationPeriod, applicationTitle } from './format'
 import { DEMO_MONTH, type Punch } from './model'
-import { attendanceForEmployee } from './queries'
+import { attendanceForEmployee, pendingLeaveRequests } from './queries'
 
-export function EmployeeAttendance() {
+export function EmployeeAttendance({
+  showPending,
+  leaveOnly,
+  onClosePending,
+}: {
+  showPending: boolean
+  leaveOnly: boolean
+  onClosePending: () => void
+}) {
   const { currentUser } = useCurrentUser()
   const { snapshot } = useAttendance()
   const [pendingOpen, setPendingOpen] = useState(false)
+  const closePending = () => {
+    setPendingOpen(false)
+    if (showPending) onClosePending()
+  }
   const [correction, setCorrection] = useState<{ date: string; punch: Punch } | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const { pending } = attendance
+  const dialogRequests = leaveOnly ? pendingLeaveRequests(snapshot, currentUser) : pending
   if (currentUser.role === 'admin') {
     return (
       <>
@@ -56,22 +69,22 @@ export function EmployeeAttendance() {
       <AttendanceRecords records={attendance.records} pending={pending} onCorrection={(date, punch) => setCorrection({ date, punch })} />
       {correction && <CorrectionDialog {...correction} onClose={() => setCorrection(null)} />}
       {leaveOpen && <LeaveDialog onClose={() => setLeaveOpen(false)} />}
-      {pendingOpen && (
+      {(pendingOpen || showPending) && (
         <AttendanceDialog
-          title="待審核申請"
-          onClose={() => setPendingOpen(false)}
+          title={leaveOnly ? '待審核請假' : '待審核申請'}
+          onClose={closePending}
           footer={
-            <Button variant="secondary" type="button" onClick={() => setPendingOpen(false)}>
+            <Button variant="secondary" type="button" onClick={closePending}>
               關閉
             </Button>
           }
         >
-          <p className="font-mono tabular-nums mb-3 text-sm text-ink-2">共 {pending.length} 筆</p>
-          {pending.length === 0 ? (
-            <p>目前沒有待審核申請。</p>
+          <p className="font-mono tabular-nums mb-3 text-sm text-ink-2">共 {dialogRequests.length} 筆</p>
+          {dialogRequests.length === 0 ? (
+            <p>{leaveOnly ? '目前沒有待審核請假。' : '目前沒有待審核申請。'}</p>
           ) : (
             <ul className="space-y-2">
-              {pending.map((request) => (
+              {dialogRequests.map((request) => (
                 <li key={request.id} className="flex items-center justify-between gap-2 rounded border border-line px-4 py-3">
                   <div>
                     <p className="font-bold">{applicationTitle(request.application)}</p>
