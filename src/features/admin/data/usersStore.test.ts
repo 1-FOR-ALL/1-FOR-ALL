@@ -512,27 +512,27 @@ describe('openBrowserBackend: indexedDB itself throws after the first open succe
   })
 })
 
-describe('First open and reconnect time limits (ke92199-sudo, PR #53 review of 8852bbf)', () => {
-  const withIndexedDb = async (factory: IDBFactory, run: () => Promise<void>) => {
-    const original = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
-    Object.defineProperty(globalThis, 'indexedDB', { value: factory, configurable: true })
+const withIndexedDb = async (factory: IDBFactory, run: () => Promise<void>) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+  Object.defineProperty(globalThis, 'indexedDB', { value: factory, configurable: true })
+  pageMemory.active = false
+  pageMemory.firstOpen = null
+  pageMemoryCell.record = undefined
+  vi.useFakeTimers()
+  try {
+    await run()
+  } finally {
+    vi.useRealTimers()
+    if (original) Object.defineProperty(globalThis, 'indexedDB', original)
+    else delete (globalThis as { indexedDB?: unknown }).indexedDB
     pageMemory.active = false
     pageMemory.firstOpen = null
     pageMemoryCell.record = undefined
-    vi.useFakeTimers()
-    try {
-      await run()
-    } finally {
-      vi.useRealTimers()
-      if (original) Object.defineProperty(globalThis, 'indexedDB', original)
-      else delete (globalThis as { indexedDB?: unknown }).indexedDB
-      pageMemory.active = false
-      pageMemory.firstOpen = null
-      pageMemoryCell.record = undefined
-    }
   }
-  const saved = () => toRecord(seedUsers().map((user) => (user.id === 9 ? { ...user, status: 'disabled' as const } : user)))
+}
+const saved = () => toRecord(seedUsers().map((user) => (user.id === 9 ? { ...user, status: 'disabled' as const } : user)))
 
+describe('First open and reconnect time limits (ke92199-sudo, PR #53 review of 8852bbf)', () => {
   it('does not switch to memory when the first open only times out, and uses IndexedDB once it opens', async () => {
     const later = fakeDatabase(saved(), { autoComplete: true })
     const { factory } = fakeFactory(['pending', later.db])
@@ -577,6 +577,64 @@ describe('First open and reconnect time limits (ke92199-sudo, PR #53 review of 8
       await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS)
       expect(outcome).toMatchObject({ ok: false, kind: 'saveFailed' })
       expect(outcome?.latest).toBeUndefined()
+      expect(opened()).toBeLessThan(REOPEN_TRIES)
+    })
+  })
+})
+
+describe('First open errors, one deadline per save, monotonic clock (ke92199-sudo, PR #53 review of 4651d58)', () => {
+  it('does not switch to memory when the first open fails with UnknownError, and opens IndexedDB on the next entry', async () => {
+    const later = fakeDatabase(saved(), { autoComplete: true })
+    const { factory, opened } = fakeFactory(['UnknownError', later.db])
+    await withIndexedDb(factory, async () => {
+      await expect(openBrowserBackend()).rejects.toThrow()
+      expect(pageMemory.active).toBe(false)
+
+      const second = await openBrowserBackend()
+      expect(opened()).toBe(2)
+      expect(second.persistent).toBe(true)
+      const outcome = await second.transact(seedStep)
+      expect(outcome.latest?.find((user) => user.id === 9)?.status).toBe('disabled')
+    })
+  })
+
+  it('still falls back to memory when the first open fails with InvalidStateError (older Firefox private windows)', async () => {
+    const { factory } = fakeFactory(['InvalidStateError'])
+    await withIndexedDb(factory, async () => {
+      expect((await openBrowserBackend()).persistent).toBe(false)
+      expect(pageMemory.active).toBe(true)
+    })
+  })
+
+  it('keeps the remaining time when the new connection closes before the transaction starts, instead of starting a new round', async () => {
+    const closedAgain = fakeDatabase(undefined)
+    closedAgain.raw.closed = true
+    const plan = [
+      { delayMs: 2500, result: 'AbortError' },
+      { delayMs: 2500, result: closedAgain.db },
+    ]
+    let next = 0
+    const { factory, opened } = fakeFactory(() => plan[next++] ?? 'pending')
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, null, null)
+      let outcome: Awaited<ReturnType<typeof backend.transact>> | undefined
+      void backend.transact(seedStep).then((result) => (outcome = result))
+      await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS)
+      expect(opened()).toBe(3)
+      expect(outcome).toMatchObject({ ok: false, kind: 'saveFailed' })
+    })
+  })
+
+  it('does not extend the reconnect deadline when the system clock is set back', async () => {
+    const { factory, opened } = fakeFactory(() => ({ delayMs: 2900, result: 'AbortError' }))
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, null, null)
+      let outcome: Awaited<ReturnType<typeof backend.transact>> | undefined
+      void backend.transact(seedStep).then((result) => (outcome = result))
+      await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS)
+      vi.setSystemTime(Date.now() - 60_000)
+      await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS - REOPEN_DELAY_MS)
+      expect(outcome).toMatchObject({ ok: false, kind: 'saveFailed' })
       expect(opened()).toBeLessThan(REOPEN_TRIES)
     })
   })

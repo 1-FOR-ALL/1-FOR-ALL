@@ -126,8 +126,8 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 - **WHEN** a read started before the reconnect failed arrives after the notice is shown, while the database still cannot be opened
 - **THEN** the notice stays
 
-- **WHEN** the first open of a page only times out or gets `AbortError`
-- **THEN** the load failure with a 重試 button is shown, the 瀏覽器封鎖了本機儲存 note is not shown, and after the database can be opened, pressing 重試 shows the stored list and changes are kept after a reload; a first open that is refused (for example `SecurityError`) still keeps changes in memory
+- **WHEN** the first open of a page times out or fails with an error other than a refusal (for example `AbortError` or `UnknownError`)
+- **THEN** the load failure with a 重試 button is shown, the 瀏覽器封鎖了本機儲存 note is not shown, and after the database can be opened, pressing 重試 shows the stored list and changes are kept after a reload; a first open that is refused (`SecurityError`, or `InvalidStateError` in older Firefox private windows) still keeps changes in memory
 
 - **WHEN** every open during a reconnect waits a long time before failing
 - **THEN** the reconnect gives up within the reconnect time limit and the 重試 button is offered, instead of waiting for all retries

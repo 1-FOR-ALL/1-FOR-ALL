@@ -157,12 +157,16 @@ export function recordBackend(
 class OpenTimeoutError extends Error {}
 
 /**
- * 暫時開不了（等一下可能就能開）：開啟逾時，或 Chrome 清除網站資料還沒結束時的 AbortError。
- * 不能用來判斷瀏覽器封鎖了 IndexedDB
+ * 確定開不了：瀏覽器封鎖 IndexedDB 時開啟會得到 SecurityError（例如封鎖網站資料、不允許儲存的來源），
+ * 舊版 Firefox 無痕視窗會得到 InvalidStateError。只有這些才讓頁面改用記憶體；
+ * 其他錯誤（逾時、清除網站資料還沒結束時的 AbortError、UnknownError 等）都可能等一下就能開，算暫時開不了
  */
-function isTemporaryOpenError(error: unknown): boolean {
-  return error instanceof OpenTimeoutError || (error instanceof DOMException && error.name === 'AbortError')
+function isRefusedOpenError(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === 'SecurityError' || error.name === 'InvalidStateError')
 }
+
+/** 經過時間用單調時鐘計算，系統時間被往回調時重連期限不會被拉長 */
+const now = () => performance.now()
 
 /** 第一次開啟只是暫時開不了：這次讀取失敗，由畫面提供「重試」，還不決定這個頁面用哪一種存放方式 */
 export const FIRST_OPEN_PENDING_TEXT = '瀏覽器的資料庫暫時開不了'
@@ -198,10 +202,10 @@ function openWithRetry(
   factory: IDBFactory,
   tries: number,
   stop: () => boolean = () => false,
-  deadline = Date.now() + RECONNECT_LIMIT_MS,
+  deadline = now() + RECONNECT_LIMIT_MS,
 ): Promise<IDBDatabase> {
-  return openDatabase(factory, Math.min(OPEN_TIMEOUT_MS, deadline - Date.now())).catch((error: unknown) => {
-    if (tries <= 1 || stop() || error instanceof OpenTimeoutError || Date.now() + REOPEN_DELAY_MS >= deadline) throw error
+  return openDatabase(factory, Math.min(OPEN_TIMEOUT_MS, deadline - now())).catch((error: unknown) => {
+    if (tries <= 1 || stop() || error instanceof OpenTimeoutError || now() + REOPEN_DELAY_MS >= deadline) throw error
     return new Promise<void>((resolve) => setTimeout(resolve, REOPEN_DELAY_MS)).then(() =>
       stop() ? Promise.reject(error) : openWithRetry(factory, tries - 1, stop, deadline),
     )
@@ -281,21 +285,42 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
   /**
    * 取得連線。背景重連、讀取與儲存都等同一個 Promise，它涵蓋整段有限次數的重試（包含等待間隔），
    * 所以清除網站資料期間按下儲存，會等重連完成後才寫入，不會在第一次開啟失敗時就回報失敗。
-   * 後臺已離開、也沒有等著完成的交易時不再重試
+   * 後臺已離開、也沒有等著完成的交易時不再重試。
+   * deadline 是呼叫者最多等到什麼時候：新開始的重連以它為期限；等別人已開始的重連時，超過它就不再等（重連照常在背景繼續）
    */
-  const connect = () =>
-    (database ??= openWithRetry(factory, REOPEN_TRIES, () => closed && pending === 0).then(watch, (error: unknown) => {
-      database = null
-      throw error
-    }))
+  const connect = (deadline = now() + RECONNECT_LIMIT_MS): Promise<IDBDatabase> => {
+    const shared = (database ??= openWithRetry(factory, REOPEN_TRIES, () => closed && pending === 0, deadline).then(
+      watch,
+      (error: unknown) => {
+        database = null
+        throw error
+      },
+    ))
+    const remaining = deadline - now()
+    if (remaining <= 0) return Promise.reject(new OpenTimeoutError('開啟資料庫逾時'))
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new OpenTimeoutError('開啟資料庫逾時')), remaining)
+      shared.then(
+        (db) => {
+          clearTimeout(timer)
+          resolve(db)
+        },
+        (error: unknown) => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      )
+    })
+  }
 
   /**
    * 一次讀寫。連線已被瀏覽器關閉、但還沒收到 close 事件時（例如剛清除網站資料），開交易會丟出 InvalidStateError：
    * 這時丟掉舊連線、走同一條重連（包含有限次數重試）再試一次，不讓使用者的第一次儲存白白失敗。
+   * 再試一次沿用這筆讀寫剩下的等待時間（deadline），整筆最多等 RECONNECT_LIMIT_MS，不會因為再試而重新計時。
    * 交易已經開始後失敗就不重送（可能已經寫入）
    */
-  const attempt = <T>(mode: IDBTransactionMode, step: UpdateStep<T>, retry: boolean): Promise<UpdateOutcome<T>> =>
-    connect().then(
+  const attempt = <T>(mode: IDBTransactionMode, step: UpdateStep<T>, retry: boolean, deadline: number): Promise<UpdateOutcome<T>> =>
+    connect(deadline).then(
       (db) =>
         new Promise<UpdateOutcome<T>>((resolve) => {
           let transaction: IDBTransaction
@@ -303,7 +328,7 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
             transaction = db.transaction(DB_STORE, mode)
           } catch (error) {
             invalidate(db)
-            if (retry && error instanceof DOMException && error.name === 'InvalidStateError') resolve(attempt(mode, step, false))
+            if (retry && error instanceof DOMException && error.name === 'InvalidStateError') resolve(attempt(mode, step, false, deadline))
             else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(error) })
             return
           }
@@ -339,7 +364,7 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
 
   const run = <T>(mode: IDBTransactionMode, step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
     pending++
-    return attempt(mode, step, true).finally(() => {
+    return attempt(mode, step, true, now() + RECONNECT_LIMIT_MS).finally(() => {
       pending--
       if (closed && pending === 0) shutdown()
     })
@@ -406,7 +431,7 @@ export async function openBrowserBackend(): Promise<UsersBackend> {
   if (pageMemory.active) return pageMemoryBackend()
   // 同一個頁面由第一次開啟的結果決定：之後（包含同時發生的，例如開發模式 StrictMode 重複掛載）都等第一次的結果，
   // 第一次確定開不了（例如封鎖）就一律用記憶體，不會一個用記憶體、一個用 IndexedDB。
-  // 第一次只是暫時開不了（逾時、清除網站資料還沒結束）時不決定：這次讀取失敗、畫面顯示「重試」，
+  // 第一次只是暫時開不了（逾時、清除網站資料還沒結束、UnknownError 等封鎖以外的錯誤）時不決定：這次讀取失敗、畫面顯示「重試」，
   // 否則一次暫時的失敗就讓整個分頁只改記憶體，重新整理後修改消失
   const first = pageMemory.firstOpen
   if (!first) {
@@ -415,7 +440,7 @@ export async function openBrowserBackend(): Promise<UsersBackend> {
     const opening = openDatabase(factory)
     const decided = opening.then(
       () => true,
-      (error: unknown) => (isTemporaryOpenError(error) ? null : false),
+      (error: unknown) => (isRefusedOpenError(error) ? false : null),
     )
     pageMemory.firstOpen = decided
     void decided.then((result) => {
@@ -424,8 +449,8 @@ export async function openBrowserBackend(): Promise<UsersBackend> {
     try {
       return indexedDbBackend(factory, await opening)
     } catch (error) {
-      if (isTemporaryOpenError(error)) throw new Error(FIRST_OPEN_PENDING_TEXT, { cause: error })
-      return fallBackToMemory()
+      if (isRefusedOpenError(error)) return fallBackToMemory()
+      throw new Error(FIRST_OPEN_PENDING_TEXT, { cause: error })
     }
   }
   const result = await first
