@@ -12,6 +12,9 @@ import { loginPaths, type FromState, type SignInFlowState, type SignInNotice, ty
 /** storage：儲存失敗的提示，下一次送出時就清掉（其他提示，例如剩餘次數，留到有新結果再換） */
 type Banner = { title: string; message?: string; storage?: true }
 
+/** 這次讀不到登入資料：沒有比對密碼、沒有計入失敗次數，下一次送出時清掉 */
+const UNREADABLE_BANNER: Banner = { title: '讀取失敗', message: '目前讀不到瀏覽器裡的登入資料，請稍後再試。', storage: true }
+
 const LOCKED_BANNER: Banner = { title: '帳號已暫時鎖定', message: `連續輸入錯誤 ${MAX_ATTEMPTS} 次，請於 ${LOCK_MINUTES} 分鐘後再試。` }
 
 /** 強制改密碼途中臨時通行失效時，登入頁的說明 */
@@ -32,31 +35,30 @@ export function SignInPage() {
   const pageState = location.state as SignInPageState | null
   const from = pageState?.from
   const notice = pageState?.notice && Object.hasOwn(NOTICES, pageState.notice) ? NOTICES[pageState.notice] : null
-  // 在這一頁被鎖定後重新整理：鎖定仍有效時直接顯示鎖定畫面，不先顯示可輸入的表單
+  // 在這一頁被鎖定後重新整理：鎖定仍有效時直接顯示鎖定畫面，不先顯示可輸入的表單。
+  // 這時讀不到登入資料（不知道是否仍鎖定）也先維持鎖定，讀得到時由下面的每秒檢查決定是否解除
   const [restored] = useState(() => {
     const lockedUsername = pageState?.lockedUsername
     if (typeof lockedUsername !== 'string') return null
-    const lock = service.lockState(lockedUsername, new Date())
-    return lock ? { username: lockedUsername, lockedUntil: lock.lockedUntil } : null
+    return service.lockState(lockedUsername, new Date()) ? lockedUsername : null
   })
-  const [username, setUsername] = useState(restored?.username ?? '')
+  const [username, setUsername] = useState(restored ?? '')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ username?: string; password?: string }>({})
-  const [banner, setBanner] = useState<Banner | null>(restored ? LOCKED_BANNER : null)
-  const [lockedUntil, setLockedUntil] = useState<string | null>(restored?.lockedUntil ?? null)
-  const locked = lockedUntil !== null
+  const [banner, setBanner] = useState<Banner | null>(restored !== null ? LOCKED_BANNER : null)
+  const [locked, setLocked] = useState(restored !== null)
 
-  // 鎖定期間每秒檢查一次登入資料：鎖定到期，或其他分頁重設密碼解除鎖定後，恢復可輸入
+  // 鎖定期間每秒檢查一次登入資料：鎖定到期，或其他分頁重設密碼解除鎖定後，恢復可輸入。讀不到時維持鎖定
   useEffect(() => {
-    if (!lockedUntil) return
+    if (!locked) return
     const timer = setInterval(() => {
-      if (!service.lockState(username, new Date())) {
-        setLockedUntil(null)
+      if (service.lockState(username, new Date()) === null) {
+        setLocked(false)
         setBanner(null)
       }
     }, 1000)
     return () => clearInterval(timer)
-  }, [lockedUntil, service, username])
+  }, [locked, service, username])
 
   // 忘記密碼流程帶著原本要去的頁面，重設後用新密碼登入仍回到那一頁
   const toForgot = () => navigate(loginPaths.forgot, { state: { from } satisfies FromState })
@@ -88,6 +90,10 @@ export function SignInPage() {
       // 原本要去的頁面一路帶到強制改密碼頁，完成後再回去
       const state: SignInFlowState = { ticket: result.ticket, from }
       navigate(loginPaths.changePassword, { state })
+    } else if (result.status === 'unreadable') {
+      // 沒有比對密碼：輸入保留，讀取恢復後可直接再送出
+      setErrors({})
+      setBanner(UNREADABLE_BANNER)
     } else if (result.status === 'invalid') {
       setPassword('')
       setErrors({ password: '帳號或密碼錯誤，請重新輸入' })
@@ -98,7 +104,7 @@ export function SignInPage() {
     } else {
       setPassword('')
       setErrors({})
-      setLockedUntil(result.lockedUntil)
+      setLocked(true)
       setBanner(LOCKED_BANNER)
       // 記在網址的 state（重新整理仍在），原本要去的頁面與說明照樣保留
       navigate(loginPaths.signIn, { replace: true, state: { ...pageState, lockedUsername: username } satisfies SignInPageState })

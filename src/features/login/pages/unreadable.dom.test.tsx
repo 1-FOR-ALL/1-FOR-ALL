@@ -1,0 +1,284 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createLoginService, READ_RETRY_MS } from '../data/loginService'
+import {
+  authUserId,
+  banners,
+  byText,
+  click,
+  dialog,
+  field,
+  fieldError,
+  memoryStorage,
+  mountLogin,
+  pageText,
+  path,
+  ruleStates,
+  type,
+  unmountLogin,
+} from '../test/mountLogin'
+
+/*
+ * #57：登入資料暫時讀不到時，登入與強制變更密碼不可拿記憶體裡的預設資料判斷；
+ * 設定新密碼以 token 當 key，同一頁換連結時不沿用上一個連結的狀態與輸入。
+ */
+
+/** failing：getItem 一直拋錯；failNext：先放行 passFirst 次，接下來幾次 getItem 拋錯 */
+function flakyService() {
+  const real = memoryStorage()
+  const state = { failing: false, failNext: 0, passFirst: 0 }
+  const storage = {
+    getItem: (key: string) => {
+      if (state.failNext > 0 && state.passFirst > 0) state.passFirst--
+      else if (state.failNext > 0) {
+        state.failNext--
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      }
+      if (state.failing) throw new DOMException('The operation is insecure.', 'SecurityError')
+      return real.getItem(key)
+    },
+    setItem: (key: string, value: string) => real.setItem(key, value),
+  }
+  let n = 0
+  const service = createLoginService({ storage, events: null, createToken: () => `t${++n}` })
+  return { state, service, real }
+}
+
+const READ_FAILED = '讀取失敗目前讀不到瀏覽器裡的登入資料，讀取恢復後會自動更新。'
+
+const recover = () =>
+  act(async () => {
+    vi.advanceTimersByTime(READ_RETRY_MS)
+  })
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  vi.setSystemTime(new Date(2026, 11, 16, 10, 0))
+})
+
+afterEach(() => {
+  unmountLogin()
+  vi.useRealTimers()
+})
+
+async function signIn(username: string, password: string) {
+  await type(field('帳號'), username)
+  await type(field('密碼'), password)
+  await click(byText('登入'))
+}
+
+describe('Sign-in while the login data is temporarily unreadable', () => {
+  // spectra-scenario: login-signin / Sign-in is not checked while unreadable
+  it('does not judge the password against the defaults: shows a read failure, keeps the input, then signs in with the stored password', async () => {
+    const { state, service } = flakyService()
+    expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', new Date()).ok).toBe(true)
+    const app = await mountLogin('/login', { service })
+
+    state.failNext = 1
+    await signIn('user009', 'Abcdef1!')
+    expect(banners()).toEqual(['讀取失敗目前讀不到瀏覽器裡的登入資料，請稍後再試。'])
+    expect(fieldError('密碼')).toBeUndefined()
+    expect(field('密碼').value).toBe('Abcdef1!')
+    expect(path(app)).toBe('/login')
+    expect(authUserId()).toBeNull()
+
+    // 恢復後同一組輸入再送出：用已存的新密碼判斷，沒有被扣過次數
+    await click(byText('登入'))
+    expect(path(app)).toBe('/')
+    expect(authUserId()).toBe(9)
+  })
+
+  it('the default password does not sign in while unreadable', async () => {
+    const { state, service } = flakyService()
+    expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', new Date()).ok).toBe(true)
+    const app = await mountLogin('/login', { service })
+    state.failNext = 1
+    await signIn('user009', 'Passw0rd!')
+    expect(path(app)).toBe('/login')
+    expect(authUserId()).toBeNull()
+
+    await click(byText('登入'))
+    expect(banners()[0]).toContain('剩餘嘗試次數 4 次')
+  })
+
+  // spectra-scenario: login-signin / Lockout stays while the lock cannot be read
+  it('keeps the lockout while the lock cannot be read, and lifts it once the lock is read as expired', async () => {
+    const { state, service } = flakyService()
+    await mountLogin('/login', { service })
+    for (let i = 0; i < 5; i++) await signIn('user009', 'wrong')
+    expect(field('密碼').disabled).toBe(true)
+
+    // 鎖定到期時剛好讀不到：不知道是否仍鎖定，維持鎖定畫面
+    state.failing = true
+    await act(async () => vi.advanceTimersByTime(61_000))
+    expect(field('密碼').disabled).toBe(true)
+    expect(banners()).toEqual(['帳號已暫時鎖定連續輸入錯誤 5 次，請於 1 分鐘後再試。'])
+
+    state.failing = false
+    await act(async () => vi.advanceTimersByTime(1_000))
+    expect(field('密碼').disabled).toBe(false)
+    expect(banners()).toEqual([])
+  })
+
+  it('a reload on the locked page keeps the lockout when the lock cannot be read', async () => {
+    const { state, service } = flakyService()
+    for (let i = 0; i < 5; i++) service.signIn('user009', 'wrong', new Date())
+    state.failNext = 1
+    await mountLogin('/login', { service, state: { lockedUsername: 'user009' } })
+    expect(field('密碼').disabled).toBe(true)
+    expect(field('帳號').value).toBe('user009')
+  })
+})
+
+describe('Forced password change while the login data is temporarily unreadable', () => {
+  function withTicket() {
+    const flaky = flakyService()
+    expect(flaky.service.signIn('user016', 'Passw0rd!', new Date())).toMatchObject({ status: 'expired', ticket: 't1' })
+    return flaky
+  }
+
+  async function fill(next: string) {
+    await type(field('新密碼 *'), next)
+    await type(field('確認新密碼 *'), next)
+  }
+
+  const submitButton = () => byText('變更密碼並登入').closest('button') as HTMLButtonElement
+
+  // spectra-scenario: login-password-expiry / Ticket cannot be read when the page opens
+  it('opening the page while unreadable shows a read failure instead of a timeout, then the form after recovery', async () => {
+    const { state, service } = withTicket()
+    state.failNext = 1
+    const app = await mountLogin('/login/change-password', { service, state: { ticket: 't1', from: '/files' } })
+    expect(path(app)).toBe('/login/change-password')
+    expect(pageText()).toContain('請變更密碼')
+    expect(banners()).toEqual([READ_FAILED])
+
+    await recover()
+    expect(pageText()).toContain('帳號：user016')
+    await fill('Abcdef1!')
+    await click(byText('變更密碼並登入'))
+    await click(byText('進入系統', dialog()!))
+    expect(path(app)).toBe('/files')
+    expect(authUserId()).toBe(16)
+  })
+
+  it('an expired ticket still returns to sign-in once it can be read', async () => {
+    const { state, service } = withTicket()
+    state.failNext = 1
+    const app = await mountLogin('/login/change-password', { service, state: { ticket: 'gone' } })
+    expect(path(app)).toBe('/login/change-password')
+    await recover()
+    expect(path(app)).toBe('/login')
+    expect(banners()).toEqual(['操作逾時請重新登入後再變更密碼。'])
+  })
+
+  // spectra-scenario: login-password-expiry / Read fails on 進入系統
+  it('a read failure on 進入系統 keeps the dialog and lets the user enter after recovery', async () => {
+    const { state, service } = withTicket()
+    const app = await mountLogin('/login/change-password', { service, state: { ticket: 't1' } })
+    await fill('Abcdef1!')
+    await click(byText('變更密碼並登入'))
+
+    state.failNext = 1
+    await click(byText('進入系統', dialog()!))
+    expect(path(app)).toBe('/login/change-password')
+    expect(dialog()?.textContent).toContain('讀取失敗')
+    expect(authUserId()).toBeNull()
+
+    await recover()
+    expect(dialog()?.textContent).not.toContain('讀取失敗')
+    await click(byText('進入系統', dialog()!))
+    expect(path(app)).toBe('/')
+    expect(authUserId()).toBe(16)
+  })
+
+  it('a read failure on submit shows the read notice instead of a save error, keeps the input, and clears after recovery', async () => {
+    const { state, service } = withTicket()
+    await mountLogin('/login/change-password', { service, state: { ticket: 't1' } })
+    await fill('Abcdef1!')
+
+    state.failNext = 1
+    await click(submitButton())
+    expect(banners()).toEqual([READ_FAILED])
+    expect(pageText()).not.toContain('無法儲存')
+    expect(submitButton().disabled).toBe(true)
+    expect(field('新密碼 *').value).toBe('Abcdef1!')
+
+    await recover()
+    expect(banners()).toEqual(['密碼已過期密碼每 3 個月須變更，請設定新密碼後再繼續使用。'])
+    await click(submitButton())
+    expect(dialog()?.textContent).toContain('密碼已更新')
+  })
+
+  it('an unreadable password history shows the history rule as neutral and disables submit until it can be read', async () => {
+    const { state, service } = withTicket()
+    // 臨時通行讀得到（查使用者、查是否已變更），接著讀密碼紀錄時拋錯一次
+    state.passFirst = 2
+    state.failNext = 1
+    await mountLogin('/login/change-password', { service, state: { ticket: 't1' } })
+    expect(pageText()).toContain('帳號：user016')
+    await fill('Passw0rd!')
+    expect(banners()).toEqual([READ_FAILED])
+    expect(submitButton().disabled).toBe(true)
+    expect(ruleStates().history).toBe('neutral')
+
+    await recover()
+    expect(submitButton().disabled).toBe(false)
+    expect(ruleStates().history).toBe('unmet')
+  })
+})
+
+describe('Switching the reset link on the same page', () => {
+  async function twoLinks() {
+    const flaky = flakyService()
+    flaky.service.requestReset('xiaoming.wang@company.com', new Date())
+    flaky.service.requestReset('yating.chang@company.com', new Date())
+    return flaky
+  }
+
+  async function fill(next: string) {
+    await type(field('新密碼 *'), next)
+    await type(field('確認新密碼 *'), next)
+  }
+
+  // spectra-scenario: login-password-reset / Switching to another link on the same page
+  it('starts over with the new link instead of carrying over the typed password', async () => {
+    const { service } = await twoLinks()
+    const app = await mountLogin('/reset-password?token=t1', { service })
+    expect(pageText()).toContain('帳號：user009')
+    await fill('Abcdef1!')
+
+    await act(async () => app.router.navigate('/reset-password?token=t2'))
+    expect(pageText()).toContain('帳號：user001')
+    expect(field('新密碼 *').value).toBe('')
+    expect(field('確認新密碼 *').value).toBe('')
+  })
+
+  it('a read failure during the switch does not keep the previous account or input', async () => {
+    const { state, service } = await twoLinks()
+    const app = await mountLogin('/reset-password?token=t1', { service })
+    await fill('Abcdef1!')
+
+    state.failNext = 1
+    await act(async () => app.router.navigate('/reset-password?token=t2'))
+    expect(pageText()).not.toContain('帳號：user009')
+    expect(pageText()).toContain('讀取失敗')
+
+    await recover()
+    expect(pageText()).toContain('帳號：user001')
+    expect(field('新密碼 *').value).toBe('')
+  })
+
+  it('a link reset on this page does not make the next link show 密碼已重設', async () => {
+    const { service } = await twoLinks()
+    const app = await mountLogin('/reset-password?token=t1', { service })
+    await fill('Abcdef1!')
+    await click(byText('確認重設'))
+    expect(dialog()?.textContent).toContain('密碼已重設')
+
+    await act(async () => app.router.navigate('/reset-password?token=t2'))
+    expect(dialog()).toBeNull()
+    expect(pageText()).toContain('帳號：user001')
+  })
+})

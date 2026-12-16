@@ -1,16 +1,32 @@
-import { useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../../auth/authContext'
 import { safeRedirectTarget } from '../../../auth/signInRedirect'
 import { Button } from '../../../components/ui/Button'
 import { Dialog } from '../../../components/ui/Dialog'
+import { LINK_UNREADABLE_TEXT, LinkUnreadable } from '../components/LinkUnreadable'
 import { NewPasswordForm } from '../components/NewPasswordForm'
 import { AuthCard, AuthScreen, CardTitle, Notice } from '../components/ui'
 import { usernameOf } from '../data/accounts'
-import { LoginStorageError } from '../data/loginService'
+import { isUnreadable, LoginStorageError, UNREADABLE, type LoginService, type Unreadable } from '../data/loginService'
 import { useLoginService } from '../data/loginServiceContext'
 import { formatDate } from '../dates'
 import { loginPaths, type SignInFlowState, type SignInNotice, type SignInPageState } from '../paths'
+
+/** 進入頁面時查到的臨時通行：使用者（null＝已失效）與已完成變更時新密碼的下次須變更日期 */
+type TicketLookup = { userId: number | null; dueDate: string | null }
+
+function lookupTicket(service: LoginService, ticket: string): TicketLookup | Unreadable {
+  const now = new Date()
+  const userId = service.ticketUserId(ticket, now)
+  if (isUnreadable(userId)) return UNREADABLE
+  const dueDate = service.changedTicketDueDate(ticket, now)
+  if (isUnreadable(dueDate)) return UNREADABLE
+  return { userId, dueDate }
+}
+
+/** 讀不到登入資料時的提示（讀取恢復後自動消失） */
+const unreadableNotice = <Notice tone="error" title="讀取失敗" message={LINK_UNREADABLE_TEXT} />
 
 /**
  * 密碼過期：設定新密碼後才能進入系統。
@@ -22,17 +38,39 @@ export function ForceChangePasswordPage() {
   const { signIn } = useAuth()
   const flow = useLocation().state as Partial<SignInFlowState> | null
   const ticket = flow?.ticket
-  // 只在進入頁面時查一次：按「進入系統」後臨時通行會失效，頁面不能因此跳回登入頁
-  const [userId] = useState(() => (typeof ticket === 'string' ? service.ticketUserId(ticket, new Date()) : null))
-  // 已變更密碼、還沒按「進入系統」就重新整理：從臨時通行紀錄恢復「密碼已更新」對話框，不再顯示改密碼表單
-  const [dueDate, setDueDate] = useState<string | null>(() =>
-    typeof ticket === 'string' ? service.changedTicketDueDate(ticket, new Date()) : null,
-  )
+  // 只在進入頁面時查一次：按「進入系統」後臨時通行會失效，頁面不能因此跳回登入頁。
+  // 這時讀不到登入資料（記憶體裡沒有臨時通行）不可當成失效：顯示讀取提示，讀取恢復後再查（#57）
+  const [lookup, setLookup] = useState(() => (typeof ticket === 'string' ? lookupTicket(service, ticket) : null))
+  const waiting = isUnreadable(lookup)
+  useEffect(() => {
+    if (!waiting || typeof ticket !== 'string') return
+    // 讀不到期間登入服務會定時通知；讀得到時換成實際的臨時通行狀態
+    return service.subscribe(() => setLookup(lookupTicket(service, ticket)))
+  }, [waiting, service, ticket])
+  // 本頁變更密碼成功後的下次須變更日期；已變更、還沒按「進入系統」就重新整理時，從臨時通行紀錄恢復「密碼已更新」對話框
+  const [savedDueDate, setDueDate] = useState<string | null>(null)
+  const dueDate = savedDueDate ?? (lookup && !isUnreadable(lookup) ? lookup.dueDate : null)
   // 「登出」與「進入系統」各自的寫入失敗提示：對話框只顯示「進入系統」本身的失敗
   const [signOutError, setSignOutError] = useState<string | null>(null)
   const [enterError, setEnterError] = useState<string | null>(null)
+  // 按下「變更密碼並登入」或「進入系統」時才讀不到：顯示讀取提示（表單另停用送出），登入服務下一次通知時清掉
+  const [saveUnreadable, setSaveUnreadable] = useState(false)
+  const [enterUnreadable, setEnterUnreadable] = useState(false)
+  // 密碼紀錄每次畫面更新時重讀：讀不到時登入服務定時通知，讀取恢復後重畫
+  const [, refresh] = useReducer((count: number) => count + 1, 0)
+  useEffect(
+    () =>
+      service.subscribe(() => {
+        setSaveUnreadable(false)
+        setEnterUnreadable(false)
+        refresh()
+      }),
+    [service],
+  )
 
   if (typeof ticket !== 'string') return <Navigate to={loginPaths.signIn} replace />
+  if (isUnreadable(lookup)) return <LinkUnreadable title="請變更密碼" />
+  const userId = lookup?.userId ?? null
   if (userId === null) {
     // 臨時通行已失效（例如過期後重新整理）：和頁面開著時失效一樣，說明原因並保留原本要去的頁面。
     // 已完成密碼變更時（記在網址的 state，重新整理仍在）提醒改用新密碼登入
@@ -57,8 +95,18 @@ export function ForceChangePasswordPage() {
 
   const enter = () =>
     attempt(setEnterError, () => {
-      // 先作廢臨時通行（寫入失敗會停在原頁、不登入），成功後才登入
-      const completed = service.completeSignIn(ticket, new Date())
+      let completed: number | null
+      try {
+        // 先作廢臨時通行（寫入失敗會停在原頁、不登入），成功後才登入
+        completed = service.completeSignIn(ticket, new Date())
+      } catch (error) {
+        // 讀不到登入資料：還不知道臨時通行是否有效，停在對話框，讀取恢復後可再按「進入系統」
+        if (error instanceof LoginStorageError && error.reason === 'unreadable') {
+          setEnterUnreadable(true)
+          return
+        }
+        throw error
+      }
       if (completed === null) {
         // 密碼已經改好，只是臨時通行過期：提醒改用新密碼登入
         backToSignIn('passwordChanged')
@@ -74,18 +122,39 @@ export function ForceChangePasswordPage() {
       navigate(loginPaths.signIn, { replace: true })
     })
 
+  // 密碼紀錄這次讀不到時是預設值：和送出時讀不到一樣提示、停用送出，「不可與前 3 次密碼相同」顯示中性
+  const history = service.passwordStatus(userId, new Date())
+  const formUnreadable = dueDate === null && (history.unreadable || saveUnreadable)
+
   return (
     <AuthScreen>
       <AuthCard wide inert={dueDate !== null}>
         <CardTitle title="請變更密碼" subtitle={`帳號：${usernameOf(userId)}`} />
         {signOutError && !dueDate && <Notice tone="error" title={signOutError} />}
         <NewPasswordForm
-          history={service.passwordHistory(userId)}
+          history={history.passwords}
           submitLabel="變更密碼並登入"
-          notice={<Notice tone="info" title="密碼已過期" message="密碼每 3 個月須變更，請設定新密碼後再繼續使用。" />}
+          unreadable={formUnreadable}
+          notice={
+            formUnreadable ? (
+              unreadableNotice
+            ) : (
+              <Notice tone="info" title="密碼已過期" message="密碼每 3 個月須變更，請設定新密碼後再繼續使用。" />
+            )
+          }
           onSave={(next) => {
             setSignOutError(null)
-            const result = service.changeExpiredPassword(ticket, next, new Date())
+            let result
+            try {
+              result = service.changeExpiredPassword(ticket, next, new Date())
+            } catch (error) {
+              // 送出時才讀不到：不是儲存失敗，讀取恢復後提示自動消失，輸入保留
+              if (error instanceof LoginStorageError && error.reason === 'unreadable') {
+                setSaveUnreadable(true)
+                return 'unreadable'
+              }
+              throw error
+            }
             if (result.ok) {
               setDueDate(result.dueDate)
               // 記下「已完成密碼變更」：之後臨時通行過期再重新整理，登入頁仍提示「密碼已更新」
@@ -112,6 +181,7 @@ export function ForceChangePasswordPage() {
           }
         >
           {enterError && <Notice tone="error" title={enterError} />}
+          {enterUnreadable && unreadableNotice}
           <p className="text-[15px] leading-6">新密碼已生效，下次須變更日期為 {formatDate(dueDate)}。</p>
         </Dialog>
       )}
