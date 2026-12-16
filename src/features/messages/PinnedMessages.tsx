@@ -6,12 +6,14 @@ import { contactName, messagePreview, type Message } from './messagesData'
 export function PinnedMessages({
   messageIds,
   messages,
+  saving,
   onSelect,
   onUnpin,
   onClearLast,
 }: {
   messageIds: string[]
   messages: Message[]
+  saving: boolean
   onSelect: (id: string) => void
   onUnpin: (id: string) => void
   onClearLast: () => void
@@ -73,6 +75,7 @@ export function PinnedMessages({
           className="size-9! px-0!"
           title="取消釘選"
           aria-label={`取消釘選：${messagePreview(latest)}`}
+          disabled={saving}
           onClick={() => unpin(latest.id)}
         >
           <X size={16} aria-hidden="true" />
@@ -115,6 +118,7 @@ export function PinnedMessages({
                   className="size-9! px-0!"
                   title="取消釘選"
                   aria-label={`取消釘選：${messagePreview(message)}`}
+                  disabled={saving}
                   onClick={() => unpin(message.id)}
                 >
                   <X size={16} aria-hidden="true" />
