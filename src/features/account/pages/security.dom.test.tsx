@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createLoginService, LOGIN_STORAGE_KEY } from '../../login/data/loginService'
+import { createLoginService, LOGIN_STORAGE_KEY, READ_RETRY_MS } from '../../login/data/loginService'
 import { ACCOUNT_STORAGE_KEY } from '../data/accountStore'
 import { byText, click, dialog, field, mainText, memoryStorage, mountAccount, type, type Mounted } from '../test/mountApp'
 
@@ -245,5 +245,112 @@ describe('Successful password change', () => {
     await type(field('舊密碼 *'), 'Passw0rd!')
     await click(byText('送出'))
     expect(dialog()?.textContent).toContain('密碼已變更')
+  })
+})
+
+// #54：讀不到密碼資料時不顯示預設資料、不送出變更；讀取恢復後自動換回已存的資料
+describe('Password data temporarily unreadable', () => {
+  /** 只有登入模組的密碼資料讀取會拋錯（由 state.failing 控制），帳號資料照常 */
+  function flakyLoginStorage() {
+    const real = memoryStorage()
+    const state = { failing: false, failNext: 0 }
+    const storage = {
+      getItem: (key: string) => {
+        if (state.failNext > 0 && key === LOGIN_STORAGE_KEY) {
+          state.failNext--
+          throw new DOMException('The operation is insecure.', 'SecurityError')
+        }
+        if (state.failing && key === LOGIN_STORAGE_KEY) throw new DOMException('The operation is insecure.', 'SecurityError')
+        return real.getItem(key)
+      },
+      setItem: (key: string, value: string) => real.setItem(key, value),
+    }
+    createLoginService({ storage: real, events: null }).changePassword(9, 'Passw0rd!', 'Abcdef1!', new Date(2026, 11, 12, 8, 0))
+    return { state, storage }
+  }
+
+  it('密碼與隱私：讀不到時顯示讀取訊息而不是預設的變更時間，恢復後自動顯示已存的時間', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 15, 10, 0))
+    const { state, storage } = flakyLoginStorage()
+    state.failing = true
+    app = await mountAccount('/account/security', 9, { storage })
+    expect(mainText()).toContain('目前讀不到密碼資料')
+    expect(mainText()).not.toContain('上次變更時間')
+
+    state.failing = false
+    await act(async () => {
+      vi.advanceTimersByTime(READ_RETRY_MS)
+    })
+    expect(mainText()).toContain('上次變更時間：2026 / 12 / 12 08:00')
+    expect(mainText()).not.toContain('目前讀不到密碼資料')
+  })
+
+  it('變更密碼：讀不到時顯示讀取失敗、送出不變更；恢復後以已存的密碼變更成功', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 15, 10, 0))
+    const { state, storage } = flakyLoginStorage()
+    state.failing = true
+    app = await mountAccount('/account/security/password', 9, { storage })
+    expect(banners()).toContain('讀取失敗')
+
+    // 舊密碼用已存的 Abcdef1!；讀不到時不能拿預設的 Passw0rd! 判斷
+    await fill('Abcdef1!', 'Newpass9!')
+    await click(byText('送出'))
+    expect(banners()).toContain('目前讀不到密碼資料')
+    expect(dialog()).toBeNull()
+
+    state.failing = false
+    await act(async () => {
+      vi.advanceTimersByTime(READ_RETRY_MS)
+    })
+    expect(banners()).toBe('')
+    await click(byText('送出'))
+    expect(dialog()).not.toBeNull()
+    expect(app.login.signIn('user009', 'Newpass9!', new Date(2026, 11, 15, 10, 5)).status).toBe('ok')
+  })
+
+  it('變更密碼：讀不到密碼紀錄時「不可與前 3 次密碼相同」顯示中性，恢復後保留輸入並顯示不符合', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 15, 10, 0))
+    const { state, storage } = flakyLoginStorage()
+    state.failing = true
+    app = await mountAccount('/account/security/password', 9, { storage })
+    // 已存的目前密碼是 Abcdef1!；讀不到時不能拿預設紀錄判成符合
+    await type(field('新密碼 *'), 'Abcdef1!')
+    expect(ruleStates()).toEqual({ length: 'met', upper: 'met', lower: 'met', digit: 'met', symbol: 'met', history: 'neutral' })
+
+    state.failing = false
+    await act(async () => {
+      vi.advanceTimersByTime(READ_RETRY_MS)
+    })
+    expect(field('新密碼 *').value).toBe('Abcdef1!')
+    expect(ruleStates().history).toBe('unmet')
+  })
+
+  it('變更密碼：按下送出時的讀取剛好失敗，不判成舊密碼錯誤；恢復後清除提示，用同一組輸入再送出成功', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 15, 10, 0))
+    const { state, storage } = flakyLoginStorage()
+    app = await mountAccount('/account/security/password', 9, { storage })
+    expect(banners()).toBe('')
+    await fill('Abcdef1!', 'Newpass9!')
+
+    state.failNext = 1
+    await click(byText('送出'))
+    expect(banners()).toContain('目前讀不到密碼資料')
+    expect(banners()).not.toContain('舊密碼')
+    expect(mainText()).not.toContain('舊密碼錯誤')
+    expect(dialog()).toBeNull()
+    expect(app.login.signIn('user009', 'Abcdef1!', new Date(2026, 11, 15, 10, 1)).status).toBe('ok')
+    expect(field('舊密碼 *').value).toBe('Abcdef1!')
+
+    await act(async () => {
+      vi.advanceTimersByTime(READ_RETRY_MS)
+    })
+    expect(banners()).toBe('')
+    await click(byText('送出'))
+    expect(dialog()?.textContent).toContain('密碼已變更')
+    expect(app.login.signIn('user009', 'Newpass9!', new Date(2026, 11, 15, 10, 5)).status).toBe('ok')
   })
 })

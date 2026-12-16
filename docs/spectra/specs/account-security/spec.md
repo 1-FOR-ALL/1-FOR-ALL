@@ -118,7 +118,7 @@ tests:
 
 ### Requirement: Password rules checklist
 
-The change password page at `/account/security/password` SHALL show the page title 變更密碼, required fields 舊密碼, 新密碼 and 確認新密碼 (masked), the hint 請再次輸入新密碼 under 確認新密碼, and a 密碼規則 panel listing: 至少 8 個字元, 包含大寫英文字母, 包含小寫英文字母, 包含數字, 包含特殊符號（如 ! @ # $）, 不可與前 3 次密碼相同. While 新密碼 is empty every rule SHALL show a neutral bullet; once it is not empty each rule SHALL show ✓ when met or ✕ in red when not met, updating on every keystroke. A special symbol SHALL be any character that is not an English letter, a digit or whitespace. The last rule SHALL compare against the user's last 3 passwords, including the current one.
+The change password page at `/account/security/password` SHALL show the page title 變更密碼, required fields 舊密碼, 新密碼 and 確認新密碼 (masked), the hint 請再次輸入新密碼 under 確認新密碼, and a 密碼規則 panel listing: 至少 8 個字元, 包含大寫英文字母, 包含小寫英文字母, 包含數字, 包含特殊符號（如 ! @ # $）, 不可與前 3 次密碼相同. While 新密碼 is empty every rule SHALL show a neutral bullet; once it is not empty each rule SHALL show ✓ when met or ✕ in red when not met, updating on every keystroke. A special symbol SHALL be any character that is not an English letter, a digit or whitespace. The last rule SHALL compare against the user's last 3 passwords, including the current one. While the password data cannot be read, the last rule SHALL show the neutral bullet even when 新密碼 is not empty, and SHALL be checked against the stored passwords, keeping the typed value, once the data can be read again; the other rules SHALL keep updating.
 
 #### Scenario: Live checklist
 
