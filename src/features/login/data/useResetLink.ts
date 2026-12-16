@@ -6,9 +6,11 @@ import { useLoginService } from './loginServiceContext'
 export type ResetLinkInfo = ReturnType<LoginService['resetInfo']>
 
 /**
- * 重設連結的目前狀態，每次顯示都重新檢查。停在頁面上時，下列情況會重新顯示：
+ * 重設連結的目前狀態，每次顯示都重新檢查。這次讀不到登入資料時是 { status: 'unreadable' }（還不知道連結是否有效）。
+ * 停在頁面上時，下列情況會重新顯示：
  * - 連結到期
- * - 其他分頁改了登入資料（storage 事件），例如重新寄送讓這個連結被取代、或已用這個連結重設密碼
+ * - 登入資料改變：這個頁面寫入、其他分頁改了登入資料（例如重新寄送讓這個連結被取代、或已用這個連結重設密碼），
+ *   以及讀不到時登入服務定時送出的重讀通知（讀取恢復後換成實際的連結狀態）
  * - 按上一頁從瀏覽器的往返快取還原頁面（pageshow）
  */
 export function useResetLink(token: string | null): ResetLinkInfo {
@@ -25,7 +27,11 @@ export function useResetLink(token: string | null): ResetLinkInfo {
     return () => clearTimeout(timer)
   }, [expiresAt])
 
+  // 登入服務的更新：讀不到時的定時重讀通知只送給訂閱者
+  useEffect(() => service.subscribe(refresh), [service])
+
   useEffect(() => {
+    // 登入服務也會轉送 storage 事件，但測試或其他實作可能沒有接收來源，這裡另外聽一次（重複更新沒有影響）
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === LOGIN_STORAGE_KEY) refresh()
     }

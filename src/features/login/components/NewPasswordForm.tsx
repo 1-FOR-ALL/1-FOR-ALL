@@ -6,7 +6,8 @@ import { hasErrors, RULES_FIELD_ERROR, validateNewPassword, type NewPasswordErro
 import { PasswordRulesPanel } from './PasswordRulesPanel'
 import { Notice } from './ui'
 
-export type SaveResult = 'ok' | 'history' | 'invalid'
+/** unreadable：送出時讀不到登入資料，由頁面以 notice 與 unreadable 顯示提示，表單不另外顯示錯誤 */
+export type SaveResult = 'ok' | 'history' | 'invalid' | 'unreadable'
 
 /**
  * 新密碼＋確認新密碼＋密碼規則＋送出按鈕（強制變更密碼、設定新密碼共用）。
@@ -17,6 +18,7 @@ export function NewPasswordForm({
   submitLabel,
   onSave,
   notice,
+  unreadable = false,
   children,
 }: {
   history: string[]
@@ -24,6 +26,11 @@ export function NewPasswordForm({
   onSave: (next: string) => SaveResult
   /** 表單上方固定顯示的提示列 */
   notice?: ReactNode
+  /**
+   * 這次讀不到登入資料：停用送出，「不可與前 3 次密碼相同」顯示中性（history 是預設值，不可拿來判斷）。
+   * 輸入的內容保留，讀取恢復後照常判斷與送出
+   */
+  unreadable?: boolean
   /** 送出按鈕下方的其他按鈕 */
   children?: ReactNode
 }) {
@@ -40,6 +47,7 @@ export function NewPasswordForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (unreadable) return
     // 上一次的「無法儲存」只對上一次送出有效
     setSaveError(null)
     const formErrors = validateNewPassword(form, history)
@@ -92,9 +100,9 @@ export function NewPasswordForm({
           onChange={(event) => edit('confirm', event.target.value)}
         />
       </div>
-      <PasswordRulesPanel password={form.next} history={ruleHistory} />
+      <PasswordRulesPanel password={form.next} history={ruleHistory} historyUnknown={unreadable && savedHistory === null} />
       <div className="flex flex-col items-center gap-2">
-        <Button type="submit" className="h-11 w-full">
+        <Button type="submit" className="h-11 w-full" disabled={unreadable}>
           {submitLabel}
         </Button>
         {children}

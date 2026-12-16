@@ -37,26 +37,23 @@ export interface LoginService {
   /** 丟棄臨時通行（強制改密碼頁的「登出」）；不影響任何人的登入狀態 */
   discardTicket(ticket: string): void
   requestReset(email: string, now: Date): { ok: true; token: string; maskedEmail: string } | { ok: false; reason: 'unknown' }
-  /** 重設連結的資訊：valid＝可以設定新密碼，used＝已成功重設過；不存在、被重新寄送取代或過期時回傳 null */
-  resetInfo(
-    token: string,
-    now: Date,
-  ): {
-    status: 'valid' | 'used'
-    userId: number
-    username: string
-    email: string
-    /** 連結到期時間（本地時間 ISO，到秒） */
-    expiresAt: string
-  } | null
+  /**
+   * 重設連結的資訊：valid＝可以設定新密碼，used＝已成功重設過；不存在、被重新寄送取代或過期時回傳 null。
+   * 這次讀不到存檔（暫時的讀取錯誤）時回傳 { status: 'unreadable' }：還不知道連結是否有效，不可當成失效；讀取恢復時會通知訂閱者重讀
+   */
+  resetInfo(token: string, now: Date): ResetLink | { status: 'unreadable' } | null
   resetPassword(token: string, next: string, now: Date): { ok: true } | { ok: false; reason: 'token' | 'history' }
   /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
   passwordHistory(userId: number): string[]
-  /** 最近的密碼與上次變更時間（本地時間 ISO，到分鐘）；在這個瀏覽器從未變更過時，變更時間依 now 計算 */
-  passwordStatus(userId: number, now: Date): { passwords: string[]; changedAt: string }
+  /**
+   * 最近的密碼與上次變更時間（本地時間 ISO，到分鐘）；在這個瀏覽器從未變更過時，變更時間依 now 計算。
+   * unreadable 為 true 時這次讀不到存檔（暫時的讀取錯誤），passwords 與 changedAt 是預設值，不可拿來判斷；
+   * 讀取恢復時會通知訂閱者重讀
+   */
+  passwordStatus(userId: number, now: Date): { passwords: string[]; changedAt: string; unreadable: boolean }
   /**
    * 已登入的使用者變更密碼（帳號資訊的「變更密碼」頁）：current 不是目前密碼回 current，next 與最近 3 次相同回 history，
-   * 兩者都不寫入；無法儲存時丟 LoginStorageError，資料不變。成功時作廢這位使用者的強制改密碼通行，回傳新密碼的下次須變更日期。
+   * 兩者都不寫入；無法儲存時丟 LoginStorageError，資料不變（這次讀不到存檔時在比對前就丟，reason 為 unreadable）。成功時作廢這位使用者的強制改密碼通行，回傳新密碼的下次須變更日期。
    */
   changePassword(
     userId: number,
@@ -66,6 +63,16 @@ export interface LoginService {
   ): { ok: true; dueDate: string } | { ok: false; reason: 'current' | 'history' }
   /** 這個頁面寫入成功，或其他分頁改了登入資料時通知；回傳取消訂閱的函式 */
   subscribe(listener: () => void): () => void
+}
+
+/** 查得到的重設連結 */
+export interface ResetLink {
+  status: 'valid' | 'used'
+  userId: number
+  username: string
+  email: string
+  /** 連結到期時間（本地時間 ISO，到秒） */
+  expiresAt: string
 }
 
 export interface StorageLike {
@@ -80,13 +87,19 @@ export const RESET_VALID_MINUTES = 30
 /** 強制變更密碼的臨時通行有效分鐘數 */
 export const TICKET_VALID_MINUTES = 30
 export const PASSWORD_HISTORY_SIZE = 3
+/** 讀不到存檔時，每隔多久通知訂閱者重讀一次（有訂閱者時才重試） */
+export const READ_RETRY_MS = 1000
 
-/** 寫入失敗的原因：full＝儲存空間不足，blocked＝瀏覽器封鎖本機儲存（或其他無法寫入的情況） */
-export type StorageFailure = 'full' | 'blocked'
+/**
+ * 無法儲存的原因：full＝儲存空間不足，blocked＝瀏覽器封鎖本機儲存（或其他無法寫入的情況），
+ * unreadable＝這次讀不到存檔（暫時的讀取錯誤），沒有可靠的資料可以比對或在上面修改
+ */
+export type StorageFailure = 'full' | 'blocked' | 'unreadable'
 
 const STORAGE_FAILURE_MESSAGES: Record<StorageFailure, string> = {
   full: '無法儲存，瀏覽器儲存空間不足',
   blocked: '無法儲存，瀏覽器已封鎖本機儲存',
+  unreadable: '無法儲存，目前讀不到瀏覽器裡的登入資料，請稍後再試',
 }
 
 /** 無法儲存；message 是給使用者看的提示 */
@@ -216,13 +229,32 @@ export function createLoginService({
   createToken = () => crypto.randomUUID(),
   events = typeof window === 'undefined' ? null : window,
 }: LoginServiceOptions = {}): LoginService {
-  /** 沒有可用的 storage：資料只在記憶體 */
-  let blocked = !storage
-  let local = storage ?? memoryStorage()
+  /**
+   * 讀不到存檔時改用的記憶體：沒有 storage（瀏覽器封鎖本機儲存）時一直用它；
+   * 有 storage 但這次讀取拋錯時，這次的讀寫用它，下一次讀取再試 storage（#54：暫時的讀取錯誤不可讓整個頁面停在預設資料）。
+   * 每段連續讀不到的期間各用一份新的記憶體：讀取恢復時丟掉，下一次讀不到從空的開始，
+   * 否則上一段期間記下的失敗次數（之後可能已登入成功並清除）會在下一次讀不到時又出現
+   */
+  let fallback = memoryStorage()
+  /** 最近一次讀取存檔失敗；下一次讀取成功時恢復 */
+  let unreadable = false
+  /** 讀不到存檔時，定時通知訂閱者重讀，讓開著的畫面在讀取恢復後換回已存的資料 */
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
 
   const listeners = new Set<() => void>()
   const emit = () => {
     for (const listener of [...listeners]) listener()
+  }
+  const scheduleRetry = () => {
+    if (retryTimer || listeners.size === 0) return
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      emit()
+    }, READ_RETRY_MS)
+  }
+  const stopRetry = () => {
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = null
   }
   const onStorage = (event: Event) => {
     const key = (event as StorageEvent).key
@@ -237,17 +269,25 @@ export function createLoginService({
   const pendingClears = new Map<string, string>()
 
   const parse = () => {
+    if (!storage) return parseStoredLogin(fallback.getItem(LOGIN_STORAGE_KEY))
     try {
-      return parseStoredLogin(local.getItem(LOGIN_STORAGE_KEY))
+      const raw = storage.getItem(LOGIN_STORAGE_KEY)
+      // 讀取恢復：改回使用存檔，讀不到期間只存在記憶體的資料丟掉（結束這段期間）。已排定的重讀通知照常送出，
+      // 讓讀取失敗時顯示提示的畫面知道已經恢復
+      if (unreadable) fallback = memoryStorage()
+      unreadable = false
+      return parseStoredLogin(raw)
     } catch {
-      // 讀取時拋錯（例如瀏覽器封鎖本機儲存）：之後改用記憶體
-      blocked = true
-      local = memoryStorage()
-      return parseStoredLogin(null)
+      // 讀取時拋錯：這次改用記憶體，下一次讀取再試；開著的畫面定時重讀
+      unreadable = true
+      scheduleRetry()
+      return parseStoredLogin(fallback.getItem(LOGIN_STORAGE_KEY))
     }
   }
   const read = () => {
     const data = parse()
+    // 讀不到存檔時，記憶體裡沒有要比對的紀錄：保留待清除的標記，等讀得到存檔時再用實際的紀錄比對
+    if (unreadable) return data
     for (const [key, cleared] of pendingClears) {
       const entry = data.failures[key]
       if (entry && JSON.stringify(entry) === cleared) delete data.failures[key]
@@ -258,17 +298,26 @@ export function createLoginService({
   }
   const write = (data: StoredLogin) => {
     try {
-      local.setItem(LOGIN_STORAGE_KEY, JSON.stringify(data))
+      ;(storage && !unreadable ? storage : fallback).setItem(LOGIN_STORAGE_KEY, JSON.stringify(data))
     } catch (error) {
       throw new LoginStorageError(isQuotaError(error) ? 'full' : 'blocked')
     }
-    // 寫入的資料是 read() 讀出來的，已套用待清除的紀錄
-    pendingClears.clear()
+    // 寫入的資料是 read() 從存檔讀出來的，已套用待清除的紀錄；只寫進讀不到期間的記憶體時還沒存回，標記保留
+    if (!(storage && unreadable)) pendingClears.clear()
     emit()
   }
-  /** 變更密碼必須真的存下來：沒有可用的 storage 時拒絕，不假裝成功 */
+  /**
+   * 要拿存檔比對或修改、而且結果必須存下來的操作（變更密碼、重設、申請重設連結）：這次讀不到存檔時，
+   * 讀到的是記憶體裡的預設資料，比對結果不可靠（例如正確的舊密碼被判成錯誤），在比對前就回報暫時的讀取錯誤
+   */
+  const readStored = () => {
+    const data = read()
+    if (storage && unreadable) throw new LoginStorageError('unreadable')
+    return data
+  }
+  /** 變更密碼必須真的存下來：沒有可用的 storage、或這次讀不到存檔時拒絕，不假裝成功 */
   const requirePersistence = () => {
-    if (blocked) throw new LoginStorageError('blocked')
+    if (!storage || unreadable) throw new LoginStorageError('blocked')
   }
 
   /** 刪除已過期的臨時通行（只改記憶體中的資料，隨下一次寫入保存） */
@@ -388,7 +437,7 @@ export function createLoginService({
     },
 
     changeExpiredPassword(ticket, next, now) {
-      const data = read()
+      const data = readStored()
       const entry = validTicket(data, ticket, now)
       if (!entry) return { ok: false, reason: 'ticket' }
       if (passwordsOf(data, entry.userId).includes(next)) return { ok: false, reason: 'history' }
@@ -420,7 +469,8 @@ export function createLoginService({
     requestReset(email, now) {
       const userId = userIdOfEmail(email)
       if (userId === null) return { ok: false, reason: 'unknown' }
-      const data = read()
+      // 讀不到存檔時不建立連結：只寫進記憶體的連結在讀取恢復後就查不到，不能回報已寄出
+      const data = readStored()
       // 同一帳號只保留最新的連結
       for (const [token, reset] of Object.entries(data.resets)) if (reset.userId === userId) delete data.resets[token]
       const token = createToken()
@@ -431,6 +481,8 @@ export function createLoginService({
 
     resetInfo(token, now) {
       const data = read()
+      // 讀不到存檔：讀不到期間不會建立連結（requestReset 會拒絕），記憶體裡查不到不代表連結失效
+      if (storage && unreadable) return { status: 'unreadable' }
       // 已成功重設過的連結：重新整理時讓頁面恢復「密碼已重設」
       const used = data.resets[token]?.used ? data.resets[token] : null
       const reset = used ?? validReset(data, token, now)
@@ -445,7 +497,7 @@ export function createLoginService({
     },
 
     resetPassword(token, next, now) {
-      const data = read()
+      const data = readStored()
       const reset = validReset(data, token, now)
       if (!reset) return { ok: false, reason: 'token' }
       if (passwordsOf(data, reset.userId).includes(next)) return { ok: false, reason: 'history' }
@@ -465,11 +517,11 @@ export function createLoginService({
 
     passwordStatus(userId, now) {
       const account = accountOf(read(), userId, now)
-      return { passwords: account.passwords, changedAt: account.passwordChangedAt }
+      return { passwords: account.passwords, changedAt: account.passwordChangedAt, unreadable }
     },
 
     changePassword(userId, current, next, now) {
-      const data = read()
+      const data = readStored()
       const passwords = passwordsOf(data, userId)
       if (passwords[0] !== current) return { ok: false, reason: 'current' }
       if (passwords.includes(next)) return { ok: false, reason: 'history' }
@@ -484,9 +536,14 @@ export function createLoginService({
     subscribe(listener) {
       if (listeners.size === 0) events?.addEventListener('storage', onStorage)
       listeners.add(listener)
+      // 讀不到存檔時才開始看的畫面，也要定時重讀
+      if (unreadable) scheduleRetry()
       return () => {
         listeners.delete(listener)
-        if (listeners.size === 0) events?.removeEventListener('storage', onStorage)
+        if (listeners.size === 0) {
+          events?.removeEventListener('storage', onStorage)
+          stopRetry()
+        }
       }
     },
   }

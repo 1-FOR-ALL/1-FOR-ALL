@@ -1,6 +1,7 @@
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Button } from '../../../components/ui/Button'
 import { LinkExpired } from '../components/LinkExpired'
+import { LinkUnreadable } from '../components/LinkUnreadable'
 import { AuthScreen } from '../components/ui'
 import { nameOf } from '../data/accounts'
 import { RESET_VALID_MINUTES } from '../data/loginService'
@@ -15,6 +16,8 @@ export function ResetMailPage() {
   // 停在信件上直到連結到期、或連結在其他分頁被取代或使用時，改顯示「連結已失效」，不能再按「重設密碼」
   const info = useResetLink(token)
 
+  // 讀不到登入資料：還不知道連結是否有效，先顯示讀取提示，恢復後自動換成實際的狀態
+  if (info?.status === 'unreadable') return <LinkUnreadable />
   // 已成功重設過的連結在信件裡也視為失效
   if (!info || info.status === 'used') return <LinkExpired />
 
