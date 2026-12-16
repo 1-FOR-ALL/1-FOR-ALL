@@ -53,6 +53,17 @@ export function canReview(user: User, request: AttendanceRequest) {
   return employee?.role === 'employee' && employee.department === user.department
 }
 
+export function pendingLeaveRequests(snapshot: AttendanceSnapshot, user: User) {
+  return snapshot.requests
+    .filter(
+      (request) =>
+        request.application.type === 'leave' &&
+        request.decision === null &&
+        (user.role === 'employee' ? request.employeeId === user.id : canReview(user, request)),
+    )
+    .sort(newestApplicationFirst)
+}
+
 export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: number) {
   const applications = snapshot.requests.filter((request) => request.employeeId === employeeId)
   const byDay = new Map<number, AttendanceRow>()
