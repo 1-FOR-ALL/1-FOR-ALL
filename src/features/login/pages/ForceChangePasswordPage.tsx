@@ -53,7 +53,7 @@ export function ForceChangePasswordPage() {
   // 「登出」與「進入系統」各自的寫入失敗提示：對話框只顯示「進入系統」本身的失敗
   const [signOutError, setSignOutError] = useState<string | null>(null)
   const [enterError, setEnterError] = useState<string | null>(null)
-  // 按下「變更密碼並登入」或「進入系統」時才讀不到：顯示讀取提示（表單另停用送出），登入服務下一次通知時清掉
+  // 按下「變更密碼並登入」或「進入系統」時才讀不到：顯示讀取提示（表單另停用送出），確認讀得到時才清掉
   const [saveUnreadable, setSaveUnreadable] = useState(false)
   const [enterUnreadable, setEnterUnreadable] = useState(false)
   // 密碼紀錄每次畫面更新時重讀：讀不到時登入服務定時通知，讀取恢復後重畫
@@ -61,15 +61,32 @@ export function ForceChangePasswordPage() {
   useEffect(
     () =>
       service.subscribe(() => {
-        setSaveUnreadable(false)
-        setEnterUnreadable(false)
+        // 讀不到期間登入服務每秒通知一次，不代表已經恢復：先讀一次，讀得到才清掉讀取提示（仍讀不到時會再排下一次通知）
+        if (typeof ticket !== 'string' || !isUnreadable(service.ticketUserId(ticket, new Date()))) {
+          setSaveUnreadable(false)
+          setEnterUnreadable(false)
+        }
         refresh()
       }),
-    [service],
+    [service, ticket],
   )
 
   if (typeof ticket !== 'string') return <Navigate to={loginPaths.signIn} replace />
-  if (isUnreadable(lookup)) return <LinkUnreadable title="請變更密碼" />
+  if (isUnreadable(lookup)) {
+    // 讀取一直失敗時仍能離開：回登入頁並保留原本要去的頁面。讀不到時無法作廢臨時通行，留到它自然過期
+    return (
+      <LinkUnreadable title="請變更密碼">
+        <div className="flex justify-center">
+          <Button
+            variant="text"
+            onClick={() => navigate(loginPaths.signIn, { replace: true, state: { from: flow?.from } satisfies SignInPageState })}
+          >
+            返回登入
+          </Button>
+        </div>
+      </LinkUnreadable>
+    )
+  }
   const userId = lookup?.userId ?? null
   if (userId === null) {
     // 臨時通行已失效（例如過期後重新整理）：和頁面開著時失效一樣，說明原因並保留原本要去的頁面。
