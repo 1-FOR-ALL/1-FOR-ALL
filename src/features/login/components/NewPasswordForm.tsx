@@ -6,7 +6,8 @@ import { hasErrors, RULES_FIELD_ERROR, validateNewPassword, type NewPasswordErro
 import { PasswordRulesPanel } from './PasswordRulesPanel'
 import { Notice } from './ui'
 
-export type SaveResult = 'ok' | 'history' | 'invalid'
+/** unreadable：送出時讀不到登入資料，由頁面以 notice 與 unreadable 顯示提示，表單不另外顯示錯誤 */
+export type SaveResult = 'ok' | 'history' | 'invalid' | 'unreadable'
 
 /**
  * 新密碼＋確認新密碼＋密碼規則＋送出按鈕（強制變更密碼、設定新密碼共用）。
