@@ -691,3 +691,74 @@ describe('Each save keeps its own deadline (ke92199-sudo, PR #53 review of e2afa
     })
   })
 })
+
+describe('Late saves, leaving the console, and the stale notice (ke92199-sudo, PR #53 review of ac12ed7)', () => {
+  /** 第一輪：兩次 AbortError，第三次晚於這一輪的期限才開好（逾時結束）；之後的開啟立即成功 */
+  function slowFirstRound(fresh: ReturnType<typeof fakeDatabase>) {
+    const plan = [
+      { delayMs: 2500, result: 'AbortError' },
+      { delayMs: 2500, result: 'AbortError' },
+      { delayMs: 500, result: fakeDatabase(undefined).db },
+    ]
+    let next = 0
+    return fakeFactory(() => plan[next++] ?? fresh.db)
+  }
+
+  it('keeps waiting for a save sent before leaving the console, then writes, tells other tabs and closes', async () => {
+    const fresh = fakeDatabase(saved(), { autoComplete: true })
+    const { factory, opened } = slowFirstRound(fresh)
+    const { channel, log } = fakeChannel()
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, null, channel)
+      void backend.transact(seedStep)
+      await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS - 600)
+      let second: Awaited<ReturnType<typeof backend.transact>> | undefined
+      void backend.transact(statusStep({ id: 10, uid: 'seed-10' }, 'disabled', 'admin')).then((result) => (second = result))
+      // 切到其他頁面：後臺關閉，但這筆儲存還在等
+      backend.close()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(second).toMatchObject({ ok: true })
+      expect(opened()).toBe(4)
+      expect(fresh.puts()).toBe(1)
+      expect(log).toEqual(['posted', 'closed'])
+    })
+  })
+
+  it('starts the next round at once when the save has less than one retry interval left', async () => {
+    const fresh = fakeDatabase(saved(), { autoComplete: true })
+    const { factory, opened } = slowFirstRound(fresh)
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, null, null)
+      void backend.transact(seedStep)
+      // 第二筆晚 200 ms 送出：第一輪逾時結束時它只剩 200 ms
+      await vi.advanceTimersByTimeAsync(200)
+      let second: Awaited<ReturnType<typeof backend.transact>> | undefined
+      void backend.transact(statusStep({ id: 10, uid: 'seed-10' }, 'disabled', 'admin')).then((result) => (second = result))
+      await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS)
+      expect(second).toMatchObject({ ok: true })
+      expect(opened()).toBe(4)
+      expect(fresh.puts()).toBe(1)
+    })
+  })
+
+  it('tells subscribers to re-read when a later round opens after the background reconnect reported unreadable', async () => {
+    const old = fakeDatabase(saved())
+    const fresh = fakeDatabase(saved(), { autoComplete: true })
+    let failing = true
+    const { factory } = fakeFactory(() => (failing ? 'AbortError' : fresh.db))
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, old.db, null)
+      const events: BackendEvent[] = []
+      backend.subscribe((event) => events.push(event))
+      old.raw.closed = true
+      old.raw.onclose?.()
+      await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
+      expect(events).toEqual(['unreadable'])
+
+      failing = false
+      const outcome = await backend.transact(statusStep({ id: 9, uid: 'seed-9' }, 'active', 'admin'))
+      expect(outcome).toMatchObject({ ok: true })
+      expect(events).toEqual(['unreadable', 'changed'])
+    })
+  })
+})

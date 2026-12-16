@@ -231,6 +231,11 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
   let database: Promise<IDBDatabase> | null = null
   /** 目前這一輪共用重連的期限（從它開始起算 RECONNECT_LIMIT_MS），跟哪一筆讀寫先觸發無關 */
   let roundDeadline = 0
+  /**
+   * 連線被關閉後還沒通知訂閱者重讀：背景重連用完時通知 unreadable，但仍保留這個標記，
+   * 之後任何一輪重連（例如儲存觸發的下一輪）開好時通知 changed，畫面重讀後清掉「名單可能不是最新的」提示
+   */
+  let needsReread = false
   /** 目前使用的連線；舊連線晚到的事件不清掉新開的連線 */
   let current: IDBDatabase | null = null
   const listeners = new Set<(event: BackendEvent) => void>()
@@ -269,14 +274,13 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
   }
   // 資料庫被刪除（versionchange），或連線被瀏覽器關閉（close：例如 Chrome 清除網站資料時直接中斷連線）時，
   // 關閉這條連線並在背景重新開啟、通知訂閱者重讀，讀到種子資料，不會拿已關閉的連線寫入而失敗。
-  // 重連用完仍開不了時通知 unreadable，讓畫面說明名單可能不是最新的，不默默留著舊名單
+  // 重連用完仍開不了時通知 unreadable，讓畫面說明名單可能不是最新的，不默默留著舊名單；重讀通知（changed）由開好連線的那一輪送出
   const watch = (db: IDBDatabase) => {
     const drop = () => {
-      if (invalidate(db) && !closed)
-        connect().then(
-          () => notify('changed'),
-          () => notify('unreadable'),
-        )
+      if (invalidate(db) && !closed) {
+        needsReread = true
+        connect().catch(() => notify('unreadable'))
+      }
     }
     db.onversionchange = drop
     db.onclose = drop
@@ -289,17 +293,28 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
    * 所以清除網站資料期間按下儲存，會等重連完成後才寫入，不會在第一次開啟失敗時就回報失敗。
    * 後臺已離開、也沒有等著完成的交易時不再重試。
    * 每一輪共用重連有自己的期限（roundDeadline）；deadline 是呼叫者自己最多等到什麼時候，超過就不再等（重連照常在背景繼續）。
-   * 較晚加入的呼叫者，共用的這一輪可能比它的期限先結束：它還有時間的話再等新的一輪，不被前一筆的期限提早中止
+   * 較晚加入的呼叫者，共用的這一輪可能比它的期限先結束：它還有時間的話馬上開始新的一輪（新一輪的第一次開啟不必等重試間隔），
+   * 不被前一筆的期限提早中止。後臺已離開但這筆讀寫還在等（例如儲存中切到其他頁面）時照樣繼續，完成後才關閉連線與通知通道
    */
   const connect = (deadline = now() + RECONNECT_LIMIT_MS): Promise<IDBDatabase> => {
     const remaining = deadline - now()
     if (remaining <= 0) return Promise.reject(new OpenTimeoutError('開啟資料庫逾時'))
     if (!database) {
       roundDeadline = now() + RECONNECT_LIMIT_MS
-      database = openWithRetry(factory, REOPEN_TRIES, () => closed && pending === 0, roundDeadline).then(watch, (error: unknown) => {
-        database = null
-        throw error
-      })
+      database = openWithRetry(factory, REOPEN_TRIES, () => closed && pending === 0, roundDeadline).then(
+        (db) => {
+          watch(db)
+          if (needsReread) {
+            needsReread = false
+            notify('changed')
+          }
+          return db
+        },
+        (error: unknown) => {
+          database = null
+          throw error
+        },
+      )
     }
     const shared = database
     const joinedLater = deadline > roundDeadline
@@ -312,7 +327,7 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
         },
         (error: unknown) => {
           clearTimeout(timer)
-          if (joinedLater && !closed && deadline - now() > REOPEN_DELAY_MS) resolve(connect(deadline))
+          if (joinedLater && !(closed && pending === 0) && deadline - now() > 0) resolve(connect(deadline))
           else reject(error)
         },
       )
