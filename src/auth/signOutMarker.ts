@@ -109,12 +109,14 @@ export function clearSignedOut() {
 /**
  * 登入了，但新的登入者沒有存進 localStorage（瀏覽器拒絕寫入）：只在目前頁面算登入，存下來的標記是「已登出」。
  * 存成「未登出」的話，重新整理時會讀到 localStorage 裡仍是上一位的登入紀錄，以上一位的身分恢復登入；
- * 存成「已登出」則重新整理後回到登入頁。目前頁面的序號比存下來的新，所以這個頁面仍是登入狀態
+ * 存成「已登出」則重新整理後回到登入頁。目前頁面記同一個序號：序號相同時以目前頁面為準，所以這個頁面仍是登入狀態；
+ * 同分頁其他頁面之後寫進的標記序號一定比它大，會蓋過去。不可記成比實際寫入大的序號（例如 +1）：其他頁面登出時
+ * 時鐘剛好相同或較早，登出的序號就會等於這個沒寫進任何地方的序號，被當成較舊的標記
  */
 export function markSignedInThisPageOnly() {
   const stored = nextMarker(true)
   store(stored)
-  inPage = { signedOut: false, at: stored.at + 1 }
+  inPage = { signedOut: false, at: stored.at }
   inPageOnly = true
 }
 
@@ -145,9 +147,13 @@ export function clearSignOutWindowName() {
   window.name = windowNameWithoutMarker()
 }
 
-/** 測試用：模擬同一個分頁的另一份頁面（例如整頁導覽後的新頁面）寫入標記，不動目前頁面的記憶 */
+/**
+ * 測試用：模擬同一個分頁的另一份頁面（例如整頁導覽後的新頁面）寫入標記，不動目前頁面的記憶。
+ * 另一份頁面看不到目前頁面的記憶，序號只依時間與存下來的標記決定
+ */
 export function writeMarkerFromAnotherPage(signedOut: boolean) {
   const saved = inPage
+  inPage = null
   store(nextMarker(signedOut))
   inPage = saved
 }

@@ -11,12 +11,27 @@ function isKnownUserId(id: number): boolean {
   return mockUsers.some((user) => user.id === id)
 }
 
-/** 讀取存檔的登入者 id；沒有存檔、不是數字或對不到 mock 使用者時視為未登入 */
-function readStoredUserId(): number | null {
-  const stored = readLocalPreference(AUTH_STORAGE_KEY)
+/** 存檔內容對應的登入者 id；沒有存檔、不是數字或對不到 mock 使用者時視為未登入 */
+function userIdOf(stored: string | null): number | null {
   if (stored === null || !/^\d+$/.test(stored)) return null
   const id = Number(stored)
   return isKnownUserId(id) ? id : null
+}
+
+/** 讀取存檔的登入者 id；讀不到（瀏覽器拒絕讀取）時也視為未登入 */
+function readStoredUserId(): number | null {
+  return userIdOf(readLocalPreference(AUTH_STORAGE_KEY))
+}
+
+/** 這次讀取存檔拋錯：不知道存檔裡是誰，不可當成「沒有登入紀錄」 */
+const UNREADABLE = Symbol('unreadable')
+
+function tryReadStoredUserId(): number | null | typeof UNREADABLE {
+  try {
+    return userIdOf(window.localStorage.getItem(AUTH_STORAGE_KEY))
+  } catch {
+    return UNREADABLE
+  }
 }
 
 /**
@@ -64,7 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sync = (next: number | null) => {
       setUserId((current) => {
-        if (current === next) return current
+        if (current === next) {
+          // 只在目前頁面登入的人，被其他分頁成功存進存檔了：改成一般登入，把保護用的「已登出」換成「未登出」，
+          // 否則重新整理時仍被當成登出（pageshow 在這個狀態下不會走到這裡）
+          if (next !== null && isSignedInThisPageOnly()) clearSignedOut()
+          return current
+        }
         if (next === null) markSignedOut()
         else clearSignedOut()
         return next
@@ -78,7 +98,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const onPageShow = () => {
       if (isSignedInThisPageOnly()) return
-      const next = readUserIdForThisTab()
+      let next: number | null = null
+      if (!wasSignedOutHere()) {
+        const stored = tryReadStoredUserId()
+        // 這次讀不到存檔：不知道存檔裡是誰，維持目前的登入者與標記。當成未登入的話會把「已登出」存下來，
+        // 之後讀得到、存檔也還在，重新整理仍回到登入頁
+        if (stored === UNREADABLE) return
+        next = stored
+      }
       setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
       sync(next)
     }

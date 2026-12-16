@@ -785,6 +785,93 @@ describe('Sign-out marker survives a reload when sessionStorage rejects every wr
     expect(reloaded().userId).toBe(1)
   })
 
+  it('只在目前頁面登入後，同分頁其他頁面在同一時間（或時鐘較早）登出：還原這個頁面時是未登入', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // 時鐘停住：其他頁面登出取得的序號只比存下來的大 1
+      vi.setSystemTime(new Date(2026, 11, 16, 10, 0))
+      localStorage.setItem(AUTH_STORAGE_KEY, '9')
+      writeMarkerFromAnotherPage(true)
+      failEveryMarkerWrite()
+      failClearingSignIn()
+      const auth = await mountAuth()
+      await act(async () => auth().signIn(1))
+
+      writeMarkerFromAnotherPage(true)
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'))
+      })
+      expect(auth().userId).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('只在目前頁面登入後，其他分頁把同一位存進存檔了：重新整理後仍是這位登入者', async () => {
+    const real = window.localStorage
+    real.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(1))
+
+    // 其他分頁成功存下同一位
+    real.setItem(AUTH_STORAGE_KEY, '1')
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY }))
+    })
+    expect(auth().userId).toBe(1)
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBe(1)
+  })
+
+  it.each([
+    ['sessionStorage 正常', false],
+    ['sessionStorage 拒絕寫入登出標記', true],
+  ])('還原頁面（pageshow）時登入紀錄讀取失敗一次：維持登入，恢復後重新整理仍是同一位（%s）', async (_label, rejectMarker) => {
+    const real = window.localStorage
+    let failNextRead = false
+    const flaky = {
+      getItem: (key: string) => {
+        if (key === AUTH_STORAGE_KEY && failNextRead) {
+          failNextRead = false
+          throw new Error('read failed')
+        }
+        return real.getItem(key)
+      },
+      setItem: (key: string, value: string) => real.setItem(key, value),
+      removeItem: (key: string) => real.removeItem(key),
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    }
+    vi.spyOn(window, 'localStorage', 'get').mockReturnValue(flaky)
+    if (rejectMarker) failEveryMarkerWrite()
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(1))
+
+    failNextRead = true
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(auth().userId).toBe(1)
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBe(1)
+  })
+
   it('window.name 原有的內容一字不差保留（包含開頭的換行）', async () => {
     window.name = '\n\nother-app-state\n'
     failEveryMarkerWrite()
