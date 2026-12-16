@@ -150,6 +150,26 @@ describe('Sign-in while the login data is temporarily unreadable', () => {
   })
 })
 
+describe('Lock state left in the page state', () => {
+  // spectra-scenario: login-signin / Expired lock found when the page opens is cleared from the page state
+  it('a lock already expired when the page opens is removed from the page state, so a later unreadable reload stays unlocked', async () => {
+    const { state, service } = flakyService()
+    for (let i = 0; i < 5; i++) service.signIn('user009', 'wrong', new Date())
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 2))
+    const app = await mountLogin('/login', { service, state: { lockedUsername: 'user009', from: '/files' } })
+    expect(field('密碼').disabled).toBe(false)
+    const pageState = app.router.state.location.state as { lockedUsername?: string; from?: string }
+    expect(pageState.lockedUsername).toBeUndefined()
+    expect(pageState.from).toBe('/files')
+
+    // 帶著這個 state 重新整理、剛好讀不到：不再顯示鎖定
+    state.failNext = 1
+    await mountLogin('/login', { service, state: pageState })
+    expect(field('密碼').disabled).toBe(false)
+    expect(banners()).toEqual([])
+  })
+})
+
 describe('Forced password change while the login data is temporarily unreadable', () => {
   function withTicket() {
     const flaky = flakyService()
@@ -167,7 +187,8 @@ describe('Forced password change while the login data is temporarily unreadable'
   // spectra-scenario: login-password-expiry / Ticket cannot be read when the page opens
   it('opening the page while unreadable shows a read failure instead of a timeout, then the form after recovery', async () => {
     const { state, service } = withTicket()
-    state.failNext = 1
+    // 開頁時讀不到，等待畫面訂閱後立刻重查也讀不到
+    state.failNext = 2
     const app = await mountLogin('/login/change-password', { service, state: { ticket: 't1', from: '/files' } })
     expect(path(app)).toBe('/login/change-password')
     expect(pageText()).toContain('請變更密碼')
@@ -196,7 +217,7 @@ describe('Forced password change while the login data is temporarily unreadable'
 
   it('an expired ticket still returns to sign-in once it can be read', async () => {
     const { state, service } = withTicket()
-    state.failNext = 1
+    state.failNext = 2
     const app = await mountLogin('/login/change-password', { service, state: { ticket: 'gone' } })
     expect(path(app)).toBe('/login/change-password')
     await recover()
@@ -241,6 +262,58 @@ describe('Forced password change while the login data is temporarily unreadable'
     state.failing = false
     await recover()
     expect(dialog()?.textContent).not.toContain('讀取失敗')
+  })
+
+  // spectra-scenario: login-password-expiry / A single read failure while opening does not get stuck
+  it('a single read failure while opening in StrictMode does not get stuck on 讀取失敗', async () => {
+    const { state, service } = withTicket()
+    // StrictMode 把初始化跑兩次：第一次讀不到、第二次讀得到，畫面用的是第一次的結果，服務已認為恢復、不再排重試
+    state.failNext = 1
+    await mountLogin('/login/change-password', { service, state: { ticket: 't1' }, strict: true })
+    await recover()
+    expect(pageText()).toContain('帳號：user016')
+    expect(banners()).toEqual(['密碼已過期密碼每 3 個月須變更，請設定新密碼後再繼續使用。'])
+  })
+
+  // spectra-scenario: login-password-expiry / 密碼已更新 offers 返回登入 while unreadable
+  it('while 進入系統 cannot read the data, the dialog offers 返回登入 with the password changed notice and the original page', async () => {
+    const { state, service } = withTicket()
+    const app = await mountLogin('/login/change-password', { service, state: { ticket: 't1', from: '/files' } })
+    await fill('Abcdef1!')
+    await click(byText('變更密碼並登入'))
+    expect(() => byText('返回登入', dialog()!)).toThrow()
+
+    state.failing = true
+    await click(byText('進入系統', dialog()!))
+    await click(byText('返回登入', dialog()!))
+    expect(path(app)).toBe('/login')
+    expect((app.router.state.location.state as { from?: string }).from).toBe('/files')
+    expect(banners()).toEqual(['密碼已更新請以新密碼重新登入。'])
+    expect(authUserId()).toBeNull()
+
+    state.failing = false
+    await type(field('帳號'), 'user016')
+    await type(field('密碼'), 'Abcdef1!')
+    await click(byText('登入'))
+    expect(path(app)).toBe('/files')
+  })
+
+  // spectra-scenario: login-password-expiry / Switching to another ticket on the same page
+  it('switching to another ticket on the same page starts over with the new account and empty fields', async () => {
+    const { service, real } = withTicket()
+    // user009 的密碼也已過期，登入後拿到 t2
+    const data = JSON.parse(real.getItem('eip.login.v1')!)
+    data.accounts['9'] = { passwords: ['Passw0rd!'], passwordChangedAt: '2026-08-01T10:00' }
+    real.setItem('eip.login.v1', JSON.stringify(data))
+    expect(service.signIn('user009', 'Passw0rd!', new Date())).toMatchObject({ status: 'expired', ticket: 't2' })
+
+    const app = await mountLogin('/login/change-password', { service, state: { ticket: 't1' } })
+    expect(pageText()).toContain('帳號：user016')
+    await fill('Abcdef1!')
+    await act(async () => app.router.navigate('/login/change-password', { state: { ticket: 't2' } }))
+    expect(pageText()).toContain('帳號：user009')
+    expect(field('新密碼 *').value).toBe('')
+    expect(field('確認新密碼 *').value).toBe('')
   })
 
   it('a read failure on submit shows the read notice instead of a save error, keeps the input, and clears after recovery', async () => {

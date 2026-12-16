@@ -33,19 +33,30 @@ const unreadableNotice = <Notice tone="error" title="讀取失敗" message={LINK
  * 「進入系統」以 useAuth().signIn 登入並回到原本要去的頁面；「登出」只丟棄臨時通行，不影響任何人的登入狀態。
  */
 export function ForceChangePasswordPage() {
+  const ticket = (useLocation().state as Partial<SignInFlowState> | null)?.ticket
+  if (typeof ticket !== 'string') return <Navigate to={loginPaths.signIn} replace />
+  // 以臨時通行當 key：同一頁換成另一張臨時通行時整個流程重新開始，不沿用上一位的帳號、狀態與已輸入的密碼
+  return <ForceChangeFlow key={ticket} ticket={ticket} />
+}
+
+function ForceChangeFlow({ ticket }: { ticket: string }) {
   const service = useLoginService()
   const navigate = useNavigate()
   const { signIn } = useAuth()
   const flow = useLocation().state as Partial<SignInFlowState> | null
-  const ticket = flow?.ticket
   // 只在進入頁面時查一次：按「進入系統」後臨時通行會失效，頁面不能因此跳回登入頁。
   // 這時讀不到登入資料（記憶體裡沒有臨時通行）不可當成失效：顯示讀取提示，讀取恢復後再查（#57）
-  const [lookup, setLookup] = useState(() => (typeof ticket === 'string' ? lookupTicket(service, ticket) : null))
+  const [lookup, setLookup] = useState(() => lookupTicket(service, ticket))
   const waiting = isUnreadable(lookup)
   useEffect(() => {
-    if (!waiting || typeof ticket !== 'string') return
+    if (!waiting) return
     // 讀不到期間登入服務會定時通知；讀得到時換成實際的臨時通行狀態
-    return service.subscribe(() => setLookup(lookupTicket(service, ticket)))
+    const recheck = () => setLookup(lookupTicket(service, ticket))
+    const unsubscribe = service.subscribe(recheck)
+    // 訂閱前最後一次讀取可能已經成功（例如開發模式的 StrictMode 把初始化跑兩次，畫面用的是第一次失敗的結果），
+    // 這時服務不會再排重試通知：訂閱後先重查一次，仍讀不到時這次讀取會排下一次通知
+    recheck()
+    return unsubscribe
   }, [waiting, service, ticket])
   // 本頁變更密碼成功後的下次須變更日期；已變更、還沒按「進入系統」就重新整理時，從臨時通行紀錄恢復「密碼已更新」對話框
   const [savedDueDate, setDueDate] = useState<string | null>(null)
@@ -62,7 +73,7 @@ export function ForceChangePasswordPage() {
     () =>
       service.subscribe(() => {
         // 讀不到期間登入服務每秒通知一次，不代表已經恢復：先讀一次，讀得到才清掉讀取提示（仍讀不到時會再排下一次通知）
-        if (typeof ticket !== 'string' || !isUnreadable(service.ticketUserId(ticket, new Date()))) {
+        if (!isUnreadable(service.ticketUserId(ticket, new Date()))) {
           setSaveUnreadable(false)
           setEnterUnreadable(false)
         }
@@ -71,7 +82,6 @@ export function ForceChangePasswordPage() {
     [service, ticket],
   )
 
-  if (typeof ticket !== 'string') return <Navigate to={loginPaths.signIn} replace />
   if (isUnreadable(lookup)) {
     // 讀取一直失敗時仍能離開：回登入頁並保留原本要去的頁面。讀不到時無法作廢臨時通行，留到它自然過期
     return (
@@ -192,9 +202,17 @@ export function ForceChangePasswordPage() {
         <Dialog
           title="密碼已更新"
           actions={
-            <Button autoFocus onClick={enter}>
-              進入系統
-            </Button>
+            <>
+              {/* 一直讀不到時仍能離開：新密碼已生效，回登入頁提醒用新密碼登入，並保留原本要去的頁面 */}
+              {enterUnreadable && (
+                <Button variant="secondary" onClick={() => backToSignIn('passwordChanged')}>
+                  返回登入
+                </Button>
+              )}
+              <Button autoFocus onClick={enter}>
+                進入系統
+              </Button>
+            </>
           }
         >
           {enterError && <Notice tone="error" title={enterError} />}

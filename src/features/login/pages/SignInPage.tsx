@@ -55,13 +55,18 @@ export function SignInPage() {
       if (service.lockState(username, new Date()) === null) {
         setLocked(false)
         setBanner(null)
-        // 鎖定已解除：一併拿掉網址 state 的 lockedUsername，之後重新整理剛好讀不到時不會又顯示鎖定
-        if (pageState?.lockedUsername !== undefined)
-          navigate(loginPaths.signIn, { replace: true, state: { ...pageState, lockedUsername: undefined } satisfies SignInPageState })
       }
     }, 1000)
     return () => clearInterval(timer)
-  }, [locked, service, username, navigate, pageState])
+  }, [locked, service, username])
+
+  // 確認鎖定已解除（開頁時就已到期，或上面的每秒檢查解除）：拿掉網址 state 的 lockedUsername，
+  // 之後重新整理剛好讀不到時不會又顯示鎖定。讀不到（不知道是否仍鎖定）時保留
+  useEffect(() => {
+    const lockedUsername = pageState?.lockedUsername
+    if (locked || typeof lockedUsername !== 'string' || service.lockState(lockedUsername, new Date()) !== null) return
+    navigate(loginPaths.signIn, { replace: true, state: { ...pageState, lockedUsername: undefined } satisfies SignInPageState })
+  }, [locked, pageState, service, navigate])
 
   // 忘記密碼流程帶著原本要去的頁面，重設後用新密碼登入仍回到那一頁
   const toForgot = () => navigate(loginPaths.forgot, { state: { from } satisfies FromState })
