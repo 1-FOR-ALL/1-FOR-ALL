@@ -5,7 +5,6 @@ import {
   NEW_PASSWORD_RULE_ERROR,
   PHONE_FORMAT_ERROR,
   avatarFileError,
-  isCurrentPassword,
   normalizePhone,
   unmetRules,
   validateEmail,
@@ -81,11 +80,8 @@ describe('Change password validation', () => {
     })
   })
 
-  it('a valid form has no errors; the old password is checked separately', () => {
+  it('a valid form has no errors; the old password is checked separately when saving', () => {
     expect(validatePasswordForm({ current: 'wrong', next: 'Abcdef1!', confirm: 'Abcdef1!' }, history)).toEqual({})
-    expect(isCurrentPassword('wrong', history)).toBe(false)
-    expect(isCurrentPassword('Passw0rd!', history)).toBe(true)
-    expect(isCurrentPassword('Passw0rd!', ['Abcdef1!', 'Passw0rd!'])).toBe(false)
   })
 })
 

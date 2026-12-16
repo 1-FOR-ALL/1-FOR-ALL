@@ -1,7 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { readLocalPreference, removeLocalPreference, writeLocalPreference } from '../lib/localPreferences'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 import { mockUsers } from '../mocks/users'
 import { AuthContext } from './authContext'
+import { clearSignedOut, markSignedOut, wasSignedOutHere } from './signOutMarker'
 
 /** localStorage 裡存登入者 id 的鍵；舊的開發用切換鍵不再讀取 */
 export const AUTH_STORAGE_KEY = 'eip.auth.v1'
@@ -19,11 +20,74 @@ function readStoredUserId(): number | null {
 }
 
 /**
+ * 清除登入存檔，讓其他分頁（storage 事件）與之後新開的分頁都讀到未登入。
+ * 瀏覽器拒絕刪除時改寫成空字串（readStoredUserId 視為未登入）。兩種都不行時這個分頁靠登出標記維持登出；
+ * 若舊存檔仍讀得到，其他分頁可能仍保持登入，由 otherTabsMayStillBeSignedIn 提示。
+ */
+function clearStoredUserId() {
+  try {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch {
+    writeLocalPreference(AUTH_STORAGE_KEY, '')
+  }
+}
+
+/**
+ * 這個分頁的登入者：在這個分頁登出過（有登出標記）時一律視為未登入。
+ * 登出時刪除存檔可能失敗（瀏覽器拒絕寫入），存檔仍是登出前的人，重新整理不可因此恢復登入。
+ */
+function readUserIdForThisTab(): number | null {
+  return wasSignedOutHere() ? null : readStoredUserId()
+}
+
+/**
+ * 這個分頁登出過，共用的登入紀錄卻仍是某位使用者：刪除與改寫空值都被拒絕，其他分頁可能仍保持登入。
+ * 依存檔判斷，所以重新整理後仍成立；其他分頁登出或登入、在這個分頁再登入後就不成立。
+ */
+function otherTabsMayStillBeSignedIn(userId: number | null): boolean {
+  return userId === null && wasSignedOutHere() && readStoredUserId() !== null
+}
+
+/**
  * 保存登入狀態，包在整個路由外層（src/main.tsx）。
  * 瀏覽器封鎖本機儲存時，登入與登出只在目前頁面有效，不會拋錯。
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [userId, setUserId] = useState(readStoredUserId)
+  const [userId, setUserId] = useState(readUserIdForThisTab)
+  const [othersMaySignedIn, setOthersMaySignedIn] = useState(() => otherTabsMayStillBeSignedIn(userId))
+
+  // 依存檔重新決定登入者：
+  // - 同一個瀏覽器的其他分頁登入、換人或登出時（storage 事件），舊分頁不會繼續以上一位登入者顯示與操作；
+  //   這是其他分頁真的改了登入狀態，以存檔為準
+  // - 按上一頁從瀏覽器的往返快取還原頁面時（pageshow，一般載入也會觸發），頁面裡還是還原前的狀態，例如登出前的登入者；
+  //   和載入時一樣，這個分頁登出過就維持未登入
+  useEffect(() => {
+    const sync = (next: number | null) => {
+      setUserId((current) => {
+        if (current === next) return current
+        if (next === null) markSignedOut()
+        else clearSignedOut()
+        return next
+      })
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== AUTH_STORAGE_KEY) return
+      // 其他分頁改得動共用紀錄：不論登入或登出，其他分頁都和存檔一致了
+      setOthersMaySignedIn(false)
+      sync(readStoredUserId())
+    }
+    const onPageShow = () => {
+      const next = readUserIdForThisTab()
+      setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
+      sync(next)
+    }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [])
 
   const value = useMemo(
     () => ({
@@ -31,14 +95,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn: (id: number) => {
         if (!isKnownUserId(id)) return
         writeLocalPreference(AUTH_STORAGE_KEY, String(id))
+        clearSignedOut()
         setUserId(id)
+        setOthersMaySignedIn(false)
       },
       signOut: () => {
-        removeLocalPreference(AUTH_STORAGE_KEY)
+        clearStoredUserId()
+        markSignedOut()
         setUserId(null)
+        setOthersMaySignedIn(otherTabsMayStillBeSignedIn(null))
       },
+      otherTabsMayStillBeSignedIn: othersMaySignedIn,
     }),
-    [userId],
+    [userId, othersMaySignedIn],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

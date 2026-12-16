@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_TABS, closeTab, parseOpenTabs, sectionOf, sectionTarget, visitTab, type AccountTabsState } from './openTabs'
+import { EMPTY_TABS, closeTab, parseOpenTabs, sectionOf, sectionTarget, tabsOf, visitTab, type AccountTabsState } from './openTabs'
 import { buildAccountTabs } from './topBarTabs'
 
 const open = (...paths: string[]) => paths.reduce<AccountTabsState>((state, path) => visitTab(state, path), EMPTY_TABS)
@@ -41,6 +41,16 @@ describe('Account top bar tabs', () => {
     expect(parseOpenTabs('nope')).toBeNull()
   })
 
+  it('tabs remember their owner; another user starts empty', () => {
+    const owned = visitTab(tabsOf(EMPTY_TABS, 9), '/account/profile/edit')
+    expect(owned).toEqual({ userId: 9, tabs: [{ key: 'profile', path: '/account/profile/edit' }] })
+    expect(parseOpenTabs(JSON.stringify(owned))).toEqual(owned)
+    expect(tabsOf(owned, 9)).toBe(owned)
+    expect(tabsOf(owned, 1)).toEqual({ userId: 1, tabs: [] })
+    // 舊版存的資料沒有 userId：不屬於任何人
+    expect(parseOpenTabs('{"tabs":[{"key":"profile","path":"/account/profile"}]}')?.userId).toBeNull()
+  })
+
   it('home and unknown paths are not sections', () => {
     expect(sectionOf('/account')).toBeNull()
     expect(sectionOf('/account/unknown')).toBeNull()
@@ -53,7 +63,10 @@ describe('Closing a section tab', () => {
   const state = open('/account/profile/edit', '/account/security')
 
   it('Close the selected tab goes to the tab on its left', () => {
-    expect(closeTab(state, 'security', 'security')).toEqual({ state: { tabs: [state.tabs[0]] }, navigateTo: '/account/profile/edit' })
+    expect(closeTab(state, 'security', 'security')).toEqual({
+      state: { userId: null, tabs: [state.tabs[0]] },
+      navigateTo: '/account/profile/edit',
+    })
   })
 
   it('closing the only selected tab goes to account home', () => {
@@ -61,6 +74,6 @@ describe('Closing a section tab', () => {
   })
 
   it('closing another tab keeps the current page', () => {
-    expect(closeTab(state, 'profile', 'security')).toEqual({ state: { tabs: [state.tabs[1]] }, navigateTo: null })
+    expect(closeTab(state, 'profile', 'security')).toEqual({ state: { userId: null, tabs: [state.tabs[1]] }, navigateTo: null })
   })
 })

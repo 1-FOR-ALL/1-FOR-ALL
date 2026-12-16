@@ -100,11 +100,6 @@ export function hasErrors(errors: PasswordFormErrors): boolean {
   return Object.keys(errors).length > 0
 }
 
-/** 舊密碼是否為目前密碼（history 第一個） */
-export function isCurrentPassword(password: string, history: string[]): boolean {
-  return history.length > 0 && history[0] === password
-}
-
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024
 const AVATAR_TYPES = ['image/jpeg', 'image/png']
 

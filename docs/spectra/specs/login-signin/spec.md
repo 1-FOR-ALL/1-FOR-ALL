@@ -1,0 +1,332 @@
+# login-signin Specification
+
+## Purpose
+
+Defines the sign-in page, failed-attempt counting with a one-minute lockout, and how the login module keeps and clears the signed-in state, using front-end mock data until a backend exists.
+
+## Requirements
+
+### Requirement: Sign-in page
+
+The login module SHALL provide a sign-in page at `/login` showing the brand title 1 FOR ALL, the subtitle 企業資訊入口, a 帳號 field, a 密碼 field (masked), a 忘記密碼？ text button that navigates to `/forgot-password`, and a full-width 登入 button. Pressing Enter in either field SHALL submit like the 登入 button. The username SHALL be matched case-insensitively after trimming surrounding spaces; usernames are `user` followed by the shared mock user id padded to three digits (`user001` to `user016`), and every account's initial password is `Passw0rd!`. A successful sign-in with a password that is not expired SHALL call `useAuth().signIn(userId)` and navigate with history replace to the location state `from` when it is a path starting with `/` and not starting with `//`, and to `/` otherwise.
+
+#### Scenario: Successful sign-in
+
+- **WHEN** a user enters `user009` and `Passw0rd!` and presses 登入, and the password is not expired
+- **THEN** `useAuth().userId` is 9 and the app navigates to `/`
+
+#### Scenario: Return to the original page
+
+- **WHEN** a signed-out visitor opens `/approvals`, is redirected to `/login`, and signs in as `user009` with `Passw0rd!`
+- **THEN** `useAuth().userId` is 9 and the location is `/approvals`
+
+#### Scenario: Empty fields
+
+- **WHEN** the user presses 登入 with an empty 帳號 or 密碼
+- **THEN** the empty field shows 請輸入帳號 or 請輸入密碼, no attempt is counted, and the page stays on `/login`
+
+##### Example: username matching
+
+| Input | Signs in as |
+| ----- | ----------- |
+| `user009` | user 9 |
+| ` USER009 ` | user 9 |
+| `user9` | no account (invalid) |
+| `user017` | no account (invalid) |
+
+
+<!-- @trace
+source: login-auth-integration
+updated: 2026-12-14
+code:
+  - src/features/login/components/NewPasswordForm.tsx
+  - src/features/login/data/accounts.ts
+  - src/features/login/data/loginService.ts
+  - src/features/login/data/loginServiceContext.ts
+  - src/features/login/module.tsx
+  - src/features/login/pages/ForceChangePasswordPage.tsx
+  - src/features/login/pages/ResetMailPage.tsx
+  - src/features/login/pages/ResetPasswordPage.tsx
+  - src/features/login/pages/SignInPage.tsx
+  - src/features/login/paths.ts
+  - src/features/login/routes.tsx
+tests:
+  - src/features/login/data/accounts.test.ts
+  - src/features/login/data/loginService.test.ts
+  - src/features/login/pages/expiry.dom.test.tsx
+  - src/features/login/pages/reset.dom.test.tsx
+  - src/features/login/pages/signIn.dom.test.tsx
+  - src/features/login/pages/site.dom.test.tsx
+  - src/features/login/test/AuthProbe.tsx
+  - src/features/login/test/memoryStorage.ts
+  - src/features/login/test/mountLogin.tsx
+-->
+
+---
+### Requirement: Failed attempts and lockout
+
+The login service SHALL count consecutive failed attempts per entered username, including usernames that do not exist, and show the same message for both. After a failed attempt with fewer than 5 consecutive failures, the page SHALL show an error banner with the title 帳號或密碼錯誤 and the message 剩餘嘗試次數 N 次，連續錯誤 5 次將暫時鎖定 1 分鐘。, show 帳號或密碼錯誤，請重新輸入 under the password field, and clear the password field. The 5th consecutive failure SHALL lock that username for 1 minute. While locked, the page SHALL show the banner 帳號已暫時鎖定 with 連續輸入錯誤 5 次，請於 1 分鐘後再試。, disable both fields and the 登入 button, and replace 忘記密碼？ with a secondary button 改用 Email 重設密碼 that navigates to `/forgot-password`. When the lock expires, or another tab of the same browser clears it by a successful password reset, the page SHALL become usable again without reloading (it checks the stored lock every second), and the count SHALL restart from zero. A successful sign-in or a successful password reset SHALL clear the count and any lock for that username. The lock SHALL survive a page reload. When a username is locked on the sign-in page, the page SHALL record it in its location state (keeping `from` and any notice); reloading the page while that lock is active SHALL show the locked state at once, with the username filled in, without waiting for another submission. Failure records whose lock has expired, including those of usernames that do not exist, SHALL be removed on the next sign-in attempt.
+
+#### Scenario: Remaining attempts
+
+- **WHEN** the user enters a wrong password for `user009` for the first time
+- **THEN** the banner shows 剩餘嘗試次數 4 次，連續錯誤 5 次將暫時鎖定 1 分鐘。 and the password field is empty
+
+#### Scenario: Lockout and recovery
+
+- **WHEN** the 5th consecutive wrong password for `user009` is submitted at 10:00:00
+- **THEN** the page shows 帳號已暫時鎖定, the fields and 登入 are disabled, and at 10:01:00 the fields are enabled again without a reload
+
+#### Scenario: Reload during lockout
+
+- **WHEN** a visitor sent to `/login` from `/approvals` locks `user009` at 10:00:00 and reloads the sign-in page at 10:00:30
+- **THEN** the page shows 帳號已暫時鎖定 with `user009` filled in and the fields and 登入 disabled; after reloading at 10:01:00 the form is usable, and signing in navigates to `/approvals`
+
+#### Scenario: Another tab resets the password during lockout
+
+- **WHEN** a visitor sent to `/login` from `/approvals` locks `user009` at 10:00:00, and another tab of the same browser resets user 9's password to `Abcdef1!` at 10:00:09
+- **THEN** within a second the banner disappears and the fields are enabled with `user009` kept, and signing in with `Abcdef1!` navigates to `/approvals`
+
+##### Example: attempt counting
+
+| Consecutive failures | Result |
+| -------------------- | ------ |
+| 1 | invalid, remaining 4 |
+| 4 | invalid, remaining 1 |
+| 5 | locked until +1 minute |
+| 2 then correct password | signed in, count reset to 0 |
+
+
+<!-- @trace
+source: login-pages
+updated: 2026-12-08
+code:
+  - src/features/login/routes.tsx
+  - src/features/login/data/LoginServiceProvider.tsx
+  - src/features/login/paths.ts
+  - src/features/login/pages/ForceChangePasswordPage.tsx
+  - src/features/login/components/LinkExpired.tsx
+  - src/features/login/pages/ForgotPasswordPage.tsx
+  - src/features/login/pages/ResetMailPage.tsx
+  - src/features/login/components/PasswordRulesPanel.tsx
+  - src/features/login/data/loginService.ts
+  - src/features/login/data/accounts.ts
+  - src/features/login/pages/SignInPage.tsx
+  - src/features/login/validation.ts
+  - src/features/login/components/NewPasswordForm.tsx
+  - src/features/login/data/loginServiceContext.ts
+  - src/features/login/pages/ResetPasswordPage.tsx
+  - src/features/login/dates.ts
+  - src/features/login/pages/ResetSentPage.tsx
+  - package.json
+  - src/features/login/components/ui.tsx
+tests:
+  - src/features/login/test/memoryStorage.ts
+  - src/features/login/data/accounts.test.ts
+  - src/features/login/test/mountLogin.tsx
+  - src/features/login/pages/signIn.dom.test.tsx
+  - src/features/login/validation.test.ts
+  - src/features/login/pages/expiry.dom.test.tsx
+  - src/features/login/dates.test.ts
+  - src/features/login/pages/reset.dom.test.tsx
+  - src/features/login/data/loginService.test.ts
+-->
+
+---
+### Requirement: Sign-in state
+
+The login module SHALL NOT keep its own signed-in state: the shared shell's `useAuth()` SHALL be the only record of who is signed in, and the login service SHALL NOT provide `signedInUserId()` or `signOut()`. A `session` field left in localStorage `eip.login.v1` by an earlier version SHALL be ignored. When localStorage holds no data or malformed data, the service SHALL start from the mock defaults. Nothing in the login module SHALL sign out a user who is signed in through `useAuth()`.
+
+#### Scenario: Old session data is ignored
+
+- **WHEN** `eip.login.v1` holds `{"session":{"userId":9}}` and `eip.auth.v1` is missing
+- **THEN** the visitor is signed out and opening `/approvals` redirects to `/login`
+
+
+<!-- @trace
+source: login-auth-integration
+updated: 2026-12-14
+code:
+  - src/features/login/components/NewPasswordForm.tsx
+  - src/features/login/data/accounts.ts
+  - src/features/login/data/loginService.ts
+  - src/features/login/data/loginServiceContext.ts
+  - src/features/login/module.tsx
+  - src/features/login/pages/ForceChangePasswordPage.tsx
+  - src/features/login/pages/ResetMailPage.tsx
+  - src/features/login/pages/ResetPasswordPage.tsx
+  - src/features/login/pages/SignInPage.tsx
+  - src/features/login/paths.ts
+  - src/features/login/routes.tsx
+tests:
+  - src/features/login/data/accounts.test.ts
+  - src/features/login/data/loginService.test.ts
+  - src/features/login/pages/expiry.dom.test.tsx
+  - src/features/login/pages/reset.dom.test.tsx
+  - src/features/login/pages/signIn.dom.test.tsx
+  - src/features/login/pages/site.dom.test.tsx
+  - src/features/login/test/AuthProbe.tsx
+  - src/features/login/test/memoryStorage.ts
+  - src/features/login/test/mountLogin.tsx
+-->
+
+---
+### Requirement: Login pages are registered as public pages
+
+The login module SHALL register its pages through `featureModule.publicRoutes` in `src/features/login/module.tsx`, with no entries in `routes`: `/login` (index: sign-in page; child `change-password`), `/forgot-password` (index: forgot password page; children `sent` and `mail`), and `/reset-password`. These pages SHALL render through the site's real routes without the shared layout, and the fallback sign-in page SHALL NOT render.
+
+#### Scenario: Site route shows the module sign-in page
+
+- **WHEN** a signed-out visitor opens `/login` through the site routes built by `buildRootRoutes` with the login module registered
+- **THEN** the page shows 1 FOR ALL with the 帳號 and 密碼 fields, the fallback heading is not shown, and no sidebar or top bar is rendered
+
+##### Example: registered paths
+
+| Path | Page |
+| ---- | ---- |
+| `/login` | sign-in page |
+| `/login/change-password` | forced password change |
+| `/forgot-password` | forgot password |
+| `/forgot-password/sent` | link sent page |
+| `/forgot-password/mail` | reset mail preview |
+| `/reset-password` | set a new password |
+
+
+<!-- @trace
+source: login-auth-integration
+updated: 2026-12-14
+code:
+  - src/features/login/components/NewPasswordForm.tsx
+  - src/features/login/data/accounts.ts
+  - src/features/login/data/loginService.ts
+  - src/features/login/data/loginServiceContext.ts
+  - src/features/login/module.tsx
+  - src/features/login/pages/ForceChangePasswordPage.tsx
+  - src/features/login/pages/ResetMailPage.tsx
+  - src/features/login/pages/ResetPasswordPage.tsx
+  - src/features/login/pages/SignInPage.tsx
+  - src/features/login/paths.ts
+  - src/features/login/routes.tsx
+tests:
+  - src/features/login/data/accounts.test.ts
+  - src/features/login/data/loginService.test.ts
+  - src/features/login/pages/expiry.dom.test.tsx
+  - src/features/login/pages/reset.dom.test.tsx
+  - src/features/login/pages/signIn.dom.test.tsx
+  - src/features/login/pages/site.dom.test.tsx
+  - src/features/login/test/AuthProbe.tsx
+  - src/features/login/test/memoryStorage.ts
+  - src/features/login/test/mountLogin.tsx
+-->
+
+---
+### Requirement: Signed-in visitor opening the sign-in page
+
+When `useAuth().userId` is not null, opening `/login` SHALL NOT show the sign-in form; it SHALL navigate with history replace to the location state `from` when it is a path starting with `/` and not starting with `//`, and to `/` otherwise. This SHALL apply to `/login` only; `/login/change-password`, `/forgot-password` and `/reset-password` SHALL stay reachable for signed-in visitors.
+
+#### Scenario: Signed-in visitor is sent onward
+
+- **WHEN** a visitor signed in as user 9 opens `/login`
+- **THEN** the sign-in form is not shown and the location becomes `/`
+
+##### Example: redirect targets
+
+| Location state `from` | Destination |
+| --------------------- | ----------- |
+| (none) | `/` |
+| `/files?folder=3#top` | `/files?folder=3#top` |
+| `//evil.example` | `/` |
+
+
+<!-- @trace
+source: login-auth-integration
+updated: 2026-12-14
+code:
+  - src/features/login/components/NewPasswordForm.tsx
+  - src/features/login/data/accounts.ts
+  - src/features/login/data/loginService.ts
+  - src/features/login/data/loginServiceContext.ts
+  - src/features/login/module.tsx
+  - src/features/login/pages/ForceChangePasswordPage.tsx
+  - src/features/login/pages/ResetMailPage.tsx
+  - src/features/login/pages/ResetPasswordPage.tsx
+  - src/features/login/pages/SignInPage.tsx
+  - src/features/login/paths.ts
+  - src/features/login/routes.tsx
+tests:
+  - src/features/login/data/accounts.test.ts
+  - src/features/login/data/loginService.test.ts
+  - src/features/login/pages/expiry.dom.test.tsx
+  - src/features/login/pages/reset.dom.test.tsx
+  - src/features/login/pages/signIn.dom.test.tsx
+  - src/features/login/pages/site.dom.test.tsx
+  - src/features/login/test/AuthProbe.tsx
+  - src/features/login/test/memoryStorage.ts
+  - src/features/login/test/mountLogin.tsx
+-->
+
+---
+### Requirement: Storage failures
+
+The login service SHALL save each change with a single localStorage write, so a failed write changes nothing. A write that fails with `QuotaExceededError` or `NS_ERROR_DOM_QUOTA_REACHED` SHALL be reported as 無法儲存，瀏覽器儲存空間不足; any other write failure SHALL be reported as 無法儲存，瀏覽器已封鎖本機儲存. When localStorage is unavailable (the browser blocks it, or reading it throws), the service SHALL keep sign-in checks, failed attempts, locks, password change tickets and reset links in memory for the current page only, and every password change (forced change and reset) SHALL fail with 無法儲存，瀏覽器已封鎖本機儲存 without changing the password. Each page SHALL show the reported message as an error banner and stay on the current page. A message from an earlier failed attempt SHALL be cleared when the user submits again, before field validation runs, and SHALL NOT appear after a later successful save. A sign-in with the correct password for an account whose password is not expired SHALL succeed even when the write that clears its failed attempts fails, because that write only tidies stored data; the service SHALL then treat the account as having no failed attempts for the rest of the page and SHALL save that with its next successful write, keeping failed attempts recorded afterwards. The pending clear SHALL apply only to the failed-attempt record read when that sign-in succeeded (nothing is pending when there was none); a record written afterwards, by another tab or by this page, SHALL be kept even when its count and lock time equal the old record's. Each written failed-attempt record SHALL carry a new identifier for this; records saved without one by an earlier version SHALL still be read and cleared.
+
+#### Scenario: Storage banner clears on the next submit
+
+- **WHEN** signing in fails with 無法儲存，瀏覽器儲存空間不足 and the user submits again with an empty password
+- **THEN** the password field shows 請輸入密碼 and no 無法儲存 banner is shown
+
+#### Scenario: Full storage does not block a correct password
+
+- **WHEN** user 9 has one failed attempt, `setItem` then throws `QuotaExceededError`, and user 9 signs in with `Passw0rd!`
+- **THEN** sign-in succeeds and no 無法儲存 banner is shown; after storage recovers, the next wrong password leaves 4 remaining attempts
+
+#### Scenario: Another tab's new failed attempt is kept
+
+- **WHEN** user 9 has one failed attempt, tab A's `setItem` throws `QuotaExceededError` while user 9 signs in with `Passw0rd!`, storage recovers, tab B signs in user 9 with `Passw0rd!` and then with a wrong password, and tab A then saves a sign-in of user 1
+- **THEN** user 9's failed attempt from tab B is kept, and the next wrong password leaves 3 remaining attempts
+
+#### Scenario: Blocked storage does not pretend to reset
+
+- **WHEN** localStorage is unavailable and user 9 submits a new password `Abcdef1!` on the reset page with a valid token
+- **THEN** the page shows 無法儲存，瀏覽器已封鎖本機儲存, the dialog 密碼已重設 does not open, and signing in with `Passw0rd!` still succeeds
+
+#### Scenario: Error clears after a successful retry
+
+- **WHEN** a save fails once with 無法儲存，瀏覽器儲存空間不足 and the user submits again after storage recovers
+- **THEN** the success dialog opens and no 無法儲存 banner is shown
+
+##### Example: failure classification
+
+| Storage condition | Reported message | Password changed |
+| ----------------- | ---------------- | ---------------- |
+| `setItem` throws `QuotaExceededError` | 無法儲存，瀏覽器儲存空間不足 | no |
+| `setItem` throws `SecurityError` | 無法儲存，瀏覽器已封鎖本機儲存 | no |
+| localStorage unavailable | 無法儲存，瀏覽器已封鎖本機儲存 | no |
+| `getItem` throws | 無法儲存，瀏覽器已封鎖本機儲存 (on password change) | no |
+
+<!-- @trace
+source: login-auth-integration
+updated: 2026-12-14
+code:
+  - src/features/login/components/NewPasswordForm.tsx
+  - src/features/login/data/accounts.ts
+  - src/features/login/data/loginService.ts
+  - src/features/login/data/loginServiceContext.ts
+  - src/features/login/module.tsx
+  - src/features/login/pages/ForceChangePasswordPage.tsx
+  - src/features/login/pages/ResetMailPage.tsx
+  - src/features/login/pages/ResetPasswordPage.tsx
+  - src/features/login/pages/SignInPage.tsx
+  - src/features/login/paths.ts
+  - src/features/login/routes.tsx
+tests:
+  - src/features/login/data/accounts.test.ts
+  - src/features/login/data/loginService.test.ts
+  - src/features/login/pages/expiry.dom.test.tsx
+  - src/features/login/pages/reset.dom.test.tsx
+  - src/features/login/pages/signIn.dom.test.tsx
+  - src/features/login/pages/site.dom.test.tsx
+  - src/features/login/test/AuthProbe.tsx
+  - src/features/login/test/memoryStorage.ts
+  - src/features/login/test/mountLogin.tsx
+-->

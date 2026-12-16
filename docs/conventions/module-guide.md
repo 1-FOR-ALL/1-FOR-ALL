@@ -122,10 +122,25 @@ export const standalonePages: StandalonePage[] = [
 ```
 
 - 模組註冊方式和選單頁面相同：在 `featureModule.routes` 用 `'/account'` 當 key，子路由一併生效。
-- 路由守衛依該項目的 `roles` 判斷；沒有模組註冊時顯示「建置中」。
+- 路由守衛依該項目的 `roles`（以及選用的 `departmentRoles`，見下方「只開放特定部門的角色」）判斷；沒有模組註冊時顯示「建置中」。
 - 頂部列標題用 `label`（只比對完整路徑；子頁面標題請用 `useTopBarTabs()` 提供），頁籤色系固定為 teal。
 - 這類頁面不會出現在側欄，也不會有紅點。
 - 新增項目要修改共用檔案 `navItems.ts`，請另開小 PR。路徑不可和 `navItems` 重複。
+
+## 只開放特定部門的角色
+
+`roles` 不分部門。要開放給某個部門的某個角色（例如人資部主管，而不是所有主管），在 `navItems` 或 `standalonePages` 的項目加上 `departmentRoles`：
+
+```ts
+const HR_MANAGER: DepartmentRole[] = [{ role: 'manager', department: 'hr' }]
+
+{ group: '系統管理', label: '人員帳號', path: '/admin', roles: ADMIN, departmentRoles: HR_MANAGER, dot: 'teal-300' },
+```
+
+- 符合 `roles`，或角色與部門都符合 `departmentRoles` 的任一項，就看得到側欄項目、也能進入路由（子路由沿用）。
+- 依使用者「目前」的角色與部門判斷；人員改任其他部門或改成員工，就會失去權限。
+- 模組裡要依同樣規則判斷時，用 `src/auth/access.ts` 的 `canAccessPage(page, currentUser)`。
+- 修改 `navItems.ts` 屬於共用檔案修改，請另開小 PR。
 
 ## 不需登入的頁面（登入、忘記密碼）
 

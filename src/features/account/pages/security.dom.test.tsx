@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createLoginService, LOGIN_STORAGE_KEY } from '../../login/data/loginService'
+import { ACCOUNT_STORAGE_KEY } from '../data/accountStore'
 import { byText, click, dialog, field, mainText, memoryStorage, mountAccount, type, type Mounted } from '../test/mountApp'
 
 let app: Mounted
@@ -23,12 +26,37 @@ async function fill(current: string, next: string, confirm = next) {
 }
 
 describe('Password status', () => {
+  // spectra-scenario: account-security / Default status
   it('Default status', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 15, 10, 0))
     app = await mountAccount('/account/security', 9)
-    expect(mainText()).toContain('上次變更時間：2026 / 09 / 15 14:32')
-    expect(mainText()).toContain('密碼每 3 個月須變更・下次到期日：2026 / 12 / 15')
+    expect(mainText()).toContain('上次變更時間：2026 / 11 / 15 10:00')
+    expect(mainText()).toContain('密碼每 3 個月須變更・下次到期日：2027 / 02 / 15')
     await click(byText('變更密碼'))
     expect(path()).toBe('/account/security/password')
+  })
+
+  // spectra-scenario: account-security / Changed on the login pages
+  it('Changed on the login pages', async () => {
+    const storage = memoryStorage()
+    const login = createLoginService({ storage, events: null })
+    const reset = login.requestReset('xiaoming.wang@company.com', new Date(2026, 11, 10, 9, 20))
+    if (!reset.ok) throw new Error('request failed')
+    expect(login.resetPassword(reset.token, 'Abcdef1!', new Date(2026, 11, 10, 9, 30))).toEqual({ ok: true })
+    app = await mountAccount('/account/security', 9, { storage })
+    expect(mainText()).toContain('上次變更時間：2026 / 12 / 10 09:30')
+  })
+
+  // spectra-scenario: account-security / Changed in another tab
+  it('Changed in another tab', async () => {
+    app = await mountAccount('/account/security', 9)
+    // 另一個分頁：同一份 localStorage，寫入後瀏覽器只對其他分頁發出 storage 事件
+    createLoginService({ storage: localStorage, events: null }).changePassword(9, 'Passw0rd!', 'Abcdef1!', new Date(2026, 11, 12, 8, 0))
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: LOGIN_STORAGE_KEY }))
+    })
+    expect(mainText()).toContain('上次變更時間：2026 / 12 / 12 08:00')
   })
 })
 
@@ -78,7 +106,7 @@ describe('Change password validation', () => {
     await click(byText('送出'))
     expect(mainText()).toContain('新密碼未符合密碼規則，請參考右側說明')
     expect(banners()).toContain('新密碼不符合規則尚未符合：至少 8 個字元、包含大寫英文字母、包含特殊符號')
-    expect(app.store.get(9).passwords).toEqual(['Passw0rd!'])
+    expect(app.login.passwordHistory(9)).toEqual(['Passw0rd!'])
   })
 
   it('Wrong old password', async () => {
@@ -88,7 +116,7 @@ describe('Change password validation', () => {
     expect(mainText()).toContain('舊密碼錯誤，請重新輸入')
     expect(banners()).toContain('舊密碼錯誤請確認舊密碼後重新輸入')
     expect(dialog()).toBeNull()
-    expect(app.store.get(9).passwords).toEqual(['Passw0rd!'])
+    expect(app.login.passwordHistory(9)).toEqual(['Passw0rd!'])
     await type(field('舊密碼 *'), 'Passw0rd!')
     expect(mainText()).not.toContain('舊密碼錯誤')
   })
@@ -114,6 +142,7 @@ describe('Change password validation', () => {
 })
 
 describe('Successful password change', () => {
+  // spectra-scenario: account-security / Change password
   it('Change password', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 11, 8, 14, 0))
@@ -131,6 +160,8 @@ describe('Successful password change', () => {
     expect(mainText()).toContain('下次到期日：2027 / 03 / 08')
   })
 
+  // spectra-scenario: account-security / Old password reused
+  // spectra-scenario: account-security / New password becomes the old password
   it('Old password reused / new password becomes the old password', async () => {
     app = await mountAccount('/account/security/password', 9)
     await fill('Passw0rd!', 'Abcdef1!')
@@ -143,7 +174,7 @@ describe('Successful password change', () => {
     await fill('Abcdef1!', 'Bcdefg2@')
     await click(byText('送出'))
     expect(dialog()?.textContent).toContain('密碼已變更')
-    expect(app.store.get(9).passwords).toEqual(['Bcdefg2@', 'Abcdef1!', 'Passw0rd!'])
+    expect(app.login.passwordHistory(9)).toEqual(['Bcdefg2@', 'Abcdef1!', 'Passw0rd!'])
   })
 
   it('cancel clears the form without saving', async () => {
@@ -151,14 +182,68 @@ describe('Successful password change', () => {
     await fill('Passw0rd!', 'Abcdef1!')
     await click(byText('取消'))
     expect(path()).toBe('/account/security')
-    expect(app.store.get(9).passwords).toEqual(['Passw0rd!'])
+    expect(app.login.passwordHistory(9)).toEqual(['Passw0rd!'])
   })
 
-  it('a failed write shows a banner', async () => {
+  // spectra-scenario: account-security / Save fails
+  it('Save fails', async () => {
     app = await mountAccount('/account/security/password', 9, { storage: memoryStorage(true) })
     await fill('Passw0rd!', 'Abcdef1!')
     await click(byText('送出'))
     expect(dialog()).toBeNull()
-    expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
+    expect(banners()).toContain('儲存失敗無法儲存，瀏覽器儲存空間不足')
+    expect(app.login.passwordHistory(9)).toEqual(['Passw0rd!'])
+  })
+
+  // spectra-scenario: account-security / Sign in with the new password
+  it('Sign in with the new password, staying signed in', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await click(byText('確定', dialog()!))
+    expect(app.signOutCalls()).toBe(0)
+    const login = createLoginService({ storage: localStorage, events: null })
+    expect(login.signIn('user009', 'Passw0rd!', new Date()).status).toBe('invalid')
+    expect(login.signIn('user009', 'Abcdef1!', new Date())).toEqual({ status: 'ok', userId: 9 })
+  })
+
+  // spectra-scenario: account-security / Password changed in another tab meanwhile
+  it('Password changed in another tab meanwhile: the old password is checked against the latest data', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await fill('Passw0rd!', 'Bcdefg2@')
+    createLoginService({ storage: localStorage, events: null }).changePassword(9, 'Passw0rd!', 'Abcdef1!', new Date())
+    await click(byText('送出'))
+    expect(dialog()).toBeNull()
+    expect(mainText()).toContain('舊密碼錯誤，請重新輸入')
+    expect(app.login.passwordHistory(9)).toEqual(['Abcdef1!', 'Passw0rd!'])
+  })
+
+  it('Password changed in another tab meanwhile: the history is checked against the latest data', async () => {
+    app = await mountAccount('/account/security/password', 9)
+    await fill('Passw0rd!', 'Bcdefg2@')
+    // 另一個分頁連改 4 次又改回 Passw0rd!：目前密碼仍是 Passw0rd!，但 Bcdefg2@ 已是前 3 次密碼
+    const other = createLoginService({ storage: localStorage, events: null })
+    other.changePassword(9, 'Passw0rd!', 'Abcdef1!', new Date())
+    other.changePassword(9, 'Abcdef1!', 'Bcdefg2@', new Date())
+    other.changePassword(9, 'Bcdefg2@', 'Cdefgh3#', new Date())
+    other.changePassword(9, 'Cdefgh3#', 'Passw0rd!', new Date())
+    await click(byText('送出'))
+    expect(dialog()).toBeNull()
+    expect(mainText()).toContain('新密碼未符合密碼規則，請參考右側說明')
+    expect(banners()).toContain('新密碼不符合規則尚未符合：不可與前 3 次密碼相同')
+    expect(app.login.passwordHistory(9)).toEqual(['Passw0rd!', 'Cdefgh3#', 'Bcdefg2@'])
+  })
+
+  // spectra-scenario: account-security / Earlier saved password ignored
+  it('Earlier saved password ignored', async () => {
+    const storage = memoryStorage()
+    storage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify({ 9: { passwords: ['Old1234!'] } }))
+    app = await mountAccount('/account/security/password', 9, { storage })
+    await fill('Old1234!', 'Abcdef1!')
+    await click(byText('送出'))
+    expect(mainText()).toContain('舊密碼錯誤，請重新輸入')
+    await type(field('舊密碼 *'), 'Passw0rd!')
+    await click(byText('送出'))
+    expect(dialog()?.textContent).toContain('密碼已變更')
   })
 })

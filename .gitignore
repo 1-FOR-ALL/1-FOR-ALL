@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Spectra app data
+.spectra/
+docs/spectra/.vector-search.db*
