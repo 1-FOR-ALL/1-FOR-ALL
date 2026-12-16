@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedUsers } from './data/seed'
 import { toRecord, usersFromRecord } from './data/storage'
-import { OPEN_TIMEOUT_MS, openBrowserBackend, REOPEN_DELAY_MS, REOPEN_TRIES, usersBackendSource } from './data/usersStore'
+import { openBrowserBackend, REOPEN_DELAY_MS, REOPEN_TRIES, usersBackendSource } from './data/usersStore'
 import { fakeDatabase, fakeFactory } from './test/fakeIndexedDb'
 import { byText, click, flush, mainText, mountAdmin, rowNames } from './test/mountAdmin'
 
@@ -44,6 +44,17 @@ function browserDatabase(initial: unknown) {
   }
 }
 
+/**
+ * 每次推進假時鐘一個重試間隔，直到 done() 成立，最多推進整段重試時間的兩倍。
+ * 不一次推進剛好 REOPEN_TRIES * REOPEN_DELAY_MS：機器忙時下一次重試的計時器可能晚一步才登記，剛好的時間會不夠（zxc56123tw 對 d0aaf55 的審查）
+ */
+async function advanceUntil(done: () => boolean) {
+  for (let waited = 0; waited < 2 * REOPEN_TRIES * REOPEN_DELAY_MS && !done(); waited += REOPEN_DELAY_MS) {
+    await vi.advanceTimersByTimeAsync(REOPEN_DELAY_MS)
+    await flush()
+  }
+}
+
 const hasWang = () => rowNames().some((name) => name.startsWith('王小明'))
 const alertText = () => document.querySelector('[role="alert"]')?.textContent ?? ''
 /** 畫面上有「名單可能不是最新的」提示 */
@@ -79,8 +90,7 @@ describe('Loading people from IndexedDB fails after all retries', () => {
     database.state.failing = true
     vi.useFakeTimers()
     await mounted.enter('/admin/users?status=disabled')
-    await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
-    await flush()
+    await advanceUntil(() => alertText().includes('無法讀取人員資料'))
 
     expect(alertText()).toContain('無法讀取人員資料')
     expect(mainText()).not.toContain('目前沒有已停用的人員')
@@ -117,8 +127,7 @@ describe('The database stays closed after the list was shown (ke92199-sudo, PR #
     vi.useFakeTimers()
     database.state.failing = true
     database.closeConnection()
-    await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
-    await flush()
+    await advanceUntil(staleShown)
     expect(alertText()).toContain('無法讀取最新的人員資料')
     expect(hasWang()).toBe(true)
     const retry = byText('重試')
@@ -141,8 +150,7 @@ describe('The database stays closed after the list was shown (ke92199-sudo, PR #
     database.state.waiting = true
     vi.useFakeTimers()
     await mounted.enter('/admin/users?status=disabled')
-    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS)
-    await flush()
+    await advanceUntil(() => alertText().includes('無法讀取人員資料'))
     expect(mainText()).not.toContain('載入人員資料中')
     expect(alertText()).toContain('無法讀取人員資料')
 
@@ -165,8 +173,7 @@ describe('Out-of-date notice from saves and late reads (ke92199-sudo, PR #53 rev
     database.state.failing = true
     database.current().raw.closed = true
     await click(action('王小明', '啟用'))
-    await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
-    await flush()
+    await advanceUntil(staleShown)
     expect(staleShown()).toBe(true)
     expect(hasWang()).toBe(true)
 
@@ -191,8 +198,7 @@ describe('Out-of-date notice from saves and late reads (ke92199-sudo, PR #53 rev
     vi.useFakeTimers()
     database.state.failing = true
     database.closeConnection()
-    await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
-    await flush()
+    await advanceUntil(staleShown)
     expect(staleShown()).toBe(true)
 
     // 較早發出的讀取現在才回傳：新連線仍開不了，提示不能消失
