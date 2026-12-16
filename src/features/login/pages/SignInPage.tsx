@@ -37,16 +37,21 @@ export function SignInPage() {
   const notice = pageState?.notice && Object.hasOwn(NOTICES, pageState.notice) ? NOTICES[pageState.notice] : null
   // 在這一頁被鎖定後重新整理：鎖定仍有效時直接顯示鎖定畫面，不先顯示可輸入的表單。
   // 這時讀不到登入資料（不知道是否仍鎖定）也先維持鎖定，讀得到時由下面的每秒檢查決定是否解除
-  const [restored] = useState(() => {
+  // expired：開頁這次讀取就確認鎖定已到期（讀不到時不算），由下面的 effect 拿掉網址 state 的 lockedUsername
+  const [{ restored, expired }] = useState(() => {
     const lockedUsername = pageState?.lockedUsername
-    if (typeof lockedUsername !== 'string') return null
-    return service.lockState(lockedUsername, new Date()) ? lockedUsername : null
+    if (typeof lockedUsername !== 'string') return { restored: null, expired: false }
+    const lock = service.lockState(lockedUsername, new Date())
+    return { restored: lock ? lockedUsername : null, expired: lock === null }
   })
   const [username, setUsername] = useState(restored ?? '')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ username?: string; password?: string }>({})
   const [banner, setBanner] = useState<Banner | null>(restored !== null ? LOCKED_BANNER : null)
   const [locked, setLocked] = useState(restored !== null)
+  // 已確認鎖定解除、還沒拿掉網址 state 的 lockedUsername：用確認解除的那一次讀取結果，不再重讀
+  // （重讀剛好讀不到時會留下舊的 state，下次重新整理又讀不到就再次鎖住）
+  const [unlockConfirmed, setUnlockConfirmed] = useState(expired)
 
   // 鎖定期間每秒檢查一次登入資料：鎖定到期，或其他分頁重設密碼解除鎖定後，恢復可輸入。讀不到時維持鎖定
   useEffect(() => {
@@ -55,18 +60,18 @@ export function SignInPage() {
       if (service.lockState(username, new Date()) === null) {
         setLocked(false)
         setBanner(null)
+        setUnlockConfirmed(true)
       }
     }, 1000)
     return () => clearInterval(timer)
   }, [locked, service, username])
 
   // 確認鎖定已解除（開頁時就已到期，或上面的每秒檢查解除）：拿掉網址 state 的 lockedUsername，
-  // 之後重新整理剛好讀不到時不會又顯示鎖定。讀不到（不知道是否仍鎖定）時保留
+  // 之後重新整理剛好讀不到時不會又顯示鎖定。讀不到（不知道是否仍鎖定）時不會走到這裡，state 保留
   useEffect(() => {
-    const lockedUsername = pageState?.lockedUsername
-    if (locked || typeof lockedUsername !== 'string' || service.lockState(lockedUsername, new Date()) !== null) return
+    if (!unlockConfirmed || pageState?.lockedUsername === undefined) return
     navigate(loginPaths.signIn, { replace: true, state: { ...pageState, lockedUsername: undefined } satisfies SignInPageState })
-  }, [locked, pageState, service, navigate])
+  }, [unlockConfirmed, pageState, navigate])
 
   // 忘記密碼流程帶著原本要去的頁面，重設後用新密碼登入仍回到那一頁
   const toForgot = () => navigate(loginPaths.forgot, { state: { from } satisfies FromState })
@@ -113,6 +118,7 @@ export function SignInPage() {
       setPassword('')
       setErrors({})
       setLocked(true)
+      setUnlockConfirmed(false)
       setBanner(LOCKED_BANNER)
       // 記在網址的 state（重新整理仍在），原本要去的頁面與說明照樣保留
       navigate(loginPaths.signIn, { replace: true, state: { ...pageState, lockedUsername: username } satisfies SignInPageState })

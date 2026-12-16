@@ -170,6 +170,23 @@ describe('Lock state left in the page state', () => {
   })
 })
 
+describe('Lock state confirmed expired by a single read', () => {
+  // spectra-scenario: login-signin / Expired lock found when the page opens is cleared from the page state
+  it('the read that confirms the expired lock is the one used to clear the page state, even if the next read throws', async () => {
+    const { state, service } = flakyService()
+    for (let i = 0; i < 5; i++) service.signIn('user009', 'wrong', new Date())
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 2))
+    // 開頁時第一次讀取確認鎖定已到期，緊接著的讀取拋錯
+    state.passFirst = 1
+    state.failNext = 1
+    const app = await mountLogin('/login', { service, state: { lockedUsername: 'user009', from: '/files' } })
+    expect(field('密碼').disabled).toBe(false)
+    const pageState = app.router.state.location.state as { lockedUsername?: string; from?: string }
+    expect(pageState.lockedUsername).toBeUndefined()
+    expect(pageState.from).toBe('/files')
+  })
+})
+
 describe('Forced password change while the login data is temporarily unreadable', () => {
   function withTicket() {
     const flaky = flakyService()
@@ -296,6 +313,37 @@ describe('Forced password change while the login data is temporarily unreadable'
     await type(field('密碼'), 'Abcdef1!')
     await click(byText('登入'))
     expect(path(app)).toBe('/files')
+  })
+
+  // spectra-scenario: login-password-expiry / Read keeps failing after the password was changed
+  it('reloading after the password change while unreadable: 返回登入 keeps the original page and says the new password is in effect', async () => {
+    const { state, service } = withTicket()
+    expect(service.changeExpiredPassword('t1', 'Abcdef1!', new Date()).ok).toBe(true)
+    state.failing = true
+    const app = await mountLogin('/login/change-password', { service, state: { ticket: 't1', from: '/files', changed: true } })
+    expect(banners()).toEqual([READ_FAILED])
+    await click(byText('返回登入'))
+    expect(path(app)).toBe('/login')
+    expect((app.router.state.location.state as { from?: string }).from).toBe('/files')
+    expect(banners()).toEqual(['密碼已更新請以新密碼重新登入。'])
+  })
+
+  // spectra-scenario: login-password-expiry / 密碼已更新 offers 返回登入 when entering keeps failing to save
+  it('when 進入系統 keeps failing to save, the dialog offers 返回登入 with the password changed notice', async () => {
+    const { service, real } = withTicket()
+    const app = await mountLogin('/login/change-password', { service, state: { ticket: 't1', from: '/files' } })
+    await fill('Abcdef1!')
+    await click(byText('變更密碼並登入'))
+    expect(() => byText('返回登入', dialog()!)).toThrow()
+
+    real.failWrites = true
+    await click(byText('進入系統', dialog()!))
+    expect(dialog()?.textContent).toContain('無法儲存，瀏覽器儲存空間不足')
+    await click(byText('返回登入', dialog()!))
+    expect(path(app)).toBe('/login')
+    expect((app.router.state.location.state as { from?: string }).from).toBe('/files')
+    expect(banners()).toEqual(['密碼已更新請以新密碼重新登入。'])
+    expect(authUserId()).toBeNull()
   })
 
   // spectra-scenario: login-password-expiry / Switching to another ticket on the same page

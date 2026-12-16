@@ -83,14 +83,13 @@ function ForceChangeFlow({ ticket }: { ticket: string }) {
   )
 
   if (isUnreadable(lookup)) {
-    // 讀取一直失敗時仍能離開：回登入頁並保留原本要去的頁面。讀不到時無法作廢臨時通行，留到它自然過期
+    // 讀取一直失敗時仍能離開：回登入頁並保留原本要去的頁面。讀不到時無法作廢臨時通行，留到它自然過期。
+    // 已完成密碼變更時（記在網址的 state，重新整理仍在）提醒改用新密碼登入，和完成對話框的「返回登入」一致
+    const backState: SignInPageState = { from: flow?.from, ...(flow?.changed === true ? { notice: 'passwordChanged' } : {}) }
     return (
       <LinkUnreadable title="請變更密碼">
         <div className="flex justify-center">
-          <Button
-            variant="text"
-            onClick={() => navigate(loginPaths.signIn, { replace: true, state: { from: flow?.from } satisfies SignInPageState })}
-          >
+          <Button variant="text" onClick={() => navigate(loginPaths.signIn, { replace: true, state: backState })}>
             返回登入
           </Button>
         </div>
@@ -203,8 +202,8 @@ function ForceChangeFlow({ ticket }: { ticket: string }) {
           title="密碼已更新"
           actions={
             <>
-              {/* 一直讀不到時仍能離開：新密碼已生效，回登入頁提醒用新密碼登入，並保留原本要去的頁面 */}
-              {enterUnreadable && (
+              {/* 一直讀不到或一直寫入失敗（例如儲存空間不足）時仍能離開：新密碼已生效，回登入頁提醒用新密碼登入，並保留原本要去的頁面 */}
+              {(enterUnreadable || enterError !== null) && (
                 <Button variant="secondary" onClick={() => backToSignIn('passwordChanged')}>
                   返回登入
                 </Button>
