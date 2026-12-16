@@ -14,8 +14,11 @@
  * 讀取時 sessionStorage 與 window.name 取序號較新的一份。
  */
 const SIGNED_OUT_KEY = 'eip.auth.signedOut.v1'
-/** window.name 裡的標記：一行 `eip.auth.signedOut.v1=<0|1>:<序號>`，其他內容原樣保留 */
-const WINDOW_NAME_PATTERN = /(^|\n)eip\.auth\.signedOut\.v1=([01]):(\d+)(?=\n|$)/
+/**
+ * window.name 裡的標記：放在最前面的一行 `eip.auth.signedOut.v1=<0|1>:<序號>`，後面接一個換行與原本的內容。
+ * 移除時只拿掉這一行和它後面那一個換行，原本的內容（包含開頭的換行）一字不差保留
+ */
+const WINDOW_NAME_PATTERN = /^eip\.auth\.signedOut\.v1=([01]):(\d+)(?:\n|$)/
 
 interface Marker {
   signedOut: boolean
@@ -37,7 +40,12 @@ function readSession(): Marker | null {
 
 function readWindowName(): Marker | null {
   const match = WINDOW_NAME_PATTERN.exec(window.name)
-  return match ? { signedOut: match[2] === '1', at: Number(match[3]) } : null
+  return match ? { signedOut: match[1] === '1', at: Number(match[2]) } : null
+}
+
+/** window.name 去掉標記後的原本內容 */
+function windowNameWithoutMarker(): string {
+  return window.name.replace(WINDOW_NAME_PATTERN, '')
 }
 
 /** 存下來的標記（重新整理後仍在）：sessionStorage 與 window.name 取序號較新的一份 */
@@ -50,7 +58,7 @@ function readStored(): Marker | null {
 
 function writeWindowName(marker: Marker) {
   const line = `${SIGNED_OUT_KEY}=${marker.signedOut ? 1 : 0}:${marker.at}`
-  const rest = window.name.replace(WINDOW_NAME_PATTERN, '').replace(/^\n+/, '')
+  const rest = windowNameWithoutMarker()
   window.name = rest ? `${line}\n${rest}` : line
 }
 
@@ -62,7 +70,8 @@ function nextMarker(signedOut: boolean): Marker {
 
 /**
  * 寫入 sessionStorage；寫不進去時改寫 window.name（序號較新，讀取時會蓋過 sessionStorage 裡的舊標記）。
- * window.name 裡較舊的標記不用清：讀取時取序號較新的一份。
+ * 寫進 sessionStorage 時順便清掉 window.name 裡較舊的備援標記：留著的話，之後 sessionStorage 被清掉（例如清除網站資料）
+ * 再重新載入時，舊標記又會生效。
  *
  * 登入（「未登出」）寫不進去時，另外刪掉 sessionStorage 裡舊的「已登出」標記：window.name 在同一個分頁先到外站、
  * 再從網址列回到本站時會被瀏覽器清掉，只靠它的話舊標記又會生效，登入後重新開啟本站被當成登出。
@@ -71,6 +80,7 @@ function nextMarker(signedOut: boolean): Marker {
 function store(marker: Marker) {
   try {
     window.sessionStorage.setItem(SIGNED_OUT_KEY, `${marker.signedOut ? 1 : 0}:${marker.at}`)
+    if (readWindowName()) window.name = windowNameWithoutMarker()
   } catch {
     writeWindowName(marker)
     if (marker.signedOut) return
@@ -92,6 +102,17 @@ export function clearSignedOut() {
   store(inPage)
 }
 
+/**
+ * 登入了，但新的登入者沒有存進 localStorage（瀏覽器拒絕寫入）：只在目前頁面算登入，存下來的標記是「已登出」。
+ * 存成「未登出」的話，重新整理時會讀到 localStorage 裡仍是上一位的登入紀錄，以上一位的身分恢復登入；
+ * 存成「已登出」則重新整理後回到登入頁。目前頁面的序號比存下來的新，所以這個頁面仍是登入狀態
+ */
+export function markSignedInThisPageOnly() {
+  const stored = nextMarker(true)
+  store(stored)
+  inPage = { signedOut: false, at: stored.at + 1 }
+}
+
 export function wasSignedOutHere(): boolean {
   const stored = readStored()
   if (inPage === null) return stored?.signedOut ?? false
@@ -105,7 +126,7 @@ export function forgetSignOutInPage() {
 
 /** 測試用：清掉 window.name 裡的標記，模擬新開的分頁 */
 export function clearSignOutWindowName() {
-  window.name = window.name.replace(WINDOW_NAME_PATTERN, '').replace(/^\n+/, '')
+  window.name = windowNameWithoutMarker()
 }
 
 /** 測試用：模擬同一個分頁的另一份頁面（例如整頁導覽後的新頁面）寫入標記，不動目前頁面的記憶 */

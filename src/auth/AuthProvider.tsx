@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 import { mockUsers } from '../mocks/users'
 import { AuthContext } from './authContext'
-import { clearSignedOut, markSignedOut, wasSignedOutHere } from './signOutMarker'
+import { clearSignedOut, markSignedInThisPageOnly, markSignedOut, wasSignedOutHere } from './signOutMarker'
 
 /** localStorage 裡存登入者 id 的鍵；舊的開發用切換鍵不再讀取 */
 export const AUTH_STORAGE_KEY = 'eip.auth.v1'
@@ -95,7 +95,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn: (id: number) => {
         if (!isKnownUserId(id)) return
         writeLocalPreference(AUTH_STORAGE_KEY, String(id))
-        clearSignedOut()
+        // 確認新的登入者已存檔，才把「未登出」存下來；沒存進去時（瀏覽器拒絕寫入），存檔可能仍是上一位，
+        // 重新整理不可因此以上一位的身分恢復登入
+        if (readStoredUserId() === id) clearSignedOut()
+        else markSignedInThisPageOnly()
         setUserId(id)
         setOthersMaySignedIn(false)
       },

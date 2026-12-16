@@ -680,14 +680,74 @@ describe('Sign-out marker survives a reload when sessionStorage rejects every wr
     expect(reloaded().userId).toBe(1)
   })
 
-  it('window.name 原有的其他內容保留', async () => {
-    window.name = 'other-app-state'
+  it('登入時新的登入者存不進去、舊的登出標記也改不了，重新整理後回到未登入（不恢復上一位）', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    expect(auth().userId).toBeNull()
+    await act(async () => auth().signIn(1))
+    expect(auth().userId).toBe(1)
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBeNull()
+  })
+
+  it('登入時存檔寫不進去，但存檔本來就是同一位，重新整理後仍是這位登入者', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(9))
+
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBe(9)
+  })
+
+  it('window.name 原有的內容一字不差保留（包含開頭的換行）', async () => {
+    window.name = '\n\nother-app-state\n'
     failEveryMarkerWrite()
     localStorage.setItem(AUTH_STORAGE_KEY, '9')
     const auth = await mountAuth()
     await act(async () => auth().signOut())
-    expect(window.name).toContain('other-app-state')
-    expect(window.name).toMatch(/eip\.auth\.signedOut\.v1=1:\d+/)
+    expect(window.name).toMatch(/^eip\.auth\.signedOut\.v1=1:\d+\n\n\nother-app-state\n$/)
+    await act(async () => auth().signIn(9))
+    expect(window.name).toMatch(/^eip\.auth\.signedOut\.v1=0:\d+\n\n\nother-app-state\n$/)
+    clearSignOutWindowName()
+    expect(window.name).toBe('\n\nother-app-state\n')
+    window.name = ''
+  })
+
+  it('sessionStorage 恢復可寫後再登入，會清掉 window.name 裡舊的登出標記；之後 sessionStorage 被清掉也不會又被判成登出', async () => {
+    window.name = 'other-app-state'
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failEveryMarkerWrite()
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    expect(window.name).toMatch(/^eip\.auth\.signedOut\.v1=1:/)
+
+    vi.restoreAllMocks()
+    await act(async () => auth().signIn(1))
+    expect(sessionStorage.getItem('eip.auth.signedOut.v1')).toMatch(/^0:/)
+    expect(window.name).toBe('other-app-state')
+
+    sessionStorage.clear()
+    reload()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBe(1)
     window.name = ''
   })
 })
