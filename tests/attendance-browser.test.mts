@@ -464,6 +464,25 @@ test('administrator filters requests and records across departments and sees the
     assert.ok(narrowRecords.cards.some((card) => /11\/19.*上班09:00.*下班18:10.*補登已核准/s.test(card)))
     assert.ok(narrowRecords.cards.some((card) => /11\/18.*異常.*缺下班打卡/s.test(card)))
 
+    for (const width of [360, 320]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+      const layout = await evaluate(() => {
+        const lists = document.querySelectorAll('main ul[aria-label="王小明的出缺勤紀錄"], main ul[aria-label="請假與補登申請"]')
+        return {
+          sidebarExpanded: Boolean(document.querySelector('aside')?.getClientRects().length),
+          panels: [...lists].map((list) => {
+            const panel = list.closest('section')!
+            return { label: list.getAttribute('aria-label'), width: panel.clientWidth, contentWidth: panel.scrollWidth }
+          }),
+        }
+      })
+      assert.equal(layout.sidebarExpanded, true)
+      assert.equal(layout.panels.length, 2)
+      for (const panel of layout.panels) {
+        assert.ok(panel.width > 0 && panel.contentWidth <= panel.width, 'Unexpected width at ' + width + ' px: ' + JSON.stringify(panel))
+      }
+    }
+
     await clickAttendanceButton('下一頁')
     assert.equal(await evaluate(() => document.querySelector('main ul[aria-label="王小明的出缺勤紀錄"]')?.children.length), 3)
     await setField('main input[type="month"]', '2026-10')

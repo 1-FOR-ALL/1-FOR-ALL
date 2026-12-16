@@ -36,8 +36,8 @@ export function AttendanceRequestTable({
       {showDepartment && rows.length > 0 && (
         <ul aria-label={label} className="divide-y divide-line rounded border border-line @[902px]:hidden">
           {rows.map(({ request, name, department, type, period, submittedDate }) => (
-            <li key={request.id} className="wrap-anywhere space-y-2 px-3 py-3 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <li key={request.id} className="attendance-card wrap-anywhere space-y-2 px-1 py-3 text-sm @[112px]:px-3">
+              <div className="space-y-1 @[112px]:flex @[112px]:flex-wrap @[112px]:items-center @[112px]:justify-between @[112px]:gap-2 @[112px]:space-y-0">
                 <span className="font-bold">{name}</span>
                 <RequestStatus status={request.decision?.status} />
               </div>
@@ -45,11 +45,11 @@ export function AttendanceRequestTable({
                 {department} · {type}
               </p>
               <dl className="space-y-1">
-                <div className="flex flex-wrap items-baseline gap-x-2">
+                <div className="@[112px]:flex @[112px]:flex-wrap @[112px]:items-baseline @[112px]:gap-x-2">
                   <dt className="text-ink-2">日期／時間</dt>
                   <dd className="font-mono tabular-nums">{period}</dd>
                 </div>
-                <div className="flex flex-wrap items-baseline gap-x-2">
+                <div className="@[112px]:flex @[112px]:flex-wrap @[112px]:items-baseline @[112px]:gap-x-2">
                   <dt className="text-ink-2">送出日期</dt>
                   <dd className="font-mono tabular-nums">{submittedDate}</dd>
                 </div>
