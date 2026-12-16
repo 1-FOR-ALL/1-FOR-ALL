@@ -146,7 +146,10 @@ export function PasswordChangePage() {
             <h2 className="text-[16px] leading-6 font-bold">密碼規則</h2>
             <ul className="mt-3 flex flex-col gap-3 text-[15px] leading-6" aria-label="密碼規則">
               {PASSWORD_RULES.map((rule) => {
-                const state = form.next === '' ? 'neutral' : rules[rule.id] ? 'met' : 'unmet'
+                // 讀不到密碼紀錄時，「不可與前 3 次密碼相同」沒有可靠的資料可判斷，先顯示中性；恢復後用實際的紀錄重新判斷。
+                // 只看目前輸入的規則（長度、字元種類）照常更新
+                const unknown = rule.id === 'history' && unreadable && !success
+                const state = form.next === '' || unknown ? 'neutral' : rules[rule.id] ? 'met' : 'unmet'
                 return (
                   <li
                     key={rule.id}

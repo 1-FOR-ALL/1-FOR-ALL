@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Button } from '../../../components/ui/Button'
 import { Dialog } from '../../../components/ui/Dialog'
 import { LinkExpired } from '../components/LinkExpired'
+import { LinkUnreadable } from '../components/LinkUnreadable'
 import { NewPasswordForm } from '../components/NewPasswordForm'
 import { AuthCard, AuthScreen, CardTitle } from '../components/ui'
 import { useLoginService } from '../data/loginServiceContext'
@@ -16,15 +17,20 @@ export function ResetPasswordPage() {
   const from = fromOf(useLocation().state)
   const token = useSearchParams()[0].get('token') ?? ''
   // 填寫期間跟著到期與其他分頁更新：連結被取代或到期時直接顯示失效，不必等到按下「確認重設」
-  const live = useResetLink(token)
-  // 進入頁面時的連結：本頁重設成功後，對話框後面的表單仍用它顯示帳號
-  const [initial] = useState(live)
+  const link = useResetLink(token)
+  // 讀不到登入資料時還不知道連結是否有效（不是失效）；讀取恢復後由實際的連結狀態決定畫面
+  const unreadable = link?.status === 'unreadable'
+  const live = link?.status === 'unreadable' ? null : link
+  // 第一次讀到的連結：本頁重設成功後，對話框後面的表單仍用它顯示帳號
+  const [initial, setInitial] = useState(live)
+  if (live && !initial) setInitial(live)
   const [done, setDone] = useState(false)
   const [expired, setExpired] = useState(false)
   // 已成功重設過的連結（重設完成後重新整理，或另一個分頁用這個連結重設）：顯示「密碼已重設」
   const showDone = done || live?.status === 'used'
   const info = live ?? initial
 
+  if (unreadable && !done && !expired) return <LinkUnreadable />
   if (!info || expired || (!live && !done)) return <LinkExpired />
 
   return (

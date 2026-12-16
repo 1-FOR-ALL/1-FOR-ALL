@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createLoginService } from '../data/loginService'
+import { createLoginService, READ_RETRY_MS } from '../data/loginService'
 import {
   banners,
   memoryStorage,
@@ -40,7 +40,7 @@ describe('Request a reset link', () => {
   it('Known email', async () => {
     const app = await requestFor('xiaoming.wang@company.com')
     expect(path(app)).toBe('/forgot-password/sent')
-    expect(app.service.resetInfo('t1', new Date())?.userId).toBe(9)
+    expect(app.service.resetInfo('t1', new Date())).toMatchObject({ userId: 9 })
     expect(pageText()).toContain('請查看您的信箱')
     expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
   })
@@ -192,12 +192,26 @@ describe('error handling in the reset flow', () => {
   })
 
   it('a token that expired before submitting shows 連結已失效', async () => {
-    const app = await requestFor('xiaoming.wang@company.com')
-    await mountLogin('/reset-password?token=t1', { service: app.service })
-    app.service.requestReset('xiaoming.wang@company.com', new Date())
+    // 另一個分頁重新寄送、這個分頁還沒收到 storage 事件：送出時才發現連結已被取代
+    const storage = memoryStorage()
+    const service = createLoginService({ storage, events: null, createToken: () => 't1' })
+    const otherTab = createLoginService({ storage, events: null, createToken: () => 't2' })
+    service.requestReset('xiaoming.wang@company.com', new Date())
+    await mountLogin('/reset-password?token=t1', { service })
+    otherTab.requestReset('xiaoming.wang@company.com', new Date())
     await type(field('新密碼 *'), 'Abcdef1!')
     await type(field('確認新密碼 *'), 'Abcdef1!')
     await click(byText('確認重設'))
+    expect(pageText()).toContain('連結已失效')
+    expect(service.passwordHistory(9)).toEqual(['Passw0rd!'])
+  })
+
+  it('a token replaced by a resend on the same page shows 連結已失效 without submitting', async () => {
+    const app = await requestFor('xiaoming.wang@company.com')
+    await mountLogin('/reset-password?token=t1', { service: app.service })
+    await act(async () => {
+      app.service.requestReset('xiaoming.wang@company.com', new Date())
+    })
     expect(pageText()).toContain('連結已失效')
     expect(app.service.passwordHistory(9)).toEqual(['Passw0rd!'])
   })
@@ -356,5 +370,90 @@ describe('staying on the sent page', () => {
     await click(byText('開啟重設信件（demo）'))
     // 寫入失敗的那次已產生 t2（沒有存下來），成功重寄的是 t3
     expect(path(app)).toBe('/forgot-password/mail?token=t3')
+  })
+})
+
+// 開啟重設連結的頁面時剛好讀不到登入資料：不可當成「連結已失效」卡住，讀取恢復後自動換成實際的連結狀態
+describe('Reset link while the login data is temporarily unreadable', () => {
+  /** 接下來 state.failNext 次讀取登入資料時拋錯 */
+  function flakyService() {
+    const real = memoryStorage()
+    const state = { failNext: 0 }
+    const storage = {
+      getItem: (key: string) => {
+        if (state.failNext > 0) {
+          state.failNext--
+          throw new DOMException('The operation is insecure.', 'SecurityError')
+        }
+        return real.getItem(key)
+      },
+      setItem: (key: string, value: string) => real.setItem(key, value),
+    }
+    const service = createLoginService({ storage, events: null, createToken: () => 't1' })
+    service.requestReset('xiaoming.wang@company.com', new Date())
+    return { state, service }
+  }
+
+  const recover = () =>
+    act(async () => {
+      vi.advanceTimersByTime(READ_RETRY_MS)
+    })
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 0))
+  })
+
+  it('設定新密碼：讀取失敗一次時顯示讀取提示，恢復後同一頁顯示「設定新密碼」並能重設', async () => {
+    const { state, service } = flakyService()
+    state.failNext = 1
+    await mountLogin('/reset-password?token=t1', { service })
+    expect(pageText()).toContain('讀取失敗')
+    expect(pageText()).not.toContain('連結已失效')
+
+    await recover()
+    expect(pageText()).toContain('設定新密碼')
+    expect(pageText()).not.toContain('讀取失敗')
+    await type(field('新密碼 *'), 'Abcdef1!')
+    await type(field('確認新密碼 *'), 'Abcdef1!')
+    await click(byText('確認重設'))
+    expect(dialog()?.textContent).toContain('密碼已重設')
+    expect(service.signIn('user009', 'Abcdef1!', new Date()).status).toBe('ok')
+  })
+
+  it('信件預覽：讀取失敗一次時顯示讀取提示，恢復後顯示信件', async () => {
+    const { state, service } = flakyService()
+    state.failNext = 1
+    await mountLogin('/forgot-password/mail?token=t1', { service })
+    expect(pageText()).toContain('讀取失敗')
+    expect(pageText()).not.toContain('連結已失效')
+
+    await recover()
+    expect(byText('重設密碼')).toBeTruthy()
+  })
+
+  it('收信提示：讀取失敗一次時不顯示「連結已失效」，恢復後顯示已寄出', async () => {
+    const { state, service } = flakyService()
+    state.failNext = 1
+    await mountLogin('/forgot-password/sent', {
+      service,
+      state: { email: 'xiaoming.wang@company.com', maskedEmail: 'x************@company.com', token: 't1' },
+    })
+    expect(banners().join()).toContain('讀取失敗')
+    expect(banners().join()).not.toContain('連結已失效')
+    expect(byText('開啟重設信件（demo）').closest('button')?.disabled).toBe(true)
+
+    await recover()
+    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    expect(byText('開啟重設信件（demo）').closest('button')?.disabled).toBe(false)
+  })
+
+  it('連結真的失效時，恢復後仍顯示「連結已失效」', async () => {
+    const { state, service } = flakyService()
+    state.failNext = 1
+    await mountLogin('/reset-password?token=t9', { service })
+    expect(pageText()).toContain('讀取失敗')
+    await recover()
+    expect(pageText()).toContain('連結已失效')
   })
 })

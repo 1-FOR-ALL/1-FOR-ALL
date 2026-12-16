@@ -694,6 +694,36 @@ describe('a temporary read failure', () => {
     expect(service.signIn('user009', 'wrong', at(10, 7))).toEqual({ status: 'invalid', remaining: 4 })
   })
 
+  it('starts each read outage with fresh memory, so failed attempts from an earlier outage do not come back', () => {
+    const { state, storage } = flakyStorage()
+    const service = createLoginService({ storage, events: null })
+    // 第一次讀不到期間輸錯 4 次（只記在記憶體）
+    state.failing = true
+    for (let i = 0; i < 4; i++) service.signIn('user009', 'wrong', at(10, i))
+    // 讀取恢復後正確登入
+    state.failing = false
+    expect(service.signIn('user009', 'Passw0rd!', at(10, 5)).status).toBe('ok')
+    // 下一次讀不到時輸錯一次：從新的記憶體開始算，不會接著上一段的 4 次
+    state.failNext = 1
+    expect(service.signIn('user009', 'wrong', at(10, 6))).toEqual({ status: 'invalid', remaining: 4 })
+  })
+
+  it('keeps counting failed attempts in memory for the whole page when there is no storage', () => {
+    const service = createLoginService({ storage: null, events: null })
+    for (let i = 0; i < 3; i++) service.signIn('user009', 'wrong', at(10, i))
+    expect(service.signIn('user009', 'wrong', at(10, 3))).toEqual({ status: 'invalid', remaining: 1 })
+    expect(service.resetInfo('t1', at(10, 4))).toBeNull()
+  })
+
+  it('reports a reset link as unreadable instead of invalid while unreadable, then finds it after recovery', () => {
+    const { state, storage } = flakyStorage()
+    const service = createLoginService({ storage, events: null, createToken: () => 't1' })
+    service.requestReset('xiaoming.wang@company.com', at(10))
+    state.failNext = 1
+    expect(service.resetInfo('t1', at(10, 1))).toEqual({ status: 'unreadable' })
+    expect(service.resetInfo('t1', at(10, 1))).toMatchObject({ status: 'valid', userId: 9 })
+  })
+
   it('reports unreadable while it lasts and reads the stored data again once it recovers', () => {
     const { state, storage } = flakyStorage()
     const service = createLoginService({ storage, events: null })

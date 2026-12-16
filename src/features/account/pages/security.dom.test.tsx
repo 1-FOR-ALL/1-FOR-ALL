@@ -310,6 +310,24 @@ describe('Password data temporarily unreadable', () => {
     expect(app.login.signIn('user009', 'Newpass9!', new Date(2026, 11, 15, 10, 5)).status).toBe('ok')
   })
 
+  it('變更密碼：讀不到密碼紀錄時「不可與前 3 次密碼相同」顯示中性，恢復後保留輸入並顯示不符合', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 15, 10, 0))
+    const { state, storage } = flakyLoginStorage()
+    state.failing = true
+    app = await mountAccount('/account/security/password', 9, { storage })
+    // 已存的目前密碼是 Abcdef1!；讀不到時不能拿預設紀錄判成符合
+    await type(field('新密碼 *'), 'Abcdef1!')
+    expect(ruleStates()).toEqual({ length: 'met', upper: 'met', lower: 'met', digit: 'met', symbol: 'met', history: 'neutral' })
+
+    state.failing = false
+    await act(async () => {
+      vi.advanceTimersByTime(READ_RETRY_MS)
+    })
+    expect(field('新密碼 *').value).toBe('Abcdef1!')
+    expect(ruleStates().history).toBe('unmet')
+  })
+
   it('變更密碼：按下送出時的讀取剛好失敗，不判成舊密碼錯誤；恢復後清除提示，用同一組輸入再送出成功', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(new Date(2026, 11, 15, 10, 0))

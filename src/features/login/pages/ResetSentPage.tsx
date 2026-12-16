@@ -47,6 +47,9 @@ export function ResetSentPage() {
         {saveError && <Notice tone="error" title={saveError} />}
         {linkValid ? (
           <Notice tone="success" title="已寄出" message={`已寄至 ${request.maskedEmail}，連結 ${RESET_VALID_MINUTES} 分鐘內有效。`} />
+        ) : info?.status === 'unreadable' ? (
+          // 讀不到登入資料：還不知道連結是否有效，不顯示「連結已失效」；恢復後自動換成實際的狀態
+          <Notice tone="error" title="讀取失敗" message="目前讀不到瀏覽器裡的登入資料，讀取恢復後會自動更新。" />
         ) : (
           <Notice tone="error" title="連結已失效" message="請重新寄送重設連結。" />
         )}

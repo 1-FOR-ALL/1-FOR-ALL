@@ -37,18 +37,11 @@ export interface LoginService {
   /** 丟棄臨時通行（強制改密碼頁的「登出」）；不影響任何人的登入狀態 */
   discardTicket(ticket: string): void
   requestReset(email: string, now: Date): { ok: true; token: string; maskedEmail: string } | { ok: false; reason: 'unknown' }
-  /** 重設連結的資訊：valid＝可以設定新密碼，used＝已成功重設過；不存在、被重新寄送取代或過期時回傳 null */
-  resetInfo(
-    token: string,
-    now: Date,
-  ): {
-    status: 'valid' | 'used'
-    userId: number
-    username: string
-    email: string
-    /** 連結到期時間（本地時間 ISO，到秒） */
-    expiresAt: string
-  } | null
+  /**
+   * 重設連結的資訊：valid＝可以設定新密碼，used＝已成功重設過；不存在、被重新寄送取代或過期時回傳 null。
+   * 這次讀不到存檔（暫時的讀取錯誤）時回傳 { status: 'unreadable' }：還不知道連結是否有效，不可當成失效；讀取恢復時會通知訂閱者重讀
+   */
+  resetInfo(token: string, now: Date): ResetLink | { status: 'unreadable' } | null
   resetPassword(token: string, next: string, now: Date): { ok: true } | { ok: false; reason: 'token' | 'history' }
   /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
   passwordHistory(userId: number): string[]
@@ -70,6 +63,16 @@ export interface LoginService {
   ): { ok: true; dueDate: string } | { ok: false; reason: 'current' | 'history' }
   /** 這個頁面寫入成功，或其他分頁改了登入資料時通知；回傳取消訂閱的函式 */
   subscribe(listener: () => void): () => void
+}
+
+/** 查得到的重設連結 */
+export interface ResetLink {
+  status: 'valid' | 'used'
+  userId: number
+  username: string
+  email: string
+  /** 連結到期時間（本地時間 ISO，到秒） */
+  expiresAt: string
 }
 
 export interface StorageLike {
@@ -228,9 +231,11 @@ export function createLoginService({
 }: LoginServiceOptions = {}): LoginService {
   /**
    * 讀不到存檔時改用的記憶體：沒有 storage（瀏覽器封鎖本機儲存）時一直用它；
-   * 有 storage 但這次讀取拋錯時，這次的讀寫用它，下一次讀取再試 storage（#54：暫時的讀取錯誤不可讓整個頁面停在預設資料）
+   * 有 storage 但這次讀取拋錯時，這次的讀寫用它，下一次讀取再試 storage（#54：暫時的讀取錯誤不可讓整個頁面停在預設資料）。
+   * 每段連續讀不到的期間各用一份新的記憶體：讀取恢復時丟掉，下一次讀不到從空的開始，
+   * 否則上一段期間記下的失敗次數（之後可能已登入成功並清除）會在下一次讀不到時又出現
    */
-  const fallback = memoryStorage()
+  let fallback = memoryStorage()
   /** 最近一次讀取存檔失敗；下一次讀取成功時恢復 */
   let unreadable = false
   /** 讀不到存檔時，定時通知訂閱者重讀，讓開著的畫面在讀取恢復後換回已存的資料 */
@@ -267,8 +272,9 @@ export function createLoginService({
     if (!storage) return parseStoredLogin(fallback.getItem(LOGIN_STORAGE_KEY))
     try {
       const raw = storage.getItem(LOGIN_STORAGE_KEY)
-      // 讀取恢復：改回使用存檔（讀不到期間只存在記憶體的資料不再使用）。已排定的重讀通知照常送出，
+      // 讀取恢復：改回使用存檔，讀不到期間只存在記憶體的資料丟掉（結束這段期間）。已排定的重讀通知照常送出，
       // 讓讀取失敗時顯示提示的畫面知道已經恢復
+      if (unreadable) fallback = memoryStorage()
       unreadable = false
       return parseStoredLogin(raw)
     } catch {
@@ -475,6 +481,8 @@ export function createLoginService({
 
     resetInfo(token, now) {
       const data = read()
+      // 讀不到存檔：讀不到期間不會建立連結（requestReset 會拒絕），記憶體裡查不到不代表連結失效
+      if (storage && unreadable) return { status: 'unreadable' }
       // 已成功重設過的連結：重新整理時讓頁面恢復「密碼已重設」
       const used = data.resets[token]?.used ? data.resets[token] : null
       const reset = used ?? validReset(data, token, now)
