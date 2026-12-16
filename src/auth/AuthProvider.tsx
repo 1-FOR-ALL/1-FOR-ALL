@@ -2,14 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 import { mockUsers } from '../mocks/users'
 import { AuthContext } from './authContext'
-import {
-  clearSignedOut,
-  isSignOutUnknown,
-  isSignedInThisPageOnly,
-  markSignedInThisPageOnly,
-  markSignedOut,
-  wasSignedOutHere,
-} from './signOutMarker'
+import { clearSignedOut, markSignedInThisPageOnly, markSignedOut, signOutState } from './signOutMarker'
 
 /** localStorage 裡存登入者 id 的鍵；舊的開發用切換鍵不再讀取 */
 export const AUTH_STORAGE_KEY = 'eip.auth.v1'
@@ -59,25 +52,32 @@ function clearStoredUserId() {
  * 登出時刪除存檔可能失敗（瀏覽器拒絕寫入），存檔仍是登出前的人，重新整理不可因此恢復登入。
  */
 function readUserIdForThisTab(): number | null {
-  // 讀不到登出標記時不知道這個分頁有沒有登出：先維持未登入（存檔裡可能是上一位），不寫下任何標記
-  return isSignOutUnknown() || wasSignedOutHere() ? null : readStoredUserId()
+  // 讀不到登出標記（unknown）時不知道這個分頁有沒有登出：先維持未登入（存檔裡可能是上一位），不寫下任何標記；
+  // 載入時的 pageshow 會在讀得到後補讀
+  return signOutState() === 'signedIn' ? readStoredUserId() : null
 }
 
-/** sessionStorage 的 storage 事件（例如同源 iframe 清除 sessionStorage，key 也是 null）：和共用的登入紀錄無關 */
-function isSessionStorageEvent(event: StorageEvent): boolean {
+/**
+ * 確認是 localStorage 的 storage 事件才同步登入者。sessionStorage 的事件（例如同源 iframe 清除 sessionStorage，key 也是 null）
+ * 和共用的登入紀錄無關；取 window.localStorage 拋錯而無法確認時也略過（這時也讀不到登入紀錄）
+ */
+function isLocalStorageEvent(event: StorageEvent): boolean {
   try {
-    return event.storageArea !== null && event.storageArea === window.sessionStorage
+    return event.storageArea !== null && event.storageArea === window.localStorage
   } catch {
     return false
   }
 }
+
+/** 讀不到登入紀錄或登出標記時，每隔多久補讀一次（讀得到後照常同步，讀不到期間發生的登出或換人不會漏掉） */
+export const AUTH_READ_RETRY_MS = 1000
 
 /**
  * 這個分頁登出過，共用的登入紀錄卻仍是某位使用者：刪除與改寫空值都被拒絕，其他分頁可能仍保持登入。
  * 依存檔判斷，所以重新整理後仍成立；其他分頁登出或登入、在這個分頁再登入後就不成立。
  */
 function otherTabsMayStillBeSignedIn(userId: number | null): boolean {
-  return userId === null && wasSignedOutHere() && readStoredUserId() !== null
+  return userId === null && signOutState() === 'signedOut' && readStoredUserId() !== null
 }
 
 /**
@@ -99,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (current === next) {
           // 只在目前頁面登入的人，被其他分頁成功存進存檔了：改成一般登入，把保護用的「已登出」換成「未登出」，
           // 否則重新整理時仍被當成登出（pageshow 在這個狀態下不會走到這裡）
-          if (next !== null && isSignedInThisPageOnly()) clearSignedOut()
+          if (next !== null && signOutState() === 'thisPageOnly') clearSignedOut()
           return current
         }
         if (next === null) markSignedOut()
@@ -107,35 +107,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return next
       })
     }
-    const onStorage = (event: StorageEvent) => {
-      if (isSessionStorageEvent(event)) return
-      if (event.key !== null && event.key !== AUTH_STORAGE_KEY) return
+    // 讀不到時維持目前的登入者與標記（當成登出會把「已登出」存下來），並排定補讀：讀得到後照常同步，
+    // 讀不到期間其他分頁的登出或換人、同分頁新頁面的登出不會因此漏掉
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let retryStorage = false
+    let retryPageShow = false
+    const retryLater = (kind: 'storage' | 'pageshow') => {
+      if (kind === 'storage') retryStorage = true
+      else retryPageShow = true
+      retryTimer ??= setTimeout(() => {
+        retryTimer = undefined
+        const storage = retryStorage
+        const pageShow = retryPageShow
+        retryStorage = retryPageShow = false
+        if (storage) applyStorage()
+        if (pageShow) applyPageShow()
+      }, AUTH_READ_RETRY_MS)
+    }
+    // 其他分頁改了共用紀錄：以存檔為準（這個分頁登出過也跟著登入）
+    const applyStorage = () => {
       const stored = tryReadStoredUserId()
-      // 這次讀不到存檔：不知道其他分頁改成誰，維持目前的登入者與標記（當成登出會把「已登出」存下來）
-      if (stored === UNREADABLE) return
+      if (stored === UNREADABLE) return retryLater('storage')
       // 其他分頁改得動共用紀錄：不論登入或登出，其他分頁都和存檔一致了
       setOthersMaySignedIn(false)
       sync(stored)
     }
-    const onPageShow = () => {
-      // 讀不到登出標記：不知道這個分頁有沒有登出，維持目前的登入者，也不寫下標記
-      if (isSignedInThisPageOnly() || isSignOutUnknown()) return
+    // 頁面還原或載入：這個分頁登出過就維持未登入，只在目前頁面登入時維持目前的登入者，其他情況依存檔
+    const applyPageShow = () => {
+      const state = signOutState()
+      if (state === 'thisPageOnly') return
+      if (state === 'unknown') return retryLater('pageshow')
       let next: number | null = null
-      if (!wasSignedOutHere()) {
+      if (state === 'signedIn') {
         const stored = tryReadStoredUserId()
-        // 這次讀不到存檔：不知道存檔裡是誰，維持目前的登入者與標記。當成未登入的話會把「已登出」存下來，
-        // 之後讀得到、存檔也還在，重新整理仍回到登入頁
-        if (stored === UNREADABLE) return
+        if (stored === UNREADABLE) return retryLater('pageshow')
         next = stored
       }
       setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
       sync(next)
     }
+    const onStorage = (event: StorageEvent) => {
+      if (!isLocalStorageEvent(event)) return
+      if (event.key !== null && event.key !== AUTH_STORAGE_KEY) return
+      applyStorage()
+    }
     window.addEventListener('storage', onStorage)
-    window.addEventListener('pageshow', onPageShow)
+    window.addEventListener('pageshow', applyPageShow)
     return () => {
       window.removeEventListener('storage', onStorage)
-      window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener('pageshow', applyPageShow)
+      if (retryTimer !== undefined) clearTimeout(retryTimer)
     }
   }, [])
 

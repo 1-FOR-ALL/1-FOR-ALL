@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AUTH_STORAGE_KEY, AuthProvider } from './AuthProvider'
+import { AUTH_READ_RETRY_MS, AUTH_STORAGE_KEY, AuthProvider } from './AuthProvider'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
 import { useAuth, type AuthContextValue } from './authContext'
@@ -198,7 +198,7 @@ async function changeInOtherTab(value: string | null) {
   if (value === null) localStorage.removeItem(AUTH_STORAGE_KEY)
   else localStorage.setItem(AUTH_STORAGE_KEY, value)
   await act(async () => {
-    window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, newValue: value }))
+    window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, newValue: value, storageArea: window.localStorage }))
   })
 }
 
@@ -819,7 +819,7 @@ describe('Sign-out marker survives a reload when sessionStorage rejects every wr
     // 其他分頁成功存下同一位
     real.setItem(AUTH_STORAGE_KEY, '1')
     await act(async () => {
-      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY }))
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, storageArea: window.localStorage }))
     })
     expect(auth().userId).toBe(1)
 
@@ -993,12 +993,157 @@ describe('Sign-out marker survives a reload when sessionStorage rejects every wr
       },
     })
     await act(async () => {
-      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, newValue: '2' }))
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, newValue: '2', storageArea: window.localStorage }))
     })
     expect(auth().userId).toBe(1)
 
     vi.restoreAllMocks()
     reload()
     expect((await mountAuth())().userId).toBe(2)
+  })
+
+  /** sessionStorage 的登出標記：第 failOn 次讀取起拋錯 count 次（寫入照常） */
+  function failMarkerReads(failOn: number, count = 1) {
+    const real = window.sessionStorage
+    let reads = 0
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue({
+      getItem: (key: string) => {
+        if (key === 'eip.auth.signedOut.v1') {
+          reads++
+          if (reads >= failOn && reads < failOn + count) throw new Error('read failed')
+        }
+        return real.getItem(key)
+      },
+      setItem: (key: string, value: string) => real.setItem(key, value),
+      removeItem: (key: string) => real.removeItem(key),
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    })
+  }
+
+  it('重新整理時只有第二次讀取登出標記失敗：仍是未登入，不恢復上一位（只讀一次標記）', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    failMarkerReads(2)
+    expect((await mountAuth())().userId).toBeNull()
+  })
+
+  it('登出時讀不到也寫不進 sessionStorage、時鐘又倒退：window.name 的新登出標記仍蓋過 sessionStorage 裡序號較大的舊標記', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    // 時鐘倒退前寫下的「未登出」，序號比現在大
+    sessionStorage.setItem('eip.auth.signedOut.v1', `0:${Date.now() + 1_000_000_000}`)
+    const auth = await mountAuth()
+    expect(auth().userId).toBe(9)
+
+    const real = window.sessionStorage
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue({
+      getItem: () => {
+        throw new Error('read failed')
+      },
+      setItem: () => {
+        throw new Error('blocked')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+      clear: () => real.clear(),
+      key: (index: number) => real.key(index),
+      get length() {
+        return real.length
+      },
+    })
+    failClearingSignIn()
+    await act(async () => auth().signOut())
+    expect(auth().userId).toBeNull()
+
+    // sessionStorage 恢復可讀後重新整理：仍是未登入
+    vi.restoreAllMocks()
+    failClearingSignIn()
+    reload()
+    expect((await mountAuth())().userId).toBeNull()
+  })
+
+  it('其他分頁登出時這個分頁剛好讀不到存檔：維持原狀，補讀時跟著登出', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, '1')
+      const auth = await mountAuth()
+      localStorage.removeItem(AUTH_STORAGE_KEY)
+      const real = window.localStorage
+      let failNextRead = true
+      vi.spyOn(window, 'localStorage', 'get').mockReturnValue({
+        getItem: (key: string) => {
+          if (key === AUTH_STORAGE_KEY && failNextRead) {
+            failNextRead = false
+            throw new Error('read failed')
+          }
+          return real.getItem(key)
+        },
+        setItem: (key: string, value: string) => real.setItem(key, value),
+        removeItem: (key: string) => real.removeItem(key),
+        clear: () => real.clear(),
+        key: (index: number) => real.key(index),
+        get length() {
+          return real.length
+        },
+      })
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STORAGE_KEY, storageArea: window.localStorage }))
+      })
+      expect(auth().userId).toBe(1)
+
+      await act(async () => {
+        vi.advanceTimersByTime(AUTH_READ_RETRY_MS)
+      })
+      expect(auth().userId).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('同分頁新頁面登出後，還原舊頁時剛好讀不到新標記：維持原狀，補讀時改為未登入', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, '1')
+      const auth = await mountAuth()
+      await act(async () => auth().signIn(1))
+      // 同分頁的新頁面登出
+      writeMarkerFromAnotherPage(true)
+      localStorage.removeItem(AUTH_STORAGE_KEY)
+
+      failMarkerReads(1)
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'))
+      })
+      expect(auth().userId).toBe(1)
+
+      await act(async () => {
+        vi.advanceTimersByTime(AUTH_READ_RETRY_MS)
+      })
+      expect(auth().userId).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('判斷事件來源時取 sessionStorage 會拋錯：同源 iframe 清除 sessionStorage 的事件仍不會讓只在目前頁面登入的人切回上一位', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    writeMarkerFromAnotherPage(true)
+    const iframeSession = window.sessionStorage
+    failEveryMarkerWrite()
+    failClearingSignIn()
+    const auth = await mountAuth()
+    await act(async () => auth().signIn(1))
+
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: iframeSession }))
+    })
+    expect(auth().userId).toBe(1)
   })
 })

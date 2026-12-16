@@ -53,13 +53,20 @@ function windowNameWithoutMarker(): string {
   return window.name.replace(WINDOW_NAME_PATTERN, '')
 }
 
-/** 存下來的標記（重新整理後仍在）：sessionStorage 與 window.name 取序號較新的一份 */
+/**
+ * 存下來的標記（重新整理後仍在），只讀一次：window.name 有標記時以它為準，否則讀 sessionStorage（讀不到時回傳 UNREADABLE）。
+ * window.name 的標記一定比 sessionStorage 的新：只有寫不進 sessionStorage 時才寫 window.name，而 sessionStorage 寫入成功時
+ * 會清掉 window.name 的標記。所以不必比較兩邊的序號：登出時讀不到 sessionStorage（不知道舊標記的序號）、時鐘又倒退時，
+ * 新的 window.name 標記序號可能比較小，比較序號反而會選回 sessionStorage 裡舊的標記
+ */
+function readStoredOnce(): Marker | null | typeof UNREADABLE {
+  return readWindowName() ?? readSession()
+}
+
+/** 存下來的標記；讀不到時當成沒有（只用來算下一個序號） */
 function readStored(): Marker | null {
-  const read = readSession()
-  const session = read === UNREADABLE ? null : read
-  const named = readWindowName()
-  if (!session || !named) return session ?? named
-  return named.at > session.at ? named : session
+  const stored = readStoredOnce()
+  return stored === UNREADABLE ? null : stored
 }
 
 function writeWindowName(marker: Marker) {
@@ -125,28 +132,26 @@ export function markSignedInThisPageOnly() {
 }
 
 /**
- * 目前頁面是「只在目前頁面登入」，而且之後沒有更新的登出或登入（同分頁其他頁面寫進的標記序號較新時就不成立）。
- * 成立時存檔裡仍是上一位，不能依存檔決定登入者：例如按上一頁從往返快取還原這個頁面時，要維持目前的登入者
+ * 這個分頁的登出狀態，只讀一次存下來的標記（分兩次讀的話，第二次才讀不到時會誤判成沒有標記）：
+ * - unknown：這次讀不到 sessionStorage、window.name 也沒有標記。不知道這個分頁有沒有登出，也不知道同分頁其他頁面
+ *   有沒有寫下更新的標記：呼叫端不可依存檔恢復登入（標記可能是「已登出」，存檔裡是上一位），也不可寫下任何標記
+ * - thisPageOnly：目前頁面是「只在目前頁面登入」，而且之後沒有更新的登出或登入（同分頁其他頁面寫進的標記序號較新時就不成立）。
+ *   存檔裡仍是上一位，不能依存檔決定登入者：例如按上一頁從往返快取還原這個頁面時，要維持目前的登入者
+ * - signedOut／signedIn：目前頁面與存下來的標記取序號較新的一份（序號相同時以目前頁面為準）
  */
-export function isSignedInThisPageOnly(): boolean {
-  if (!inPageOnly || inPage === null) return false
-  const stored = readStored()
-  return stored === null || stored.at <= inPage.at
-}
+export type SignOutState = 'unknown' | 'thisPageOnly' | 'signedOut' | 'signedIn'
 
-/**
- * 這個頁面還沒有登出或登入過，而且這次讀不到 sessionStorage、window.name 也沒有備援標記：不知道這個分頁有沒有登出。
- * window.name 有標記時以它為準（sessionStorage 寫入成功時會清掉它，所以它在的話就是最新的一份）。
- * 成立時呼叫端不可依存檔恢復登入（標記可能是「已登出」，存檔裡是上一位），也不可寫下任何標記
- */
-export function isSignOutUnknown(): boolean {
-  return inPage === null && readWindowName() === null && readSession() === UNREADABLE
+export function signOutState(): SignOutState {
+  const stored = readStoredOnce()
+  if (stored === UNREADABLE) return 'unknown'
+  if (inPage === null) return stored?.signedOut ? 'signedOut' : 'signedIn'
+  if (stored !== null && stored.at > inPage.at) return stored.signedOut ? 'signedOut' : 'signedIn'
+  if (inPageOnly) return 'thisPageOnly'
+  return inPage.signedOut ? 'signedOut' : 'signedIn'
 }
 
 export function wasSignedOutHere(): boolean {
-  const stored = readStored()
-  if (inPage === null) return stored?.signedOut ?? false
-  return stored !== null && stored.at > inPage.at ? stored.signedOut : inPage.signedOut
+  return signOutState() === 'signedOut'
 }
 
 /** 測試用：清掉目前頁面的記憶，模擬重新整理（window.name 跟瀏覽器一樣保留） */
