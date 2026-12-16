@@ -120,6 +120,12 @@ Adding, editing, disabling, enabling and writing the seed SHALL go through one u
 - **WHEN** the 已停用 tab shows 王小明 and the browser closes the database connection, and the database still cannot be opened after all retries
 - **THEN** 王小明 stays on the list with a notice that the list may be out of date and a 重試 button; after the database can be opened, pressing 重試 re-reads the stored data and the notice disappears
 
+- **WHEN** the browser has closed the database connection without a close event yet, an administrator presses 啟用 for 王小明, and the database still cannot be opened after all retries
+- **THEN** besides the save failure, the notice that the list may be out of date and its 重試 button are shown; after the database can be opened, pressing 重試 re-reads the stored data
+
+- **WHEN** a read started before the reconnect failed arrives after the notice is shown, while the database still cannot be opened
+- **THEN** the notice stays
+
 - **WHEN** an administrator comes back to the admin console while deleting the database is blocked by another tab's old connection
 - **THEN** after the open time limit the load failure with a 重試 button is shown instead of 載入人員資料中 staying forever; after the database can be opened, pressing 重試 shows the stored list
 

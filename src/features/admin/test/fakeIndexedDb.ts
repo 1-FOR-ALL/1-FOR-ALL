@@ -10,6 +10,8 @@ export function fakeDatabase(initial: unknown, options: { autoComplete?: boolean
   let record = initial
   let puts = 0
   const open: (() => void)[] = []
+  /** holdReads() 期間的讀取：等測試放行才回傳結果 */
+  let heldReads: (() => void)[] | null = null
   const db = {
     onversionchange: null as null | (() => void),
     onclose: null as null | (() => void),
@@ -20,6 +22,7 @@ export function fakeDatabase(initial: unknown, options: { autoComplete?: boolean
     transaction: () => {
       if (db.closed) throw new DOMException('The database connection is closing.', 'InvalidStateError')
       let written: { value: unknown } | null = null
+      let complete = () => {}
       const transaction: Partial<IDBTransaction> & { oncomplete?: () => void } = {
         error: null,
         abort: () => {},
@@ -27,10 +30,14 @@ export function fakeDatabase(initial: unknown, options: { autoComplete?: boolean
           ({
             get: () => {
               const request: { result?: unknown; onsuccess?: () => void } = {}
-              queueMicrotask(() => {
+              const deliver = () => {
                 request.result = structuredClone(record)
                 request.onsuccess?.()
-              })
+                // 自動結束：讀取（與 onsuccess 裡的寫入）之後
+                if (options.autoComplete) queueMicrotask(() => queueMicrotask(complete))
+              }
+              if (heldReads) heldReads.push(deliver)
+              else queueMicrotask(deliver)
               return request
             },
             put: (value: unknown) => {
@@ -39,13 +46,11 @@ export function fakeDatabase(initial: unknown, options: { autoComplete?: boolean
             },
           }) as unknown as IDBObjectStore,
       }
-      const complete = () => {
+      complete = () => {
         if (written) record = written.value
         transaction.oncomplete?.()
       }
-      // 自動結束：等讀取（get 的 microtask）與寫入執行完之後
-      if (options.autoComplete) queueMicrotask(() => queueMicrotask(() => queueMicrotask(complete)))
-      else open.push(complete)
+      if (!options.autoComplete) open.push(complete)
       return transaction as IDBTransaction
     },
   }
@@ -53,6 +58,15 @@ export function fakeDatabase(initial: unknown, options: { autoComplete?: boolean
     db: db as unknown as IDBDatabase,
     raw: db,
     stored: () => record,
+    /** 之後的讀取先不回傳，呼叫回傳的函式才放行（模擬較早發出的讀取晚到） */
+    holdReads: () => {
+      heldReads = []
+      return () => {
+        const reads = heldReads ?? []
+        heldReads = null
+        reads.forEach((deliver) => deliver())
+      }
+    },
     /** 寫入（put）的次數 */
     puts: () => puts,
     /** 結束目前所有交易（寫入生效並觸發 oncomplete） */

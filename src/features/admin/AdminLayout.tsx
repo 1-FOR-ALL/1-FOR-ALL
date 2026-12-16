@@ -116,26 +116,33 @@ export function AdminLayout() {
   const persistent = backend?.persistent ?? true
   const ticket = useRef(0)
   const shown = useRef(0)
+  /** 最近一次讀不到資料的號碼：號碼比它舊的結果晚到時照常顯示，但不清掉「名單可能不是最新的」提示 */
+  const failed = useRef(0)
   const show = useCallback((next: AdminUser[], at: number) => {
     if (at < shown.current) return
     shown.current = at
     setUsers(next)
-    setStale(false)
+    if (at > failed.current) setStale(false)
   }, [])
   /** 號碼 at 的讀取失敗：之後已經顯示過更新的資料時不提示 */
   const markStale = useCallback((at: number) => {
-    if (at > shown.current) setStale(true)
+    if (at <= shown.current) return
+    failed.current = Math.max(failed.current, at)
+    setStale(true)
   }, [])
   const mutate = useCallback(
     <T,>(step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
       if (!backend) return Promise.resolve({ ok: false, kind: 'saveFailed', reason: LOADING_TEXT })
       const at = ++ticket.current
+      // 結果沒有 latest 代表連存檔都讀不到（例如按下儲存時才發現連線已關閉、重連用完仍開不了）：
+      // 除了表單上的儲存失敗，名單也提示可能不是最新的並提供「重試」
       return backend.transact(step).then((outcome) => {
         if (outcome.latest) show(outcome.latest, at)
+        else markStale(at)
         return outcome
       })
     },
-    [backend, show],
+    [backend, show, markStale],
   )
 
   // 開啟 backend；其他分頁寫入成功（BroadcastChannel）或回到這個分頁時重讀存檔。

@@ -33,6 +33,8 @@ function browserDatabase(initial: unknown) {
     stored,
     opened,
     puts: () => connections.reduce((sum, connection) => sum + connection.puts(), 0),
+    /** 目前的連線 */
+    current: () => connections[connections.length - 1],
     /** 瀏覽器關閉目前的連線（例如清除網站資料） */
     closeConnection: () => {
       const connection = connections[connections.length - 1].raw
@@ -44,6 +46,15 @@ function browserDatabase(initial: unknown) {
 
 const hasWang = () => rowNames().some((name) => name.startsWith('王小明'))
 const alertText = () => document.querySelector('[role="alert"]')?.textContent ?? ''
+/** 畫面上有「名單可能不是最新的」提示 */
+const staleShown = () =>
+  [...document.querySelectorAll('[role="alert"]')].some((alert) => alert.textContent?.includes('無法讀取最新的人員資料'))
+const action = (name: string, label: string) =>
+  document.querySelector<HTMLButtonElement>(`button[aria-label="${label}「${name}」"]`) ?? byText('找不到按鈕')
+const staleRetry = () =>
+  [...document.querySelectorAll('[role="alert"]')]
+    .find((alert) => alert.textContent?.includes('無法讀取最新的人員資料'))!
+    .querySelector('button')!
 const wangDisabled = () => seedUsers().map((user) => (user.id === 9 ? { ...user, status: 'disabled' as const } : user))
 
 beforeEach(() => {
@@ -140,5 +151,55 @@ describe('The database stays closed after the list was shown (ke92199-sudo, PR #
     await flush()
     expect(hasWang()).toBe(true)
     expect(alertText()).toBe('')
+  })
+})
+
+describe('Out-of-date notice from saves and late reads (ke92199-sudo, PR #53 review of d0aaf55)', () => {
+  it('says the list may be out of date when a save finds the connection closed and every reopen fails', async () => {
+    const database = browserDatabase(toRecord(wangDisabled()))
+    await mountAdmin('/admin/users?status=disabled')
+    expect(hasWang()).toBe(true)
+
+    // 連線已被瀏覽器關閉、close 事件還沒到；按「啟用」時才發現，之後每次開啟都失敗
+    vi.useFakeTimers()
+    database.state.failing = true
+    database.current().raw.closed = true
+    await click(action('王小明', '啟用'))
+    await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
+    await flush()
+    expect(staleShown()).toBe(true)
+    expect(hasWang()).toBe(true)
+
+    // 資料庫恢復後按「重試」：不用切換分頁就重讀，提示消失；啟用沒有寫入，王小明仍是已停用
+    database.state.failing = false
+    await click(staleRetry())
+    await flush()
+    expect(staleShown()).toBe(false)
+    expect(hasWang()).toBe(true)
+    expect(database.puts()).toBe(0)
+  })
+
+  it('keeps the notice when an older read arrives after the reconnect has failed', async () => {
+    const database = browserDatabase(toRecord(wangDisabled()))
+    await mountAdmin('/admin/users?status=disabled')
+
+    // 回到分頁觸發的重讀卡在舊連線上，晚一點才回來
+    const releaseRead = database.current().holdReads()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flush()
+
+    vi.useFakeTimers()
+    database.state.failing = true
+    database.closeConnection()
+    await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
+    await flush()
+    expect(staleShown()).toBe(true)
+
+    // 較早發出的讀取現在才回傳：新連線仍開不了，提示不能消失
+    releaseRead()
+    await vi.advanceTimersByTimeAsync(0)
+    await flush()
+    expect(staleShown()).toBe(true)
+    expect(hasWang()).toBe(true)
   })
 })
