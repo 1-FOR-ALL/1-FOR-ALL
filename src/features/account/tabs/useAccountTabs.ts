@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import type { SectionKey } from '../routes'
+import { useCurrentUser } from '../../../auth/currentUserContext'
+import { sectionRoots, type SectionKey } from '../routes'
 import {
   ACCOUNT_TABS_STORAGE_KEY,
   EMPTY_TABS,
   closeTab,
+  normalizePath,
   parseOpenTabs,
   sectionOf,
+  tabsOf,
   visitTab,
   type AccountTabsState,
   type OpenTab,
@@ -103,7 +106,11 @@ export interface AccountTabs {
  */
 export function useAccountTabs({ track = false }: { track?: boolean } = {}): AccountTabs {
   const store = getAccountTabsStore()
-  const { state, closingKey } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const { currentUser } = useCurrentUser()
+  // 只用目前使用者自己開的頁籤：上一位（登出後換人登入或切換身分）留下的頁籤與入口不沿用
+  const state = tabsOf(snapshot.state, currentUser.id)
+  const closingKey = state === snapshot.state ? snapshot.closingKey : null
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const activeKey = sectionOf(pathname)
@@ -115,14 +122,23 @@ export function useAccountTabs({ track = false }: { track?: boolean } = {}): Acc
     if (track) store.set(visited, stillClosing)
   }, [track, store, visited, stillClosing])
 
+  // 停在區段子頁時換人（開發用角色切換、其他分頁換人登入）：回到該區段首頁。
+  // 子頁是上一位開的，留在原地會被記成新登入者的頁籤，入口卡片就會直接進到編輯資料或變更密碼
+  const trackedUserId = useRef(currentUser.id)
+  useEffect(() => {
+    if (!track || trackedUserId.current === currentUser.id) return
+    trackedUserId.current = currentUser.id
+    if (activeKey !== null && normalizePath(pathname) !== sectionRoots[activeKey]) navigate(sectionRoots[activeKey], { replace: true })
+  }, [track, currentUser.id, activeKey, pathname, navigate])
+
   const close = useCallback(
     (key: SectionKey) => {
-      const result = closeTab(store.getSnapshot().state, key, activeKey)
+      const result = closeTab(tabsOf(store.getSnapshot().state, currentUser.id), key, activeKey)
       // 換頁晚於這次 set 才生效：記下 closingKey，避免換頁前的重新渲染把頁籤加回來
       store.set(result.state, result.navigateTo ? key : null)
       if (result.navigateTo) navigate(result.navigateTo)
     },
-    [store, activeKey, navigate],
+    [store, activeKey, navigate, currentUser.id],
   )
 
   return { tabs: visited.tabs, activeKey, close }

@@ -1,8 +1,10 @@
-import type { NavItem, PublicPage, Role, StandalonePage } from '../types'
+import type { DepartmentRole, NavItem, PublicPage, Role, StandalonePage } from '../types'
 
 const ALL: Role[] = ['admin', 'manager', 'employee']
 const MANAGERS: Role[] = ['admin', 'manager']
 const ADMIN: Role[] = ['admin']
+/** 只開放人資部主管（其他部門主管不算），搭配 roles 使用 */
+const HR_MANAGER: DepartmentRole[] = [{ role: 'manager', department: 'hr' }]
 
 /**
  * 左側導覽列的唯一設定來源：側欄與路由守衛都讀這份資料。
@@ -10,6 +12,8 @@ const ADMIN: Role[] = ['admin']
  */
 export const navItems: NavItem[] = [
   { group: '工作台', label: '首頁', path: '/', roles: ALL, dot: 'teal-200' },
+
+  { group: '系統管理', label: '人員帳號', path: '/admin', roles: ADMIN, departmentRoles: HR_MANAGER, dot: 'teal-300' },
 
   { group: '公司共用', label: '公告區', path: '/announcements', roles: ALL, dot: 'teal-200' },
   { group: '公司共用', label: '公告管理', path: '/announcements/manage', roles: MANAGERS, dot: 'teal-300' },

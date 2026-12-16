@@ -1,14 +1,13 @@
 import { ArrowRight, FileText } from 'lucide-react'
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { startTransition } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { useAuth } from '../../../auth/authContext'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Avatar, Card, Page } from '../components/ui'
 import { useAccount } from '../data/useAccount'
-import { LogoutPendingDialog } from '../logout'
 import { subtitleOf } from '../profileText'
 import type { SectionKey } from '../routes'
-import { useIsActiveTab } from '../tabs/activeTab'
 import { sectionTarget } from '../tabs/openTabs'
 import { useAccountTabs } from '../tabs/useAccountTabs'
 
@@ -22,8 +21,16 @@ export function AccountHomePage() {
   const { currentUser } = useCurrentUser()
   const { account } = useAccount(currentUser.id)
   const { tabs } = useAccountTabs()
-  const active = useIsActiveTab()
-  const [logoutOpen, setLogoutOpen] = useState(false)
+  const { signOut } = useAuth()
+  const navigate = useNavigate()
+
+  // 登出後到登入頁，不帶原本頁面：下一位登入者回首頁，不會被帶到前一位的帳號資訊。
+  // 登出與換頁要在同一次更新生效：路由的換頁是 transition，登出也放進 transition 才會一起畫出來；
+  // 否則登出先生效時，需登入守衛會在還停在 /account 時把它記成原本要去的頁面。
+  const logout = () => {
+    navigate('/login', { replace: true })
+    startTransition(() => signOut())
+  }
 
   return (
     <Page>
@@ -33,7 +40,7 @@ export function AccountHomePage() {
           <p className="text-[20px] leading-7 font-bold">{currentUser.name}</p>
           <p className="text-[13px] leading-5 text-ink-2">{subtitleOf(currentUser, account.jobTitle)}</p>
         </div>
-        <Button variant="secondary" className="h-11 px-4" onClick={() => setLogoutOpen(true)}>
+        <Button variant="secondary" className="h-11 px-4" onClick={logout}>
           登出
         </Button>
       </Card>
@@ -56,8 +63,6 @@ export function AccountHomePage() {
           </Link>
         ))}
       </div>
-
-      {active && logoutOpen && <LogoutPendingDialog onClose={() => setLogoutOpen(false)} />}
     </Page>
   )
 }

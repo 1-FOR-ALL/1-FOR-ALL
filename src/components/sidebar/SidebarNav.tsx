@@ -16,7 +16,7 @@ export function SidebarNav() {
   const { pathname } = useLocation()
   // 待處理數量：mock 與各模組 usePendingCount 合併，模組回報優先
   const pendingCounts = usePendingCounts()
-  const groups = getVisibleNavGroups(navItems, currentUser.role)
+  const groups = getVisibleNavGroups(navItems, currentUser)
   // 所在頁：最長路徑相符，子頁面（例如 /broadcasts/history）也標示所屬項目
   const activePath = getActiveNavPath(navItems, pathname)
 

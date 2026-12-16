@@ -76,15 +76,15 @@ describe('Account home content', () => {
   })
 })
 
-describe('Logout placeholder before login exists', () => {
+describe('Logout signs the user out', () => {
+  // spectra-scenario: account-navigation / Click logout
   it('Click logout', async () => {
     app = await mountAccount('/account', 9)
     await click(byText('登出'))
-    expect(dialog()?.textContent).toContain('登入功能建置中')
-    await click(byText('確定', dialog()!))
+    expect(app.signOutCalls()).toBe(1)
     expect(dialog()).toBeNull()
-    expect(path()).toBe('/account')
-    expect(mainText()).toContain('王小明')
+    expect(path()).toBe('/login')
+    expect(app.router.state.location.state).toBeNull()
   })
 })
 
@@ -176,10 +176,49 @@ describe('Account data follows the current user', () => {
     expect(mainText()).toContain('xiaoming.wang@company.com')
   })
 
+  // spectra-scenario: account-navigation / Next user starts with fresh tabs
+  it('the next user in the same browser tab does not inherit the previous user’s tabs', async () => {
+    const session = memoryStorage()
+    app = await mountAccount('/account/profile/edit', 9, { session })
+    await go(app.router, '/account/security/password')
+    app.unmount()
+
+    app = await mountAccount('/account', 1, { session })
+    expect(tabLabels()).toEqual(['帳號資訊'])
+    await click(byText('個人資訊查看與編輯個人資料'))
+    expect(path()).toBe('/account/profile')
+    await selectTab('帳號資訊')
+    await click(byText('密碼與隱私變更密碼、查看登入紀錄'))
+    expect(path()).toBe('/account/security')
+  })
+
+  it('switching user drops the previous user’s tabs', async () => {
+    app = await mountAccount('/account/profile/edit', 9)
+    await go(app.router, '/account')
+    await app.setUser(10)
+    expect(tabLabels()).toEqual(['帳號資訊'])
+    await click(byText('個人資訊查看與編輯個人資料'))
+    expect(path()).toBe('/account/profile')
+  })
+
   it('switching user discards unsaved input', async () => {
     app = await mountAccount('/account/profile/edit', 9)
     await type(field('Email *'), 'typed@company.com')
     await app.setUser(10)
+    await click(byText('編輯資料'))
     expect(field('Email *').value).toBe('kuanyu.lin@company.com')
+  })
+
+  // spectra-scenario: account-navigation / Switch user on a section sub-page
+  it.each([
+    ['/account/profile/edit', '/account/profile', '個人資訊查看與編輯個人資料'],
+    ['/account/security/password', '/account/security', '密碼與隱私變更密碼、查看登入紀錄'],
+  ])('switching user on %s goes to the section root and the card no longer points to the sub-page', async (url, root, card) => {
+    app = await mountAccount(url, 9)
+    await app.setUser(10)
+    expect(path()).toBe(root)
+    await selectTab('帳號資訊')
+    await click(byText(card))
+    expect(path()).toBe(root)
   })
 })

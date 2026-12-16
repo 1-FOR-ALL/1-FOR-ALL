@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { Outlet, type RouteObject } from 'react-router'
 import { RequireAuth } from '../auth/RequireAuth'
-import { RequireRole } from '../auth/RequireRole'
+import { RequirePageAccess } from '../auth/RequirePageAccess'
 import { AppLayout } from '../layouts/AppLayout'
 import { FallbackSignInPage } from '../pages/FallbackSignInPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
@@ -19,12 +19,16 @@ export interface AppRoutesOptions {
 
 /**
  * 產生共用版面底下的所有路由：navItems（側欄選單）、standalonePages（不在側欄的頁面），最後是找不到頁面。
- * 每個頁面都包上 RequireRole（子路由沿用同一組角色）；有模組註冊時套用模組的元素與子路由，沒有時顯示「建置中」。
+ * 每個頁面都包上 RequirePageAccess（子路由沿用同一組 roles 與 departmentRoles）；有模組註冊時套用模組的元素與子路由，沒有時顯示「建置中」。
  */
 export function buildAppRoutes({ navItems, standalonePages, moduleRoutes }: AppRoutesOptions): RouteObject[] {
   const pageRoutes = [...navItems, ...standalonePages].map((page): RouteObject => {
     const registered = moduleRoutes[page.path]
-    const element = <RequireRole roles={page.roles}>{registered ? registered.element : <PlaceholderPage title={page.label} />}</RequireRole>
+    const element = (
+      <RequirePageAccess roles={page.roles} departmentRoles={page.departmentRoles}>
+        {registered ? registered.element : <PlaceholderPage title={page.label} />}
+      </RequirePageAccess>
+    )
     if (page.path === '/') return { index: true, element }
     return { path: page.path.slice(1), element, children: registered?.children }
   })

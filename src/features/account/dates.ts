@@ -49,8 +49,3 @@ export function addMonths(iso: string, months: number): string {
 export function passwordDueDate(changedAt: string): string {
   return addMonths(changedAt, 3)
 }
-
-/** 現在時間的本地 ISO（到分鐘） */
-export function nowIso(now: Date = new Date()): string {
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`
-}
