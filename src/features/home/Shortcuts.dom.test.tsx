@@ -59,6 +59,48 @@ it('忽略越權入口、重複入口和過長名稱，只讀取目前帳號的�
   expect(linksFor(coworker)[0].label).toContain('同事的通訊')
 })
 
+it.each([
+  { id: 2, allowed: true },
+  { id: 8, allowed: false },
+])('主管 $id 的人員帳號捷徑符合部門權限（$allowed）', async ({ id, allowed }) => {
+  const manager = mockUsers.find((person) => person.id === id)!
+  const savedShortcut = { path: '/admin', label: '人員帳號' }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const clickButton = async (scope: ParentNode, label: string) => {
+    const button = Array.from(scope.querySelectorAll('button')).find((item) => item.textContent?.trim() === label)
+    expect(button).toBeDefined()
+    await act(() => button!.click())
+  }
+
+  try {
+    await act(() => root.render(view(manager)))
+    await clickButton(container, '管理常用功能')
+    await clickButton(document.querySelector('[role="dialog"]')!, '新增捷徑')
+    const dialog = document.querySelector('[role="dialog"][aria-label="新增捷徑"]')!
+    await act(() => dialog.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!.click())
+    const option = Array.from(dialog.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (item) => item.textContent?.trim() === '人員帳號',
+    )
+    expect(Boolean(option)).toBe(allowed)
+
+    if (option) {
+      await act(() => option.click())
+      await clickButton(dialog, '儲存')
+      expect(JSON.parse(localStorage.getItem(keyFor(id))!)).toContainEqual({ ...savedShortcut, label: '' })
+    } else {
+      localStorage.setItem(keyFor(id), JSON.stringify([savedShortcut]))
+    }
+
+    expect(linksFor(manager).some(({ path }) => path === savedShortcut.path)).toBe(allowed)
+  } finally {
+    await act(() => root.unmount())
+    container.remove()
+  }
+})
+
 it('從空狀態取消新增捷徑會直接關閉，回到原按鈕', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.setItem(keyFor(user.id), '[]')

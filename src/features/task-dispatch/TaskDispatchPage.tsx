@@ -94,7 +94,19 @@ function TaskWorkspaceView({
   const manager = workspace.role === 'manager' ? workspace : undefined
   const reviewQueue = Boolean(manager) && !projectId && params.get('review') === 'pending'
   const linkedId = projectId || reviewQueue ? null : params.get('task')
-  const [localOverlay, setOverlay] = useState<Overlay>()
+  const [overlayState, setOverlayState] = useState<{ reviewQueue: boolean; routeVersion: number; overlay?: Overlay }>({
+    reviewQueue,
+    routeVersion: 0,
+  })
+  if (overlayState.reviewQueue !== reviewQueue) {
+    setOverlayState({ reviewQueue, routeVersion: overlayState.routeVersion + 1 })
+  }
+
+  function setOverlay(overlay: Overlay | undefined) {
+    // 已離開的視窗即使稍後完成儲存，也不能在新畫面開啟成功通知。
+    setOverlayState((current) => (current.routeVersion === overlayState.routeVersion ? { ...current, overlay } : current))
+  }
+
   const writeTask = useTaskWriter()
   function close() {
     setOverlay(undefined)
@@ -120,7 +132,7 @@ function TaskWorkspaceView({
   const title = reviewQueue ? '待審核成果' : myTasks ? '我的任務' : (scopeLabel ?? '我的任務')
   const tasks = reviewQueue ? (readOnly ? [] : pendingTaskReviews(allTasks, actorId)) : myTasks ? workspace.mine : workspace.tasks
   const linkedTask = linkedId ? tasks.find((task) => task.id === linkedId) : undefined
-  const overlay: Overlay | undefined = localOverlay ?? (linkedTask ? { kind: 'details', task: linkedTask } : undefined)
+  const overlay: Overlay | undefined = overlayState.overlay ?? (linkedTask ? { kind: 'details', task: linkedTask } : undefined)
   // 部門主管才有新增任務；放在專案頁時，專案要屬於他的部門
   const managing = !reviewQueue && !readOnly && createsTasks(workspace, { projectId, myTasks })
   // 每一筆能不能異動另外判斷，和有沒有「新增任務」無關：指派給主管或管理員的任務只有專案擁有者能管理；

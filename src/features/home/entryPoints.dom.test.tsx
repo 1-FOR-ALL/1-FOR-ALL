@@ -188,6 +188,26 @@ it('瀏覽器返回待審核網址時，即使在我的任務，也會回到待�
   expect(button(dialog()!, '審核通過').disabled).toBe(false)
 })
 
+it('瀏覽器上一頁與下一頁會關閉離開畫面的任務視窗', async () => {
+  const page = await openAs(8)
+  await click(pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]'))
+  await click(container.querySelector<HTMLAnchorElement>('a[href="/tasks"]'))
+  await click(button(container, '新增任務'))
+  expect(dialog()?.getAttribute('aria-label')).toBe('新增任務')
+
+  await act(() => page.navigate(-1))
+  expect(page.state.location.search).toBe('?review=pending')
+  expect(container.querySelector('h1')?.textContent).toBe('待審核成果')
+  expect(dialog()).toBeNull()
+  await click(container.querySelector<HTMLButtonElement>('tbody tr button'))
+  expect(dialog()?.getAttribute('aria-label')).toBe('任務成果審核')
+
+  await act(() => page.navigate(1))
+  expect(page.state.location.search).toBe('')
+  expect(container.querySelector('h1')?.textContent).toBe('任務管理')
+  expect(dialog()).toBeNull()
+})
+
 it('員工從首頁只看到待審核請假，出缺勤一般清單仍包含補登', async () => {
   await openAs(9)
   expect(container.querySelector('[aria-labelledby="home-attendance"]')?.textContent).toContain('尚未下班打卡')

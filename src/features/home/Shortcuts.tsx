@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { canAccessPage } from '../../auth/access'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -42,9 +43,9 @@ type ShortcutEditor =
   | { type: 'edit'; original?: string; path: string; label: string; fromEmpty?: boolean }
   | { type: 'delete'; path: string }
 
-function getDestinations(role: User['role']) {
+function getDestinations(user: Pick<User, 'role' | 'department'>) {
   const destinations = navItems
-    .filter(({ path, roles }) => path !== '/' && roles.includes(role))
+    .filter((item) => item.path !== '/' && canAccessPage(item, user))
     .map(({ group, label, path }) => ({
       path,
       label: appearance[path]?.label ?? label,
@@ -79,7 +80,7 @@ function readShortcuts(storageKey: string, allowed: Set<string>): Shortcut[] {
 }
 
 export function Shortcuts({ user }: { user: User }) {
-  const destinations = getDestinations(user.role)
+  const destinations = getDestinations(user)
   const byPath = new Map(destinations.map((item) => [item.path, item]))
   const storageKey = `eip.home.shortcuts.v1.${user.id}`
   const [items, setItems] = useState(() => readShortcuts(storageKey, new Set(byPath.keys())))
