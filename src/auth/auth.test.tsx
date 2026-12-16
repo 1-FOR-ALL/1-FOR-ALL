@@ -507,6 +507,24 @@ describe('Sign-out marker holds when the browser rejects one operation', () => {
     })
     expect(reloaded().userId).toBe(1)
   })
+
+  it('登入時寫不進新標記，會刪掉舊的登出標記；到外站後（window.name 被清掉）再開啟本站仍是新的登入者', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, '9')
+    failSignOutMarker('signIn')
+    const auth = await mountAuth()
+    await act(async () => auth().signOut())
+    expect(sessionStorage.getItem('eip.auth.signedOut.v1')).toMatch(/^1:/)
+    await act(async () => auth().signIn(1))
+    expect(sessionStorage.getItem('eip.auth.signedOut.v1')).toBeNull()
+
+    reload()
+    clearSignOutWindowName()
+    const reloaded = await mountAuth()
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    expect(reloaded().userId).toBe(1)
+  })
 })
 
 describe('Pages restored from the back-forward cache', () => {

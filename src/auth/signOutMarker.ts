@@ -62,13 +62,23 @@ function nextMarker(signedOut: boolean): Marker {
 
 /**
  * 寫入 sessionStorage；寫不進去時改寫 window.name（序號較新，讀取時會蓋過 sessionStorage 裡的舊標記）。
- * window.name 裡較舊的標記不用清：讀取時取序號較新的一份
+ * window.name 裡較舊的標記不用清：讀取時取序號較新的一份。
+ *
+ * 登入（「未登出」）寫不進去時，另外刪掉 sessionStorage 裡舊的「已登出」標記：window.name 在同一個分頁先到外站、
+ * 再從網址列回到本站時會被瀏覽器清掉，只靠它的話舊標記又會生效，登入後重新開啟本站被當成登出。
+ * 登出寫不進去時照舊只寫 window.name（只刪掉舊的「未登出」不足以表示已登出）
  */
 function store(marker: Marker) {
   try {
     window.sessionStorage.setItem(SIGNED_OUT_KEY, `${marker.signedOut ? 1 : 0}:${marker.at}`)
   } catch {
     writeWindowName(marker)
+    if (marker.signedOut) return
+    try {
+      window.sessionStorage.removeItem(SIGNED_OUT_KEY)
+    } catch {
+      // 也刪不掉：只靠 window.name 的新標記（同網站重新整理仍讀得到）
+    }
   }
 }
 
