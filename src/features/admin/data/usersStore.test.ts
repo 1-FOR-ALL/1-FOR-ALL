@@ -762,3 +762,54 @@ describe('Late saves, leaving the console, and the stale notice (ke92199-sudo, P
     })
   })
 })
+
+describe('When to re-read after the reconnect opens (ke92199-sudo, PR #53 review of 2293648)', () => {
+  it('tells subscribers to re-read only after the waiting save has written', async () => {
+    const old = fakeDatabase(saved())
+    const fresh = fakeDatabase(saved(), { autoComplete: true })
+    let failing = true
+    const { factory } = fakeFactory(() => (failing ? 'AbortError' : fresh.db))
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, old.db, null)
+      const writesWhenNotified: number[] = []
+      backend.subscribe((event) => {
+        if (event === 'changed') writesWhenNotified.push(fresh.puts())
+      })
+      old.raw.closed = true
+      old.raw.onclose?.()
+      await vi.advanceTimersByTimeAsync(REOPEN_TRIES * REOPEN_DELAY_MS)
+
+      failing = false
+      await expect(backend.transact(statusStep({ id: 9, uid: 'seed-9' }, 'active', 'admin'))).resolves.toMatchObject({ ok: true })
+      expect(writesWhenNotified).toEqual([1])
+    })
+  })
+
+  it('also re-reads when the closed connection was only found when a transaction started, after the save itself gave up', async () => {
+    const closedAgain = fakeDatabase(undefined)
+    closedAgain.raw.closed = true
+    const fresh = fakeDatabase(saved(), { autoComplete: true })
+    const plan = [
+      { delayMs: 2500, result: closedAgain.db },
+      { delayMs: 1000, result: 'AbortError' },
+      { delayMs: 2900, result: fresh.db },
+    ]
+    let next = 0
+    const { factory } = fakeFactory(() => plan[next++] ?? 'pending')
+    await withIndexedDb(factory, async () => {
+      const backend = indexedDbBackend(factory, null, null)
+      const events: BackendEvent[] = []
+      backend.subscribe((event) => events.push(event))
+      let outcome: Awaited<ReturnType<typeof backend.transact>> | undefined
+      void backend.transact(statusStep({ id: 9, uid: 'seed-9' }, 'active', 'admin')).then((result) => (outcome = result))
+      await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS)
+      expect(outcome).toMatchObject({ ok: false, kind: 'saveFailed' })
+      expect(events).toEqual([])
+
+      // 這筆儲存已經放棄，共用重連之後才開好：通知畫面重讀，這筆沒有寫入
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(events).toEqual(['changed'])
+      expect(fresh.puts()).toBe(0)
+    })
+  })
+})

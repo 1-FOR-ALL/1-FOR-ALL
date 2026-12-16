@@ -232,8 +232,9 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
   /** 目前這一輪共用重連的期限（從它開始起算 RECONNECT_LIMIT_MS），跟哪一筆讀寫先觸發無關 */
   let roundDeadline = 0
   /**
-   * 連線被關閉後還沒通知訂閱者重讀：背景重連用完時通知 unreadable，但仍保留這個標記，
-   * 之後任何一輪重連（例如儲存觸發的下一輪）開好時通知 changed，畫面重讀後清掉「名單可能不是最新的」提示
+   * 連線失效（close、versionchange，或開交易時才發現已關閉）後還沒通知訂閱者重讀：背景重連用完時通知 unreadable，
+   * 但仍保留這個標記，之後任何一輪重連（例如儲存觸發的下一輪）開好時由 flushReread 通知 changed，
+   * 畫面重讀後清掉「名單可能不是最新的」提示
    */
   let needsReread = false
   /** 目前使用的連線；舊連線晚到的事件不清掉新開的連線 */
@@ -287,6 +288,15 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
     current = db
     return db
   }
+  /**
+   * 需要重讀、已經連上、而且沒有讀寫在等時才通知 changed。有讀寫在等（例如重連期間按下的儲存）時，等它們都完成才通知：
+   * 畫面重讀的交易排在儲存之後，讀到的是存好的名單；先通知的話，重讀拿到較大的號碼卻讀到儲存前的資料，儲存的結果反而被畫面丟掉
+   */
+  const flushReread = () => {
+    if (!needsReread || pending > 0 || current === null || closed) return
+    needsReread = false
+    notify('changed')
+  }
   database = first ? Promise.resolve(watch(first)) : null
   /**
    * 取得連線。背景重連、讀取與儲存都等同一個 Promise，它涵蓋整段有限次數的重試（包含等待間隔），
@@ -304,10 +314,7 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
       database = openWithRetry(factory, REOPEN_TRIES, () => closed && pending === 0, roundDeadline).then(
         (db) => {
           watch(db)
-          if (needsReread) {
-            needsReread = false
-            notify('changed')
-          }
+          flushReread()
           return db
         },
         (error: unknown) => {
@@ -353,7 +360,8 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
           try {
             transaction = db.transaction(DB_STORE, mode)
           } catch (error) {
-            invalidate(db)
+            // 開交易時才發現連線已關閉（close 事件還沒到）：和收到 close 一樣，之後重連開好時要通知畫面重讀
+            if (invalidate(db)) needsReread = true
             if (retry && error instanceof DOMException && error.name === 'InvalidStateError') resolve(attempt(mode, step, false, deadline))
             else resolve({ ok: false, kind: 'saveFailed', reason: saveFailedText(error) })
             return
@@ -393,6 +401,7 @@ export function indexedDbBackend(factory: IDBFactory, first: IDBDatabase | null,
     return attempt(mode, step, true, now() + RECONNECT_LIMIT_MS).finally(() => {
       pending--
       if (closed && pending === 0) shutdown()
+      else flushReread()
     })
   }
 

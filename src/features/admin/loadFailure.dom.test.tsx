@@ -229,3 +229,25 @@ describe('The first open of the page only times out (ke92199-sudo, PR #53 review
     expect(alertText()).toBe('')
   })
 })
+
+describe('Re-reading after the reconnect opens (ke92199-sudo, PR #53 review of 2293648)', () => {
+  it('shows the saved change when a save opens the next round after the background reconnect gave up', async () => {
+    const database = browserDatabase(toRecord(wangDisabled()))
+    await mountAdmin('/admin/users?status=disabled')
+    expect(hasWang()).toBe(true)
+
+    vi.useFakeTimers()
+    database.state.failing = true
+    database.closeConnection()
+    await advanceUntil(staleShown)
+    expect(staleShown()).toBe(true)
+
+    // 資料庫恢復後按「啟用」：這筆儲存開好下一輪連線並寫入，重讀排在寫入之後，畫面顯示存好的名單
+    database.state.failing = false
+    await click(action('王小明', '啟用'))
+    await advanceUntil(() => !hasWang())
+    expect(usersFromRecord(database.stored()).find((user) => user.id === 9)?.status).toBe('active')
+    expect(hasWang()).toBe(false)
+    expect(staleShown()).toBe(false)
+  })
+})
