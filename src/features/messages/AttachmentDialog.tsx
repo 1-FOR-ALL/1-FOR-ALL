@@ -56,9 +56,9 @@ export function AttachmentPreview({ file, onClose }: { file: File; onClose: () =
   )
 }
 
-export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onSend: (file: File) => void }) {
+export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onSend: (file: File) => Promise<boolean> }) {
   const [file, setFile] = useState<File>()
-  const [status, setStatus] = useState<'select' | 'reading' | 'failed'>('select')
+  const [status, setStatus] = useState<'select' | 'reading' | 'sending' | 'readFailed' | 'sendFailed'>('select')
   const [videoCheck, setVideoCheck] = useState<{ file: File; error?: string }>()
   const [preview, setPreview] = useState(false)
   const video = file && isVideoFile(file)
@@ -69,6 +69,8 @@ export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onS
   const checking = !!video && !oversized && !check
   const ready = file && !error && !checking
   const reader = useRef<FileReader>(null)
+  const busy = status === 'reading' || status === 'sending'
+  const failed = status === 'readFailed' || status === 'sendFailed'
 
   useEffect(() => {
     if (!file || !video || oversized) return
@@ -92,12 +94,15 @@ export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onS
   )
 
   function send() {
-    if (!file || !ready || reader.current?.readyState === FileReader.LOADING) return
+    if (!file || !ready || busy || reader.current?.readyState === FileReader.LOADING) return
     const nextReader = new FileReader()
     reader.current = nextReader
     setStatus('reading')
-    nextReader.onload = () => onSend(file)
-    nextReader.onerror = () => setStatus('failed')
+    nextReader.onload = async () => {
+      setStatus('sending')
+      if (!(await onSend(file))) setStatus('sendFailed')
+    }
+    nextReader.onerror = () => setStatus('readFailed')
     nextReader.readAsArrayBuffer(file)
   }
 
@@ -105,17 +110,17 @@ export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onS
 
   return (
     <Dialog
-      title={status === 'failed' ? '無法讀取附件' : '傳送附件'}
-      onClose={status === 'reading' ? undefined : onClose}
+      title={status === 'readFailed' ? '無法讀取附件' : status === 'sendFailed' ? '無法儲存附件' : '傳送附件'}
+      onClose={busy ? undefined : onClose}
       actions={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={status === 'reading'}>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
             取消
           </Button>
-          {status === 'failed' ? (
+          {failed ? (
             <Button onClick={() => setStatus('select')}>返回重試</Button>
           ) : (
-            <Button onClick={send} disabled={!ready || status === 'reading'}>
+            <Button onClick={send} disabled={!ready || busy}>
               傳送附件
             </Button>
           )}
@@ -143,7 +148,12 @@ export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onS
           正在讀取附件…
         </p>
       )}
-      {status === 'failed' && (
+      {status === 'sending' && (
+        <p role="status" className="text-sm">
+          正在儲存附件…
+        </p>
+      )}
+      {failed && (
         <p className="text-sm text-ink-2" role="alert">
           附件與訊息草稿已保留。可返回重試。
         </p>
