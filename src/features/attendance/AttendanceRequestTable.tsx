@@ -39,9 +39,11 @@ export function AttendanceRequestTable({
             <li key={request.id} className="wrap-anywhere space-y-2 px-3 py-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold">{name}</span>
-                <RequestStatus decision={request.decision} />
+                <RequestStatus status={request.decision?.status} />
               </div>
-              <p className="text-ink-2">{department} · {type}</p>
+              <p className="text-ink-2">
+                {department} · {type}
+              </p>
               <dl className="space-y-1">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <dt className="text-ink-2">日期／時間</dt>
@@ -96,7 +98,7 @@ export function AttendanceRequestTable({
                 <td className="font-mono tabular-nums">{period}</td>
                 <td className="font-mono tabular-nums">{submittedDate}</td>
                 <td>
-                  <RequestStatus decision={request.decision} />
+                  <RequestStatus status={request.decision?.status} />
                 </td>
                 {action && <td>{action(request)}</td>}
               </tr>
@@ -104,13 +106,19 @@ export function AttendanceRequestTable({
           </tbody>
         </table>
       </div>
-      {rows.length === 0 && <p className="border border-line p-6 text-sm text-ink-2">目前沒有{label}。</p>}
+      {rows.length === 0 && (
+        <p className={`border border-line p-6 text-sm text-ink-2 ${showDepartment ? '@[902px]:border-t-0' : 'border-t-0'}`}>
+          目前沒有{label}。
+        </p>
+      )}
     </div>
   )
 }
 
-function RequestStatus({ decision }: Pick<AttendanceRequest, 'decision'>) {
-  if (decision?.status === 'approved') return <AttendanceTag tone="approved">已核准</AttendanceTag>
-  if (decision) return <AttendanceTag tone="missing">已駁回</AttendanceTag>
-  return <AttendanceTag tone="pending">待審核</AttendanceTag>
+const decisionLabels = { approved: '已核准', rejected: '已駁回', withdrawn: '已撤回' }
+const decisionTone = { approved: 'approved', rejected: 'missing', withdrawn: 'withdrawn' } as const
+
+function RequestStatus({ status }: { status: keyof typeof decisionLabels | undefined }) {
+  if (!status) return <AttendanceTag tone="pending">待審核</AttendanceTag>
+  return <AttendanceTag tone={decisionTone[status]}>{decisionLabels[status]}</AttendanceTag>
 }
