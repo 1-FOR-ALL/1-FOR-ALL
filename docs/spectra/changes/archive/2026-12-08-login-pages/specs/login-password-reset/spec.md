@@ -1,0 +1,68 @@
+## Purpose
+
+Defines the forgot-password flow: requesting a reset link by company email, the sent page, the demo mail preview, and setting a new password with a one-time token valid for 30 minutes.
+
+## ADDED Requirements
+
+### Requirement: Request a reset link
+
+The forgot password page at `/forgot-password` SHALL show the title 忘記密碼, the text 輸入帳號綁定的公司 Email，我們會寄送重設密碼連結給您。, a 公司 Email * field, a primary button 寄送重設連結, and a text button 返回登入. An empty email SHALL show 請輸入 Email; a malformed email SHALL show Email 格式不正確，例：name@company.com; a well-formed email not bound to any account SHALL show 此 Email 未綁定任何帳號. Account emails come from the login module mock keyed by user id (user 9 is `xiaoming.wang@company.com`), matched case-insensitively. A known email SHALL create a reset token valid for 30 minutes, invalidate earlier tokens of that account, and navigate to `/forgot-password/sent`.
+
+#### Scenario: Known email
+
+- **WHEN** the user submits `xiaoming.wang@company.com`
+- **THEN** the app navigates to `/forgot-password/sent` and a new token for user 9 exists
+
+#### Scenario: Unknown email
+
+- **WHEN** the user submits `nobody@company.com`
+- **THEN** the field shows 此 Email 未綁定任何帳號 and the page does not change
+
+### Requirement: Link sent page
+
+The sent page SHALL show the title 請查看您的信箱, a banner 已寄出 with 已寄至 <masked email>，連結 30 分鐘內有效。, the text 若幾分鐘內沒有收到，請檢查垃圾郵件匣，或重新寄送。, a primary button 開啟重設信件（demo） that navigates to `/forgot-password/mail?token=<token>`, a secondary button 重新寄送 that issues a new token (invalidating the previous one), and a text button 返回登入. The masked email SHALL keep the first character of the local part, replace the rest of the local part with *, and keep the domain. Opening the sent page without a pending request SHALL redirect to `/forgot-password`.
+
+#### Scenario: Resend invalidates the old link
+
+- **WHEN** the user presses 重新寄送 on the sent page and then opens the mail preview with the previous token
+- **THEN** the preview shows 連結已失效 while the new token opens the mail
+
+#### Scenario: Sent page without a request
+
+- **WHEN** the user opens `/forgot-password/sent` directly
+- **THEN** the app navigates to `/forgot-password`
+
+##### Example: email masking
+
+| Email | Masked |
+| ----- | ------ |
+| `xiaoming.wang@company.com` | `x************@company.com` |
+| `ab@company.com` | `a*@company.com` |
+| `a@company.com` | `a@company.com` |
+
+### Requirement: Reset mail preview
+
+The mail preview at `/forgot-password/mail?token=<token>` SHALL show the label 信件預覽（demo）, the subject 【1 FOR ALL】重設您的密碼, 寄件者：1 FOR ALL 企業資訊入口 <no-reply@company.com>, 收件者：<email>, the greeting <name> 您好：, the body 我們收到您重設 1 FOR ALL 帳號（userNNN）密碼的申請，請點選下方按鈕設定新密碼。, a 重設密碼 button that navigates to `/reset-password?token=<token>`, and the note 此連結將於 30 分鐘後失效。若您沒有申請重設密碼，請忽略此信，您的密碼不會變更。
+
+#### Scenario: Preview for user 9
+
+- **WHEN** the user opens the preview with a valid token for user 9
+- **THEN** it shows 收件者：xiaoming.wang@company.com, 王小明 您好：, and 帳號（user009）
+
+### Requirement: Set a new password
+
+The reset page at `/reset-password?token=<token>` SHALL show the title 設定新密碼, the subtitle 帳號：userNNN, the fields 新密碼 * and 確認新密碼 *, the password rules panel, and a full-width 確認重設 button, with the same validation as the forced change page. A successful reset SHALL store the new password (keeping the 3 most recent), set the last change time to now, mark the token used, clear the account's failed attempts and lock, and open the dialog 密碼已重設 with 請使用新密碼重新登入。 and the button 返回登入, which navigates to `/login`. The user SHALL NOT be signed in by the reset. When the token does not exist, was used, or expired, the mail preview and the reset page SHALL show 連結已失效 with a 重新申請 button that navigates to `/forgot-password`.
+
+#### Scenario: Reset then sign in
+
+- **WHEN** user 9 resets the password to `Abcdef1!` and signs in with it
+- **THEN** sign-in succeeds, and signing in with `Passw0rd!` fails
+
+##### Example: token validity
+
+| Token state | Now | Reset page shows |
+| ----------- | --- | ---------------- |
+| issued 10:00 | 10:29 | form |
+| issued 10:00 | 10:30 | 連結已失效 |
+| superseded by 重新寄送 | 10:05 | 連結已失效 |
+| already used | 10:10 | 連結已失效 |

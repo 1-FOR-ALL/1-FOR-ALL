@@ -1,0 +1,735 @@
+{
+  "name": "3-7a. 刪除任務成功",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "name": "部門標籤",
+      "type": "board",
+      "x": 388,
+      "y": 102,
+      "w": 52,
+      "h": 24,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "狀態標籤",
+      "variant": {
+        "類型": "範圍"
+      },
+      "texts": [
+        "業務部"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜專案工作台",
+          "type": "board",
+          "x": 232,
+          "y": 24,
+          "w": 107,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "stroke": "1px #e4e4e0 inner",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "未選",
+            "可關閉": "否",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "專案工作台"
+          ]
+        },
+        {
+          "name": "資料夾頁籤｜官網改版",
+          "type": "board",
+          "x": 339,
+          "y": 22,
+          "w": 120,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "是",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "官網改版"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "專案名稱",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 112,
+      "h": 36,
+      "fill": "#111111",
+      "text": "官網改版",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.2857"
+    },
+    {
+      "name": "專案描述",
+      "type": "text",
+      "x": 264,
+      "y": 140,
+      "w": 210,
+      "h": 24,
+      "fill": "#555555",
+      "text": "重新設計公司官網首頁與產品頁",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "專案期間",
+      "type": "text",
+      "x": 264,
+      "y": 168,
+      "w": 180,
+      "h": 20,
+      "fill": "#555555",
+      "text": "2026/11/01 – 2026/12/31",
+      "font": "JetBrains Mono 500 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "整體進度",
+      "type": "text",
+      "x": 264,
+      "y": 196,
+      "w": 250,
+      "h": 22,
+      "text": "進行中任務總數：4｜已完成任務總數：1",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.538"
+    },
+    {
+      "name": "進度條底",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 320,
+      "h": 8,
+      "fill": "#e4e4e0",
+      "radius": 4
+    },
+    {
+      "name": "進度條",
+      "type": "rectangle",
+      "x": 530,
+      "y": 202,
+      "w": 64,
+      "h": 8,
+      "fill": "#ddbe52",
+      "radius": 4
+    },
+    {
+      "name": "按鈕｜新增任務",
+      "type": "board",
+      "x": 1305,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增任務"
+      ]
+    },
+    {
+      "name": "按鈕｜新增文件",
+      "type": "board",
+      "x": 1194,
+      "y": 96,
+      "w": 103,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "＋ 新增文件"
+      ]
+    },
+    {
+      "name": "按鈕｜上傳檔案",
+      "type": "board",
+      "x": 1082,
+      "y": 96,
+      "w": 104,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #111111 inner",
+      "children": [
+        {
+          "name": "Icon｜upload",
+          "type": "board",
+          "x": 1094,
+          "y": 106,
+          "w": 16,
+          "h": 16,
+          "component": "upload",
+          "texts": []
+        },
+        {
+          "name": "文字",
+          "type": "text",
+          "x": 1114,
+          "y": 102,
+          "w": 60,
+          "h": 24,
+          "fill": "#111111",
+          "text": "上傳檔案",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "內容頁籤",
+      "type": "group",
+      "x": 264,
+      "y": 232,
+      "w": 1144,
+      "h": 36,
+      "children": [
+        {
+          "name": "內容頁籤底線",
+          "type": "rectangle",
+          "x": 264,
+          "y": 267,
+          "w": 1144,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "內容頁籤｜任務",
+          "type": "board",
+          "x": 264,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "選中",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "任務"
+          ]
+        },
+        {
+          "name": "內容頁籤｜檔案",
+          "type": "board",
+          "x": 326,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "檔案"
+          ]
+        },
+        {
+          "name": "內容頁籤｜設定",
+          "type": "board",
+          "x": 388,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "設定"
+          ]
+        },
+        {
+          "name": "內容頁籤｜成員",
+          "type": "board",
+          "x": 450,
+          "y": 232,
+          "w": 30,
+          "h": 36,
+          "component": "內容頁籤",
+          "variant": {
+            "狀態": "未選",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "成員"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "任務篩選",
+      "type": "group",
+      "x": 264,
+      "y": 288,
+      "w": 593,
+      "h": 32,
+      "children": [
+        {
+          "name": "篩選｜全部",
+          "type": "board",
+          "x": 264,
+          "y": 288,
+          "w": 54,
+          "h": 32,
+          "fill": "#111111",
+          "radius": 4,
+          "component": "篩選",
+          "variant": {
+            "狀態": "選中"
+          },
+          "texts": [
+            "全部"
+          ]
+        },
+        {
+          "name": "篩選｜待執行",
+          "type": "board",
+          "x": 326,
+          "y": 288,
+          "w": 69,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "待執行"
+          ]
+        },
+        {
+          "name": "篩選｜進行中",
+          "type": "board",
+          "x": 403,
+          "y": 288,
+          "w": 69,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "進行中"
+          ]
+        },
+        {
+          "name": "篩選｜待審核",
+          "type": "board",
+          "x": 480,
+          "y": 288,
+          "w": 69,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "待審核"
+          ]
+        },
+        {
+          "name": "篩選｜退回修改",
+          "type": "board",
+          "x": 557,
+          "y": 288,
+          "w": 84,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "退回修改"
+          ]
+        },
+        {
+          "name": "篩選｜已完成",
+          "type": "board",
+          "x": 649,
+          "y": 288,
+          "w": 69,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "已完成"
+          ]
+        },
+        {
+          "name": "篩選｜暫停",
+          "type": "board",
+          "x": 726,
+          "y": 288,
+          "w": 54,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "暫停"
+          ]
+        },
+        {
+          "name": "篩選｜已取消",
+          "type": "board",
+          "x": 788,
+          "y": 288,
+          "w": 69,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "已取消"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "任務清單",
+      "type": "group",
+      "x": 264,
+      "y": 336,
+      "w": 1144,
+      "h": 328,
+      "children": [
+        {
+          "name": "表頭",
+          "type": "board",
+          "x": 264,
+          "y": 336,
+          "w": 1144,
+          "h": 40,
+          "fill": "#f6f6f4",
+          "component": "表頭",
+          "texts": [
+            "狀態",
+            "任務名稱",
+            "負責人",
+            "截止日"
+          ]
+        },
+        {
+          "name": "任務列：首頁視覺設計",
+          "type": "board",
+          "x": 264,
+          "y": 376,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "component": "表格列",
+          "texts": [
+            "已完成 ▾",
+            "首頁視覺設計",
+            "王大明",
+            "2026/11/15"
+          ]
+        },
+        {
+          "name": "任務列：響應式切版",
+          "type": "board",
+          "x": 264,
+          "y": 424,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "component": "表格列",
+          "texts": [
+            "進行中 ▾",
+            "響應式切版",
+            "王小明",
+            "2026/12/05"
+          ]
+        },
+        {
+          "name": "任務列：表單串接 API",
+          "type": "board",
+          "x": 264,
+          "y": 472,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "component": "表格列",
+          "texts": [
+            "退回修改 ▾",
+            "表單串接 API",
+            "林志明",
+            "2026/12/12"
+          ]
+        },
+        {
+          "name": "任務列：多語系切換",
+          "type": "board",
+          "x": 264,
+          "y": 520,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "component": "表格列",
+          "texts": [
+            "暫停 ▾",
+            "多語系切換",
+            "陳小華",
+            "2026/12/18"
+          ]
+        },
+        {
+          "name": "任務列：上線前測試",
+          "type": "board",
+          "x": 264,
+          "y": 568,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "component": "表格列",
+          "texts": [
+            "待執行 ▾",
+            "上線前測試",
+            "王小明",
+            "2026/12/25"
+          ]
+        },
+        {
+          "name": "任務列：舊版頁面備份",
+          "type": "board",
+          "x": 264,
+          "y": 616,
+          "w": 1144,
+          "h": 48,
+          "fill": "#ffffff",
+          "component": "表格列",
+          "texts": [
+            "已取消 ▾",
+            "舊版頁面備份",
+            "林志明",
+            "2026/11/10"
+          ]
+        },
+        {
+          "name": "刪除｜x（首頁視覺設計）",
+          "type": "board",
+          "x": 1364,
+          "y": 392,
+          "w": 16,
+          "h": 16,
+          "component": "x",
+          "texts": []
+        },
+        {
+          "name": "刪除｜x（響應式切版）",
+          "type": "board",
+          "x": 1364,
+          "y": 440,
+          "w": 16,
+          "h": 16,
+          "component": "x",
+          "texts": []
+        },
+        {
+          "name": "刪除｜x（表單串接 API）",
+          "type": "board",
+          "x": 1364,
+          "y": 488,
+          "w": 16,
+          "h": 16,
+          "component": "x",
+          "texts": []
+        },
+        {
+          "name": "刪除｜x（多語系切換）",
+          "type": "board",
+          "x": 1364,
+          "y": 536,
+          "w": 16,
+          "h": 16,
+          "component": "x",
+          "texts": []
+        },
+        {
+          "name": "刪除｜x（上線前測試）",
+          "type": "board",
+          "x": 1364,
+          "y": 584,
+          "w": 16,
+          "h": 16,
+          "component": "x",
+          "texts": []
+        },
+        {
+          "name": "刪除｜x（舊版頁面備份）",
+          "type": "board",
+          "x": 1364,
+          "y": 632,
+          "w": 16,
+          "h": 16,
+          "component": "x",
+          "texts": []
+        }
+      ]
+    },
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "陳",
+        "陳志豪",
+        "業務部・主管"
+      ]
+    },
+    {
+      "name": "遮罩",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1024,
+      "fill": "#111111"
+    },
+    {
+      "name": "對話框",
+      "type": "board",
+      "x": 480,
+      "y": 443,
+      "w": 480,
+      "h": 138,
+      "fill": "#ffffff",
+      "radius": 8,
+      "component": "對話框",
+      "texts": [
+        "✓ 任務已刪除",
+        "取消",
+        "確定"
+      ]
+    },
+    {
+      "name": "註記底",
+      "type": "rectangle",
+      "x": 256,
+      "y": 960,
+      "w": 550,
+      "h": 29,
+      "fill": "#ffffff"
+    },
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 264,
+      "y": 964,
+      "w": 534,
+      "h": 21,
+      "fill": "#bd0808",
+      "text": "※ 刪除後跳成功彈窗；按「確定」關閉，列表已少一列、任務統計重新計算（進行中 5 → 4）",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.6"
+    }
+  ]
+}

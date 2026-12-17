@@ -1,0 +1,18 @@
+@reference '../../index.css';
+
+.content {
+  @apply min-h-0 grow overflow-y-auto;
+}
+
+:global([role='dialog']):has(> .content) > :is(:first-child, :last-child) {
+  @apply shrink-0;
+}
+
+:global([role='dialog']):has(> .wide) {
+  @apply sm:min-h-[min(544px,calc(100dvh-48px))];
+}
+
+/* Leave room for the role switcher on narrow development screens. */
+:global(div):has(> [role='dialog'] > .development) {
+  @apply z-40 max-sm:pb-20;
+}

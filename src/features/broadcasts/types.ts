@@ -1,0 +1,40 @@
+/**
+ * 廣播資料型別。欄位名稱沿用 Miro「broadcasts 資料表」（給後端的欄位），
+ * 之後串接 API 時不需要再做欄位轉換。時間一律為 ISO 8601 字串。
+ */
+export type BroadcastStatus = 'scheduled' | 'live' | 'ended'
+
+/** 下線原因：到期、提前結束、被取代 */
+export type EndReason = 'expired' | 'ended_early' | 'replaced'
+
+export interface Broadcast {
+  id: string
+  message: string
+  button_text: string | null
+  link_url: string | null
+  start_at: string
+  end_at: string
+  /** 寫入時同步更新；畫面一律以 getBroadcastStatus 依時間計算的結果為準 */
+  status: BroadcastStatus
+  ended_at: string | null
+  end_reason: EndReason | null
+  /** 建立者的 mock 使用者 id */
+  created_by: number
+  created_at: string
+  updated_at: string
+}
+
+export const statusLabels: Record<BroadcastStatus, string> = {
+  scheduled: '排程中',
+  live: '播放中',
+  ended: '已下線',
+}
+
+export const endReasonLabels: Record<EndReason, string> = {
+  expired: '到期',
+  ended_early: '提前結束',
+  replaced: '被取代',
+}
+
+/** 同時進行中（播放中＋排程中）的廣播上限 */
+export const MAX_ACTIVE_BROADCASTS = 3

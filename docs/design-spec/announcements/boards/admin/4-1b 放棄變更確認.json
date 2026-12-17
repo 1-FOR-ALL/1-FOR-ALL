@@ -1,0 +1,518 @@
+{
+  "name": "4-1b 放棄變更確認",
+  "type": "board",
+  "x": 4470,
+  "y": 3372,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#FFFFFF",
+  "children": [
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#F6F6F4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#FFFFFF"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#E4E4E0"
+        },
+        {
+          "name": "資料夾頁籤｜公告管理",
+          "type": "board",
+          "x": 232,
+          "y": 24,
+          "w": 92,
+          "h": 40,
+          "fill": "#F6F6F4",
+          "stroke": "1px #E4E4E0 inner",
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ],
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "未選",
+            "可關閉": "否",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "公告管理"
+          ]
+        },
+        {
+          "name": "資料夾頁籤｜公告詳情",
+          "type": "board",
+          "x": 324,
+          "y": 22,
+          "w": 120,
+          "h": 42,
+          "fill": "#FFFFFF",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "是",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "公告詳情"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "頁面標題",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 112,
+      "h": 36,
+      "fill": "#111111",
+      "text": "編輯公告",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.2857142857142858"
+    },
+    {
+      "name": "輸入框｜標題",
+      "type": "board",
+      "x": 264,
+      "y": 152,
+      "w": 1144,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "停用"
+      },
+      "texts": [
+        "標題 *",
+        "2027 年度尾牙報名開跑"
+      ]
+    },
+    {
+      "name": "公告範圍標題",
+      "type": "text",
+      "x": 264,
+      "y": 240,
+      "w": 57,
+      "h": 16,
+      "fill": "#111111",
+      "text": "公告範圍 *",
+      "font": "Noto Sans TC 700 12",
+      "lineHeight": "1.3333333333333333"
+    },
+    {
+      "name": "範圍-全公司",
+      "type": "text",
+      "x": 264,
+      "y": 264,
+      "w": 64,
+      "h": 24,
+      "fill": "#8A8A8A",
+      "text": "◉ 全公司",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "範圍-部門",
+      "type": "text",
+      "x": 364,
+      "y": 264,
+      "w": 49,
+      "h": 24,
+      "fill": "#8A8A8A",
+      "text": "○ 部門",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "下拉｜部門",
+      "type": "board",
+      "x": 440,
+      "y": 258,
+      "w": 200,
+      "h": 36,
+      "fill": "#F6F6F4",
+      "stroke": "1px #E4E4E0 inner",
+      "radius": 4,
+      "component": "下拉",
+      "variant": {
+        "狀態": "停用"
+      },
+      "texts": [
+        "請選擇部門"
+      ]
+    },
+    {
+      "name": "發布時間標題",
+      "type": "text",
+      "x": 264,
+      "y": 328,
+      "w": 57,
+      "h": 16,
+      "fill": "#111111",
+      "text": "發布時間 *",
+      "font": "Noto Sans TC 700 12",
+      "lineHeight": "1.3333333333333333"
+    },
+    {
+      "name": "立即發布",
+      "type": "text",
+      "x": 264,
+      "y": 352,
+      "w": 79,
+      "h": 24,
+      "fill": "#8A8A8A",
+      "text": "○ 立即發布",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "排程發布",
+      "type": "text",
+      "x": 374,
+      "y": 352,
+      "w": 79,
+      "h": 24,
+      "fill": "#8A8A8A",
+      "text": "◉ 排程發布",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "輸入框｜發布時間",
+      "type": "board",
+      "x": 484,
+      "y": 346,
+      "w": 220,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "停用"
+      },
+      "texts": [
+        "主旨 *",
+        "2026/11/20 09:00"
+      ]
+    },
+    {
+      "name": "輸入框｜下架時間",
+      "type": "board",
+      "x": 760,
+      "y": 328,
+      "w": 220,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "已填寫"
+      },
+      "texts": [
+        "下架時間 *",
+        "2026/12/20 18:00"
+      ]
+    },
+    {
+      "name": "置頂勾選",
+      "type": "text",
+      "x": 264,
+      "y": 432,
+      "w": 226,
+      "h": 24,
+      "fill": "#8A8A8A",
+      "text": "☑ 置頂此公告（排在列表最前面）",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "內文標題",
+      "type": "text",
+      "x": 264,
+      "y": 472,
+      "w": 33,
+      "h": 16,
+      "fill": "#111111",
+      "text": "內文 *",
+      "font": "Noto Sans TC 700 12",
+      "lineHeight": "1.3333333333333333"
+    },
+    {
+      "name": "內文工具列",
+      "type": "group",
+      "x": 264,
+      "y": 494,
+      "w": 252,
+      "h": 32,
+      "children": [
+        {
+          "name": "工具｜B",
+          "type": "rectangle",
+          "x": 264,
+          "y": 494,
+          "w": 36,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4
+        },
+        {
+          "name": "工具字｜B",
+          "type": "text",
+          "x": 276,
+          "y": 498,
+          "w": 11,
+          "h": 24,
+          "fill": "#111111",
+          "text": "B",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "工具｜I",
+          "type": "rectangle",
+          "x": 304,
+          "y": 494,
+          "w": 36,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4
+        },
+        {
+          "name": "工具字｜I",
+          "type": "text",
+          "x": 316,
+          "y": 498,
+          "w": 5,
+          "h": 24,
+          "fill": "#111111",
+          "text": "I",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "工具｜U",
+          "type": "rectangle",
+          "x": 344,
+          "y": 494,
+          "w": 36,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4
+        },
+        {
+          "name": "工具字｜U",
+          "type": "text",
+          "x": 356,
+          "y": 498,
+          "w": 12,
+          "h": 24,
+          "fill": "#111111",
+          "text": "U",
+          "font": "Noto Sans TC 700 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "工具｜• 清單",
+          "type": "rectangle",
+          "x": 384,
+          "y": 494,
+          "w": 64,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4
+        },
+        {
+          "name": "工具字｜• 清單",
+          "type": "text",
+          "x": 394,
+          "y": 498,
+          "w": 49,
+          "h": 24,
+          "fill": "#111111",
+          "text": "• 清單",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "工具｜連結",
+          "type": "rectangle",
+          "x": 452,
+          "y": 494,
+          "w": 64,
+          "h": 32,
+          "fill": "#FFFFFF",
+          "stroke": "1px #E4E4E0 inner",
+          "radius": 4
+        },
+        {
+          "name": "工具字｜連結",
+          "type": "text",
+          "x": 462,
+          "y": 498,
+          "w": 30,
+          "h": 24,
+          "fill": "#111111",
+          "text": "連結",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        }
+      ]
+    },
+    {
+      "name": "內文框",
+      "type": "rectangle",
+      "x": 264,
+      "y": 530,
+      "w": 1144,
+      "h": 320,
+      "fill": "#FFFFFF",
+      "stroke": "1px #8A8A8A inner",
+      "radius": 4
+    },
+    {
+      "name": "內文內容",
+      "type": "text",
+      "x": 276,
+      "y": 542,
+      "w": 494,
+      "h": 144,
+      "fill": "#111111",
+      "text": "各位同仁好：\n\n2027 年度尾牙將於 2027/01/22（五）晚上 6 點在台北國際會議中心舉行，\n請於 12/20 前完成線上報名，逾期恕不受理。\n\n人資部 敬上",
+      "font": "Noto Sans TC 400 15",
+      "lineHeight": "1.6"
+    },
+    {
+      "name": "按鈕｜取消",
+      "type": "board",
+      "x": 1262,
+      "y": 888,
+      "w": 54,
+      "h": 36,
+      "fill": "#FFFFFF",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "取消"
+      ]
+    },
+    {
+      "name": "按鈕｜儲存變更",
+      "type": "board",
+      "x": 1324,
+      "y": 888,
+      "w": 84,
+      "h": 36,
+      "fill": "#111111",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "primary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "儲存變更"
+      ]
+    },
+    {
+      "name": "遮罩",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1024,
+      "fill": "#111111@0.40"
+    },
+    {
+      "name": "彈窗",
+      "type": "board",
+      "x": 480,
+      "y": 423,
+      "w": 480,
+      "h": 178,
+      "fill": "#FFFFFF",
+      "radius": 8,
+      "component": "對話框",
+      "texts": [
+        "放棄變更？",
+        "你修改的內容尚未儲存，離開後將不會保留。",
+        "繼續編輯",
+        "放棄變更"
+      ]
+    },
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 264,
+      "y": 980,
+      "w": 483,
+      "h": 15,
+      "fill": "#BD0808",
+      "text": "※ 新增公告（3）有填內容時按取消／✕ 也跳同款；放棄變更 → 回詳情（新增則關閉頁簽）",
+      "font": "sourcesanspro 400 12",
+      "lineHeight": "1.2"
+    }
+  ]
+}

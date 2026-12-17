@@ -1,0 +1,1071 @@
+{
+  "name": "2. 專案工作台（一般員工）",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜專案工作台",
+          "type": "board",
+          "x": 232,
+          "y": 22,
+          "w": 96,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "否",
+            "色系": "個人作業"
+          },
+          "texts": [
+            "專案工作台"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "篩選",
+      "type": "group",
+      "x": 264,
+      "y": 96,
+      "w": 208,
+      "h": 32,
+      "children": [
+        {
+          "name": "篩選｜全部",
+          "type": "board",
+          "x": 264,
+          "y": 96,
+          "w": 54,
+          "h": 32,
+          "fill": "#111111",
+          "radius": 4,
+          "component": "篩選",
+          "variant": {
+            "狀態": "選中"
+          },
+          "texts": [
+            "全部"
+          ]
+        },
+        {
+          "name": "篩選｜進行中",
+          "type": "board",
+          "x": 326,
+          "y": 96,
+          "w": 69,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "進行中"
+          ]
+        },
+        {
+          "name": "篩選｜已結束",
+          "type": "board",
+          "x": 403,
+          "y": 96,
+          "w": 69,
+          "h": 32,
+          "fill": "#ffffff",
+          "radius": 4,
+          "stroke": "1px #e4e4e0 inner",
+          "component": "篩選",
+          "variant": {
+            "狀態": "未選"
+          },
+          "texts": [
+            "已結束"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "下拉｜排序",
+      "type": "board",
+      "x": 920,
+      "y": 96,
+      "w": 200,
+      "h": 36,
+      "fill": "#ffffff",
+      "radius": 4,
+      "stroke": "1px #e4e4e0 inner",
+      "component": "下拉",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "排序：最近更新"
+      ]
+    },
+    {
+      "name": "輸入框｜搜尋",
+      "type": "board",
+      "x": 1128,
+      "y": 96,
+      "w": 280,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "搜尋專案名稱"
+      ]
+    },
+    {
+      "name": "分組：進行中",
+      "type": "group",
+      "x": 264,
+      "y": 152,
+      "w": 1144,
+      "h": 232,
+      "children": [
+        {
+          "name": "區塊標題｜進行中",
+          "type": "board",
+          "x": 264,
+          "y": 152,
+          "w": 1144,
+          "h": 36,
+          "component": "區塊標題",
+          "variant": {
+            "連結": "無"
+          },
+          "texts": [
+            "進行中（3）"
+          ]
+        },
+        {
+          "name": "專案卡：官網改版",
+          "type": "group",
+          "x": 264,
+          "y": 204,
+          "w": 365,
+          "h": 180,
+          "interactions": [
+            {
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3. 特定專案頁面（任務分頁）"
+            }
+          ],
+          "children": [
+            {
+              "name": "卡片底",
+              "type": "board",
+              "x": 264,
+              "y": 204,
+              "w": 365,
+              "h": 180,
+              "fill": "#ffffff",
+              "radius": 8,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "卡片",
+              "variant": {
+                "類型": "白底"
+              },
+              "texts": []
+            },
+            {
+              "name": "專案名稱",
+              "type": "text",
+              "x": 288,
+              "y": 224,
+              "w": 64,
+              "h": 24,
+              "fill": "#111111",
+              "text": "官網改版",
+              "font": "Noto Sans TC 700 16",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "期間",
+              "type": "text",
+              "x": 288,
+              "y": 256,
+              "w": 180,
+              "h": 20,
+              "fill": "#555555",
+              "text": "2026/11/01 – 2026/12/31",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "進度條底",
+              "type": "rectangle",
+              "x": 288,
+              "y": 316,
+              "w": 317,
+              "h": 8,
+              "fill": "#e4e4e0",
+              "radius": 4
+            },
+            {
+              "name": "進度條",
+              "type": "rectangle",
+              "x": 288,
+              "y": 316,
+              "w": 53,
+              "h": 8,
+              "fill": "#ddbe52",
+              "radius": 4
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 288,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 288,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "王",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 310,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 310,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "陳",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 332,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 332,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "林",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "任務統計",
+              "type": "text",
+              "x": 288,
+              "y": 288,
+              "w": 317,
+              "h": 22,
+              "text": "進行中任務總數：5｜已完成任務總數：1",
+              "font": "Noto Sans TC 400 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "部門標籤",
+              "type": "board",
+              "x": 360,
+              "y": 224,
+              "w": 52,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "業務部"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "專案卡：EIP 專案管理模組",
+          "type": "group",
+          "x": 653,
+          "y": 204,
+          "w": 365,
+          "h": 180,
+          "children": [
+            {
+              "name": "卡片底",
+              "type": "board",
+              "x": 653,
+              "y": 204,
+              "w": 365,
+              "h": 180,
+              "fill": "#ffffff",
+              "radius": 8,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "卡片",
+              "variant": {
+                "類型": "白底"
+              },
+              "texts": []
+            },
+            {
+              "name": "專案名稱",
+              "type": "text",
+              "x": 677,
+              "y": 224,
+              "w": 126,
+              "h": 24,
+              "fill": "#111111",
+              "text": "EIP 專案管理模組",
+              "font": "Noto Sans TC 700 16",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "期間",
+              "type": "text",
+              "x": 677,
+              "y": 256,
+              "w": 180,
+              "h": 20,
+              "fill": "#555555",
+              "text": "2026/11/11 – 2026/12/20",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "進度條底",
+              "type": "rectangle",
+              "x": 677,
+              "y": 316,
+              "w": 317,
+              "h": 8,
+              "fill": "#e4e4e0",
+              "radius": 4
+            },
+            {
+              "name": "進度條",
+              "type": "rectangle",
+              "x": 677,
+              "y": 316,
+              "w": 127,
+              "h": 8,
+              "fill": "#ddbe52",
+              "radius": 4
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 677,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 677,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "王",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 699,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 699,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "陳",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "任務統計",
+              "type": "text",
+              "x": 677,
+              "y": 288,
+              "w": 317,
+              "h": 22,
+              "text": "進行中任務總數：12｜已完成任務總數：8",
+              "font": "Noto Sans TC 400 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "部門標籤",
+              "type": "board",
+              "x": 811,
+              "y": 224,
+              "w": 52,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "研發部"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "專案卡：年度行銷活動",
+          "type": "group",
+          "x": 1042,
+          "y": 204,
+          "w": 365,
+          "h": 180,
+          "children": [
+            {
+              "name": "卡片底",
+              "type": "board",
+              "x": 1042,
+              "y": 204,
+              "w": 365,
+              "h": 180,
+              "fill": "#ffffff",
+              "radius": 8,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "卡片",
+              "variant": {
+                "類型": "白底"
+              },
+              "texts": []
+            },
+            {
+              "name": "專案名稱",
+              "type": "text",
+              "x": 1066,
+              "y": 224,
+              "w": 96,
+              "h": 24,
+              "fill": "#111111",
+              "text": "年度行銷活動",
+              "font": "Noto Sans TC 700 16",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "期間",
+              "type": "text",
+              "x": 1066,
+              "y": 256,
+              "w": 180,
+              "h": 20,
+              "fill": "#555555",
+              "text": "2026/10/15 – 2027/01/15",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "進度條底",
+              "type": "rectangle",
+              "x": 1066,
+              "y": 316,
+              "w": 317,
+              "h": 8,
+              "fill": "#e4e4e0",
+              "radius": 4
+            },
+            {
+              "name": "進度條",
+              "type": "rectangle",
+              "x": 1066,
+              "y": 316,
+              "w": 53,
+              "h": 8,
+              "fill": "#ddbe52",
+              "radius": 4
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 1066,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 1066,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "王",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 1088,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 1088,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "陳",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 1110,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 1110,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "林",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 1132,
+              "y": 336,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 1132,
+              "y": 340,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "黃",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "任務統計",
+              "type": "text",
+              "x": 1066,
+              "y": 288,
+              "w": 317,
+              "h": 22,
+              "text": "進行中任務總數：10｜已完成任務總數：2",
+              "font": "Noto Sans TC 400 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "部門標籤",
+              "type": "board",
+              "x": 1170,
+              "y": 224,
+              "w": 52,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "業務部"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "分組：已結束",
+      "type": "group",
+      "x": 264,
+      "y": 424,
+      "w": 1144,
+      "h": 232,
+      "children": [
+        {
+          "name": "區塊標題｜已結束",
+          "type": "board",
+          "x": 264,
+          "y": 424,
+          "w": 1144,
+          "h": 36,
+          "component": "區塊標題",
+          "variant": {
+            "連結": "無"
+          },
+          "texts": [
+            "已結束（2）"
+          ]
+        },
+        {
+          "name": "專案卡：員工旅遊規劃",
+          "type": "group",
+          "x": 264,
+          "y": 476,
+          "w": 365,
+          "h": 180,
+          "children": [
+            {
+              "name": "卡片底",
+              "type": "board",
+              "x": 264,
+              "y": 476,
+              "w": 365,
+              "h": 180,
+              "fill": "#ffffff",
+              "radius": 8,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "卡片",
+              "variant": {
+                "類型": "白底"
+              },
+              "texts": []
+            },
+            {
+              "name": "專案名稱",
+              "type": "text",
+              "x": 288,
+              "y": 496,
+              "w": 96,
+              "h": 24,
+              "fill": "#111111",
+              "text": "員工旅遊規劃",
+              "font": "Noto Sans TC 700 16",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "期間",
+              "type": "text",
+              "x": 288,
+              "y": 528,
+              "w": 180,
+              "h": 20,
+              "fill": "#555555",
+              "text": "2026/08/01 – 2026/09/30",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "進度條底",
+              "type": "rectangle",
+              "x": 288,
+              "y": 588,
+              "w": 317,
+              "h": 8,
+              "fill": "#e4e4e0",
+              "radius": 4
+            },
+            {
+              "name": "進度條",
+              "type": "rectangle",
+              "x": 288,
+              "y": 588,
+              "w": 317,
+              "h": 8,
+              "fill": "#ddbe52",
+              "radius": 4
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 288,
+              "y": 608,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 288,
+              "y": 612,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "王",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 310,
+              "y": 608,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 310,
+              "y": 612,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "陳",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 332,
+              "y": 608,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 332,
+              "y": 612,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "林",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "任務統計",
+              "type": "text",
+              "x": 288,
+              "y": 560,
+              "w": 317,
+              "h": 22,
+              "text": "進行中任務總數：0｜已完成任務總數：9",
+              "font": "Noto Sans TC 400 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "部門標籤",
+              "type": "board",
+              "x": 392,
+              "y": 496,
+              "w": 52,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "人資部"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "專案卡：Q3 財報整理",
+          "type": "group",
+          "x": 653,
+          "y": 476,
+          "w": 365,
+          "h": 180,
+          "children": [
+            {
+              "name": "卡片底",
+              "type": "board",
+              "x": 653,
+              "y": 476,
+              "w": 365,
+              "h": 180,
+              "fill": "#ffffff",
+              "radius": 8,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "卡片",
+              "variant": {
+                "類型": "白底"
+              },
+              "texts": []
+            },
+            {
+              "name": "專案名稱",
+              "type": "text",
+              "x": 677,
+              "y": 496,
+              "w": 90,
+              "h": 24,
+              "fill": "#111111",
+              "text": "Q3 財報整理",
+              "font": "Noto Sans TC 700 16",
+              "lineHeight": "1.5"
+            },
+            {
+              "name": "期間",
+              "type": "text",
+              "x": 677,
+              "y": 528,
+              "w": 180,
+              "h": 20,
+              "fill": "#555555",
+              "text": "2026/07/01 – 2026/09/15",
+              "font": "JetBrains Mono 500 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "進度條底",
+              "type": "rectangle",
+              "x": 677,
+              "y": 588,
+              "w": 317,
+              "h": 8,
+              "fill": "#e4e4e0",
+              "radius": 4
+            },
+            {
+              "name": "進度條",
+              "type": "rectangle",
+              "x": 677,
+              "y": 588,
+              "w": 317,
+              "h": 8,
+              "fill": "#ddbe52",
+              "radius": 4
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 677,
+              "y": 608,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 677,
+              "y": 612,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "王",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "成員頭像",
+              "type": "ellipse",
+              "x": 699,
+              "y": 608,
+              "w": 28,
+              "h": 28,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff inner"
+            },
+            {
+              "name": "成員縮寫",
+              "type": "text",
+              "x": 699,
+              "y": 612,
+              "w": 28,
+              "h": 20,
+              "fill": "#111111",
+              "text": "陳",
+              "font": "Noto Sans TC 700 12",
+              "lineHeight": "1.667"
+            },
+            {
+              "name": "任務統計",
+              "type": "text",
+              "x": 677,
+              "y": 560,
+              "w": 317,
+              "h": 22,
+              "text": "進行中任務總數：0｜已完成任務總數：12",
+              "font": "Noto Sans TC 400 13",
+              "lineHeight": "1.538"
+            },
+            {
+              "name": "部門標籤",
+              "type": "board",
+              "x": 775,
+              "y": 496,
+              "w": 52,
+              "h": 24,
+              "fill": "#ffffff",
+              "radius": 4,
+              "stroke": "1px #e4e4e0 inner",
+              "component": "狀態標籤",
+              "variant": {
+                "類型": "範圍"
+              },
+              "texts": [
+                "財務部"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "註記底",
+      "type": "rectangle",
+      "x": 256,
+      "y": 956,
+      "w": 900,
+      "h": 40,
+      "fill": "#ffffff",
+      "radius": 4
+    },
+    {
+      "name": "註記",
+      "type": "text",
+      "x": 264,
+      "y": 964,
+      "w": 520,
+      "h": 21,
+      "fill": "#555555",
+      "text": "※ 一般員工：只看到自己是成員的專案；沒有「＋ 新增專案」（只有主管、管理者能建立）",
+      "font": "Noto Sans TC 400 13",
+      "lineHeight": "1.6"
+    }
+  ]
+}

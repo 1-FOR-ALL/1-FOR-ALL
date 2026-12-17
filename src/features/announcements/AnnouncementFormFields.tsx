@@ -1,0 +1,181 @@
+import { Checkbox } from '../../components/ui/Checkbox'
+import { FieldError } from '../../components/ui/FieldError'
+import { Select } from '../../components/ui/Select'
+import { TextArea } from '../../components/ui/TextArea'
+import { TextField } from '../../components/ui/TextField'
+import { departmentLabels, type Department } from '../../types'
+import { formatDateTime, toLocalInputValue } from './format'
+import { CONTENT_MAX, countChars, TITLE_MAX, type AnnouncementFormErrors, type AnnouncementFormValues } from './validation'
+
+function RadioOption({
+  checked,
+  label,
+  onChange,
+  disabled,
+}: {
+  checked: boolean
+  label: string
+  onChange: () => void
+  disabled?: boolean
+}) {
+  return (
+    <label className={`flex h-6 shrink-0 items-center gap-2 text-[15px] leading-6 ${disabled ? 'text-ink-3' : 'cursor-pointer text-ink'}`}>
+      <input type="radio" checked={checked} onChange={onChange} disabled={disabled} className="size-4 accent-ink" />
+      {label}
+    </label>
+  )
+}
+
+function FieldLabel({ children, locked }: { children: string; locked?: boolean }) {
+  return (
+    <span className={`text-[12px] leading-4 font-bold ${locked ? 'text-ink-3' : 'text-ink'}`}>
+      {children}
+      {locked && ' 🔒'}
+    </span>
+  )
+}
+
+/**
+ * 公告表單欄位（畫板 3、4-1、5-1 共用）：標題、公告範圍、發布時間、下架時間、置頂、內文。
+ * lockedPublishAt 有值時為已發布公告的編輯：標題、範圍、發布時間、置頂停用並顯示 🔒。
+ * variant=dialog 為重新發布彈窗：時間欄位標題為「新的…」、不顯示置頂、內文框高 224。
+ */
+export function AnnouncementFormFields({
+  values,
+  errors,
+  setField,
+  now,
+  departments,
+  lockedPublishAt,
+  variant = 'page',
+}: {
+  values: AnnouncementFormValues
+  errors: AnnouncementFormErrors
+  setField: <K extends keyof AnnouncementFormValues>(key: K, value: AnnouncementFormValues[K]) => void
+  now: Date
+  /** 部門下拉可選的部門：管理員全部、主管只有自己部門 */
+  departments: Department[]
+  lockedPublishAt?: string
+  variant?: 'page' | 'dialog'
+}) {
+  const locked = !!lockedPublishAt
+  const inDialog = variant === 'dialog'
+  const minValue = toLocalInputValue(now)
+  const titleCount = countChars(values.title.trim())
+  const contentCount = countChars(values.content.trim())
+
+  return (
+    <div className="flex flex-col gap-6">
+      <TextField
+        label={locked ? '標題 * 🔒' : '標題 *'}
+        value={values.title}
+        onChange={(event) => setField('title', event.target.value)}
+        placeholder="請輸入公告標題"
+        counter={`${titleCount} / ${TITLE_MAX}`}
+        counterOver={titleCount > TITLE_MAX}
+        disabled={locked}
+        error={errors.title}
+      />
+
+      <div className="flex flex-col gap-1">
+        <FieldLabel locked={locked}>公告範圍 *</FieldLabel>
+        <div className="flex items-start gap-8">
+          <div className="flex h-9 items-center gap-8" role="radiogroup" aria-label="公告範圍">
+            <RadioOption
+              checked={values.scope === 'company'}
+              label="全公司"
+              disabled={locked}
+              onChange={() => setField('scope', 'company')}
+            />
+            <RadioOption
+              checked={values.scope === 'department'}
+              label="部門"
+              disabled={locked}
+              onChange={() => setField('scope', 'department')}
+            />
+          </div>
+          <Select<Department | ''>
+            aria-label="部門"
+            className="-ml-4 w-50"
+            placeholder="請選擇部門"
+            value={values.department_id}
+            options={departments.map((value) => ({
+              value,
+              label: departmentLabels[value],
+            }))}
+            onChange={(value) => setField('department_id', value)}
+            disabled={locked || values.scope !== 'department'}
+            error={errors.department_id}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-start gap-x-14 gap-y-4">
+        <div className="flex flex-col gap-1">
+          <FieldLabel locked={locked}>{inDialog ? '新的發布時間 *' : '發布時間 *'}</FieldLabel>
+          {locked ? (
+            <TextField
+              className="w-60"
+              inputClassName="font-mono text-[13px]"
+              aria-label="發布時間"
+              value={formatDateTime(lockedPublishAt)}
+              disabled
+              readOnly
+            />
+          ) : (
+            <div className="flex items-start gap-8">
+              <div className="flex h-9 items-center gap-8" role="radiogroup" aria-label="發布時間">
+                <RadioOption checked={values.publish_mode === 'now'} label="立即發布" onChange={() => setField('publish_mode', 'now')} />
+                <RadioOption
+                  checked={values.publish_mode === 'scheduled'}
+                  label="排程發布"
+                  onChange={() => setField('publish_mode', 'scheduled')}
+                />
+              </div>
+              {values.publish_mode === 'scheduled' && (
+                <TextField
+                  className="w-60"
+                  inputClassName="font-mono text-[13px]"
+                  type="datetime-local"
+                  aria-label="排程發布時間"
+                  min={minValue}
+                  value={values.publish_at}
+                  onChange={(event) => setField('publish_at', event.target.value)}
+                  error={errors.publish_at}
+                />
+              )}
+              {values.publish_mode === 'now' && errors.publish_at && <FieldError>{errors.publish_at}</FieldError>}
+            </div>
+          )}
+        </div>
+        <TextField
+          label={inDialog ? '新的下架時間 *' : '下架時間 *'}
+          className="w-60"
+          inputClassName="font-mono text-[13px]"
+          type="datetime-local"
+          min={minValue}
+          value={values.expire_at}
+          onChange={(event) => setField('expire_at', event.target.value)}
+          error={errors.expire_at}
+        />
+      </div>
+
+      {/* 重新發布彈窗（畫板 5-1）沒有置頂 */}
+      {!inDialog && (
+        <Checkbox checked={values.is_pinned} disabled={locked} onChange={(event) => setField('is_pinned', event.target.checked)}>
+          置頂此公告（排在列表最前面）{locked && ' 🔒'}
+        </Checkbox>
+      )}
+
+      <TextArea
+        label="內文 *"
+        className={inDialog ? '[&_textarea]:h-56' : ''}
+        value={values.content}
+        onChange={(event) => setField('content', event.target.value)}
+        placeholder="請輸入內文"
+        counter={`${contentCount} / ${CONTENT_MAX}`}
+        error={errors.content}
+      />
+    </div>
+  )
+}

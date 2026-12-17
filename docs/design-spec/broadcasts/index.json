@@ -1,0 +1,722 @@
+{
+  "source": {
+    "tool": "Penpot",
+    "file": "廣播管理wireframe",
+    "exported": "2026-12-03"
+  },
+  "pages": [
+    {
+      "page": "廣播管理區",
+      "flows": [
+        {
+          "name": "廣播管理 Demo",
+          "start": "1 廣播管理頁（播放中）"
+        },
+        {
+          "name": "空狀態",
+          "start": "1a 尚無廣播（空狀態）"
+        }
+      ],
+      "boards": [
+        {
+          "code": "1",
+          "name": "1 廣播管理頁（播放中）",
+          "file": "boards/admin/1 廣播管理頁（播放中）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜建立廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 建立廣播表單（含 2-1 即時預覽）"
+            },
+            {
+              "from": "按鈕｜歷史廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 歷史廣播"
+            },
+            {
+              "from": "按鈕｜編輯",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 編輯廣播"
+            },
+            {
+              "from": "按鈕｜結束廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-1 結束廣播確認"
+            },
+            {
+              "from": "按鈕｜編輯",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 編輯廣播"
+            },
+            {
+              "from": "按鈕｜結束廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-1 結束廣播確認"
+            },
+            {
+              "from": "按鈕｜編輯",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 編輯廣播"
+            },
+            {
+              "from": "按鈕｜結束廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-1 結束廣播確認"
+            }
+          ]
+        },
+        {
+          "code": "1a",
+          "name": "1a 尚無廣播（空狀態）",
+          "file": "boards/admin/1a 尚無廣播（空狀態）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜歷史廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 歷史廣播"
+            },
+            {
+              "from": "空狀態 › 按鈕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 建立廣播表單（含 2-1 即時預覽）"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "name": "2 建立廣播表單（含 2-1 即時預覽）",
+          "file": "boards/admin/2 建立廣播表單（含 2-1 即時預覽）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "資料夾頁籤｜建立廣播 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "按鈕｜發布廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-2 欄位缺漏／格式錯誤"
+            }
+          ]
+        },
+        {
+          "code": "2-2",
+          "name": "2-2 欄位缺漏／格式錯誤",
+          "file": "boards/admin/2-2 欄位缺漏-格式錯誤.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "資料夾頁籤｜建立廣播 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "按鈕｜發布廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-3 已滿 3 則・選擇取代"
+            }
+          ]
+        },
+        {
+          "code": "2-3",
+          "name": "2-3 已滿 3 則・選擇取代",
+          "file": "boards/admin/2-3 已滿 3 則・選擇取代.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "資料夾頁籤｜建立廣播 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 建立廣播表單（含 2-1 即時預覽）"
+            },
+            {
+              "from": "按鈕｜確認取代",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-4 發布成功"
+            }
+          ]
+        },
+        {
+          "code": "2-4",
+          "name": "2-4 發布成功",
+          "file": "boards/admin/2-4 發布成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "資料夾頁籤｜建立廣播 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "發布成功彈窗 › 按鈕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "name": "3 編輯廣播",
+          "file": "boards/admin/3 編輯廣播.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "資料夾頁籤｜編輯廣播 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2 放棄變更確認"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2 放棄變更確認"
+            },
+            {
+              "from": "按鈕｜儲存變更",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1 儲存成功"
+            }
+          ]
+        },
+        {
+          "code": "3-1",
+          "name": "3-1 儲存成功",
+          "file": "boards/admin/3-1 儲存成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "資料夾頁籤｜編輯廣播 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2 放棄變更確認"
+            },
+            {
+              "from": "彈窗 › 按鈕｜確定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            }
+          ]
+        },
+        {
+          "code": "3-2",
+          "name": "3-2 放棄變更確認",
+          "file": "boards/admin/3-2 放棄變更確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "彈窗 › 按鈕｜繼續編輯",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 編輯廣播"
+            },
+            {
+              "from": "彈窗 › 按鈕｜放棄變更",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            }
+          ]
+        },
+        {
+          "code": "4-1",
+          "name": "4-1 結束廣播確認",
+          "file": "boards/admin/4-1 結束廣播確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜建立廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 建立廣播表單（含 2-1 即時預覽）"
+            },
+            {
+              "from": "按鈕｜歷史廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 歷史廣播"
+            },
+            {
+              "from": "彈窗 › 按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "彈窗 › 按鈕｜確認結束",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-1a 已結束"
+            }
+          ]
+        },
+        {
+          "code": "4-1a",
+          "name": "4-1a 已結束",
+          "file": "boards/admin/4-1a 已結束.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜建立廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 建立廣播表單（含 2-1 即時預覽）"
+            },
+            {
+              "from": "按鈕｜歷史廣播",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 歷史廣播"
+            },
+            {
+              "from": "彈窗 › 按鈕｜確定",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            }
+          ]
+        },
+        {
+          "code": "6",
+          "name": "6 歷史廣播",
+          "file": "boards/admin/6 歷史廣播.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "資料夾頁籤｜歷史廣播 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 重新發布彈窗"
+            }
+          ]
+        },
+        {
+          "code": "6-1",
+          "name": "6-1 重新發布彈窗",
+          "file": "boards/admin/6-1 重新發布彈窗.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜廣播管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "資料夾頁籤｜歷史廣播 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 廣播管理頁（播放中）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 歷史廣播"
+            },
+            {
+              "from": "按鈕｜重新發布",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-4 發布成功"
+            },
+            {
+              "from": "關閉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 歷史廣播"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "page": "使用者端（廣播列）",
+      "flows": [
+        {
+          "name": "使用者端 Demo",
+          "start": "5 全站廣播列"
+        },
+        {
+          "name": "到期自動下線",
+          "start": "5-3 到期自動下線（剩 2 則）"
+        }
+      ],
+      "boards": [
+        {
+          "code": "5",
+          "name": "5 全站廣播列",
+          "file": "boards/user/5 全站廣播列.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "廣播列 › Icon｜chevron-down",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5a 展開全部廣播（3 則）"
+            },
+            {
+              "from": "廣播列 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-2 按 ✕ 關閉一則（剩 2 則）"
+            },
+            {
+              "from": "按鈕｜跳轉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 點跳轉按鈕"
+            }
+          ]
+        },
+        {
+          "code": "5a",
+          "name": "5a 展開全部廣播（3 則）",
+          "file": "boards/user/5a 展開全部廣播（3 則）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "廣播列 › Icon｜chevron-down",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 全站廣播列"
+            },
+            {
+              "from": "廣播列 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-2 按 ✕ 關閉一則（剩 2 則）"
+            },
+            {
+              "from": "按鈕｜跳轉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 點跳轉按鈕"
+            },
+            {
+              "from": "廣播列 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-2 按 ✕ 關閉一則（剩 2 則）"
+            },
+            {
+              "from": "按鈕｜跳轉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 點跳轉按鈕"
+            },
+            {
+              "from": "廣播列 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-2 按 ✕ 關閉一則（剩 2 則）"
+            },
+            {
+              "from": "按鈕｜跳轉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 點跳轉按鈕"
+            }
+          ]
+        },
+        {
+          "code": "5-1",
+          "name": "5-1 點跳轉按鈕",
+          "file": "boards/user/5-1 點跳轉按鈕.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "5-1 點跳轉按鈕",
+              "trigger": "after-delay",
+              "delay": 2000,
+              "action": "navigate-to",
+              "to": "5 全站廣播列"
+            }
+          ]
+        },
+        {
+          "code": "5-2",
+          "name": "5-2 按 ✕ 關閉一則（剩 2 則）",
+          "file": "boards/user/5-2 按 ✕ 關閉一則（剩 2 則）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "廣播列 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-2a 3 則都關閉後"
+            },
+            {
+              "from": "按鈕｜跳轉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 點跳轉按鈕"
+            }
+          ]
+        },
+        {
+          "code": "5-2a",
+          "name": "5-2a 3 則都關閉後",
+          "file": "boards/user/5-2a 3 則都關閉後.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "5-3",
+          "name": "5-3 到期自動下線（剩 2 則）",
+          "file": "boards/user/5-3 到期自動下線（剩 2 則）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "廣播列 › Icon｜x",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-2a 3 則都關閉後"
+            },
+            {
+              "from": "按鈕｜跳轉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 點跳轉按鈕"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

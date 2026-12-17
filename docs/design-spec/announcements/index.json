@@ -1,0 +1,1611 @@
+{
+  "source": {
+    "tool": "Penpot",
+    "file": "公告管理wireframe",
+    "exported": "2026-12-03"
+  },
+  "pages": [
+    {
+      "page": "公告管理頁面",
+      "role": "admin",
+      "flows": [
+        {
+          "name": "公告管理 Demo",
+          "start": "1 公告列表"
+        },
+        {
+          "name": "空狀態",
+          "start": "1 公告列表（空狀態）"
+        },
+        {
+          "name": "載入失敗",
+          "start": "1 公告列表（載入失敗）"
+        }
+      ],
+      "boards": [
+        {
+          "code": "1",
+          "name": "1 公告列表",
+          "file": "boards/admin/1 公告列表.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "下拉｜區域",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-1 區域下拉展開"
+            },
+            {
+              "from": "輸入框｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-3a 搜尋結果"
+            },
+            {
+              "from": "按鈕｜新增公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 新增公告表單"
+            },
+            {
+              "from": "按鈕｜歷史公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            },
+            {
+              "from": "公告卡片-2027 年度尾牙報名開跑",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "公告卡片-系統維護停機通知",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "公告卡片-年底健康檢查時程",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "公告卡片-業務部 12 月業績目標",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "公告卡片-新版請假流程上線",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "公告卡片-研發部週會改期",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "公告卡片-辦公室冷氣保養通知",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "公告卡片-人資部招募說明會",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            }
+          ]
+        },
+        {
+          "code": "1",
+          "name": "1 公告列表（空狀態）",
+          "file": "boards/admin/1 公告列表（空狀態）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 新增公告表單"
+            },
+            {
+              "from": "按鈕｜歷史公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            }
+          ]
+        },
+        {
+          "code": "1",
+          "name": "1 公告列表（載入失敗）",
+          "file": "boards/admin/1 公告列表（載入失敗）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 新增公告表單"
+            },
+            {
+              "from": "按鈕｜歷史公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            }
+          ]
+        },
+        {
+          "code": "2-1",
+          "name": "2-1 區域下拉展開",
+          "file": "boards/admin/2-1 區域下拉展開.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 新增公告表單"
+            },
+            {
+              "from": "按鈕｜歷史公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            },
+            {
+              "from": "選項｜✓ 全部區域",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "選項｜全公司",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "選項｜業務部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "選項｜研發部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "選項｜人資部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "選項｜行政部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ]
+        },
+        {
+          "code": "2-3a",
+          "name": "2-3a 搜尋結果",
+          "file": "boards/admin/2-3a 搜尋結果.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 新增公告表單"
+            },
+            {
+              "from": "按鈕｜歷史公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            },
+            {
+              "from": "公告卡片-年底健康檢查時程",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "公告卡片-員工健康講座報名",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "輸入框｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2-3b 查無結果"
+            }
+          ]
+        },
+        {
+          "code": "2-3b",
+          "name": "2-3b 查無結果",
+          "file": "boards/admin/2-3b 查無結果.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜新增公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 新增公告表單"
+            },
+            {
+              "from": "按鈕｜歷史公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "name": "3 新增公告表單",
+          "file": "boards/admin/3 新增公告表單.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜預覽並發布",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-2 欄位驗證錯誤"
+            }
+          ]
+        },
+        {
+          "code": "3-1",
+          "name": "3-1 確認發布預覽",
+          "file": "boards/admin/3-1 確認發布預覽.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜返回修改",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 新增公告表單"
+            },
+            {
+              "from": "按鈕｜確認發布",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1a 發布成功"
+            }
+          ]
+        },
+        {
+          "code": "3-1a",
+          "name": "3-1a 發布成功",
+          "file": "boards/admin/3-1a 發布成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ]
+        },
+        {
+          "code": "3-2",
+          "name": "3-2 欄位驗證錯誤",
+          "file": "boards/admin/3-2 欄位驗證錯誤.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜預覽並發布",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3-1 確認發布預覽"
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "name": "4 公告詳情",
+          "file": "boards/admin/4 公告詳情.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜編輯",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-1 編輯公告"
+            },
+            {
+              "from": "按鈕｜提前下架",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-2 提前下架確認"
+            },
+            {
+              "from": "按鈕｜刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-3 刪除確認"
+            }
+          ]
+        },
+        {
+          "code": "4-1",
+          "name": "4-1 編輯公告",
+          "file": "boards/admin/4-1 編輯公告.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-1b 放棄變更確認"
+            },
+            {
+              "from": "按鈕｜儲存變更",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-1a 儲存成功"
+            }
+          ]
+        },
+        {
+          "code": "4-1a",
+          "name": "4-1a 儲存成功",
+          "file": "boards/admin/4-1a 儲存成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ]
+        },
+        {
+          "code": "4-1b",
+          "name": "4-1b 放棄變更確認",
+          "file": "boards/admin/4-1b 放棄變更確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ]
+        },
+        {
+          "code": "4-2",
+          "name": "4-2 提前下架確認",
+          "file": "boards/admin/4-2 提前下架確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ]
+        },
+        {
+          "code": "4-2a",
+          "name": "4-2a 下架成功",
+          "file": "boards/admin/4-2a 下架成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ]
+        },
+        {
+          "code": "4-3",
+          "name": "4-3 刪除確認",
+          "file": "boards/admin/4-3 刪除確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 公告詳情"
+            },
+            {
+              "from": "按鈕｜刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-3a 刪除成功"
+            }
+          ]
+        },
+        {
+          "code": "4-3a",
+          "name": "4-3a 刪除成功",
+          "file": "boards/admin/4-3a 刪除成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ]
+        },
+        {
+          "code": "5",
+          "name": "5 歷史公告列表",
+          "file": "boards/admin/5 歷史公告列表.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            }
+          ]
+        },
+        {
+          "code": "5-1",
+          "name": "5-1 歷史公告彈窗（重新發布）",
+          "file": "boards/admin/5-1 歷史公告彈窗（重新發布）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            },
+            {
+              "from": "按鈕｜重新發布",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1a 重新發布成功"
+            }
+          ]
+        },
+        {
+          "code": "5-1a",
+          "name": "5-1a 重新發布成功",
+          "file": "boards/admin/5-1a 重新發布成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告管理",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "page": "主管公告區",
+      "role": "manager",
+      "flows": [
+        {
+          "name": "主管公告區 Demo",
+          "start": "1 公告列表（全公司公告）"
+        },
+        {
+          "name": "排程中",
+          "start": "4-4b 排程中"
+        },
+        {
+          "name": "權限不足",
+          "start": "4-4d 權限不足提示"
+        }
+      ],
+      "boards": [
+        {
+          "code": "1",
+          "name": "1 公告列表（全公司公告）",
+          "file": "boards/manager/1 公告列表（全公司公告）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜業務部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（部門公告）"
+            },
+            {
+              "from": "按鈕｜新增公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 新增公告表單"
+            },
+            {
+              "from": "按鈕｜歷史公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            },
+            {
+              "from": "公告卡片-2027 年度尾牙報名開跑",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            },
+            {
+              "from": "公告卡片-Q4 全公司業績衝刺說明",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（來自我）"
+            },
+            {
+              "from": "公告卡片-年底健康檢查時程",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            },
+            {
+              "from": "公告卡片-2027 春酒場地票選",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（來自我）"
+            },
+            {
+              "from": "公告卡片-新版請假流程上線",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            },
+            {
+              "from": "公告卡片-資安宣導：密碼定期更換",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            },
+            {
+              "from": "公告卡片-辦公室冷氣保養通知",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            },
+            {
+              "from": "公告卡片-12 月份消防設備檢查",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            }
+          ]
+        },
+        {
+          "code": "1",
+          "name": "1 公告列表（部門公告）",
+          "file": "boards/manager/1 公告列表（部門公告）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜全公司公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "按鈕｜新增公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 新增公告表單"
+            },
+            {
+              "from": "按鈕｜歷史公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            },
+            {
+              "from": "公告卡片-年終業績結算時程",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（來自我）"
+            },
+            {
+              "from": "公告卡片-業務部 12 月業績目標",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（來自我）"
+            },
+            {
+              "from": "公告卡片-客戶尾牙邀請名單確認",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（來自我）"
+            },
+            {
+              "from": "公告卡片-CRM 系統操作教育訓練",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            },
+            {
+              "from": "公告卡片-北區客戶拜訪排程",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            },
+            {
+              "from": "公告卡片-業務部 12 月值班表",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（來自我）"
+            },
+            {
+              "from": "公告卡片-報價單新版範本啟用",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（來自我）"
+            },
+            {
+              "from": "公告卡片-南區展覽攤位人力需求",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（他人發布・唯讀）"
+            }
+          ]
+        },
+        {
+          "code": "5",
+          "name": "5 歷史公告列表",
+          "file": "boards/manager/5 歷史公告列表.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            },
+            {
+              "from": "表格列",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1 歷史公告彈窗（重新發布）"
+            }
+          ]
+        },
+        {
+          "code": "5-1",
+          "name": "5-1 歷史公告彈窗（重新發布）",
+          "file": "boards/manager/5-1 歷史公告彈窗（重新發布）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "按鈕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5 歷史公告列表"
+            },
+            {
+              "from": "按鈕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "5-1a 重新發布成功"
+            }
+          ]
+        },
+        {
+          "code": "5-1a",
+          "name": "5-1a 重新發布成功",
+          "file": "boards/manager/5-1a 重新發布成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "name": "4 新增公告表單",
+          "file": "boards/manager/4 新增公告表單.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "下拉｜公告範圍",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-3 公告範圍下拉展開"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "按鈕｜預覽並發布",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-4c 欄位缺漏提示"
+            }
+          ]
+        },
+        {
+          "code": "4-3",
+          "name": "4-3 公告範圍下拉展開",
+          "file": "boards/manager/4-3 公告範圍下拉展開.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "選項｜✓ 全公司",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 新增公告表單"
+            },
+            {
+              "from": "選項｜業務部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 新增公告表單"
+            }
+          ]
+        },
+        {
+          "code": "4-4",
+          "name": "4-4 確認發布預覽",
+          "file": "boards/manager/4-4 確認發布預覽.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "按鈕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4 新增公告表單"
+            },
+            {
+              "from": "按鈕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-4a 發布成功"
+            }
+          ]
+        },
+        {
+          "code": "4-4a",
+          "name": "4-4a 發布成功",
+          "file": "boards/manager/4-4a 發布成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            }
+          ]
+        },
+        {
+          "code": "4-4b",
+          "name": "4-4b 排程中",
+          "file": "boards/manager/4-4b 排程中.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            }
+          ]
+        },
+        {
+          "code": "4-4c",
+          "name": "4-4c 欄位缺漏提示",
+          "file": "boards/manager/4-4c 欄位缺漏提示.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "按鈕｜預覽並發布",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "4-4 確認發布預覽"
+            }
+          ]
+        },
+        {
+          "code": "4-4d",
+          "name": "4-4d 權限不足提示",
+          "file": "boards/manager/4-4d 權限不足提示.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "資料夾頁籤｜公告區",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            }
+          ]
+        },
+        {
+          "code": "6",
+          "name": "6 公告詳情（他人發布・唯讀）",
+          "file": "boards/manager/6 公告詳情（他人發布・唯讀）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜關閉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            }
+          ]
+        },
+        {
+          "code": "6",
+          "name": "6 公告詳情（來自我）",
+          "file": "boards/manager/6 公告詳情（來自我）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜編輯",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1 編輯公告（彈窗內）"
+            },
+            {
+              "from": "按鈕｜提前下架",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-2 提前下架確認"
+            },
+            {
+              "from": "按鈕｜刪除",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-3 刪除確認"
+            }
+          ]
+        },
+        {
+          "code": "6-1",
+          "name": "6-1 編輯公告（彈窗內）",
+          "file": "boards/manager/6-1 編輯公告（彈窗內）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜取消",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1b 放棄變更確認"
+            },
+            {
+              "from": "按鈕｜儲存變更",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-1a 儲存成功"
+            }
+          ]
+        },
+        {
+          "code": "6-1a",
+          "name": "6-1a 儲存成功",
+          "file": "boards/manager/6-1a 儲存成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "6-1b",
+          "name": "6-1b 放棄變更確認",
+          "file": "boards/manager/6-1b 放棄變更確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "6-2",
+          "name": "6-2 提前下架確認",
+          "file": "boards/manager/6-2 提前下架確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "6-2a",
+          "name": "6-2a 下架成功",
+          "file": "boards/manager/6-2a 下架成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        },
+        {
+          "code": "6-3",
+          "name": "6-3 刪除確認",
+          "file": "boards/manager/6-3 刪除確認.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6 公告詳情（來自我）"
+            },
+            {
+              "from": "按鈕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "6-3a 刪除成功"
+            }
+          ]
+        },
+        {
+          "code": "6-3a",
+          "name": "6-3a 刪除成功",
+          "file": "boards/manager/6-3a 刪除成功.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "page": "一般職員公告區",
+      "role": "employee",
+      "flows": [
+        {
+          "name": "一般職員 Demo",
+          "start": "1 公告列表（全公司公告）"
+        }
+      ],
+      "boards": [
+        {
+          "code": "1",
+          "name": "1 公告列表（全公司公告）",
+          "file": "boards/employee/1 公告列表（全公司公告）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜業務部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（部門公告）"
+            },
+            {
+              "from": "輸入框｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 搜尋結果"
+            },
+            {
+              "from": "公告卡片-2027 年度尾牙報名開跑",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-Q4 全公司業績衝刺說明",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-年底健康檢查時程",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-2027 春酒場地票選",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-新版請假流程上線",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-資安宣導：密碼定期更換",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-辦公室冷氣保養通知",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-12 月份消防設備檢查",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            }
+          ]
+        },
+        {
+          "code": "1",
+          "name": "1 公告列表（部門公告）",
+          "file": "boards/employee/1 公告列表（部門公告）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜全公司公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "輸入框｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 搜尋結果"
+            },
+            {
+              "from": "公告卡片-年終業績結算時程",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-業務部 12 月業績目標",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-業務部尾牙表演報名",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-CRM 系統操作教育訓練",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-北區客戶拜訪排程",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-業務部 12 月值班表",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-報價單新版範本啟用",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "公告卡片-南區展覽攤位人力需求",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "name": "2 公告詳情（唯讀彈窗）",
+          "file": "boards/employee/2 公告詳情（唯讀彈窗）.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "按鈕｜關閉",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "關閉 ✕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "name": "3 搜尋結果",
+          "file": "boards/employee/3 搜尋結果.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜全公司公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "內容頁籤｜業務部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（部門公告）"
+            },
+            {
+              "from": "公告卡片-2027 年度尾牙報名開跑",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "2 公告詳情（唯讀彈窗）"
+            },
+            {
+              "from": "輸入框｜搜尋",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "3 查無結果"
+            },
+            {
+              "from": "清除搜尋 ✕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "name": "3 查無結果",
+          "file": "boards/employee/3 查無結果.json",
+          "size": [
+            1440,
+            1024
+          ],
+          "links": [
+            {
+              "from": "內容頁籤｜全公司公告",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            },
+            {
+              "from": "內容頁籤｜業務部",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（部門公告）"
+            },
+            {
+              "from": "清除搜尋 ✕",
+              "trigger": "click",
+              "action": "navigate-to",
+              "to": "1 公告列表（全公司公告）"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

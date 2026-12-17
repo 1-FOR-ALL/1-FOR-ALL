@@ -1,0 +1,78 @@
+import { CircleCheck, ChevronLeft, type LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+import { userName } from './format'
+
+/** 頭像：圓形 yellow-200 底、2px 白外框、姓名第一個字；sm＝24（列表、作者列），md＝28（回覆） */
+export function Avatar({ userId, size = 'sm' }: { userId: number; size?: 'sm' | 'md' }) {
+  const box = size === 'sm' ? 'size-6 text-[11px]' : 'size-7 text-[13px]'
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-full bg-yellow-200 font-bold text-ink ring-2 ring-white ${box}`}
+      aria-hidden="true"
+    >
+      {[...userName(userId)][0]}
+    </span>
+  )
+}
+
+/** 返回連結：chevron-left 16＋文字 700 13 ink-2 */
+export function BackLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} className="flex w-fit items-center gap-1 text-[13px] leading-5 font-bold text-ink-2 hover:text-ink">
+      <ChevronLeft className="size-4" strokeWidth={1.5} aria-hidden="true" />
+      {children}
+    </Link>
+  )
+}
+
+/** 作者列：頭像、姓名 700 13、時間 mono 500 13 ink-2 */
+export function AuthorLine({ userId, time, hideAvatar = false }: { userId: number; time: string; hideAvatar?: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      {!hideAvatar && <Avatar userId={userId} />}
+      <span className="text-[13px] leading-5 font-bold text-ink">{userName(userId)}</span>
+      <span className="ml-1 font-mono text-[13px] leading-5 font-medium text-ink-2">{time}</span>
+    </div>
+  )
+}
+
+/** 統計：回覆數 R｜點擊數 V（13 ink-2） */
+export function PostStats({ replies, views }: { replies: number; views: number }) {
+  return (
+    <span className="shrink-0 text-[13px] leading-5 text-ink-2">
+      回覆數 {replies}｜點擊數 {views}
+    </span>
+  )
+}
+
+/** 提示列（完成）：白底 1px line、圓角 4、高 44、寬 620，置中在內容區頂部列下方 28px */
+export function Toast({ message }: { message: string }) {
+  return (
+    <div
+      role="status"
+      className="absolute top-7 left-1/2 z-40 flex h-11 w-[620px] -translate-x-1/2 items-center gap-2 rounded border border-line bg-white px-4 text-[15px] leading-6 text-ink shadow-sm"
+    >
+      <CircleCheck className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+      <span className="font-bold">完成</span>
+      <span className="text-ink-3" aria-hidden="true">
+        ｜
+      </span>
+      <span className="truncate">{message}</span>
+    </div>
+  )
+}
+
+/** 卡片右上的文字操作：圖示 16＋文字 13，高 24 */
+export function ActionButton({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative z-10 flex h-6 items-center gap-1 rounded px-1 text-[13px] leading-5 font-bold text-ink-2 outline-offset-2 hover:bg-teal-50 hover:text-ink focus-visible:outline focus-visible:outline-ink"
+    >
+      <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
+      {label}
+    </button>
+  )
+}

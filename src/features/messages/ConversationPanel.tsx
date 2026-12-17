@@ -1,0 +1,328 @@
+import { ArrowLeft, BellOff, MessageSquare, Paperclip } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { StatusTag } from '../../components/ui/StatusTag'
+import { TextArea } from '../../components/ui/TextArea'
+import { AttachmentDialog, AttachmentPreview, ImagePreview } from './AttachmentDialog'
+import { messageDay, messageTime } from './messageDates'
+import { PersonAvatar } from './PersonAvatar'
+import { PinnedMessages } from './PinnedMessages'
+import { RoomMenu } from './RoomControls'
+import { contactName, pinnedMessageIds, roomTitle, type Room, type RoomAction } from './messagesData'
+
+const followDistance = 64
+const bottomTolerance = 1
+
+function distanceFromBottom(log: HTMLDivElement) {
+  return log.scrollHeight - log.clientHeight - log.scrollTop
+}
+
+export function ConversationPanel({
+  room,
+  routeRoomId,
+  userId,
+  onBack,
+  draft,
+  onDraftChange,
+  attachment,
+  onAttachmentChange,
+  onSend,
+  canMarkRead,
+  onRead,
+  saving,
+  onSetPinned,
+  onAction,
+  messageTarget,
+  onMessageSelect,
+}: {
+  room: Room
+  routeRoomId?: string
+  userId: number
+  onBack: () => void
+  draft: string
+  onDraftChange: (draft: string) => void
+  attachment?: File
+  onAttachmentChange: (file: File | undefined) => void
+  onSend: (attachment?: File) => Promise<boolean>
+  canMarkRead: boolean
+  onRead: (id: string, count: number) => void
+  saving: boolean
+  onSetPinned: (id: string, pinned: boolean) => void
+  onAction: (action: RoomAction) => void
+  messageTarget?: { id: string }
+  onMessageSelect: (id: string) => void
+}) {
+  const keyboardHint = useId()
+  const timeline = useRef<HTMLDivElement>(null)
+  const targetEntry = useRef<HTMLLIElement>(null)
+  const nearBottom = useRef(true)
+  const [dialog, setDialog] = useState<{ routeRoomId?: string; preview?: File }>()
+  if (dialog && dialog.routeRoomId !== routeRoomId) setDialog(undefined)
+  const preview = dialog?.preview
+  const attachmentOpen = dialog !== undefined && !preview
+  const [messageMenu, setMessageMenu] = useState<string>()
+  const roomId = room.id
+  const title = roomTitle(room, userId)
+  const settings = room.settings[userId]
+  const readCount = settings?.readCount ?? 0
+  const latestCount = room.messages.length
+  const timelineVisible = canMarkRead && !attachmentOpen && !preview
+  const pins = pinnedMessageIds(room)
+  const lastMessageId = room.messages.at(-1)?.id
+
+  useLayoutEffect(() => {
+    const log = timeline.current
+    if (log && nearBottom.current) log.scrollTop = log.scrollHeight
+  }, [lastMessageId])
+
+  useLayoutEffect(() => {
+    const log = timeline.current
+    const entry = targetEntry.current
+    if (!messageTarget || !log || !entry) return
+    const logBounds = log.getBoundingClientRect()
+    const entryBounds = entry.getBoundingClientRect()
+    const inset = Math.max(0, (logBounds.height - entryBounds.height) / 2)
+    log.scrollTop += entryBounds.top - logBounds.top - inset
+    nearBottom.current = distanceFromBottom(log) <= followDistance
+  }, [messageTarget])
+
+  useEffect(() => {
+    if (messageTarget) (targetEntry.current ?? timeline.current)?.focus({ preventScroll: true })
+  }, [messageTarget])
+
+  const markVisibleMessagesRead = useCallback(() => {
+    const log = timeline.current
+    if (
+      timelineVisible &&
+      log &&
+      readCount < latestCount &&
+      document.visibilityState === 'visible' &&
+      distanceFromBottom(log) <= bottomTolerance
+    ) {
+      onRead(roomId, latestCount)
+    }
+  }, [timelineVisible, readCount, latestCount, onRead, roomId])
+
+  useEffect(() => {
+    const log = timeline.current
+    if (!log) return
+
+    const handleResize = () => {
+      nearBottom.current = distanceFromBottom(log) <= followDistance
+      markVisibleMessagesRead()
+    }
+
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(handleResize) : undefined
+    if (observer) observer.observe(log)
+    else window.addEventListener('resize', handleResize)
+    markVisibleMessagesRead()
+    document.addEventListener('visibilitychange', markVisibleMessagesRead)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', handleResize)
+      document.removeEventListener('visibilitychange', markVisibleMessagesRead)
+    }
+  }, [markVisibleMessagesRead])
+
+  function openAttachment() {
+    setDialog({ routeRoomId })
+  }
+
+  async function sendAndReveal(attachment?: File) {
+    if (!(await onSend(attachment))) return false
+    nearBottom.current = true
+    const log = timeline.current
+    if (log) log.scrollTop = log.scrollHeight
+    return true
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving) return
+    if (attachment) {
+      openAttachment()
+    } else if (draft.trim()) {
+      void sendAndReveal()
+    }
+  }
+
+  function handleMessageKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    if (!event.repeat) event.currentTarget.form?.requestSubmit()
+  }
+
+  return (
+    <section aria-label={title} className="flex min-h-96 min-w-0 flex-1 flex-col bg-paper" inert={attachmentOpen || !!preview}>
+      <header className="flex min-h-16 items-center gap-3 border-b border-line px-4 py-3 @3xl:px-6">
+        <Button variant="text" onClick={onBack} className="@3xl:hidden" aria-label="返回聊天室列表">
+          <ArrowLeft size={18} aria-hidden="true" />
+        </Button>
+        {room.avatar && <ImagePreview file={room.avatar} alt="" className="size-10 shrink-0 rounded-full object-cover" />}
+        {room.kind === 'direct' && <PersonAvatar name={title} />}
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg leading-6 font-bold break-words">{title}</h2>
+          {room.kind === 'notes' && <p className="text-xs text-ink-2">只有你看得到</p>}
+          {room.kind === 'group' && (
+            <p className="text-xs text-ink-2">
+              {room.memberIds.length} 位成員 · {room.managerId === userId ? '群組管理者' : '一般成員'}
+            </p>
+          )}
+        </div>
+        {settings?.muted && <BellOff size={16} aria-label="通知已靜音" />}
+        <RoomMenu room={room} userId={userId} onAction={onAction} />
+      </header>
+      {pins.length > 0 && (
+        <PinnedMessages
+          messageIds={pins}
+          messages={room.messages}
+          onSelect={onMessageSelect}
+          saving={saving}
+          onUnpin={(id) => onSetPinned(id, false)}
+          onClearLast={() => timeline.current?.focus()}
+        />
+      )}
+      <div
+        ref={timeline}
+        role="log"
+        aria-label="聊天訊息"
+        tabIndex={0}
+        className="flex-1 overflow-y-auto px-4 py-6 @3xl:px-6"
+        onScroll={({ currentTarget: log }) => {
+          nearBottom.current = distanceFromBottom(log) <= followDistance
+          markVisibleMessagesRead()
+        }}
+      >
+        {room.messages.length ? (
+          <ul className="flex flex-col gap-4">
+            {room.messages.map(({ id, authorId, text, sentAt, attachment, automated }, index) => {
+              const isMine = authorId === userId
+              const pinned = pins.includes(id)
+              const author = contactName(authorId)
+              const date = messageDay.format(new Date(sentAt))
+              const previous = room.messages[index - 1]
+              const startsDay = !previous || messageDay.format(new Date(previous.sentAt)) !== date
+              const showAvatar = !isMine && (startsDay || previous.authorId !== authorId)
+              return (
+                <li
+                  key={id}
+                  id={`message-${id}`}
+                  ref={messageTarget?.id === id ? targetEntry : undefined}
+                  tabIndex={-1}
+                  className="flex flex-col gap-1"
+                >
+                  {startsDay && <p className="self-center font-mono text-xs text-ink-2">{date}</p>}
+                  <div className={`relative flex min-w-0 flex-col gap-1 ${isMine ? 'items-end' : 'items-start ps-12'}`}>
+                    {showAvatar && <PersonAvatar name={author} className="absolute start-0 top-0" />}
+                    <div className="flex flex-wrap items-baseline gap-2 text-xs text-ink-2">
+                      <span className={!isMine && !showAvatar ? 'sr-only' : undefined}>{author}</span>
+                      <time dateTime={sentAt} className="font-mono">
+                        {messageTime.format(new Date(sentAt))}
+                      </time>
+                      {automated && <StatusTag type="範圍">自動問候</StatusTag>}
+                    </div>
+                    <div
+                      className={`max-w-3/4 rounded-lg px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap ${isMine ? 'bg-teal-100' : 'bg-paper-soft'} ${messageTarget?.id === id ? 'outline-2 outline-offset-2 outline-teal-600' : ''}`}
+                    >
+                      {text && <p>{text}</p>}
+                      {attachment && (
+                        <Button
+                          variant="text"
+                          className="max-w-full whitespace-normal!"
+                          onClick={() => setDialog({ routeRoomId, preview: attachment })}
+                        >
+                          <Paperclip size={16} className="shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-all">{attachment.name}</span>
+                        </Button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="text"
+                        className="h-7! text-xs!"
+                        aria-expanded={messageMenu === id}
+                        aria-label={`訊息操作：${text || attachment?.name}`}
+                        onClick={() => setMessageMenu(messageMenu === id ? undefined : id)}
+                      >
+                        ⋯
+                      </Button>
+                      {messageMenu === id && (
+                        <Button
+                          variant="secondary"
+                          disabled={saving}
+                          onClick={(event) => {
+                            event.currentTarget.parentElement?.querySelector('button')?.focus()
+                            onSetPinned(id, !pinned)
+                            setMessageMenu(undefined)
+                          }}
+                        >
+                          {pinned ? '取消釘選' : '釘選這則訊息'}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <div className="flex justify-center [&>div]:max-w-full">
+            <EmptyState
+              icon={MessageSquare}
+              title={room.kind === 'notes' ? '還沒有記事' : '還沒有訊息'}
+              description={room.kind === 'notes' ? '在這裡記下想保留的事項。' : '傳送第一則訊息。'}
+            />
+          </div>
+        )}
+      </div>
+      <form onSubmit={submit} className="grid gap-x-2 gap-y-1 border-t border-line p-4 @md:grid-cols-[auto_minmax(0,1fr)_auto] @3xl:px-6">
+        <Button
+          variant="secondary"
+          aria-label={attachment ? `繼續傳送附件：${attachment.name}` : '加入附件'}
+          title={attachment?.name}
+          className="w-fit max-w-full"
+          disabled={saving}
+          onClick={openAttachment}
+        >
+          <Paperclip size={16} aria-hidden="true" />
+          {attachment && <span className="max-w-24 truncate">{attachment.name}</span>}
+        </Button>
+        <TextArea
+          aria-label={room.kind === 'notes' ? '記事內容' : '訊息內容'}
+          aria-describedby={keyboardHint}
+          placeholder="輸入訊息…"
+          className="min-w-0 [&>div:last-child]:hidden [&>textarea]:h-20 [&>textarea]:min-h-16"
+          value={draft}
+          readOnly={saving}
+          onChange={(event) => onDraftChange(event.target.value)}
+          onKeyDown={handleMessageKey}
+        />
+        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={saving || (!draft.trim() && !attachment)}>
+          {attachment ? '確認附件並傳送' : '傳送訊息'}
+        </Button>
+        <p id={keyboardHint} className="text-xs text-ink-2 @md:col-start-2">
+          {attachment ? 'Enter 確認附件並傳送' : 'Enter 傳送'} · Shift+Enter 換行
+        </p>
+      </form>
+      {attachmentOpen && (
+        <AttachmentDialog
+          file={attachment}
+          hasText={Boolean(draft.trim())}
+          onFileChange={onAttachmentChange}
+          onClose={() => setDialog(undefined)}
+          onDiscard={() => {
+            onAttachmentChange(undefined)
+            setDialog(undefined)
+          }}
+          onSend={async (file) => {
+            if (!(await sendAndReveal(file))) return false
+            setDialog((current) => (current === dialog ? undefined : current))
+            return true
+          }}
+        />
+      )}
+      {preview && <AttachmentPreview file={preview} onClose={() => setDialog(undefined)} />}
+    </section>
+  )
+}

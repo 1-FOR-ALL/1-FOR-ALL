@@ -1,0 +1,683 @@
+{
+  "name": "5. 已刪除區",
+  "type": "board",
+  "x": 0,
+  "y": 0,
+  "w": 1440,
+  "h": 1024,
+  "fill": "#FFFFFF",
+  "children": [
+    {
+      "name": "側欄導覽",
+      "type": "board",
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 1024,
+      "fill": "#f6f6f4",
+      "component": "側欄導覽",
+      "variant": {
+        "狀態": "展開"
+      },
+      "texts": [
+        "1 FOR ALL",
+        "企業資訊入口",
+        "工作台",
+        "首頁",
+        "公司共用",
+        "公告區",
+        "公告管理",
+        "廣播管理",
+        "留言板",
+        "留言板管理",
+        "行事曆",
+        "通訊管理",
+        "個人作業",
+        "出缺勤管理",
+        "文件簽核",
+        "任務派發",
+        "專案管理",
+        "檔案管理",
+        "王",
+        "王小明",
+        "業務部・員工"
+      ]
+    },
+    {
+      "name": "頂部列",
+      "type": "group",
+      "x": 232,
+      "y": 0,
+      "w": 1208,
+      "h": 64,
+      "children": [
+        {
+          "name": "頂部列底",
+          "type": "rectangle",
+          "x": 232,
+          "y": 0,
+          "w": 1208,
+          "h": 64,
+          "fill": "#ffffff"
+        },
+        {
+          "name": "頂部列底線",
+          "type": "rectangle",
+          "x": 232,
+          "y": 63,
+          "w": 1208,
+          "h": 1,
+          "fill": "#e4e4e0"
+        },
+        {
+          "name": "資料夾頁籤｜留言板管理",
+          "type": "board",
+          "x": 232,
+          "y": 22,
+          "w": 112,
+          "h": 42,
+          "fill": "#ffffff",
+          "component": "資料夾頁籤",
+          "variant": {
+            "狀態": "選中",
+            "可關閉": "否",
+            "色系": "公司共用"
+          },
+          "texts": [
+            "留言板管理"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "頁面標題",
+      "type": "text",
+      "x": 264,
+      "y": 96,
+      "w": 140,
+      "h": 37,
+      "fill": "#111111",
+      "text": "留言板管理",
+      "font": "Noto Sans TC 900 28",
+      "lineHeight": "1.3"
+    },
+    {
+      "name": "內容頁籤底線",
+      "type": "rectangle",
+      "x": 264,
+      "y": 191,
+      "w": 1144,
+      "h": 1,
+      "fill": "#e4e4e0"
+    },
+    {
+      "name": "內容頁籤｜一般",
+      "type": "board",
+      "x": 264,
+      "y": 156,
+      "w": 30,
+      "h": 36,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "1. 留言板總管理頁（一般）"
+        }
+      ],
+      "component": "內容頁籤",
+      "variant": {
+        "狀態": "未選",
+        "色系": "公司共用"
+      },
+      "texts": [
+        "一般"
+      ]
+    },
+    {
+      "name": "內容頁籤｜封存",
+      "type": "board",
+      "x": 356,
+      "y": 156,
+      "w": 30,
+      "h": 36,
+      "interactions": [
+        {
+          "trigger": "click",
+          "action": "navigate-to",
+          "to": "2-1. 依狀態篩選（封存）"
+        }
+      ],
+      "component": "內容頁籤",
+      "variant": {
+        "狀態": "未選",
+        "色系": "公司共用"
+      },
+      "texts": [
+        "封存"
+      ]
+    },
+    {
+      "name": "內容頁籤｜已刪除",
+      "type": "board",
+      "x": 448,
+      "y": 156,
+      "w": 45,
+      "h": 36,
+      "component": "內容頁籤",
+      "variant": {
+        "狀態": "選中",
+        "色系": "公司共用"
+      },
+      "texts": [
+        "已刪除"
+      ]
+    },
+    {
+      "name": "下拉｜範圍",
+      "type": "board",
+      "x": 264,
+      "y": 216,
+      "w": 200,
+      "h": 36,
+      "fill": "#ffffff",
+      "stroke": "1px #8a8a8a inner",
+      "radius": 4,
+      "component": "下拉",
+      "variant": {
+        "狀態": "已選擇"
+      },
+      "texts": [
+        "全部範圍"
+      ]
+    },
+    {
+      "name": "輸入框｜搜尋",
+      "type": "board",
+      "x": 1022,
+      "y": 216,
+      "w": 320,
+      "h": 56,
+      "component": "輸入框",
+      "variant": {
+        "狀態": "預設"
+      },
+      "texts": [
+        "搜尋留言標題、內容或發文者"
+      ]
+    },
+    {
+      "name": "按鈕｜搜尋",
+      "type": "board",
+      "x": 1354,
+      "y": 216,
+      "w": 54,
+      "h": 36,
+      "fill": "#ffffff",
+      "stroke": "1px #111111 inner",
+      "radius": 4,
+      "component": "按鈕",
+      "variant": {
+        "層級": "secondary",
+        "尺寸": "36",
+        "狀態": "預設"
+      },
+      "texts": [
+        "搜尋"
+      ]
+    },
+    {
+      "name": "留言卡｜（重複發文）辦公室座位調整意見調查",
+      "type": "board",
+      "x": 264,
+      "y": 272,
+      "w": 1144,
+      "h": 188,
+      "fill": "#ffffff",
+      "stroke": "1px #e4e4e0 inner",
+      "radius": 8,
+      "children": [
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 288,
+          "y": 292,
+          "w": 272,
+          "h": 24,
+          "fill": "#111111",
+          "text": "（重複發文）辦公室座位調整意見調查",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤",
+          "type": "board",
+          "x": 572,
+          "y": 292,
+          "w": 76,
+          "h": 24,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "公司留言板"
+          ]
+        },
+        {
+          "name": "操作",
+          "type": "board",
+          "x": 1338,
+          "y": 292,
+          "w": 46,
+          "h": 24,
+          "children": [
+            {
+              "name": "操作｜還原",
+              "type": "board",
+              "x": 1338,
+              "y": 292,
+              "w": 46,
+              "h": 24,
+              "interactions": [
+                {
+                  "trigger": "click",
+                  "action": "navigate-to",
+                  "to": "5-1. 還原留言"
+                }
+              ],
+              "children": [
+                {
+                  "name": "Icon｜rotate-ccw",
+                  "type": "board",
+                  "x": 1338,
+                  "y": 296,
+                  "w": 16,
+                  "h": 16,
+                  "component": "rotate-ccw",
+                  "texts": []
+                },
+                {
+                  "name": "文字",
+                  "type": "text",
+                  "x": 1358,
+                  "y": 294,
+                  "w": 26,
+                  "h": 20,
+                  "fill": "#555555",
+                  "text": "還原",
+                  "font": "Noto Sans TC 400 13",
+                  "lineHeight": "1.5"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "頭像",
+          "type": "ellipse",
+          "x": 288,
+          "y": 324,
+          "w": 24,
+          "h": 24,
+          "fill": "#f3e7be",
+          "stroke": "2px #ffffff outer"
+        },
+        {
+          "name": "頭像字",
+          "type": "text",
+          "x": 295,
+          "y": 329,
+          "w": 11,
+          "h": 14,
+          "fill": "#111111",
+          "text": "陳",
+          "font": "Noto Sans TC 700 11",
+          "lineHeight": "1.2"
+        },
+        {
+          "name": "發文者",
+          "type": "text",
+          "x": 320,
+          "y": 326,
+          "w": 39,
+          "h": 20,
+          "fill": "#111111",
+          "text": "陳小華",
+          "font": "Noto Sans TC 700 13",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "發文時間",
+          "type": "text",
+          "x": 371,
+          "y": 327,
+          "w": 125,
+          "h": 20,
+          "fill": "#555555",
+          "text": "2026/11/18 10:06",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "內文",
+          "type": "text",
+          "x": 288,
+          "y": 356,
+          "w": 1096,
+          "h": 48,
+          "fill": "#111111",
+          "text": "行政部預計 12 月底調整 5F 座位配置，想先蒐集大家的意見。有靠窗、靠近茶水間或需要安靜區域等需求，歡迎直接留言。我們會在 12/5 前整理成草案再公告…",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "最新回覆",
+          "type": "board",
+          "x": 288,
+          "y": 416,
+          "w": 400,
+          "h": 24,
+          "children": [
+            {
+              "name": "回覆者",
+              "type": "text",
+              "x": 288,
+              "y": 418,
+              "w": 52,
+              "h": 20,
+              "fill": "#555555",
+              "text": "尚無回覆",
+              "font": "Noto Sans TC 400 13",
+              "lineHeight": "1.5"
+            }
+          ]
+        },
+        {
+          "name": "統計",
+          "type": "text",
+          "x": 1272,
+          "y": 418,
+          "w": 112,
+          "h": 20,
+          "fill": "#555555",
+          "text": "回覆數 0｜點擊數 3",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5"
+        }
+      ]
+    },
+    {
+      "name": "留言卡｜二手螢幕便宜賣",
+      "type": "board",
+      "x": 264,
+      "y": 484,
+      "w": 1144,
+      "h": 188,
+      "fill": "#ffffff",
+      "stroke": "1px #e4e4e0 inner",
+      "radius": 8,
+      "children": [
+        {
+          "name": "標題",
+          "type": "text",
+          "x": 288,
+          "y": 504,
+          "w": 112,
+          "h": 24,
+          "fill": "#111111",
+          "text": "二手螢幕便宜賣",
+          "font": "Noto Sans TC 700 16",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "範圍標籤",
+          "type": "board",
+          "x": 412,
+          "y": 504,
+          "w": 52,
+          "h": 24,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "狀態標籤",
+          "variant": {
+            "類型": "範圍"
+          },
+          "texts": [
+            "業務部"
+          ]
+        },
+        {
+          "name": "操作",
+          "type": "board",
+          "x": 1338,
+          "y": 504,
+          "w": 46,
+          "h": 24,
+          "children": [
+            {
+              "name": "操作｜還原",
+              "type": "board",
+              "x": 1338,
+              "y": 504,
+              "w": 46,
+              "h": 24,
+              "children": [
+                {
+                  "name": "Icon｜rotate-ccw",
+                  "type": "board",
+                  "x": 1338,
+                  "y": 508,
+                  "w": 16,
+                  "h": 16,
+                  "component": "rotate-ccw",
+                  "texts": []
+                },
+                {
+                  "name": "文字",
+                  "type": "text",
+                  "x": 1358,
+                  "y": 506,
+                  "w": 26,
+                  "h": 20,
+                  "fill": "#555555",
+                  "text": "還原",
+                  "font": "Noto Sans TC 400 13",
+                  "lineHeight": "1.5"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "頭像",
+          "type": "ellipse",
+          "x": 288,
+          "y": 536,
+          "w": 24,
+          "h": 24,
+          "fill": "#f3e7be",
+          "stroke": "2px #ffffff outer"
+        },
+        {
+          "name": "頭像字",
+          "type": "text",
+          "x": 295,
+          "y": 541,
+          "w": 11,
+          "h": 14,
+          "fill": "#111111",
+          "text": "王",
+          "font": "Noto Sans TC 700 11",
+          "lineHeight": "1.2"
+        },
+        {
+          "name": "發文者",
+          "type": "text",
+          "x": 320,
+          "y": 538,
+          "w": 39,
+          "h": 20,
+          "fill": "#111111",
+          "text": "王大明",
+          "font": "Noto Sans TC 700 13",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "發文時間",
+          "type": "text",
+          "x": 371,
+          "y": 539,
+          "w": 125,
+          "h": 20,
+          "fill": "#555555",
+          "text": "2026/11/10 12:40",
+          "font": "JetBrains Mono 500 13",
+          "lineHeight": "1.5"
+        },
+        {
+          "name": "內文",
+          "type": "text",
+          "x": 288,
+          "y": 568,
+          "w": 1096,
+          "h": 48,
+          "fill": "#111111",
+          "text": "家裡多一台 27 吋螢幕，八成新，有興趣的同事私訊我～（此類交易訊息不適合張貼於公司留言板，已由管理員移至已刪除區）",
+          "font": "Noto Sans TC 400 15",
+          "lineHeight": "1.6"
+        },
+        {
+          "name": "最新回覆",
+          "type": "board",
+          "x": 288,
+          "y": 628,
+          "w": 400,
+          "h": 24,
+          "children": [
+            {
+              "name": "頭像",
+              "type": "ellipse",
+              "x": 288,
+              "y": 628,
+              "w": 24,
+              "h": 24,
+              "fill": "#f3e7be",
+              "stroke": "2px #ffffff outer"
+            },
+            {
+              "name": "頭像字",
+              "type": "text",
+              "x": 295,
+              "y": 633,
+              "w": 11,
+              "h": 14,
+              "fill": "#111111",
+              "text": "林",
+              "font": "Noto Sans TC 700 11",
+              "lineHeight": "1.2"
+            },
+            {
+              "name": "回覆者",
+              "type": "text",
+              "x": 320,
+              "y": 630,
+              "w": 81,
+              "h": 20,
+              "fill": "#555555",
+              "text": "林志明 已回覆",
+              "font": "Noto Sans TC 400 13",
+              "lineHeight": "1.5"
+            }
+          ]
+        },
+        {
+          "name": "統計",
+          "type": "text",
+          "x": 1265,
+          "y": 630,
+          "w": 119,
+          "h": 20,
+          "fill": "#555555",
+          "text": "回覆數 2｜點擊數 19",
+          "font": "Noto Sans TC 400 13",
+          "lineHeight": "1.5"
+        }
+      ]
+    },
+    {
+      "name": "分頁",
+      "type": "board",
+      "x": 780,
+      "y": 908,
+      "w": 112,
+      "h": 32,
+      "children": [
+        {
+          "name": "分頁｜上一頁",
+          "type": "board",
+          "x": 780,
+          "y": 908,
+          "w": 32,
+          "h": 32,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "上一頁"
+          },
+          "texts": []
+        },
+        {
+          "name": "分頁｜1",
+          "type": "board",
+          "x": 820,
+          "y": 908,
+          "w": 32,
+          "h": 32,
+          "fill": "#111111",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "目前頁"
+          },
+          "texts": [
+            "1"
+          ]
+        },
+        {
+          "name": "分頁｜下一頁",
+          "type": "board",
+          "x": 860,
+          "y": 908,
+          "w": 32,
+          "h": 32,
+          "fill": "#ffffff",
+          "stroke": "1px #e4e4e0 inner",
+          "radius": 4,
+          "component": "分頁",
+          "variant": {
+            "類型": "下一頁"
+          },
+          "texts": []
+        }
+      ]
+    },
+    {
+      "name": "筆數",
+      "type": "text",
+      "x": 264,
+      "y": 914,
+      "w": 66,
+      "h": 21,
+      "fill": "#555555",
+      "text": "共 2 則留言",
+      "font": "mixed mixed 13",
+      "lineHeight": "1.5"
+    }
+  ]
+}
