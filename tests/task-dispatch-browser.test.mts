@@ -896,9 +896,16 @@ async function withBlockedStorage(source: string, run: () => Promise<void>) {
     await run()
   } finally {
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script.identifier })
-    // 測試中途失敗時可能還停在登入頁，所以直接開登入頁重設狀態，再開任務派發，不用重新整理
+    // 測試中途失敗時可能還停在登入頁，所以直接開登入頁重設狀態，再開任務派發，不用重新整理。
+    // 登入者還讀得到時登入頁會自動轉走，所以不等網址，用標記判斷新頁面已載入（同網站的任何一頁都能重設）
+    await evaluate(() => {
+      Object.assign(window, { taskDispatchReloadMarker: true })
+    })
     await send('Page.navigate', { url: signInUrl })
-    await until(() => evaluate(() => location.pathname === '/login' && document.readyState !== 'loading'), 'Sign-in page did not load')
+    await until(
+      () => evaluate(() => !('taskDispatchReloadMarker' in window) && document.readyState !== 'loading'),
+      'Sign-in page did not load',
+    )
     await evaluate(() => {
       // 封鎖儲存時登入，登入者存不進 localStorage，這個分頁會記下「已登出、只在目前頁面登入」（src/auth/signOutMarker.ts）
       sessionStorage.removeItem('eip.auth.signedOut.v1')
