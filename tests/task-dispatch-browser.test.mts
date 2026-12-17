@@ -917,7 +917,7 @@ async function withBlockedStorage(source: string, run: () => Promise<void>) {
   }
 }
 
-// spectra-scenario: login-signin / Sign-in is not checked while unreadable
+// 讀取恢復後的登入與失敗次數由 src/features/login/pages/unreadable.dom.test.tsx 驗證（login-signin / Sign-in is not checked while unreadable）
 test('when stored sign-in records cannot be read, sign-in shows the read failure without checking the password', { skip }, async () => {
   // 取得得到 localStorage，但讀寫都拋錯：讀不到既有的登入紀錄，不比對密碼，提示稍後再試
   await withBlockedStorage(

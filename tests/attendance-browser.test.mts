@@ -1186,13 +1186,14 @@ test('childcare leave submits an inclusive calendar day without a time field', {
 // spectra-scenario: attendance-management / Use the prototype without localStorage
 test('with localStorage blocked, another open tab receives and reviews family care leave with its proof', { skip }, async () => {
   await seedAttendance()
-  await blockLocalStorage()
-  await chooseUser(9)
-  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /11 月出勤/)
   const employeeTab = socket
   let targetId: unknown
   let managerTab: WebSocket | undefined
+  // 封鎖後的設定也放在 try 裡：這段失敗時仍會還原 localStorage，後面的案例才寫得進資料
   try {
+    await blockLocalStorage()
+    await chooseUser(9)
+    assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /11 月出勤/)
     const managerTarget = await send('Target.createTarget', { url: appUrl }, browserSocket)
     targetId = managerTarget.targetId
     socket = managerTab = await connectToPage((tab) => tab.id === targetId)
