@@ -36,16 +36,19 @@ export interface Room {
   avatar?: File
 }
 
-export const directory: DirectoryContact[] = mockUsers.map(({ id, name, department }) => {
-  const employeeNumber = `E${String(id).padStart(4, '0')}`
-  return {
-    id,
-    name,
-    employeeNumber,
-    department: department ? departmentLabels[department] : '公司管理',
-    email: `${employeeNumber.toLowerCase()}@example.com`,
+export type RoomAction = 'info' | 'search' | 'notifications' | 'transfer' | 'leave'
+
+export function roomActions(room: Room, userId: number): RoomAction[] {
+  const actions: RoomAction[] = ['info', 'search']
+  if (room.kind !== 'notes') {
+    actions.push('notifications')
+    if (room.kind === 'group') {
+      if (room.managerId === userId) actions.push('transfer')
+      actions.push('leave')
+    }
   }
-})
+  return actions
+}
 
 export function newRoom(options: Pick<Room, 'id' | 'title' | 'kind' | 'memberIds' | 'managerId' | 'avatar'>): Room {
   return { ...options, messages: [], settings: {} }
@@ -99,7 +102,7 @@ export function directRoom(user: User, contactId: number) {
 }
 
 export function contactName(id: number) {
-  return directory.find((contact) => contact.id === id)?.name ?? '員工'
+  return mockUsers.find((user) => user.id === id)?.name ?? '員工'
 }
 
 export function roomTitle(room: Room, userId: number) {

@@ -2,15 +2,22 @@ import { createContext, useContext } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { unreadCount, type Room, type RoomSettings } from './messagesData'
 
+export interface MessageDraft {
+  text: string
+  attachment?: File
+}
+
 export interface MessagesContextValue {
   rooms: Room[]
   loadState: 'loading' | 'ready' | 'failed'
+  loadError: string
+  syncFailed: boolean
   reload: () => void
   saving: boolean
   writeError: string
   clearWriteError: () => void
-  drafts: Partial<Record<string, string>>
-  updateDraft: (id: string, update: (draft: string) => string) => void
+  drafts: Partial<Record<string, MessageDraft>>
+  updateDraft: (id: string, update: (draft: MessageDraft) => MessageDraft) => void
   addRoom: (room: Room) => Promise<boolean>
   updateRoom: (id: string, update: (room: Room) => Room | null) => Promise<boolean>
   leaveGroup: (id: string) => Promise<boolean>

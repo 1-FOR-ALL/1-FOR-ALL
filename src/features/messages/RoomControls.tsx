@@ -10,9 +10,7 @@ import { DirectoryDialog } from './DirectoryDialog'
 import { GroupAvatarField } from './GroupAvatarField'
 import { PersonAvatar } from './PersonAvatar'
 import { useMessages } from './messagesContext'
-import { contactName, directory, messagePreview, roomTitle, type Room } from './messagesData'
-
-export type RoomAction = 'info' | 'search' | 'notifications' | 'transfer' | 'leave'
+import { contactName, messagePreview, roomActions, roomTitle, type DirectoryContact, type Room, type RoomAction } from './messagesData'
 
 const actionLabels: Record<RoomAction, string> = {
   info: '查看群組資訊與成員',
@@ -37,15 +35,7 @@ function infoLabel(room: Room) {
 
 export function RoomMenu({ room, userId, onAction }: { room: Room; userId: number; onAction: (action: RoomAction) => void }) {
   const disclosure = useRef<HTMLDetailsElement>(null)
-  const actions: RoomAction[] = ['info', 'search']
-  if (room.kind !== 'notes') {
-    actions.push('notifications')
-    if (room.kind === 'group') {
-      if (room.managerId === userId) actions.push('transfer')
-      actions.push('leave')
-    }
-  }
-
+  const actions = roomActions(room, userId)
   return (
     <details
       ref={disclosure}
@@ -88,6 +78,7 @@ export function RoomMenu({ room, userId, onAction }: { room: Room; userId: numbe
 
 export function RoomActionDialog({
   action,
+  directory,
   room,
   userId,
   onClose,
@@ -95,6 +86,7 @@ export function RoomActionDialog({
   onMessageSelect,
 }: {
   action: RoomAction
+  directory: DirectoryContact[]
   room: Room
   userId: number
   onClose: () => void

@@ -3,6 +3,9 @@ import { initialRooms, type Room } from './messagesData'
 const databaseName = 'eip-messages'
 const storeName = 'rooms'
 const snapshotKey = 'snapshot'
+const databaseOpenTimeout = 8_000
+
+export class MessageDatabaseOpenError extends Error {}
 
 export type RoomChange = (rooms: Room[]) => Room[] | null
 
@@ -28,9 +31,30 @@ export function notifyMessageChanges(channel?: BroadcastChannel) {
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, 1)
+    let settled = false
+    const timeout = setTimeout(() => fail(new MessageDatabaseOpenError('開啟通訊資料庫逾時，請重新讀取。')), databaseOpenTimeout)
+
+    function fail(error: Error | null) {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      reject(error)
+    }
+
     request.onupgradeneeded = () => request.result.createObjectStore(storeName)
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => resolve(request.result)
+    request.onblocked = () => fail(new MessageDatabaseOpenError('通訊資料庫被其他分頁占用，請關閉其他同站分頁後重新讀取。'))
+    request.onerror = () => fail(request.error)
+    request.onsuccess = () => {
+      const database = request.result
+      if (settled) {
+        database.close()
+        return
+      }
+      settled = true
+      clearTimeout(timeout)
+      database.onversionchange = () => database.close()
+      resolve(database)
+    }
   })
 }
 

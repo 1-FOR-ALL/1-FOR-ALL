@@ -4,11 +4,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildRootRoutes } from '../../app/appRoutes'
+import { getAccountStore, createAccountStore, setAccountStore } from '../account/data/accountStore'
 import { AUTH_STORAGE_KEY, AuthProvider } from '../../auth/AuthProvider'
 import { useAuth, type AuthContextValue } from '../../auth/authContext'
 import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
 import { navItems, publicPages } from '../../config/navItems'
-import { messageStorage } from './messageStorage'
+import { messageStorage, notifyMessageChanges } from './messageStorage'
 import { useMessages, useMessagesPendingCount, type MessagesContextValue } from './messagesContext'
 import { initialRooms, newRoom, notesRoomId, type Room } from './messagesData'
 import { featureModule } from './module'
@@ -24,6 +25,7 @@ const chatPath = `/messages/chat/${roomId}`
 const fixtureFile = new File(['attachment text'], 'report.txt', { type: 'text/plain' })
 const fixtureAvatar = new File(['avatar data'], 'group.png', { type: 'image/png' })
 const getRoom = (rooms: Room[], id: string) => rooms.find((room) => room.id === id)
+const readMessages = messageStorage.read
 
 const roots: Root[] = []
 let auth: AuthContextValue
@@ -82,6 +84,7 @@ async function mount(path = '/messages', container = document.body.appendChild(d
 
 beforeEach(() => {
   localStorage.clear()
+  setAccountStore(createAccountStore(localStorage))
   localStorage.setItem(AUTH_STORAGE_KEY, String(employeeId))
   vi.stubGlobal('BroadcastChannel', undefined)
   saved = initialRooms()
@@ -195,6 +198,10 @@ function controlTabNotifications() {
   vi.stubGlobal('BroadcastChannel', TestChannel)
   return {
     post,
+    async publish() {
+      notifyMessageChanges()
+      await this.deliver()
+    },
     async deliver() {
       await act(async () => pending.splice(0).forEach((deliver) => deliver()))
     },
@@ -230,6 +237,174 @@ function buttonNamed(name: string, container: ParentNode = document) {
   if (!button) throw new Error(`找不到按鈕：${name}`)
   return button
 }
+
+async function selectAttachment(file: File) {
+  await act(async () => buttonNamed('加入附件').click())
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+  Object.defineProperty(input, 'files', { value: [file] })
+  await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+}
+
+describe('通訊管理問題回歸', () => {
+  it.each([
+    { action: '查看群組資訊與成員', removed: true },
+    { action: '交接群組管理權限', removed: false },
+  ])('開啟「$action」期間失去權限會關閉視窗並解鎖工作區', async ({ action, removed }) => {
+    const notifications = controlTabNotifications()
+    const group = newRoom({
+      id: 'group-permission',
+      title: '測試群組',
+      kind: 'group',
+      managerId: employeeId,
+      memberIds: [employeeId, supervisorId],
+    })
+    saved = [...saved, group]
+    const router = await mount(`/messages/chat/${group.id}`)
+    await act(async () => document.querySelector('summary')!.click())
+    await act(async () => buttonNamed(action).click())
+    const list = document.querySelector('[aria-label="聊天室列表"]')!
+    expect(list.closest('[inert]')).not.toBeNull()
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+
+    saved = saved.map((entry) =>
+      entry === group ? { ...group, managerId: supervisorId, memberIds: removed ? [supervisorId] : group.memberIds } : entry,
+    )
+    await notifications.publish()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(list.closest('[inert]')).toBeNull()
+    expect(router.state.location.pathname).toBe(removed ? '/messages' : `/messages/chat/${group.id}`)
+    expect(composer().readOnly).toBe(false)
+    await act(async () => buttonNamed('加入好友').click())
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+
+  it('IndexedDB 被阻擋時可在原聊天室網址重新讀取', async () => {
+    vi.stubGlobal('indexedDB', {
+      open() {
+        const request: { onblocked?: () => void } = {}
+        queueMicrotask(() => request.onblocked?.())
+        return request
+      },
+    })
+    vi.mocked(messageStorage.read).mockImplementationOnce(readMessages)
+    const path = `/messages/chat/${notesRoomId(employeeId)}`
+    const router = await mount(path)
+    expect(document.body.textContent).toContain('被其他分頁占用')
+    await act(async () => buttonNamed('重新讀取').click())
+    expect(router.state.location.pathname).toBe(path)
+    expect(document.querySelector('[aria-label="我的記事"]')).not.toBeNull()
+  })
+
+  it('跨分頁通知讀取失敗後，切回前景會補讀並更新未讀數', async () => {
+    const notifications = controlTabNotifications()
+    seedDirectRoom()
+    await mount()
+    const previousUnread = pendingCount
+    const direct = getRoom(saved, roomId)!
+    saved = saved.map((room) =>
+      room === direct
+        ? { ...direct, messages: [...direct.messages, { ...direct.messages[0], id: 'new', authorId: supervisorId, text: '應補讀的訊息' }] }
+        : room,
+    )
+    vi.mocked(messageStorage.read).mockRejectedValueOnce(new Error('暫時無法存取'))
+    await notifications.publish()
+    expect(document.body.textContent).toContain('無法同步聊天室')
+    expect(document.body.textContent).not.toContain('應補讀的訊息')
+    expect(pendingCount).toBe(previousUnread)
+    expect(buttonNamed('重新讀取').disabled).toBe(false)
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    expect(document.body.textContent).toContain('應補讀的訊息')
+    expect(document.body.textContent).not.toContain('無法同步聊天室')
+    expect(pendingCount).toBe(previousUnread + 1)
+  })
+
+  it('通訊錄可用帳號頁的員工編號、預設 Email 和更新後的 Email 查詢', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, String(supervisorId))
+    await mount()
+    await act(async () => buttonNamed('加入好友').click())
+    const dialog = document.querySelector('[role="dialog"]')!
+    const search = dialog.querySelector<HTMLInputElement>('input[type="search"]')!
+    const profile = getAccountStore().get(employeeId)
+
+    async function searchFor(value: string) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, value)
+        search.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+
+    await searchFor(profile.employeeNo)
+    expect(dialog.textContent).toContain('王小明')
+    await searchFor(profile.email)
+    expect(dialog.textContent).toContain('王小明')
+    await act(async () => getAccountStore().update(employeeId, { email: 'updated@company.com' }))
+    expect(dialog.textContent).not.toContain('王小明')
+    await searchFor('updated@company.com')
+    expect(dialog.textContent).toContain('王小明')
+  })
+
+  it('附件寫入中途離開後，回來可用原檔重試並成功送出一次', async () => {
+    const db = controlIndexedDbWrites()
+    seedDirectRoom()
+    const router = await mount(chatPath)
+    await typeDraft('保留附件與文字')
+    await selectAttachment(fixtureFile)
+    const abort = db.pauseNextWrite()
+    await act(async () => {
+      buttonNamed('傳送附件').click()
+      await vi.waitFor(() => expect(db.put).toHaveBeenCalledOnce())
+    })
+    await act(async () => router.navigate(`/messages/chat/${notesRoomId(employeeId)}`))
+    await act(async () => abort(false))
+    expect(buttonNamed('加入附件')).toBeDefined()
+
+    await act(async () => router.navigate(-1))
+    expect(composer().value).toBe('保留附件與文字')
+    await act(async () => buttonNamed('繼續傳送附件：report.txt').click())
+    const commit = db.pauseNextWrite()
+    await act(async () => {
+      buttonNamed('傳送附件').click()
+      await vi.waitFor(() => expect(db.put).toHaveBeenCalledTimes(2))
+      commit(true)
+    })
+    expect(getRoom(saved, roomId)?.messages.filter(({ attachment }) => attachment === fixtureFile)).toHaveLength(1)
+    expect(composer().value).toBe('')
+    expect(buttonNamed('加入附件')).toBeDefined()
+  })
+
+  it('收到新訊息只在接近底部時自動捲動', async () => {
+    const notifications = controlTabNotifications()
+    seedDirectRoom()
+    await mount(chatPath)
+    const log = document.querySelector<HTMLElement>('[role="log"]')!
+    let height = 1000
+    Object.defineProperties(log, {
+      scrollHeight: { get: () => height },
+      clientHeight: { value: 300 },
+    })
+    async function receive(id: string) {
+      height += 100
+      const room = getRoom(saved, roomId)!
+      saved = saved.map((entry) =>
+        entry === room ? { ...room, messages: [...room.messages, { ...room.messages[0], id, text: id }] } : entry,
+      )
+      await notifications.publish()
+      expect(log.textContent).toContain(id)
+    }
+
+    log.scrollTop = 250
+    log.dispatchEvent(new Event('scroll'))
+    await receive('閱讀歷史時收到的新訊息')
+    expect(log.scrollTop).toBe(250)
+
+    log.scrollTop = height - log.clientHeight - 10
+    log.dispatchEvent(new Event('scroll'))
+    await receive('接近底部時收到的新訊息')
+    expect(log.scrollTop).toBe(height)
+  })
+})
 
 describe('通訊資料跨登入工作階段保留', () => {
   it('員工寫入訊息、附件與個人記事，登出後主管能讀取共同聊天室', async () => {

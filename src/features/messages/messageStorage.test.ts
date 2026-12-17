@@ -30,10 +30,40 @@ function stubTransaction(snapshot?: Room[]) {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('通訊 IndexedDB 儲存', () => {
+  it('開啟被阻擋立即失敗，逾時也可結束等待，遲到的連線會關閉', async () => {
+    vi.useFakeTimers()
+    const close = vi.fn()
+    const transaction = vi.fn()
+    const blocked: { result: unknown; onblocked?: () => void; onsuccess?: () => void } = { result: { close, transaction } }
+    const stalled = { ...blocked }
+    const open = vi.fn().mockReturnValueOnce(blocked).mockReturnValueOnce(stalled)
+    vi.stubGlobal('indexedDB', { open })
+
+    const blockedResult = expect(messageStorage.read()).rejects.toThrow('被其他分頁占用')
+    blocked.onblocked?.()
+    await blockedResult
+
+    const timedOutResult = expect(messageStorage.read()).rejects.toThrow('開啟通訊資料庫逾時')
+    await vi.advanceTimersByTimeAsync(15_000)
+    await timedOutResult
+
+    blocked.onsuccess?.()
+    stalled.onsuccess?.()
+    expect(close).toHaveBeenCalledTimes(2)
+    expect(transaction).not.toHaveBeenCalled()
+
+    const retry = stubTransaction([])
+    const result = messageStorage.read()
+    await retry.finishRead()
+    retry.transaction.oncomplete?.()
+    await expect(result).resolves.toEqual([])
+  })
+
   it('首次讀取提供示範聊天室，已存的空清單不重新加入示範資料', async () => {
     const fresh = stubTransaction()
     const firstLoad = messageStorage.read()

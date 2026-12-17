@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
-import { MessagesContext } from './messagesContext'
-import { messageStorage, notifyMessageChanges, openMessageChangesChannel, type RoomChange } from './messageStorage'
+import { MessagesContext, type MessageDraft } from './messagesContext'
+import {
+  MessageDatabaseOpenError,
+  messageStorage,
+  notifyMessageChanges,
+  openMessageChangesChannel,
+  type RoomChange,
+} from './messageStorage'
 import type { Room, RoomSettings } from './messagesData'
 
 export function MessagesProvider({ children }: { children: ReactNode }) {
@@ -9,12 +15,14 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   const userId = currentUser.id
   const [allRooms, setAllRooms] = useState<Room[]>([])
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading')
-  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [loadError, setLoadError] = useState('')
+  const [syncFailed, setSyncFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [writeError, setWriteError] = useState('')
   const [draftsByUser, setDraftsByUser] = useState<Partial<Record<number, MessagesDrafts>>>({})
   const writeInProgress = useRef(false)
   const changesChannel = useRef<BroadcastChannel>(undefined)
+  const refreshRooms = useRef<() => void>(undefined)
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const rooms = allRooms.filter((room) => room.memberIds.includes(userId))
 
@@ -26,46 +34,70 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
+    let refreshQueued = false
+    let hasSnapshot = false
     const channel = openMessageChangesChannel()
     changesChannel.current = channel
 
-    function refresh(initialLoad: boolean) {
+    function refresh() {
+      if (refreshQueued) return
+      refreshQueued = true
       // 同一分頁的讀寫依序執行，避免較早讀取的快照覆蓋剛完成的寫入。
       void enqueue(async () => {
+        refreshQueued = false
         if (!active) return
         try {
           const saved = await messageStorage.read()
           if (!active) return
+          hasSnapshot = true
           setAllRooms(saved)
+          setSyncFailed(false)
           setLoadState('ready')
-        } catch {
-          if (active && initialLoad) setLoadState('failed')
+        } catch (error) {
+          if (!active) return
+          if (hasSnapshot) {
+            setSyncFailed(true)
+          } else {
+            setLoadError(error instanceof MessageDatabaseOpenError ? error.message : '請確認瀏覽器允許本機儲存，再重新讀取。')
+            setLoadState('failed')
+          }
         }
       })
     }
 
-    if (channel) channel.onmessage = () => refresh(false)
-    refresh(true)
+    function refreshWhenVisible() {
+      if (document.visibilityState === 'visible') refresh()
+    }
+
+    if (channel) channel.onmessage = refresh
+    refreshRooms.current = refresh
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    window.addEventListener('focus', refreshWhenVisible)
+    refresh()
     return () => {
       active = false
       changesChannel.current = undefined
+      refreshRooms.current = undefined
       channel?.close()
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+      window.removeEventListener('focus', refreshWhenVisible)
     }
-  }, [enqueue, loadAttempt])
+  }, [enqueue])
 
   const reload = useCallback(() => {
-    setLoadState('loading')
-    setLoadAttempt((attempt) => attempt + 1)
+    setLoadState((state) => (state === 'failed' ? 'loading' : state))
+    refreshRooms.current?.()
   }, [])
   const clearWriteError = useCallback(() => setWriteError(''), [])
 
   const updateDraft = useCallback(
-    (id: string, update: (draft: string) => string) => {
+    (id: string, update: (draft: MessageDraft) => MessageDraft) => {
       setDraftsByUser((drafts) => {
         const userDrafts = drafts[userId]
-        const previous = userDrafts?.[id] ?? ''
+        const previous = userDrafts?.[id] ?? { text: '' }
         const next = update(previous)
-        return next === previous ? drafts : { ...drafts, [userId]: { ...userDrafts, [id]: next } }
+        if (next.text === previous.text && next.attachment === previous.attachment) return drafts
+        return { ...drafts, [userId]: { ...userDrafts, [id]: next } }
       })
     },
     [userId],
@@ -151,6 +183,8 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
       value={{
         rooms,
         loadState,
+        loadError,
+        syncFailed,
         reload,
         saving,
         writeError,
@@ -169,7 +203,7 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   )
 }
 
-type MessagesDrafts = Partial<Record<string, string>>
+type MessagesDrafts = Partial<Record<string, MessageDraft>>
 
 function changeMemberRoom(rooms: Room[], id: string, userId: number, update: (room: Room) => Room | null) {
   const room = rooms.find((entry) => entry.id === id && entry.memberIds.includes(userId))
