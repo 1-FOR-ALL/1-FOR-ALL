@@ -279,6 +279,50 @@ async function openUnreadTimeline() {
 }
 
 describe('通訊管理問題回歸', () => {
+  it('選取搜尋結果會定位並聚焦訊息，按 Escape 關閉搜尋則還原焦點', async () => {
+    seedDirectRoom()
+    saved = saved.map((room) =>
+      room.id === roomId
+        ? { ...room, messages: room.messages.map((message) => (message.id === '2' ? { ...message, id: 'second' } : message)) }
+        : room,
+    )
+    await mount(chatPath)
+    const menu = document.querySelector('summary')!
+    const log = document.querySelector<HTMLElement>('[role="log"]')!
+    const target = document.getElementById('message-second')!
+    vi.spyOn(log, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200))
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 400, 300, 60))
+
+    async function openSearch() {
+      await act(async () => menu.click())
+      await act(async () => buttonNamed('搜尋聊天訊息').click())
+      return document.querySelector('[role="dialog"]')!
+    }
+
+    const dialog = await openSearch()
+    const search = dialog.querySelector<HTMLInputElement>('input[type="search"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '第二則')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const result = Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent?.includes('第二則'))!
+    log.scrollTop = 50
+    await act(async () => {
+      result.focus()
+      result.click()
+    })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(log.scrollTop).toBe(280)
+    expect(document.activeElement).toBe(target)
+
+    await openSearch()
+    await act(async () =>
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    )
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(menu)
+  })
+
   it('從我的記事回到聊天室列表會關閉附件視窗並保留草稿', async () => {
     const router = await mount()
     await act(async () => router.navigate(`/messages/chat/${notesRoomId(employeeId)}`))

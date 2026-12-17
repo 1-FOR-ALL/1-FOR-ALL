@@ -187,6 +187,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
 
   function jumpToMessage(id: string) {
     if (!activeRoomId) return
+    dialogTrigger.current = null
     setDialog(null)
     setMessageTarget({ roomId: activeRoomId, id })
   }

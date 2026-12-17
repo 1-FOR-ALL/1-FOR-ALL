@@ -55,6 +55,7 @@ export function ConversationPanel({
 }) {
   const keyboardHint = useId()
   const timeline = useRef<HTMLDivElement>(null)
+  const targetEntry = useRef<HTMLLIElement>(null)
   const nearBottom = useRef(true)
   const [dialog, setDialog] = useState<{ routeRoomId?: string; preview?: File }>()
   if (dialog && dialog.routeRoomId !== routeRoomId) setDialog(undefined)
@@ -77,15 +78,17 @@ export function ConversationPanel({
 
   useLayoutEffect(() => {
     const log = timeline.current
-    if (!log || !messageTarget) return
-    const entry = log.querySelector<HTMLElement>(`#message-${CSS.escape(messageTarget.id)}`)
-    if (!entry) return
+    const entry = targetEntry.current
+    if (!messageTarget || !log || !entry) return
     const logBounds = log.getBoundingClientRect()
     const entryBounds = entry.getBoundingClientRect()
     const inset = Math.max(0, (logBounds.height - entryBounds.height) / 2)
     log.scrollTop += entryBounds.top - logBounds.top - inset
     nearBottom.current = distanceFromBottom(log) <= followDistance
-    entry.focus({ preventScroll: true })
+  }, [messageTarget])
+
+  useEffect(() => {
+    if (messageTarget) (targetEntry.current ?? timeline.current)?.focus({ preventScroll: true })
   }, [messageTarget])
 
   const markVisibleMessagesRead = useCallback(() => {
@@ -202,7 +205,13 @@ export function ConversationPanel({
               const startsDay = !previous || messageDay.format(new Date(previous.sentAt)) !== date
               const showAvatar = !isMine && (startsDay || previous.authorId !== authorId)
               return (
-                <li key={id} id={`message-${id}`} tabIndex={-1} className="flex flex-col gap-1">
+                <li
+                  key={id}
+                  id={`message-${id}`}
+                  ref={messageTarget?.id === id ? targetEntry : undefined}
+                  tabIndex={-1}
+                  className="flex flex-col gap-1"
+                >
                   {startsDay && <p className="self-center font-mono text-xs text-ink-2">{date}</p>}
                   <div className={`relative flex min-w-0 flex-col gap-1 ${isMine ? 'items-end' : 'items-start ps-12'}`}>
                     {showAvatar && <PersonAvatar name={author} className="absolute start-0 top-0" />}
