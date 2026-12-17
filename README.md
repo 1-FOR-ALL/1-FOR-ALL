@@ -19,7 +19,7 @@
 - 公告區：瀏覽公司公告；管理員與主管可以建立、排程發布、提前下架、重新發布公告，並查看歷史公告
 - 廣播管理：管理員與主管發布顯示在整個版面最上方的廣播橫幅，可以提前結束、從歷史廣播重新發布
 - 留言板：發表留言、回覆、`@` 提及同事；管理員可以刪除與還原留言和回覆
-- 行事曆：月、週、日檢視，可依個人、部門、全公司篩選；支援全天、跨日與重複行程，邀請參與者並發送站內異動通知；顯示 2026–2027 年臺灣國定假日與補假，並可預覽 A4 版面後用瀏覽器另存 PDF
+- 行事曆：提供月、週、日檢視，月／週可依個人、部門或全公司行程篩選；支援全天、跨日與重複行程，邀請參與者並發送站內異動通知；顯示 2026–2027 年臺灣國定假日與補假，並可預覽 A4 版面後用瀏覽器另存 PDF
 - 通訊管理：企業通訊錄、一對一聊天、群組與私人記事；可以搜尋並跳到訊息、釘選訊息、傳送與下載附件、聊天室靜音，並顯示個人未讀數；群組可以邀請成員、交接管理權限
 
 **個人作業**
@@ -110,8 +110,8 @@ npm run dev
 macOS、Linux 或 Git Bash：
 
 ```sh
-ATTENDANCE_BROWSER=<瀏覽器路徑> node --test tests/attendance-browser.test.mts
-TASK_DISPATCH_BROWSER=<瀏覽器路徑> node --test tests/task-dispatch-browser.test.mts
+ATTENDANCE_BROWSER="/path/to/chrome" node --test tests/attendance-browser.test.mts
+TASK_DISPATCH_BROWSER="/path/to/chrome" node --test tests/task-dispatch-browser.test.mts
 ```
 
 Windows PowerShell：
