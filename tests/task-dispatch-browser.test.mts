@@ -867,46 +867,43 @@ test('the department manager can view a completed result and its review after re
   await click('取消', '[role="dialog"]')
 })
 
-// spectra-scenario: task-dispatch / Open the task page when browser storage is blocked
-test('blocked browser storage still allows task fallback, role selection and sidebar toggling', { skip }, async () => {
+/** 在登入頁填入管理員示範帳密並按下登入 */
+async function signInAsAdmin() {
+  assert.equal(await evaluate(() => location.pathname), '/login')
+  await evaluate(() => {
+    const fill = (selector: string, value: string) => {
+      const input = document.querySelector<HTMLInputElement>(selector)
+      if (!input) throw new Error(`Sign-in field not found: ${selector}`)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    fill('main input[autocomplete="username"]', 'user001')
+    fill('main input[autocomplete="current-password"]', 'Passw0rd!')
+  })
+  await click('登入')
+}
+
+/**
+ * 每次開新頁面都先執行 source（模擬瀏覽器封鎖儲存），重新整理後執行 run。
+ * 結束時移除腳本、清掉這個分頁的登出標記並寫回登入者，再開回任務派發，後面的案例才不會被導到登入頁
+ */
+async function withBlockedStorage(source: string, run: () => Promise<void>) {
   await viewport(1440, 1024)
   await send('Page.enable')
-  const script = await send('Page.addScriptToEvaluateOnNewDocument', {
-    source: `const denyStorage = () => { throw new DOMException('Storage access denied', 'SecurityError') }
-      Storage.prototype.getItem = denyStorage
-      Storage.prototype.setItem = denyStorage`,
-  })
+  const script = await send('Page.addScriptToEvaluateOnNewDocument', { source })
   try {
     await reload()
-    // 封鎖本機儲存時讀不到登入者，會先到登入頁；用管理員示範帳密登入後（只在這次開啟的頁面有效）回到任務派發
-    assert.equal(await evaluate(() => location.pathname), '/login')
-    await evaluate(() => {
-      const fill = (selector: string, value: string) => {
-        const input = document.querySelector<HTMLInputElement>(selector)
-        if (!input) throw new Error(`Sign-in field not found: ${selector}`)
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-      }
-      fill('main input[autocomplete="username"]', 'user001')
-      fill('main input[autocomplete="current-password"]', 'Passw0rd!')
-    })
-    await click('登入')
-    // 網址會比畫面先換，所以等到標題換成任務派發的「所有任務」
-    await until(
-      () => evaluate(() => location.pathname === '/tasks' && document.querySelector('main h1')?.textContent === '所有任務'),
-      'Sign-in did not return to Task Dispatch',
-    )
-    assert.equal(await mainTextIncludes('唯讀'), true)
-    await selectUser(8)
-    await until(() => mainTextIncludes('任務管理'), 'In-memory role change did not take effect')
-    assert.equal(await mainTextIncludes('新增任務'), false)
-    await click('收合側欄', 'body')
-    await click('展開側欄', 'body')
-    assert.equal(await evaluate(() => Boolean(document.querySelector('[aria-label="收合側欄"]'))), true)
+    await run()
   } finally {
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script.identifier })
-    // 測試中途失敗時可能還停在登入頁，所以直接開任務派發，不用重新整理
+    // 測試中途失敗時可能還停在登入頁，所以直接開登入頁重設狀態，再開任務派發，不用重新整理
+    await send('Page.navigate', { url: signInUrl })
+    await until(() => evaluate(() => location.pathname === '/login' && document.readyState !== 'loading'), 'Sign-in page did not load')
     await evaluate(() => {
+      // 封鎖儲存時登入，登入者存不進 localStorage，這個分頁會記下「已登出、只在目前頁面登入」（src/auth/signOutMarker.ts）
+      sessionStorage.removeItem('eip.auth.signedOut.v1')
+      window.name = window.name.replace(/^eip\.auth\.signedOut\.v1=[01]:\d+(?:\n|$)/, '')
+      localStorage.setItem('eip.auth.v1', '1')
       Object.assign(window, { taskDispatchReloadMarker: true })
     })
     await send('Page.navigate', { url: appUrl })
@@ -918,6 +915,49 @@ test('blocked browser storage still allows task fallback, role selection and sid
       'Task Dispatch did not reload',
     )
   }
+}
+
+// spectra-scenario: login-signin / Sign-in is not checked while unreadable
+test('when stored sign-in records cannot be read, sign-in shows the read failure without checking the password', { skip }, async () => {
+  // 取得得到 localStorage，但讀寫都拋錯：讀不到既有的登入紀錄，不比對密碼，提示稍後再試
+  await withBlockedStorage(
+    `const denyStorage = () => { throw new DOMException('Storage access denied', 'SecurityError') }
+      Storage.prototype.getItem = denyStorage
+      Storage.prototype.setItem = denyStorage`,
+    async () => {
+      await signInAsAdmin()
+      await until(() => mainTextIncludes('目前讀不到瀏覽器裡的登入資料'), 'Sign-in did not show the read failure')
+      assert.equal(await evaluate(() => location.pathname), '/login')
+      assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('main input[autocomplete="username"]')?.value), 'user001')
+    },
+  )
+})
+
+// spectra-scenario: task-dispatch / Open the task page when browser storage is blocked
+test('blocked browser storage still allows task fallback, role selection and sidebar toggling', { skip }, async () => {
+  // 完全取得不到 localStorage：登入改在記憶體比對，任務派發顯示唯讀
+  await withBlockedStorage(
+    `Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('Storage access denied', 'SecurityError') },
+    })`,
+    async () => {
+      // 讀不到登入者，會先到登入頁；用管理員示範帳密登入後（只在這次開啟的頁面有效）回到任務派發
+      await signInAsAdmin()
+      // 網址會比畫面先換，所以等到標題換成任務派發的「所有任務」
+      await until(
+        () => evaluate(() => location.pathname === '/tasks' && document.querySelector('main h1')?.textContent === '所有任務'),
+        'Sign-in did not return to Task Dispatch',
+      )
+      assert.equal(await mainTextIncludes('唯讀'), true)
+      await selectUser(8)
+      await until(() => mainTextIncludes('任務管理'), 'In-memory role change did not take effect')
+      assert.equal(await mainTextIncludes('新增任務'), false)
+      await click('收合側欄', 'body')
+      await click('展開側欄', 'body')
+      assert.equal(await evaluate(() => Boolean(document.querySelector('[aria-label="收合側欄"]'))), true)
+    },
+  )
 })
 
 // spectra-scenario: task-dispatch / A stale tab cannot overwrite newer tasks
