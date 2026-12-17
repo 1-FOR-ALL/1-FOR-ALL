@@ -248,11 +248,11 @@ async function selectAttachment(file: File) {
   await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
 }
 
-async function openUnreadTimeline() {
+async function openUnreadTimeline(container?: HTMLDivElement) {
   const db = controlIndexedDbWrites()
   const notifications = controlTabNotifications()
   seedDirectRoom()
-  await mount(chatPath)
+  await mount(chatPath, container)
   const log = document.querySelector<HTMLElement>('[role="log"]')!
   let viewportHeight = 300
   Object.defineProperties(log, {
@@ -272,6 +272,7 @@ async function openUnreadTimeline() {
   return {
     db,
     log,
+    notifications,
     setViewportHeight(height: number) {
       viewportHeight = height
     },
@@ -390,6 +391,29 @@ describe('通訊管理問題回歸', () => {
     await act(async () => log.dispatchEvent(new Event('scroll')))
     expect(getRoom(saved, roomId)?.settings[employeeId]?.readCount).toBe(4)
     expect(document.body.textContent).not.toContain('無法儲存已讀狀態')
+    expect(db.beginWrite).toHaveBeenCalledTimes(2)
+  })
+
+  it('另一個同帳號分頁存好已讀進度後，原分頁同步時清除警告', async () => {
+    const firstTab = document.body.appendChild(document.createElement('div'))
+    const secondTab = document.body.appendChild(document.createElement('div'))
+    const { db, log, notifications } = await openUnreadTimeline(firstTab)
+    const otherRouter = await mount('/messages', secondTab)
+    const abort = db.pauseNextWrite()
+    log.scrollTop = log.scrollHeight - log.clientHeight
+    await act(async () => log.dispatchEvent(new Event('scroll')))
+    await act(async () => abort(false))
+    expect(firstTab.textContent).toContain('無法儲存已讀狀態')
+
+    await notifications.publish()
+    expect(getRoom(saved, roomId)?.settings[employeeId]?.readCount).toBe(3)
+    expect(firstTab.textContent).toContain('無法儲存已讀狀態')
+
+    await act(async () => otherRouter.navigate(chatPath))
+    expect(getRoom(saved, roomId)?.settings[employeeId]?.readCount).toBe(4)
+    expect(firstTab.textContent).toContain('無法儲存已讀狀態')
+    await notifications.deliver()
+    expect(firstTab.textContent).not.toContain('無法儲存已讀狀態')
     expect(db.beginWrite).toHaveBeenCalledTimes(2)
   })
 

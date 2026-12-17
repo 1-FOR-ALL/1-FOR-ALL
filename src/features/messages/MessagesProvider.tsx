@@ -37,6 +37,11 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   const applySnapshot = useCallback((rooms: Room[]) => {
     setAllRooms(rooms)
     setSyncFailed(false)
+    setReadError((error) => {
+      if (!error) return error
+      const room = rooms.find(({ id }) => id === error.roomId)
+      return (room?.settings[error.userId]?.readCount ?? 0) >= error.count ? undefined : error
+    })
   }, [])
 
   useEffect(() => {
@@ -183,10 +188,6 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
           return { ...room, settings: { ...room.settings, [userId]: { ...settings, readCount } } }
         }),
       )
-        .then((applied) => {
-          if (!applied) return
-          setReadError((error) => (error?.userId === userId && error.roomId === id && error.count <= count ? undefined : error))
-        })
         .catch(() => setReadError({ userId, roomId: id, count }))
         .finally(() => {
           if (pending.get(key) === count) pending.delete(key)
