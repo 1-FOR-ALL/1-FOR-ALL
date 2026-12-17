@@ -2,12 +2,12 @@
 
 ## Purpose
 
-The attendance prototype lets employees inspect attendance and request leave or punch corrections. Department managers can review those requests and see the same results the employee sees.
+The attendance prototype lets employees inspect attendance and request leave or punch corrections. Department managers can review those requests and see the same results the employee sees. Administrators can monitor attendance and request status across the company.
 
 ## Requirements
 
 ### Requirement: Role-scoped attendance entry
-The `/attendance` page SHALL use the active demo identity. It SHALL show employee attendance to employees, the department review view to managers, and a read-only personal empty state to administrators. A role switch SHALL close dialogs and recalculate what the new identity can see and do.
+The `/attendance` page SHALL use the active demo identity. It SHALL show employee attendance to employees, the department review view to managers, and a read-only company-wide attendance overview to administrators. A role switch SHALL close dialogs and recalculate what the new identity can see and do.
 
 #### Scenario: Switch from an employee form to the manager view
 - **WHEN** the development identity switches from an employee with a leave draft open to their department manager
@@ -15,7 +15,13 @@ The `/attendance` page SHALL use the active demo identity. It SHALL show employe
 
 #### Scenario: Open attendance as an administrator
 - **WHEN** an administrator opens the attendance menu
-- **THEN** the page shows an empty personal view without request or review actions
+- **THEN** the page shows company-wide attendance totals and the status of leave and punch correction requests for the selected month
+- **AND** the page offers no submission, approval, or rejection actions
+
+#### Scenario: Filter the administrator overview
+- **WHEN** an administrator selects a department, an employee in that department, and a month
+- **THEN** the totals, attendance records, and requests reflect the selected employee and month
+- **AND** changing the department resets the employee filter to all employees in that department
 
 
 <!-- @trace

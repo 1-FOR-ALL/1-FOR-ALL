@@ -1,0 +1,20 @@
+.attendance-card span.inline-flex {
+  height: auto;
+  min-height: calc(var(--spacing) * 6);
+  max-width: 100%;
+  white-space: normal;
+}
+
+.attendance-card span.inline-flex > svg {
+  flex-shrink: 0;
+}
+
+@container (width < 112px) {
+  .attendance-card span.inline-flex {
+    padding-inline: var(--spacing);
+  }
+
+  .attendance-card span.inline-flex > svg {
+    display: none;
+  }
+}

@@ -1,5 +1,6 @@
 import { mockUsers } from '../../mocks/users.ts'
 import type { User } from '../../types.ts'
+import { formatTaipeiMonth } from './format.ts'
 import { countDemoWorkdays, DAY_MS, demoWorkPeriods, isDemoWorkday, leaveCoverage } from './leavePolicy.ts'
 import { DEMO_MONTH, type AttendanceRecord, type AttendanceRequest, type AttendanceSnapshot, type LeaveType } from './model.ts'
 
@@ -100,13 +101,56 @@ export function pendingLeaveRequests(snapshot: AttendanceSnapshot, user: User) {
     .sort(newestApplicationFirst)
 }
 
-export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: number) {
-  const applications = snapshot.requests.filter((request) => request.employeeId === employeeId)
+export function attendanceOverviewMonth(snapshot: AttendanceSnapshot, employeeIds: ReadonlySet<number>, now = new Date()) {
+  const currentMonth = formatTaipeiMonth(now)
+  let latestPast = ''
+  let earliestFuture = ''
+
+  function includeMonths(first: string, last = first) {
+    if (first <= currentMonth) {
+      const candidate = last < currentMonth ? last : currentMonth
+      if (candidate > latestPast) latestPast = candidate
+    } else if (!earliestFuture || first < earliestFuture) {
+      earliestFuture = first
+    }
+  }
+
+  for (const { employeeId, date } of snapshot.records) {
+    if (employeeIds.has(employeeId)) includeMonths(date.slice(0, 7))
+  }
+  for (const { employeeId, application } of snapshot.requests) {
+    if (!employeeIds.has(employeeId)) continue
+    if (application.type === 'correction') {
+      includeMonths(application.date.slice(0, 7))
+    } else {
+      const lastDay = new Date(Date.parse(`${application.end}Z`) - 1)
+      includeMonths(application.start.slice(0, 7), lastDay.toISOString().slice(0, 7))
+    }
+  }
+
+  if (!latestPast || !earliestFuture) return latestPast || earliestFuture || currentMonth
+  const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5))
+  return monthNumber(currentMonth) - monthNumber(latestPast) < monthNumber(earliestFuture) - monthNumber(currentMonth)
+    ? latestPast
+    : earliestFuture
+}
+
+export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: number, month?: string) {
+  const firstDate = month ? `${month}-01` : ''
+  const applications = snapshot.requests.filter(({ employeeId: applicantId, application }) => {
+    if (applicantId !== employeeId) return false
+    if (!month) return true
+    if (application.type === 'correction') return application.date.startsWith(month)
+    return application.start.slice(0, 7) <= month && application.end > `${firstDate}T00:00`
+  })
   const byDay = new Map<number, AttendanceRow>()
   for (const record of snapshot.records) {
-    if (record.employeeId !== employeeId) continue
+    if (record.employeeId !== employeeId || (month && !record.date.startsWith(month))) continue
     byDay.set(calendarDay(record.date), { ...record, hasPunchRecord: true, corrected: false, leave: [] })
   }
+  const monthStart = month ? new Date(`${firstDate}T00:00:00Z`) : null
+  const firstDay = monthStart ? dayNumber(monthStart.getTime()) : -Infinity
+  const lastDay = monthStart ? dayNumber(monthStart.setUTCMonth(monthStart.getUTCMonth() + 1)) - 1 : Infinity
   const leaveRanges: (DayRange & { start: number; end: number; leaveType: LeaveType })[] = []
   for (const { application, decision } of applications) {
     if (decision?.status !== 'approved') continue
@@ -118,7 +162,10 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
       }
     } else {
       const coverage = leaveCoverage(application)
-      if (coverage) leaveRanges.push({ ...coverage, leaveType: application.leaveType })
+      if (!coverage) continue
+      const first = Math.max(coverage.first, firstDay)
+      const last = Math.min(coverage.last, lastDay)
+      if (first <= last) leaveRanges.push({ ...coverage, first, last, leaveType: application.leaveType })
     }
   }
   const calendar = combineDates([...byDay.keys()].map((day) => ({ first: day, last: day, weekdaysOnly: false })).concat(leaveRanges))
@@ -184,10 +231,12 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
   }
   return {
     records,
+    applications,
     pending: applications.filter((request) => request.decision === null).sort(newestApplicationFirst),
     withdrawn: applications.filter((request) => request.decision?.status === 'withdrawn').sort(newestDecisionFirst),
-    completedDays: punches.filter((record) => record.date.startsWith(DEMO_MONTH) && record.clockIn !== null && record.clockOut !== null)
-      .length,
+    completedDays: punches.filter(
+      (record) => record.date.startsWith(month ?? DEMO_MONTH) && record.clockIn !== null && record.clockOut !== null,
+    ).length,
     anomalies: punches.filter((record) => record.clockIn === null || record.clockOut === null).length,
   }
 }

@@ -3,21 +3,25 @@ import { Button } from '../../components/ui/Button'
 import { Pagination } from '../../components/ui/Pagination'
 import { formatShortDate } from './format'
 import { PUNCH_LABELS, type AttendanceRequest, type Punch } from './model'
-import { RECORDS_PER_PAGE, type AttendanceRecordList } from './queries'
+import { RECORDS_PER_PAGE, type AttendanceRecordList, type AttendanceRow } from './queries'
 import { AttendanceTag } from './AttendanceTag'
 
 const punches: readonly Punch[] = ['clockIn', 'clockOut']
 
 export function AttendanceRecords({
   records,
+  title = '出缺勤紀錄',
   pending = [],
   onCorrection,
   focusDate,
+  stackOnNarrow = false,
 }: {
   records: AttendanceRecordList
+  title?: string
   pending?: AttendanceRequest[]
   onCorrection?: (date: string, punch: Punch) => void
   focusDate?: string
+  stackOnNarrow?: boolean
 }) {
   const [selectedPage, setPage] = useState(() => {
     const index = focusDate ? records.indexOf(focusDate) : 0
@@ -33,11 +37,30 @@ export function AttendanceRecords({
     setPageInput(null)
   }
   return (
-    <section className="mt-7">
-      <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">出缺勤紀錄</h2>
-      <div className="mt-3.5 overflow-x-auto border-x border-t border-line">
+    <section className={stackOnNarrow ? '@container mt-7' : 'mt-7'}>
+      <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">{title}</h2>
+      {stackOnNarrow && visible.length > 0 && (
+        <ul aria-label={title} className="mt-3.5 divide-y divide-line rounded border border-line @[542px]:hidden">
+          {visible.map((record) => (
+            <li key={record.date} className="attendance-card wrap-anywhere space-y-2 px-1 py-3 text-sm @[112px]:px-2">
+              <p className="font-mono tabular-nums font-bold">{formatShortDate(record.date)}</p>
+              <dl className="grid gap-x-3 gap-y-1 @[112px]:grid-cols-[max-content_minmax(0,1fr)] @[112px]:items-baseline @[112px]:gap-y-2">
+                <dt className="text-ink-2">上班</dt>
+                <dd className="font-mono tabular-nums">{record.clockIn ?? '—'}</dd>
+                <dt className="text-ink-2">下班</dt>
+                <dd className="font-mono tabular-nums">{record.clockOut ?? '—'}</dd>
+                <dt className="text-ink-2 @[112px]:col-span-2">狀態</dt>
+                <dd className="min-w-0 @[112px]:col-span-2">
+                  <RecordStatus record={record} pending={pending} onCorrection={onCorrection} />
+                </dd>
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className={`mt-3.5 overflow-x-auto border-x border-t border-line ${stackOnNarrow ? 'hidden @[542px]:block' : ''}`}>
         <table
-          aria-label="出缺勤紀錄"
+          aria-label={title}
           className="w-full border-collapse [&_th]:bg-paper-soft [&_th]:font-bold [&_tr>*]:h-12 [&_tr>*]:border-b [&_tr>*]:border-line [&_tr>*]:px-4 [&_tr>*]:py-1 [&_tr>*]:text-left [&_tr>*]:align-middle min-w-[540px] table-fixed"
         >
           <thead>
@@ -55,65 +78,30 @@ export function AttendanceRecords({
             </tr>
           </thead>
           <tbody>
-            {visible.map((record) => {
-              const missing = record.hasPunchRecord ? punches.filter((punch) => record[punch] === null) : []
-              return (
-                <tr key={record.date}>
-                  <td className="font-mono tabular-nums">{formatShortDate(record.date)}</td>
-                  <td className="font-mono tabular-nums">{record.clockIn ?? '—'}</td>
-                  <td className="font-mono tabular-nums">{record.clockOut ?? '—'}</td>
-                  <td>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {missing.length > 0 ? (
-                        <AttendanceTag tone="missing">異常</AttendanceTag>
-                      ) : (
-                        record.hasPunchRecord && <AttendanceTag>正常</AttendanceTag>
-                      )}
-                      {record.corrected && <AttendanceTag tone="approved">補登已核准</AttendanceTag>}
-                      {record.leave.map((leave, index) => (
-                        <div key={index} className="flex flex-wrap items-center gap-2">
-                          <AttendanceTag tone="approved">請假</AttendanceTag>
-                          <span className="font-mono tabular-nums text-xs">
-                            {leave.leaveType}｜{leave.start}–{leave.end}
-                          </span>
-                        </div>
-                      ))}
-                      {missing.map((punch) => {
-                        const hasPending = pending.some(
-                          ({ application }) =>
-                            application.type === 'correction' && application.date === record.date && application.punch === punch,
-                        )
-                        return (
-                          <div key={punch} className="flex items-center gap-2">
-                            <AttendanceTag tone="missing">缺{PUNCH_LABELS[punch]}打卡</AttendanceTag>
-                            {onCorrection &&
-                              (hasPending ? (
-                                <AttendanceTag tone="pending">補登待審核</AttendanceTag>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="rounded-sm px-1 py-1 text-sm font-bold text-yellow-800 hover:underline"
-                                  aria-label={`申請補登 ${formatShortDate(record.date)} ${PUNCH_LABELS[punch]}`}
-                                  aria-haspopup="dialog"
-                                  onClick={() => onCorrection(record.date, punch)}
-                                >
-                                  申請補登 →
-                                </button>
-                              ))}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </td>
-                </tr>
-              )
-            })}
+            {visible.map((record) => (
+              <tr key={record.date}>
+                <td className="font-mono tabular-nums">{formatShortDate(record.date)}</td>
+                <td className="font-mono tabular-nums">{record.clockIn ?? '—'}</td>
+                <td className="font-mono tabular-nums">{record.clockOut ?? '—'}</td>
+                <td>
+                  <RecordStatus record={record} pending={pending} onCorrection={onCorrection} />
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
-        {records.count === 0 && <p className="border-b border-line p-6 text-sm text-ink-2">目前沒有出缺勤紀錄。</p>}
       </div>
+      {records.count === 0 && (
+        <p
+          className={`border border-line p-6 text-sm text-ink-2 ${stackOnNarrow ? 'mt-3.5 @[542px]:mt-0 @[542px]:border-t-0' : 'border-t-0'}`}
+        >
+          目前沒有出缺勤紀錄。
+        </p>
+      )}
       {records.count > 0 && (
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm">
+        <div
+          className={`mt-5 flex flex-wrap items-center justify-center gap-3 text-sm ${stackOnNarrow ? 'wrap-anywhere [&_nav]:min-w-0 [&_nav]:flex-wrap [&_nav]:justify-center' : ''}`}
+        >
           <p className="font-mono tabular-nums text-ink-2">
             第 {offset + 1}–{offset + visible.length} 筆，共 {records.count} 筆
           </p>
@@ -159,5 +147,59 @@ export function AttendanceRecords({
         </div>
       )}
     </section>
+  )
+}
+
+function RecordStatus({
+  record,
+  pending,
+  onCorrection,
+}: {
+  record: AttendanceRow
+  pending: AttendanceRequest[]
+  onCorrection?: (date: string, punch: Punch) => void
+}) {
+  const missing = record.hasPunchRecord ? punches.filter((punch) => record[punch] === null) : []
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {missing.length > 0 ? (
+        <AttendanceTag tone="missing">異常</AttendanceTag>
+      ) : (
+        record.hasPunchRecord && <AttendanceTag>正常</AttendanceTag>
+      )}
+      {record.corrected && <AttendanceTag tone="approved">補登已核准</AttendanceTag>}
+      {record.leave.map((leave, index) => (
+        <div key={index} className="flex flex-wrap items-center gap-2">
+          <AttendanceTag tone="approved">請假</AttendanceTag>
+          <span className="font-mono tabular-nums text-xs">
+            {leave.leaveType}｜{leave.start}–{leave.end}
+          </span>
+        </div>
+      ))}
+      {missing.map((punch) => {
+        const hasPending = pending.some(
+          ({ application }) => application.type === 'correction' && application.date === record.date && application.punch === punch,
+        )
+        return (
+          <div key={punch} className="flex items-center gap-2">
+            <AttendanceTag tone="missing">缺{PUNCH_LABELS[punch]}打卡</AttendanceTag>
+            {onCorrection &&
+              (hasPending ? (
+                <AttendanceTag tone="pending">補登待審核</AttendanceTag>
+              ) : (
+                <button
+                  type="button"
+                  className="rounded-sm px-1 py-1 text-sm font-bold text-yellow-800 hover:underline"
+                  aria-label={`申請補登 ${formatShortDate(record.date)} ${PUNCH_LABELS[punch]}`}
+                  aria-haspopup="dialog"
+                  onClick={() => onCorrection(record.date, punch)}
+                >
+                  申請補登 →
+                </button>
+              ))}
+          </div>
+        )
+      })}
+    </div>
   )
 }
