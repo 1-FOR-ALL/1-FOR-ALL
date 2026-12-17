@@ -105,10 +105,24 @@ npm run dev
 - `tests/` 底下的 `.test.mts`，例如 `node --test tests/attendance.test.mts`
 - `src/` 底下的 `.test.mjs`（行事曆、專案管理），例如 `node --test src/features/projects/store.test.mjs`
 
-檔名有 `-browser` 的是瀏覽器測試：先執行 `npm run dev`，再用環境變數指定 Chrome 或 Edge 的執行檔，沒有指定時會略過。
+檔名有 `-browser` 的是瀏覽器測試：先執行 `npm run dev`，再用環境變數指定 Chrome 或 Edge 的執行檔，沒有指定時會略過。出缺勤測試的共用通知鈴鐺案例，要再設定 `ATTENDANCE_SHARED_NOTIFICATIONS=1`。
 
-- 出缺勤：`ATTENDANCE_BROWSER=<瀏覽器路徑> node --test tests/attendance-browser.test.mts`；共用通知鈴鐺的案例要再加上 `ATTENDANCE_SHARED_NOTIFICATIONS=1`
-- 任務派發：`TASK_DISPATCH_BROWSER=<瀏覽器路徑> node --test tests/task-dispatch-browser.test.mts`
+macOS、Linux 或 Git Bash：
+
+```sh
+ATTENDANCE_BROWSER=<瀏覽器路徑> node --test tests/attendance-browser.test.mts
+TASK_DISPATCH_BROWSER=<瀏覽器路徑> node --test tests/task-dispatch-browser.test.mts
+```
+
+Windows PowerShell：
+
+```powershell
+$env:ATTENDANCE_BROWSER = '<瀏覽器路徑>'
+node --test tests/attendance-browser.test.mts
+
+$env:TASK_DISPATCH_BROWSER = '<瀏覽器路徑>'
+node --test tests/task-dispatch-browser.test.mts
+```
 
 ## 專案結構
 
