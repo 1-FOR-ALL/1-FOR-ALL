@@ -232,6 +232,18 @@ const rejectedClockOut: AttendanceRequest = {
   decision: { ...decision, status: 'rejected', reason: '請核對實際時間。' },
 }
 
+/**
+ * 清掉這個分頁的登出標記（sessionStorage 與 window.name 的備援，見 src/auth/signOutMarker.ts）。
+ * 封鎖 localStorage 時切換角色存不進登入者，會在這個分頁記下「已登出、只在目前頁面登入」；
+ * 不清掉的話，之後的案例即使重寫登入者，重新整理後還是會被導到登入頁
+ */
+async function resetSignOutMarker() {
+  await evaluate(() => {
+    sessionStorage.removeItem('eip.auth.signedOut.v1')
+    window.name = window.name.replace(/^eip\.auth\.signedOut\.v1=[01]:\d+(?:\n|$)/, '')
+  })
+}
+
 async function startAttendanceReload() {
   await evaluate(() => {
     Object.assign(window, { attendanceReloadMarker: true })
@@ -263,6 +275,7 @@ async function seedAttendance(...requests: AttendanceRequest[]) {
       localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(snapshot)});`,
   })
   if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
+  await resetSignOutMarker()
   await reloadAttendance()
   await waitFor(
     () => evaluate(() => localStorage.getItem('eip.attendance.v1') === null),
@@ -1007,6 +1020,7 @@ async function blockLocalStorage() {
 
 async function restoreLocalStorage() {
   await evaluate(() => (window as Window & { restoreAttendanceLocalStorage?: () => void }).restoreAttendanceLocalStorage?.())
+  await resetSignOutMarker()
 }
 
 test('more leave types fits a narrow screen and Escape keeps the draft open', { skip }, async () => {
@@ -1172,13 +1186,14 @@ test('childcare leave submits an inclusive calendar day without a time field', {
 // spectra-scenario: attendance-management / Use the prototype without localStorage
 test('with localStorage blocked, another open tab receives and reviews family care leave with its proof', { skip }, async () => {
   await seedAttendance()
-  await blockLocalStorage()
-  await chooseUser(9)
-  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /11 月出勤/)
   const employeeTab = socket
   let targetId: unknown
   let managerTab: WebSocket | undefined
+  // 封鎖後的設定也放在 try 裡：這段失敗時仍會還原 localStorage，後面的案例才寫得進資料
   try {
+    await blockLocalStorage()
+    await chooseUser(9)
+    assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /11 月出勤/)
     const managerTarget = await send('Target.createTarget', { url: appUrl }, browserSocket)
     targetId = managerTarget.targetId
     socket = managerTab = await connectToPage((tab) => tab.id === targetId)
