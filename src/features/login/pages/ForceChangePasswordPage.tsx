@@ -121,6 +121,8 @@ function ForceChangeFlow({ ticket }: { ticket: string }) {
 
   const enter = () =>
     attempt(setEnterError, () => {
+      // 每次按下只顯示這一次的結果：先清掉上一次的讀取提示，這次仍讀不到時下面會再設回（同一次事件內批次更新，不會閃一下）
+      setEnterUnreadable(false)
       let completed: number | null
       try {
         // 先作廢臨時通行（寫入失敗會停在原頁、不登入），成功後才登入

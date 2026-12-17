@@ -91,6 +91,11 @@ The forced change page at `/login/change-password` SHALL show the title 請變�
 - **WHEN** `user016` has saved `Abcdef1!` and every read throws when 進入系統 is pressed
 - **THEN** the dialog keeps 讀取失敗 after the read retries that still fail, and the notice clears once a read succeeds
 
+#### Scenario: Retrying 進入系統 shows only this attempt's failure
+
+- **WHEN** `user016` has saved `Abcdef1!`, the read throws once when 進入系統 is pressed, and before the automatic recheck the user presses 進入系統 again and this time the read succeeds but the write fails
+- **THEN** the dialog shows only the save failure without 讀取失敗, and pressing 進入系統 again with a failing read shows only 讀取失敗 without the save failure
+
 #### Scenario: 密碼已更新 offers 返回登入 while unreadable
 
 - **WHEN** `user016` (sent from `/files`) has saved `Abcdef1!`, every read throws when 進入系統 is pressed, and the user presses 返回登入 in the dialog

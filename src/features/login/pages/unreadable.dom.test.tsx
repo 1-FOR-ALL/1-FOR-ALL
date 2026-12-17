@@ -281,6 +281,33 @@ describe('Forced password change while the login data is temporarily unreadable'
     expect(dialog()?.textContent).not.toContain('讀取失敗')
   })
 
+  // spectra-scenario: login-password-expiry / Retrying 進入系統 shows only this attempt's failure
+  it('retrying 進入系統 before the recheck clears the previous read notice, and shows only this attempt’s save failure', async () => {
+    const { state, service, real } = withTicket()
+    const app = await mountLogin('/login/change-password', { service, state: { ticket: 't1' } })
+    await fill('Abcdef1!')
+    await click(byText('變更密碼並登入'))
+
+    state.failNext = 1
+    await click(byText('進入系統', dialog()!))
+    expect(dialog()?.textContent).toContain('讀取失敗')
+
+    // 自動重查前再按一次：這次讀得到、寫入失敗
+    real.failWrites = true
+    await click(byText('進入系統', dialog()!))
+    expect(dialog()?.textContent).toContain('無法儲存，瀏覽器儲存空間不足')
+    expect(dialog()?.textContent).not.toContain('讀取失敗')
+
+    // 再按一次又讀不到：只顯示讀取失敗，上一次的儲存失敗清掉
+    real.failWrites = false
+    state.failNext = 1
+    await click(byText('進入系統', dialog()!))
+    expect(dialog()?.textContent).toContain('讀取失敗')
+    expect(dialog()?.textContent).not.toContain('無法儲存')
+    expect(path(app)).toBe('/login/change-password')
+    expect(authUserId()).toBeNull()
+  })
+
   // spectra-scenario: login-password-expiry / A single read failure while opening does not get stuck
   it('a single read failure while opening in StrictMode does not get stuck on 讀取失敗', async () => {
     const { state, service } = withTicket()
