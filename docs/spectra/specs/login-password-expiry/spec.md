@@ -69,7 +69,57 @@ tests:
 ---
 ### Requirement: Forced password change
 
-The forced change page at `/login/change-password` SHALL show the title 請變更密碼, the subtitle 帳號：userNNN, an info banner 密碼已過期 with 密碼每 3 個月須變更，請設定新密碼後再繼續使用。, the fields 新密碼 * and 確認新密碼 * (helper 請再次輸入新密碼), the password rules panel, a primary button 變更密碼並登入, and a text button 登出. Submitting a valid new password SHALL save the new password (keeping at most the 3 most recent passwords including the new one), the last change time, and the ticket's completed state in one localStorage write; when that write fails, none of them SHALL change, the page SHALL show the storage failure message, and submitting the same new password again SHALL be able to complete the change. After a successful save the page SHALL open the dialog 密碼已更新 with 新密碼已生效，下次須變更日期為 YYYY / MM / DD。 and the button 進入系統. 進入系統 SHALL remove the ticket, then call `useAuth().signIn(userId)` and navigate with history replace to the location state `from` when it is a path starting with `/` and not starting with `//`, and to `/` otherwise; when removing the ticket fails, the dialog SHALL show the storage failure message and the user SHALL NOT be signed in. Reloading the page after a successful save and before 進入系統 SHALL show the 密碼已更新 dialog again. 登出 SHALL discard the ticket and navigate to `/login` without changing `useAuth().userId`. Opening the page without a valid ticket, or with a ticket older than 30 minutes, SHALL redirect to `/login`. A successful save SHALL also record in the page's location state that the ticket's password was changed, so the record survives a reload. When the page is opened (for example reloaded) with a ticket in its location state that is no longer valid, the redirect to `/login` SHALL keep the original `from` and show the same explanation as below: 密碼已更新 when the recorded ticket had a successful save, 操作逾時 otherwise. When the ticket stops being valid while the page is open, the app SHALL navigate to `/login` keeping the original `from` and the sign-in page SHALL explain why: after a successful save, pressing 進入系統 SHALL show the info banner 密碼已更新 with 請以新密碼重新登入。; before a successful save, submitting the form SHALL show the info banner 操作逾時 with 請重新登入後再變更密碼。 The banner SHALL disappear when the sign-in page shows another banner.
+The forced change page at `/login/change-password` SHALL show the title 請變更密碼, the subtitle 帳號：userNNN, an info banner 密碼已過期 with 密碼每 3 個月須變更，請設定新密碼後再繼續使用。, the fields 新密碼 * and 確認新密碼 * (helper 請再次輸入新密碼), the password rules panel, a primary button 變更密碼並登入, and a text button 登出. Submitting a valid new password SHALL save the new password (keeping at most the 3 most recent passwords including the new one), the last change time, and the ticket's completed state in one localStorage write; when that write fails, none of them SHALL change, the page SHALL show the storage failure message, and submitting the same new password again SHALL be able to complete the change. After a successful save the page SHALL open the dialog 密碼已更新 with 新密碼已生效，下次須變更日期為 YYYY / MM / DD。 and the button 進入系統. 進入系統 SHALL remove the ticket, then call `useAuth().signIn(userId)` and navigate with history replace to the location state `from` when it is a path starting with `/` and not starting with `//`, and to `/` otherwise; when removing the ticket fails, the dialog SHALL show the storage failure message and the user SHALL NOT be signed in. Reloading the page after a successful save and before 進入系統 SHALL show the 密碼已更新 dialog again. 登出 SHALL discard the ticket and navigate to `/login` without changing `useAuth().userId`. Opening the page without a valid ticket, or with a ticket older than 30 minutes, SHALL redirect to `/login`. A successful save SHALL also record in the page's location state that the ticket's password was changed, so the record survives a reload. When the page is opened (for example reloaded) with a ticket in its location state that is no longer valid, the redirect to `/login` SHALL keep the original `from` and show the same explanation as below: 密碼已更新 when the recorded ticket had a successful save, 操作逾時 otherwise. When the ticket stops being valid while the page is open, the app SHALL navigate to `/login` keeping the original `from` and the sign-in page SHALL explain why: after a successful save, pressing 進入系統 SHALL show the info banner 密碼已更新 with 請以新密碼重新登入。; before a successful save, submitting the form SHALL show the info banner 操作逾時 with 請重新登入後再變更密碼。 The banner SHALL disappear when the sign-in page shows another banner. When localStorage exists but a read throws, the page SHALL NOT treat the ticket as invalid: opening the page while the ticket cannot be read SHALL show 請變更密碼 with 讀取失敗 目前讀不到瀏覽器裡的登入資料，讀取恢復後會自動更新。 and a text button 返回登入 that navigates to `/login` keeping the original `from` (with the info banner 密碼已更新 請以新密碼重新登入。 when the location state records that the password was already changed) (the ticket is left to expire because it cannot be discarded while unreadable), and, once the login data can be read again, show the form, the 密碼已更新 dialog or the redirect above according to the ticket's actual state without a reload. When 進入系統 or 變更密碼並登入 cannot read the login data, the page SHALL stay where it is, keep the input, and show the same 讀取失敗 notice (in the dialog for 進入系統) instead of a storage failure, ticket or timeout message; the notice SHALL stay while reads still throw and SHALL clear on its own only once the login data can be read again, and the user SHALL then be able to retry. While 進入系統 cannot read the login data, or its save fails (for example 無法儲存，瀏覽器儲存空間不足), the 密碼已更新 dialog SHALL also offer 返回登入, which navigates to `/login` keeping the original `from` with the info banner 密碼已更新 請以新密碼重新登入。 A page that opened while the ticket could not be read SHALL check the ticket again right after it starts waiting, so it does not stay on 讀取失敗 when the data became readable in between (for example when development mode runs the first read twice). When the ticket in the location state changes while the page stays mounted, the page SHALL start over for the new ticket: the previous account, its state and the typed password SHALL NOT carry over. While the password history cannot be read, the form SHALL show the same notice, disable 變更密碼並登入 and show 不可與前 3 次密碼相同 as neutral.
+
+#### Scenario: Ticket cannot be read when the page opens
+
+- **WHEN** `user016` has a valid ticket and the first read throws when `/login/change-password` opens
+- **THEN** the page stays on `/login/change-password` with 讀取失敗 instead of redirecting with 操作逾時, and shows the form for `user016` once the login data can be read again
+
+#### Scenario: Read fails on 進入系統
+
+- **WHEN** `user016` has saved `Abcdef1!` and the read throws once when 進入系統 is pressed
+- **THEN** the 密碼已更新 dialog stays open with 讀取失敗, the user is not signed in and not sent to `/login`; after recovery the notice is gone and 進入系統 signs in user 16
+
+#### Scenario: Read keeps failing when the page opens
+
+- **WHEN** `user016` has a valid ticket for `from` `/files` and every read throws when `/login/change-password` opens
+- **THEN** the page shows 讀取失敗 with 返回登入, and 返回登入 navigates to `/login` keeping `from` `/files`
+
+#### Scenario: 進入系統 notice stays while still unreadable
+
+- **WHEN** `user016` has saved `Abcdef1!` and every read throws when 進入系統 is pressed
+- **THEN** the dialog keeps 讀取失敗 after the read retries that still fail, and the notice clears once a read succeeds
+
+#### Scenario: Retrying 進入系統 shows only this attempt's failure
+
+- **WHEN** `user016` has saved `Abcdef1!`, the read throws once when 進入系統 is pressed, and before the automatic recheck the user presses 進入系統 again and this time the read succeeds but the write fails
+- **THEN** the dialog shows only the save failure without 讀取失敗, and pressing 進入系統 again with a failing read shows only 讀取失敗 without the save failure
+
+#### Scenario: 密碼已更新 offers 返回登入 while unreadable
+
+- **WHEN** `user016` (sent from `/files`) has saved `Abcdef1!`, every read throws when 進入系統 is pressed, and the user presses 返回登入 in the dialog
+- **THEN** the location is `/login` with `from` `/files` and the banner 密碼已更新 請以新密碼重新登入。, and signing in with `Abcdef1!` after recovery navigates to `/files`
+
+#### Scenario: Read keeps failing after the password was changed
+
+- **WHEN** `user016` (sent from `/files`) has saved `Abcdef1!`, reloads the page, and every read throws, and the user presses 返回登入
+- **THEN** the location is `/login` with `from` `/files` and the banner 密碼已更新 請以新密碼重新登入。
+
+#### Scenario: 密碼已更新 offers 返回登入 when entering keeps failing to save
+
+- **WHEN** `user016` (sent from `/files`) has saved `Abcdef1!` and 進入系統 fails with 無法儲存，瀏覽器儲存空間不足
+- **THEN** the dialog offers 返回登入, which navigates to `/login` with `from` `/files` and the banner 密碼已更新 請以新密碼重新登入。 without signing in
+
+#### Scenario: A single read failure while opening does not get stuck
+
+- **WHEN** `/login/change-password` opens in development mode (StrictMode) and only the first of its two initial reads throws
+- **THEN** the page shows the form for `user016` instead of staying on 讀取失敗
+
+#### Scenario: Switching to another ticket on the same page
+
+- **WHEN** the page shows `user016` (ticket t1) with `Abcdef1!` typed, and an in-app navigation opens the same page with ticket t2 of `user009`
+- **THEN** the page shows 帳號：user009 with empty fields
 
 #### Scenario: Change and enter
 

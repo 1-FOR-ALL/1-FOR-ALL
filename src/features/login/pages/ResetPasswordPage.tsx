@@ -11,12 +11,20 @@ import { useLoginService } from '../data/loginServiceContext'
 import { useResetLink } from '../data/useResetLink'
 import { fromOf, loginPaths, type FromState } from '../paths'
 
-/** 設定新密碼：成功後請使用者用新密碼重新登入（不會自動登入） */
+/**
+ * 設定新密碼：成功後請使用者用新密碼重新登入（不會自動登入）。
+ * 以 token 當 key：同一頁換成另一個連結時（例如站內導覽換了網址的 token）整個流程重新開始，
+ * 上一個連結的帳號、完成或失效狀態與已輸入的密碼都不帶到新連結；同一個 token 則保留輸入（#57）
+ */
 export function ResetPasswordPage() {
+  const token = useSearchParams()[0].get('token') ?? ''
+  return <ResetPasswordFlow key={token} token={token} />
+}
+
+function ResetPasswordFlow({ token }: { token: string }) {
   const service = useLoginService()
   const navigate = useNavigate()
   const from = fromOf(useLocation().state)
-  const token = useSearchParams()[0].get('token') ?? ''
   // 填寫期間跟著到期與其他分頁更新：連結被取代或到期時直接顯示失效，不必等到按下「確認重設」
   const link = useResetLink(token)
   // 讀不到登入資料時還不知道連結是否有效（不是失效）；讀取恢復後由實際的連結狀態決定畫面

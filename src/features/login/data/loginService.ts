@@ -14,25 +14,42 @@ import {
  * 登入功能的介面：頁面只透過它讀寫帳號、密碼、鎖定與重設連結。
  * 誰已登入不由這裡保存：登入成功後由頁面呼叫共用外框的 useAuth().signIn。
  */
+/**
+ * 這次讀不到存檔（暫時的讀取錯誤）：讀到的是記憶體裡的預設資料，不可拿來判斷（例如把臨時通行判成失效）；
+ * 讀取恢復時會通知訂閱者重讀
+ */
+export type Unreadable = { status: 'unreadable' }
+
+export const UNREADABLE: Unreadable = { status: 'unreadable' }
+
+export const isUnreadable = (value: unknown): value is Unreadable =>
+  typeof value === 'object' && value !== null && (value as { status?: unknown }).status === 'unreadable'
+
+/** unreadable：這次讀不到存檔，沒有比對密碼、也沒有計入失敗次數 */
 export type SignInResult =
   | { status: 'ok'; userId: number }
   | { status: 'expired'; userId: number; ticket: string }
   | { status: 'invalid'; remaining: number }
   | { status: 'locked'; lockedUntil: string }
+  | Unreadable
 
 export interface LoginService {
   signIn(username: string, password: string, now: Date): SignInResult
-  lockState(username: string, now: Date): { lockedUntil: string } | null
-  /** 強制變更密碼用的臨時通行對應的使用者；不存在或已過期時回傳 null */
-  ticketUserId(ticket: string, now: Date): number | null
-  /** 臨時通行已完成密碼變更（還沒按「進入系統」）時，回傳新密碼的下次須變更日期；否則回傳 null */
-  changedTicketDueDate(ticket: string, now: Date): string | null
+  /** 仍有效的鎖定；沒有鎖定時回傳 null，這次讀不到存檔時回傳 UNREADABLE（不知道是否仍鎖定） */
+  lockState(username: string, now: Date): { lockedUntil: string } | Unreadable | null
+  /** 強制變更密碼用的臨時通行對應的使用者；不存在或已過期時回傳 null，這次讀不到存檔時回傳 UNREADABLE（不可當成失效） */
+  ticketUserId(ticket: string, now: Date): number | Unreadable | null
+  /** 臨時通行已完成密碼變更（還沒按「進入系統」）時，回傳新密碼的下次須變更日期；否則回傳 null，這次讀不到存檔時回傳 UNREADABLE */
+  changedTicketDueDate(ticket: string, now: Date): string | Unreadable | null
   changeExpiredPassword(
     ticket: string,
     next: string,
     now: Date,
   ): { ok: true; dueDate: string } | { ok: false; reason: 'ticket' | 'history' }
-  /** 完成強制變更：作廢臨時通行並回傳使用者 id（之後由頁面呼叫 useAuth().signIn）；尚未變更密碼時回傳 null */
+  /**
+   * 完成強制變更：作廢臨時通行並回傳使用者 id（之後由頁面呼叫 useAuth().signIn）；尚未變更密碼或臨時通行已失效時回傳 null。
+   * 這次讀不到存檔時丟 LoginStorageError（reason 為 unreadable），不當成臨時通行失效
+   */
   completeSignIn(ticket: string, now: Date): number | null
   /** 丟棄臨時通行（強制改密碼頁的「登出」）；不影響任何人的登入狀態 */
   discardTicket(ticket: string): void
@@ -307,7 +324,7 @@ export function createLoginService({
     emit()
   }
   /**
-   * 要拿存檔比對或修改、而且結果必須存下來的操作（變更密碼、重設、申請重設連結）：這次讀不到存檔時，
+   * 要拿存檔比對或修改、而且結果必須存下來的操作（變更密碼、重設、申請重設連結、完成強制變更）：這次讀不到存檔時，
    * 讀到的是記憶體裡的預設資料，比對結果不可靠（例如正確的舊密碼被判成錯誤），在比對前就回報暫時的讀取錯誤
    */
   const readStored = () => {
@@ -376,6 +393,9 @@ export function createLoginService({
   return {
     signIn(username, password, now) {
       const data = read()
+      // 讀不到存檔：記憶體裡是預設密碼、沒有鎖定與臨時通行的紀錄，比對結果不可靠（正確的新密碼會被判錯、預設密碼反而通過），
+      // 不比對、不計入失敗次數，請使用者稍後再試（#57）
+      if (storage && unreadable) return UNREADABLE
       const key = normalizeUsername(username)
       const lockedUntil = activeLock(data, key, now)
       if (lockedUntil) return { status: 'locked', lockedUntil }
@@ -418,17 +438,22 @@ export function createLoginService({
     },
 
     lockState(username, now) {
-      const entry = read().failures[normalizeUsername(username)]
+      const data = read()
+      if (storage && unreadable) return UNREADABLE
+      const entry = data.failures[normalizeUsername(username)]
       if (!entry?.lockedUntil || now.getTime() >= parseLocal(entry.lockedUntil).getTime()) return null
       return { lockedUntil: entry.lockedUntil }
     },
 
     ticketUserId(ticket, now) {
-      return validTicket(read(), ticket, now)?.userId ?? null
+      const data = read()
+      if (storage && unreadable) return UNREADABLE
+      return validTicket(data, ticket, now)?.userId ?? null
     },
 
     changedTicketDueDate(ticket, now) {
       const data = read()
+      if (storage && unreadable) return UNREADABLE
       const entry = validTicket(data, ticket, now)
       if (!entry?.changed) return null
       // 完成變更後帳號一定有儲存的變更時間
@@ -450,7 +475,8 @@ export function createLoginService({
     },
 
     completeSignIn(ticket, now) {
-      const data = read()
+      // 讀不到存檔時記憶體裡沒有臨時通行：不可回報失效（頁面會要求重新登入），先回報暫時的讀取錯誤
+      const data = readStored()
       const entry = validTicket(data, ticket, now)
       // 必須先完成密碼變更才能登入
       if (!entry?.changed) return null

@@ -1,4 +1,4 @@
-import { act } from 'react'
+import { act, StrictMode, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
 import type { AuthContextValue } from '../../../auth/authContext'
@@ -48,11 +48,12 @@ const loginRoutes: RouteObject[] = Object.entries(loginPublicRoutes).map(([path,
 
 /**
  * 掛載登入頁面；預設建立一個使用記憶體儲存空間、token 依序為 t1、t2… 的 LoginService。
- * signedInAs：掛載前已透過共用外框登入的使用者；keepAuth：保留上一次掛載留下的登入狀態（模擬重新整理）。
+ * signedInAs：掛載前已透過共用外框登入的使用者；keepAuth：保留上一次掛載留下的登入狀態（模擬重新整理）；
+ * strict：包在 StrictMode 裡（和開發模式的 src/main.tsx 一樣，初始化與 effect 會多跑一次）。
  */
 export async function mountLogin(
   path: string,
-  options: { service?: LoginService; state?: unknown; signedInAs?: number; keepAuth?: boolean } = {},
+  options: { service?: LoginService; state?: unknown; signedInAs?: number; keepAuth?: boolean; strict?: boolean } = {},
 ): Promise<Mounted> {
   unmountLogin()
   if (!options.keepAuth) localStorage.removeItem(AUTH_STORAGE_KEY)
@@ -68,16 +69,15 @@ export async function mountLogin(
   document.body.appendChild(container)
   const root = createRoot(container)
   current = { root, container }
-  await act(async () =>
-    root.render(
-      <AuthProvider>
-        <AuthProbe onAuth={captureAuth} />
-        <LoginServiceProvider service={service}>
-          <RouterProvider router={router} />
-        </LoginServiceProvider>
-      </AuthProvider>,
-    ),
+  const app: ReactNode = (
+    <AuthProvider>
+      <AuthProbe onAuth={captureAuth} />
+      <LoginServiceProvider service={service}>
+        <RouterProvider router={router} />
+      </LoginServiceProvider>
+    </AuthProvider>
   )
+  await act(async () => root.render(options.strict ? <StrictMode>{app}</StrictMode> : app))
   return { router, service }
 }
 
