@@ -1,5 +1,5 @@
 import { ArrowLeft, BellOff, MessageSquare, Paperclip } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { StatusTag } from '../../components/ui/StatusTag'
@@ -12,6 +12,11 @@ import { RoomMenu } from './RoomControls'
 import { contactName, pinnedMessageIds, roomTitle, type Room, type RoomAction } from './messagesData'
 
 const followDistance = 64
+const bottomTolerance = 1
+
+function distanceFromBottom(log: HTMLDivElement) {
+  return log.scrollHeight - log.clientHeight - log.scrollTop
+}
 
 export function ConversationPanel({
   room,
@@ -22,6 +27,8 @@ export function ConversationPanel({
   attachment,
   onAttachmentChange,
   onSend,
+  canMarkRead,
+  onRead,
   saving,
   onSetPinned,
   onAction,
@@ -36,6 +43,8 @@ export function ConversationPanel({
   attachment?: File
   onAttachmentChange: (file: File | undefined) => void
   onSend: (attachment?: File) => Promise<boolean>
+  canMarkRead: boolean
+  onRead: (id: string, count: number) => void
   saving: boolean
   onSetPinned: (id: string, pinned: boolean) => void
   onAction: (action: RoomAction) => void
@@ -48,8 +57,12 @@ export function ConversationPanel({
   const [attachmentOpen, setAttachmentOpen] = useState(false)
   const [preview, setPreview] = useState<File>()
   const [messageMenu, setMessageMenu] = useState<string>()
+  const roomId = room.id
   const title = roomTitle(room, userId)
   const settings = room.settings[userId]
+  const readCount = settings?.readCount ?? 0
+  const latestCount = room.messages.length
+  const timelineVisible = canMarkRead && !attachmentOpen && !preview
   const pins = pinnedMessageIds(room)
   const lastMessageId = room.messages.at(-1)?.id
 
@@ -67,14 +80,37 @@ export function ConversationPanel({
     const entryBounds = entry.getBoundingClientRect()
     const inset = Math.max(0, (logBounds.height - entryBounds.height) / 2)
     log.scrollTop += entryBounds.top - logBounds.top - inset
-    nearBottom.current = log.scrollHeight - log.clientHeight - log.scrollTop <= followDistance
+    nearBottom.current = distanceFromBottom(log) <= followDistance
     entry.focus({ preventScroll: true })
   }, [messageTarget])
 
+  const markVisibleMessagesRead = useCallback(() => {
+    const log = timeline.current
+    if (
+      timelineVisible &&
+      log &&
+      readCount < latestCount &&
+      document.visibilityState === 'visible' &&
+      distanceFromBottom(log) <= bottomTolerance
+    ) {
+      onRead(roomId, latestCount)
+    }
+  }, [timelineVisible, readCount, latestCount, onRead, roomId])
+
+  useEffect(() => {
+    markVisibleMessagesRead()
+    document.addEventListener('visibilitychange', markVisibleMessagesRead)
+    return () => document.removeEventListener('visibilitychange', markVisibleMessagesRead)
+  }, [markVisibleMessagesRead])
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draft.trim() || saving) return
-    void onSend()
+    if (saving) return
+    if (attachment) {
+      setAttachmentOpen(true)
+    } else if (draft.trim()) {
+      void onSend()
+    }
   }
 
   function handleMessageKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -120,7 +156,8 @@ export function ConversationPanel({
         tabIndex={0}
         className="flex-1 overflow-y-auto px-4 py-6 @3xl:px-6"
         onScroll={({ currentTarget: log }) => {
-          nearBottom.current = log.scrollHeight - log.clientHeight - log.scrollTop <= followDistance
+          nearBottom.current = distanceFromBottom(log) <= followDistance
+          markVisibleMessagesRead()
         }}
       >
         {room.messages.length ? (
@@ -217,18 +254,20 @@ export function ConversationPanel({
           onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={handleMessageKey}
         />
-        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={!draft.trim() || saving}>
-          傳送訊息
+        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={saving || (!draft.trim() && !attachment)}>
+          {attachment ? '確認附件並傳送' : '傳送訊息'}
         </Button>
         <p id={keyboardHint} className="text-xs text-ink-2 @md:col-start-2">
-          Enter 傳送 · Shift+Enter 換行
+          {attachment ? 'Enter 確認附件並傳送' : 'Enter 傳送'} · Shift+Enter 換行
         </p>
       </form>
       {attachmentOpen && (
         <AttachmentDialog
           file={attachment}
+          hasText={Boolean(draft.trim())}
           onFileChange={onAttachmentChange}
-          onClose={() => {
+          onClose={() => setAttachmentOpen(false)}
+          onDiscard={() => {
             onAttachmentChange(undefined)
             setAttachmentOpen(false)
           }}

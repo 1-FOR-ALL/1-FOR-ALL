@@ -58,13 +58,17 @@ export function AttachmentPreview({ file, onClose }: { file: File; onClose: () =
 
 export function AttachmentDialog({
   file,
+  hasText,
   onFileChange,
   onClose,
+  onDiscard,
   onSend,
 }: {
   file?: File
+  hasText: boolean
   onFileChange: (file: File | undefined) => void
   onClose: () => void
+  onDiscard: () => void
   onSend: (file: File) => Promise<boolean>
 }) {
   const [status, setStatus] = useState<'select' | 'reading' | 'sending' | 'readFailed' | 'sendFailed'>('select')
@@ -130,6 +134,11 @@ export function AttachmentDialog({
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             取消
           </Button>
+          {file && (
+            <Button variant="secondary" onClick={onDiscard} disabled={busy}>
+              移除附件
+            </Button>
+          )}
           {failed ? (
             <Button onClick={() => setStatus('select')}>返回重試</Button>
           ) : (
@@ -150,6 +159,7 @@ export function AttachmentDialog({
         />
       )}
       {file && <p className="text-sm font-bold wrap-anywhere">{file.name}</p>}
+      {file && hasText && !busy && !failed && <p className="text-sm text-ink-2">目前的文字草稿會和附件一起傳送。</p>}
       {checking && (
         <p role="status" className="text-sm text-ink-2">
           正在確認影片長度…

@@ -32,6 +32,11 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
     return operation
   }, [])
 
+  const applySnapshot = useCallback((rooms: Room[]) => {
+    setAllRooms(rooms)
+    setSyncFailed(false)
+  }, [])
+
   useEffect(() => {
     let active = true
     let refreshQueued = false
@@ -50,8 +55,7 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
           const saved = await messageStorage.read()
           if (!active) return
           hasSnapshot = true
-          setAllRooms(saved)
-          setSyncFailed(false)
+          applySnapshot(saved)
           setLoadState('ready')
         } catch (error) {
           if (!active) return
@@ -82,7 +86,7 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', refreshWhenVisible)
       window.removeEventListener('focus', refreshWhenVisible)
     }
-  }, [enqueue])
+  }, [applySnapshot, enqueue])
 
   const reload = useCallback(() => {
     setLoadState((state) => (state === 'failed' ? 'loading' : state))
@@ -107,11 +111,11 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
     (change: RoomChange) =>
       enqueue(async () => {
         const result = await messageStorage.update(change)
-        setAllRooms(result.rooms)
+        applySnapshot(result.rooms)
         if (result.changed) notifyMessageChanges(changesChannel.current)
         return result.applied
       }),
-    [enqueue],
+    [applySnapshot, enqueue],
   )
 
   const save = useCallback(

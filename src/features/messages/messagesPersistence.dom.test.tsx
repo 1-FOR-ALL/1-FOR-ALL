@@ -246,6 +246,91 @@ async function selectAttachment(file: File) {
 }
 
 describe('通訊管理問題回歸', () => {
+  it.each(['送出按鈕', 'Enter'])('返回聊天室後，用%s送出會確認附件並保留文字直到一起儲存', async (method) => {
+    const db = controlIndexedDbWrites()
+    seedDirectRoom()
+    const router = await mount(chatPath)
+    await typeDraft('這段文字和檔案一起傳送')
+    await selectAttachment(fixtureFile)
+    await act(async () => router.navigate(`/messages/chat/${notesRoomId(employeeId)}`))
+    await act(async () => router.navigate(-1))
+
+    await act(async () => {
+      if (method === 'Enter') {
+        composer().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      } else {
+        submitButton().click()
+      }
+    })
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('目前的文字草稿會和附件一起傳送')
+    expect(composer().value).toBe('這段文字和檔案一起傳送')
+    expect(db.put).not.toHaveBeenCalled()
+
+    await act(async () => buttonNamed('取消').click())
+    expect(buttonNamed('繼續傳送附件：report.txt')).toBeDefined()
+    await act(async () => submitButton().click())
+    await act(async () => {
+      buttonNamed('傳送附件').click()
+      await vi.waitFor(() =>
+        expect(getRoom(saved, roomId)?.messages.at(-1)).toMatchObject({ text: '這段文字和檔案一起傳送', attachment: fixtureFile }),
+      )
+    })
+    expect(getRoom(saved, roomId)?.messages.filter(({ attachment }) => attachment === fixtureFile)).toHaveLength(1)
+    expect(composer().value).toBe('')
+    expect(buttonNamed('加入附件')).toBeDefined()
+  })
+
+  it('瀏覽器上一頁切換聊天室時關閉舊房間的通知設定', async () => {
+    seedDirectRoom()
+    const notesPath = `/messages/chat/${notesRoomId(employeeId)}`
+    const router = await mount(notesPath)
+    await act(async () => router.navigate(chatPath))
+    await act(async () => document.querySelector('summary')!.click())
+    await act(async () => buttonNamed('設定聊天室通知').click())
+    const dialog = document.querySelector('[role="dialog"]')!
+    await act(async () => dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+    expect(dialog.textContent).toContain('通知設定')
+
+    await act(async () => router.navigate(-1))
+    expect(router.state.location.pathname).toBe(notesPath)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('[aria-label="聊天室列表"]')?.closest('[inert]')).toBeNull()
+    expect(getRoom(saved, roomId)?.settings[employeeId]?.muted).toBeUndefined()
+
+    await act(async () => router.navigate(1))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await act(async () => document.querySelector('summary')!.click())
+    await act(async () => buttonNamed('設定聊天室通知').click())
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')?.checked).toBe(false)
+  })
+
+  it('失去再取回管理權後，舊的移除成員確認不會重開', async () => {
+    const notifications = controlTabNotifications()
+    const group = newRoom({
+      id: 'group-remove-permission',
+      title: '成員管理測試',
+      kind: 'group',
+      managerId: employeeId,
+      memberIds: [employeeId, supervisorId],
+    })
+    saved = [...saved, group]
+    await mount(`/messages/chat/${group.id}`)
+    await act(async () => document.querySelector('summary')!.click())
+    await act(async () => buttonNamed('查看群組資訊與成員').click())
+    await act(async () => buttonNamed('移除 陳志豪').click())
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('移除 陳志豪？')
+
+    for (const managerId of [supervisorId, employeeId]) {
+      saved = saved.map((entry) => (entry.id === group.id ? { ...entry, managerId } : entry))
+      await notifications.publish()
+      const dialog = document.querySelector('[role="dialog"]')!
+      expect(dialog.textContent).toContain('查看群組資訊與成員')
+      expect(dialog.textContent).not.toContain('移除 陳志豪？')
+    }
+    await act(async () => buttonNamed('移除 陳志豪').click())
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('移除 陳志豪？')
+  })
+
   it.each([
     { action: '查看群組資訊與成員', removed: true },
     { action: '交接群組管理權限', removed: false },
@@ -320,6 +405,32 @@ describe('通訊管理問題回歸', () => {
     expect(pendingCount).toBe(previousUnread + 1)
   })
 
+  it('讀取失敗後，下一次成功寫入會套用最新快照並清除同步警告', async () => {
+    const notifications = controlTabNotifications()
+    seedDirectRoom()
+    await mount(chatPath)
+    const direct = getRoom(saved, roomId)!
+    saved = saved.map((entry) =>
+      entry === direct
+        ? {
+            ...direct,
+            messages: [...direct.messages, { ...direct.messages[0], id: 'missed', authorId: supervisorId, text: '錯過的同步訊息' }],
+          }
+        : entry,
+    )
+    vi.mocked(messageStorage.read).mockRejectedValueOnce(new Error('暫時無法存取'))
+    await notifications.publish()
+    const log = document.querySelector('[role="log"]')!
+    expect(document.body.textContent).toContain('無法同步聊天室')
+    expect(log.textContent).not.toContain('錯過的同步訊息')
+
+    await typeDraft('寫入時重新取得快照')
+    await act(async () => submitButton().click())
+    expect(log.textContent).toContain('錯過的同步訊息')
+    expect(log.textContent).toContain('寫入時重新取得快照')
+    expect(document.body.textContent).not.toContain('無法同步聊天室')
+  })
+
   it('通訊錄可用帳號頁的員工編號、預設 Email 和更新後的 Email 查詢', async () => {
     localStorage.setItem(AUTH_STORAGE_KEY, String(supervisorId))
     await mount()
@@ -374,11 +485,12 @@ describe('通訊管理問題回歸', () => {
     expect(buttonNamed('加入附件')).toBeDefined()
   })
 
-  it('收到新訊息只在接近底部時自動捲動', async () => {
+  it('翻閱歷史時保留捲動位置與未讀數，回到底部才更新已讀', async () => {
     const notifications = controlTabNotifications()
     seedDirectRoom()
     await mount(chatPath)
     const log = document.querySelector<HTMLElement>('[role="log"]')!
+    const previousUnread = pendingCount
     let height = 1000
     Object.defineProperties(log, {
       scrollHeight: { get: () => height },
@@ -388,7 +500,7 @@ describe('通訊管理問題回歸', () => {
       height += 100
       const room = getRoom(saved, roomId)!
       saved = saved.map((entry) =>
-        entry === room ? { ...room, messages: [...room.messages, { ...room.messages[0], id, text: id }] } : entry,
+        entry === room ? { ...room, messages: [...room.messages, { ...room.messages[0], id, text: id, authorId: supervisorId }] } : entry,
       )
       await notifications.publish()
       expect(log.textContent).toContain(id)
@@ -398,11 +510,20 @@ describe('通訊管理問題回歸', () => {
     log.dispatchEvent(new Event('scroll'))
     await receive('閱讀歷史時收到的新訊息')
     expect(log.scrollTop).toBe(250)
+    expect(getRoom(saved, roomId)?.settings[employeeId]?.readCount).toBe(3)
+    expect(pendingCount).toBe(previousUnread + 1)
+
+    log.scrollTop = height - log.clientHeight
+    await act(async () => log.dispatchEvent(new Event('scroll')))
+    expect(getRoom(saved, roomId)?.settings[employeeId]?.readCount).toBe(4)
+    expect(pendingCount).toBe(previousUnread)
 
     log.scrollTop = height - log.clientHeight - 10
     log.dispatchEvent(new Event('scroll'))
     await receive('接近底部時收到的新訊息')
     expect(log.scrollTop).toBe(height)
+    expect(getRoom(saved, roomId)?.settings[employeeId]?.readCount).toBe(5)
+    expect(pendingCount).toBe(previousUnread)
   })
 })
 

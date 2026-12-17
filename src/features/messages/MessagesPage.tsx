@@ -67,7 +67,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   } = useMessages()
   const navigate = useNavigate()
   const directory = useMessagesDirectory()
-  const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string } | null>(null)
+  const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string; routeRoomId?: string } | null>(null)
   const [messageTarget, setMessageTarget] = useState<{ roomId: string; id: string }>()
   const dialogTrigger = useRef<HTMLElement>(null)
   const listHeading = useRef<HTMLHeadingElement>(null)
@@ -77,11 +77,14 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   const activeRoomId = activeRoom?.id
   const roomDraft = activeRoomId ? drafts[activeRoomId] : undefined
   const draft = roomDraft?.text ?? ''
-  const readCount = room?.settings[user.id]?.readCount ?? 0
-  const latestCount = room?.messages.length ?? 0
   const actionRoom = typeof dialog === 'object' && dialog ? rooms.find(({ id }) => id === dialog.roomId) : undefined
   const actionUnavailable =
-    dialog !== null && typeof dialog === 'object' && (!actionRoom || !roomActions(actionRoom, user.id).includes(dialog.action))
+    dialog !== null &&
+    typeof dialog === 'object' &&
+    (dialog.routeRoomId !== roomId ||
+      !actionRoom ||
+      actionRoom.id !== activeRoomId ||
+      !roomActions(actionRoom, user.id).includes(dialog.action))
   if (actionUnavailable) setDialog(null)
   const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? entry.memberIds.filter((id) => id !== user.id) : [])))
   const contacts = directory.filter(({ id }) => id !== user.id)
@@ -104,17 +107,6 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   useEffect(() => {
     if (loadState === 'ready' && roomId && !room) void navigate('/messages', { replace: true })
   }, [loadState, roomId, room, navigate])
-
-  useEffect(() => {
-    if (!openRoomId || readCount >= latestCount) return
-
-    const markVisibleRoomRead = () => {
-      if (document.visibilityState === 'visible') markRead(openRoomId, latestCount)
-    }
-    markVisibleRoomRead()
-    document.addEventListener('visibilitychange', markVisibleRoomRead)
-    return () => document.removeEventListener('visibilitychange', markVisibleRoomRead)
-  }, [openRoomId, latestCount, readCount, markRead])
 
   useEffect(() => {
     if (!messageTarget) return
@@ -190,7 +182,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
 
   function roomAction(action: RoomAction) {
     if (!activeRoomId) return
-    openDialog({ action, roomId: activeRoomId })
+    openDialog({ action, roomId: activeRoomId, routeRoomId: roomId })
   }
 
   function jumpToMessage(id: string) {
@@ -332,6 +324,8 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
               attachment={roomDraft?.attachment}
               onAttachmentChange={(attachment) => updateDraft(activeRoom.id, (current) => ({ ...current, attachment }))}
               onSend={sendMessage}
+              canMarkRead={openRoomId === activeRoom.id && dialog === null}
+              onRead={markRead}
               saving={saving}
               onSetPinned={setPinned}
               onAction={roomAction}

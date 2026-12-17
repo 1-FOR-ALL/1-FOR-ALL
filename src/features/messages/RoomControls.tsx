@@ -105,6 +105,13 @@ export function RoomActionDialog({
   const [draftAvatar, setDraftAvatar] = useState<File>()
   const [editingAvatar, setEditingAvatar] = useState(false)
   const isManager = room.kind === 'group' && room.managerId === userId
+  if (removeId !== undefined && (!isManager || !room.memberIds.includes(removeId))) setRemoveId(undefined)
+  if (!isManager && (inviting || showAvatarEditor || draftAvatar || editingAvatar)) {
+    setInviting(false)
+    setShowAvatarEditor(false)
+    setDraftAvatar(undefined)
+    setEditingAvatar(false)
+  }
   const otherMembers = room.memberIds.filter((id) => id !== userId)
   const members = directory.filter(({ id }) => room.memberIds.includes(id))
   const eligibleMembers = members.filter(({ id }) => id !== userId)
