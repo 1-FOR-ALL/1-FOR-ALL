@@ -34,7 +34,8 @@
 
 - 登入、忘記密碼、重設密碼；連續輸錯 5 次會暫時鎖定，密碼過期時強制變更
 - 帳號資訊：編輯個人資料、裁切大頭貼、變更密碼
-- 人員帳號：管理員與人資部主管可以新增、編輯、停用人員帳號
+- 人員帳號：管理員與人資部主管可以新增、編輯、停用人員帳號，但人資部主管不能編輯或停用管理員帳號
+  - 目前只是示範：異動只存在後臺的人員資料，登入仍使用固定的示範帳號，所以新增的人員無法登入，停用的帳號也仍可登入
 - 側欄依角色與部門顯示選單，有待處理的項目時顯示紅點
 
 | 分類     | 模組       | 路徑                    | 可使用的角色       |
@@ -62,7 +63,7 @@
 
 - Vite + React 19 + TypeScript、React Router、Tailwind CSS v4
 - 顏色、字型、間距一律使用 `src/index.css` 的 design tokens
-- 圖示用 lucide-react，文件簽核的 PDF 用 pdf-lib 處理
+- 圖示用 lucide-react；出缺勤證明與任務派發的成果附件用 pdf-lib 驗證 PDF
 - 測試使用 Vitest（搭配 happy-dom）與 Node 內建的 `node:test`
 
 ## 安裝
@@ -84,21 +85,30 @@ npm run dev
 
 - 帳號：`user001`～`user016`（`user001` 是管理員）
 - 初始密碼：`Passw0rd!`（所有帳號相同，只是示範資料）
-- `user016` 的密碼固定是過期狀態，登入後會要求變更密碼
+- `user016` 的初始密碼是過期狀態，登入後會要求變更密碼；變更成功後改用新密碼登入，不會再要求變更
+- 忘記密碼不會真的寄信：送出後按「開啟重設信件（demo）」就能繼續重設密碼
 
 開發模式下，畫面右下角有「開發用角色切換」，不用重新登入就能換成其他使用者。
 
 ## 指令
 
-| 指令              | 說明                           |
-| ----------------- | ------------------------------ |
-| `npm run dev`     | 啟動開發伺服器                 |
-| `npm run build`   | 型別檢查並建置到 `dist/`       |
-| `npm run preview` | 在本機預覽建置結果             |
-| `npm run lint`    | 執行 ESLint                    |
-| `npm test`        | 執行 `src/` 底下的 Vitest 測試 |
+| 指令              | 說明                                                      |
+| ----------------- | --------------------------------------------------------- |
+| `npm run dev`     | 啟動開發伺服器                                            |
+| `npm run build`   | 型別檢查並建置到 `dist/`                                  |
+| `npm run preview` | 在本機預覽建置結果                                        |
+| `npm run lint`    | 執行 ESLint                                               |
+| `npm test`        | 執行 `src/` 底下的 Vitest 測試（`.test.ts`、`.test.tsx`） |
 
-`tests/` 底下用 `node:test` 寫的測試以 Node 直接執行，例如 `node --test tests/attendance.test.mts`。檔名有 `-browser` 的是瀏覽器測試，需要先啟動開發伺服器並指定瀏覽器執行檔，細節見各測試檔開頭。
+其他用 `node:test` 寫的測試以 Node 直接執行：
+
+- `tests/` 底下的 `.test.mts`，例如 `node --test tests/attendance.test.mts`
+- `src/` 底下的 `.test.mjs`（行事曆、專案管理），例如 `node --test src/features/projects/store.test.mjs`
+
+檔名有 `-browser` 的是瀏覽器測試：先執行 `npm run dev`，再用環境變數指定 Chrome 或 Edge 的執行檔，沒有指定時會略過。
+
+- 出缺勤：`ATTENDANCE_BROWSER=<瀏覽器路徑> node --test tests/attendance-browser.test.mts`
+- 任務派發：`TASK_DISPATCH_BROWSER=<瀏覽器路徑> node --test tests/task-dispatch-browser.test.mts`
 
 ## 專案結構
 
