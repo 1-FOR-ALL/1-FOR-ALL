@@ -12,19 +12,21 @@ import { ConversationPanel } from './ConversationPanel'
 import { DirectoryDialog } from './DirectoryDialog'
 import { messageDay, messageMonthDay, messageTime } from './messageDates'
 import { PersonAvatar } from './PersonAvatar'
-import { RoomActionDialog, type RoomAction } from './RoomControls'
+import { RoomActionDialog } from './RoomControls'
 import { useMessages } from './messagesContext'
 import {
-  directory,
   directRoom,
   messagePreview,
   newRoom,
   notesRoomId,
   pinnedMessageIds,
+  roomActions,
   roomTitle,
   unreadCount,
   type Message,
+  type RoomAction,
 } from './messagesData'
+import { useMessagesDirectory } from './useMessagesDirectory'
 
 const roomIcons = { notes: NotebookPen, department: Building2, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
@@ -48,20 +50,42 @@ export function MessagesPage() {
 }
 
 function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
-  const { rooms, loadState, reload, saving, writeError, clearWriteError, drafts, updateDraft, addRoom, updateRoom, markRead } =
-    useMessages()
+  const {
+    rooms,
+    loadState,
+    loadError,
+    syncFailed,
+    reload,
+    saving,
+    writeError,
+    clearWriteError,
+    drafts,
+    updateDraft,
+    addRoom,
+    updateRoom,
+    markRead,
+  } = useMessages()
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string } | null>(null)
+  const directory = useMessagesDirectory()
+  const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string; routeRoomId?: string } | null>(null)
   const [messageTarget, setMessageTarget] = useState<{ roomId: string; id: string }>()
   const dialogTrigger = useRef<HTMLElement>(null)
+  const listHeading = useRef<HTMLHeadingElement>(null)
   const room = rooms.find(({ id }) => id === roomId)
   const openRoomId = room?.id
   const activeRoom = room ?? rooms[0]
   const activeRoomId = activeRoom?.id
-  const draft = activeRoomId ? (drafts[activeRoomId] ?? '') : ''
-  const readCount = room?.settings[user.id]?.readCount ?? 0
-  const latestCount = room?.messages.length ?? 0
+  const roomDraft = activeRoomId ? drafts[activeRoomId] : undefined
+  const draft = roomDraft?.text ?? ''
   const actionRoom = typeof dialog === 'object' && dialog ? rooms.find(({ id }) => id === dialog.roomId) : undefined
+  const actionUnavailable =
+    dialog !== null &&
+    typeof dialog === 'object' &&
+    (dialog.routeRoomId !== roomId ||
+      !actionRoom ||
+      actionRoom.id !== activeRoomId ||
+      !roomActions(actionRoom, user.id).includes(dialog.action))
+  if (actionUnavailable) setDialog(null)
   const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? entry.memberIds.filter((id) => id !== user.id) : [])))
   const contacts = directory.filter(({ id }) => id !== user.id)
   const today = messageDay.format(new Date())
@@ -73,19 +97,16 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   useTopBarTabs(tabs)
 
   useEffect(() => {
-    if (loadState === 'ready' && roomId && !room) void navigate('/messages', { replace: true })
-  }, [loadState, roomId, room, navigate])
+    if (dialog !== null || !dialogTrigger.current) return
+    const trigger = dialogTrigger.current
+    dialogTrigger.current = null
+    trigger.focus()
+    if (document.activeElement !== trigger) listHeading.current?.focus()
+  }, [dialog])
 
   useEffect(() => {
-    if (!openRoomId || readCount >= latestCount) return
-
-    const markVisibleRoomRead = () => {
-      if (document.visibilityState === 'visible') markRead(openRoomId, latestCount)
-    }
-    markVisibleRoomRead()
-    document.addEventListener('visibilitychange', markVisibleRoomRead)
-    return () => document.removeEventListener('visibilitychange', markVisibleRoomRead)
-  }, [openRoomId, latestCount, readCount, markRead])
+    if (loadState === 'ready' && roomId && !room) void navigate('/messages', { replace: true })
+  }, [loadState, roomId, room, navigate])
 
   useEffect(() => {
     if (!messageTarget) return
@@ -105,7 +126,6 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   function closeDialog() {
     clearWriteError()
     setDialog(null)
-    requestAnimationFrame(() => dialogTrigger.current?.focus())
   }
 
   function openRoom(id: string) {
@@ -141,7 +161,12 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
       attachment,
     }
     const sent = await updateRoom(activeRoomId, (current) => ({ ...current, messages: [...current.messages, message] }))
-    if (sent) updateDraft(activeRoomId, (current) => (current === draft ? '' : current))
+    if (sent) {
+      updateDraft(activeRoomId, (current) => ({
+        text: current.text === draft ? '' : current.text,
+        attachment: current.attachment === attachment ? undefined : current.attachment,
+      }))
+    }
     return sent
   }
 
@@ -157,11 +182,12 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
 
   function roomAction(action: RoomAction) {
     if (!activeRoomId) return
-    openDialog({ action, roomId: activeRoomId })
+    openDialog({ action, roomId: activeRoomId, routeRoomId: roomId })
   }
 
   function jumpToMessage(id: string) {
     if (!activeRoomId) return
+    dialogTrigger.current = null
     setDialog(null)
     setMessageTarget({ roomId: activeRoomId, id })
   }
@@ -179,17 +205,19 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
     )
   }
   if (loadState === 'failed') {
-    return (
-      <EmptyState
-        title="無法載入聊天室"
-        description="請確認瀏覽器允許本機儲存，再重新讀取。"
-        action={<Button onClick={reload}>重新讀取</Button>}
-      />
-    )
+    return <EmptyState title="無法載入聊天室" description={loadError} action={<Button onClick={reload}>重新讀取</Button>} />
   }
 
   return (
     <div className="@container font-sans text-ink">
+      {syncFailed && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+          <FieldError>無法同步聊天室，畫面可能尚未更新。</FieldError>
+          <Button variant="secondary" onClick={reload} disabled={dialog !== null}>
+            重新讀取
+          </Button>
+        </div>
+      )}
       {writeError && !dialog && (
         <div className="px-4 py-2">
           <FieldError>{writeError}</FieldError>
@@ -204,7 +232,9 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
           className={`${roomId ? 'hidden @3xl:flex' : 'flex'} w-full min-w-0 flex-col bg-paper @3xl:w-75 @3xl:shrink-0 @3xl:border-r @3xl:border-line`}
         >
           <header className="flex flex-col gap-3 border-b border-line p-4">
-            <h1 className="text-xl leading-7 font-bold">聊天室</h1>
+            <h1 ref={listHeading} tabIndex={-1} className="text-xl leading-7 font-bold">
+              聊天室
+            </h1>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" onClick={(event) => openDialog('friend', event.currentTarget)}>
                 <UserPlus size={16} aria-hidden="true" /> 加入好友
@@ -288,11 +318,16 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
             <ConversationPanel
               key={activeRoomId}
               room={activeRoom}
+              routeRoomId={roomId}
               userId={user.id}
               onBack={backToList}
               draft={draft}
-              onDraftChange={(text) => updateDraft(activeRoom.id, () => text)}
+              onDraftChange={(text) => updateDraft(activeRoom.id, (current) => ({ ...current, text }))}
+              attachment={roomDraft?.attachment}
+              onAttachmentChange={(attachment) => updateDraft(activeRoom.id, (current) => ({ ...current, attachment }))}
               onSend={sendMessage}
+              canMarkRead={openRoomId === activeRoom.id && dialog === null}
+              onRead={markRead}
               saving={saving}
               onSetPinned={setPinned}
               onAction={roomAction}
@@ -313,6 +348,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
       {actionRoom && dialog && typeof dialog === 'object' && (
         <RoomActionDialog
           action={dialog.action}
+          directory={directory}
           room={actionRoom}
           userId={user.id}
           onClose={closeDialog}

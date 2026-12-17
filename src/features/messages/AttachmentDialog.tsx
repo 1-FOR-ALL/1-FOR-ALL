@@ -56,8 +56,21 @@ export function AttachmentPreview({ file, onClose }: { file: File; onClose: () =
   )
 }
 
-export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onSend: (file: File) => Promise<boolean> }) {
-  const [file, setFile] = useState<File>()
+export function AttachmentDialog({
+  file,
+  hasText,
+  onFileChange,
+  onClose,
+  onDiscard,
+  onSend,
+}: {
+  file?: File
+  hasText: boolean
+  onFileChange: (file: File | undefined) => void
+  onClose: () => void
+  onDiscard: () => void
+  onSend: (file: File) => Promise<boolean>
+}) {
   const [status, setStatus] = useState<'select' | 'reading' | 'sending' | 'readFailed' | 'sendFailed'>('select')
   const [videoCheck, setVideoCheck] = useState<{ file: File; error?: string }>()
   const [preview, setPreview] = useState(false)
@@ -88,21 +101,25 @@ export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onS
 
   useEffect(
     () => () => {
-      if (reader.current?.readyState === FileReader.LOADING) reader.current.abort()
+      reader.current?.abort()
     },
     [],
   )
 
   function send() {
-    if (!file || !ready || busy || reader.current?.readyState === FileReader.LOADING) return
+    if (!file || !ready || busy || reader.current) return
     const nextReader = new FileReader()
     reader.current = nextReader
     setStatus('reading')
     nextReader.onload = async () => {
+      reader.current = null
       setStatus('sending')
       if (!(await onSend(file))) setStatus('sendFailed')
     }
-    nextReader.onerror = () => setStatus('readFailed')
+    nextReader.onerror = () => {
+      reader.current = null
+      setStatus('readFailed')
+    }
     nextReader.readAsArrayBuffer(file)
   }
 
@@ -117,6 +134,11 @@ export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onS
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             取消
           </Button>
+          {file && (
+            <Button variant="secondary" onClick={onDiscard} disabled={busy}>
+              移除附件
+            </Button>
+          )}
           {failed ? (
             <Button onClick={() => setStatus('select')}>返回重試</Button>
           ) : (
@@ -133,10 +155,11 @@ export function AttachmentDialog({ onClose, onSend }: { onClose: () => void; onS
           label="選擇要上傳的檔案"
           type="file"
           hint={`影片上限 ${videoLimitMb} MB、最長 1 分鐘，其他附件上限 ${attachmentLimitMb} MB。`}
-          onChange={(event) => setFile(event.target.files?.[0])}
+          onChange={(event) => onFileChange(event.target.files?.[0])}
         />
       )}
       {file && <p className="text-sm font-bold wrap-anywhere">{file.name}</p>}
+      {file && hasText && !busy && !failed && <p className="text-sm text-ink-2">目前的文字草稿會和附件一起傳送。</p>}
       {checking && (
         <p role="status" className="text-sm text-ink-2">
           正在確認影片長度…

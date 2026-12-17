@@ -1,5 +1,5 @@
 import { ChevronDown, Users } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { Dialog } from '../../components/ui/Dialog'
@@ -10,9 +10,7 @@ import { DirectoryDialog } from './DirectoryDialog'
 import { GroupAvatarField } from './GroupAvatarField'
 import { PersonAvatar } from './PersonAvatar'
 import { useMessages } from './messagesContext'
-import { contactName, directory, messagePreview, roomTitle, type Room } from './messagesData'
-
-export type RoomAction = 'info' | 'search' | 'notifications' | 'transfer' | 'leave'
+import { contactName, messagePreview, roomActions, roomTitle, type DirectoryContact, type Room, type RoomAction } from './messagesData'
 
 const actionLabels: Record<RoomAction, string> = {
   info: '查看群組資訊與成員',
@@ -37,15 +35,7 @@ function infoLabel(room: Room) {
 
 export function RoomMenu({ room, userId, onAction }: { room: Room; userId: number; onAction: (action: RoomAction) => void }) {
   const disclosure = useRef<HTMLDetailsElement>(null)
-  const actions: RoomAction[] = ['info', 'search']
-  if (room.kind !== 'notes') {
-    actions.push('notifications')
-    if (room.kind === 'group') {
-      if (room.managerId === userId) actions.push('transfer')
-      actions.push('leave')
-    }
-  }
-
+  const actions = roomActions(room, userId)
   return (
     <details
       ref={disclosure}
@@ -88,6 +78,7 @@ export function RoomMenu({ room, userId, onAction }: { room: Room; userId: numbe
 
 export function RoomActionDialog({
   action,
+  directory,
   room,
   userId,
   onClose,
@@ -95,6 +86,7 @@ export function RoomActionDialog({
   onMessageSelect,
 }: {
   action: RoomAction
+  directory: DirectoryContact[]
   room: Room
   userId: number
   onClose: () => void
@@ -102,6 +94,7 @@ export function RoomActionDialog({
   onMessageSelect: (id: string) => void
 }) {
   const { updateRoom, leaveGroup, setRoomSettings, saving, writeError, clearWriteError } = useMessages()
+  useLayoutEffect(() => clearWriteError, [clearWriteError])
   const [query, setQuery] = useState('')
   const [muted, setMuted] = useState(room.settings[userId]?.muted ?? false)
   const [recipient, setRecipient] = useState<number>()
@@ -113,6 +106,13 @@ export function RoomActionDialog({
   const [draftAvatar, setDraftAvatar] = useState<File>()
   const [editingAvatar, setEditingAvatar] = useState(false)
   const isManager = room.kind === 'group' && room.managerId === userId
+  if (removeId !== undefined && (!isManager || !room.memberIds.includes(removeId))) setRemoveId(undefined)
+  if (!isManager && (inviting || showAvatarEditor || draftAvatar || editingAvatar)) {
+    setInviting(false)
+    setShowAvatarEditor(false)
+    setDraftAvatar(undefined)
+    setEditingAvatar(false)
+  }
   const otherMembers = room.memberIds.filter((id) => id !== userId)
   const members = directory.filter(({ id }) => room.memberIds.includes(id))
   const eligibleMembers = members.filter(({ id }) => id !== userId)
