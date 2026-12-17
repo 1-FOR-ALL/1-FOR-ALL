@@ -1,5 +1,5 @@
 import { ChevronDown, Users } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { Dialog } from '../../components/ui/Dialog'
@@ -94,6 +94,7 @@ export function RoomActionDialog({
   onMessageSelect: (id: string) => void
 }) {
   const { updateRoom, leaveGroup, setRoomSettings, saving, writeError, clearWriteError } = useMessages()
+  useLayoutEffect(() => clearWriteError, [clearWriteError])
   const [query, setQuery] = useState('')
   const [muted, setMuted] = useState(room.settings[userId]?.muted ?? false)
   const [recipient, setRecipient] = useState<number>()

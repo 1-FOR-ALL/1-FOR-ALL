@@ -317,6 +317,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
             <ConversationPanel
               key={activeRoomId}
               room={activeRoom}
+              routeRoomId={roomId}
               userId={user.id}
               onBack={backToList}
               draft={draft}

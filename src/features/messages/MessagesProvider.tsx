@@ -19,8 +19,10 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   const [syncFailed, setSyncFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [writeError, setWriteError] = useState('')
+  const [readError, setReadError] = useState<{ userId: number; roomId: string; count: number }>()
   const [draftsByUser, setDraftsByUser] = useState<Partial<Record<number, MessagesDrafts>>>({})
   const writeInProgress = useRef(false)
+  const pendingReads = useRef(new Map<string, number>())
   const changesChannel = useRef<BroadcastChannel>(undefined)
   const refreshRooms = useRef<() => void>(undefined)
   const queue = useRef<Promise<unknown>>(Promise.resolve())
@@ -168,6 +170,11 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   const markRead = useCallback(
     (id: string, count: number) => {
       if (loadState !== 'ready') return
+      const key = `${userId}:${id}`
+      const pending = pendingReads.current
+      if ((pending.get(key) ?? 0) >= count) return
+      pending.set(key, count)
+
       void persist((rooms) =>
         changeMemberRoom(rooms, id, userId, (room) => {
           const settings = room.settings[userId]
@@ -175,9 +182,15 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
           if (readCount === settings?.readCount) return room
           return { ...room, settings: { ...room.settings, [userId]: { ...settings, readCount } } }
         }),
-      ).catch(() => {
-        setWriteError('無法儲存已讀狀態，離開後未讀數可能會恢復。')
-      })
+      )
+        .then((applied) => {
+          if (!applied) return
+          setReadError((error) => (error?.userId === userId && error.roomId === id && error.count <= count ? undefined : error))
+        })
+        .catch(() => setReadError({ userId, roomId: id, count }))
+        .finally(() => {
+          if (pending.get(key) === count) pending.delete(key)
+        })
     },
     [loadState, persist, userId],
   )
@@ -191,7 +204,7 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
         syncFailed,
         reload,
         saving,
-        writeError,
+        writeError: writeError || (readError?.userId === userId ? '無法儲存已讀狀態，離開後未讀數可能會恢復。' : ''),
         clearWriteError,
         drafts: draftsByUser[userId] ?? {},
         updateDraft,

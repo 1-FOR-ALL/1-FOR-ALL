@@ -20,6 +20,7 @@ function distanceFromBottom(log: HTMLDivElement) {
 
 export function ConversationPanel({
   room,
+  routeRoomId,
   userId,
   onBack,
   draft,
@@ -36,6 +37,7 @@ export function ConversationPanel({
   onMessageSelect,
 }: {
   room: Room
+  routeRoomId?: string
   userId: number
   onBack: () => void
   draft: string
@@ -54,8 +56,10 @@ export function ConversationPanel({
   const keyboardHint = useId()
   const timeline = useRef<HTMLDivElement>(null)
   const nearBottom = useRef(true)
-  const [attachmentOpen, setAttachmentOpen] = useState(false)
-  const [preview, setPreview] = useState<File>()
+  const [dialog, setDialog] = useState<{ routeRoomId?: string; preview?: File }>()
+  if (dialog && dialog.routeRoomId !== routeRoomId) setDialog(undefined)
+  const preview = dialog?.preview
+  const attachmentOpen = dialog !== undefined && !preview
   const [messageMenu, setMessageMenu] = useState<string>()
   const roomId = room.id
   const title = roomTitle(room, userId)
@@ -98,18 +102,45 @@ export function ConversationPanel({
   }, [timelineVisible, readCount, latestCount, onRead, roomId])
 
   useEffect(() => {
+    const log = timeline.current
+    if (!log) return
+
+    const handleResize = () => {
+      nearBottom.current = distanceFromBottom(log) <= followDistance
+      markVisibleMessagesRead()
+    }
+
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(handleResize) : undefined
+    if (observer) observer.observe(log)
+    else window.addEventListener('resize', handleResize)
     markVisibleMessagesRead()
     document.addEventListener('visibilitychange', markVisibleMessagesRead)
-    return () => document.removeEventListener('visibilitychange', markVisibleMessagesRead)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', handleResize)
+      document.removeEventListener('visibilitychange', markVisibleMessagesRead)
+    }
   }, [markVisibleMessagesRead])
+
+  function openAttachment() {
+    setDialog({ routeRoomId })
+  }
+
+  async function sendAndReveal(attachment?: File) {
+    if (!(await onSend(attachment))) return false
+    nearBottom.current = true
+    const log = timeline.current
+    if (log) log.scrollTop = log.scrollHeight
+    return true
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving) return
     if (attachment) {
-      setAttachmentOpen(true)
+      openAttachment()
     } else if (draft.trim()) {
-      void onSend()
+      void sendAndReveal()
     }
   }
 
@@ -187,7 +218,11 @@ export function ConversationPanel({
                     >
                       {text && <p>{text}</p>}
                       {attachment && (
-                        <Button variant="text" className="max-w-full whitespace-normal!" onClick={() => setPreview(attachment)}>
+                        <Button
+                          variant="text"
+                          className="max-w-full whitespace-normal!"
+                          onClick={() => setDialog({ routeRoomId, preview: attachment })}
+                        >
                           <Paperclip size={16} className="shrink-0" aria-hidden="true" />
                           <span className="min-w-0 break-all">{attachment.name}</span>
                         </Button>
@@ -239,7 +274,7 @@ export function ConversationPanel({
           title={attachment?.name}
           className="w-fit max-w-full"
           disabled={saving}
-          onClick={() => setAttachmentOpen(true)}
+          onClick={openAttachment}
         >
           <Paperclip size={16} aria-hidden="true" />
           {attachment && <span className="max-w-24 truncate">{attachment.name}</span>}
@@ -266,19 +301,19 @@ export function ConversationPanel({
           file={attachment}
           hasText={Boolean(draft.trim())}
           onFileChange={onAttachmentChange}
-          onClose={() => setAttachmentOpen(false)}
+          onClose={() => setDialog(undefined)}
           onDiscard={() => {
             onAttachmentChange(undefined)
-            setAttachmentOpen(false)
+            setDialog(undefined)
           }}
           onSend={async (file) => {
-            if (!(await onSend(file))) return false
-            setAttachmentOpen(false)
+            if (!(await sendAndReveal(file))) return false
+            setDialog((current) => (current === dialog ? undefined : current))
             return true
           }}
         />
       )}
-      {preview && <AttachmentPreview file={preview} onClose={() => setPreview(undefined)} />}
+      {preview && <AttachmentPreview file={preview} onClose={() => setDialog(undefined)} />}
     </section>
   )
 }
