@@ -1,4 +1,4 @@
-import { demoWorkHours } from './leavePolicy.ts'
+import { demoWorkHours, leaveQuotaHours } from './leavePolicy.ts'
 import { PUNCH_LABELS, offsetDate, type Application, type Decision } from './model.ts'
 
 export const DECISION_LABELS: Record<Decision['status'], string> = { approved: '已核准', rejected: '已駁回', withdrawn: '已撤回' }
@@ -12,6 +12,10 @@ const hoursFormatter = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2
 
 export function formatDemoWorkHours(start: string, end: string) {
   return `${hoursFormatter.format(demoWorkHours(start, end))} 小時`
+}
+
+export function formatLeaveQuotaHours(application: Extract<Application, { type: 'leave' }>) {
+  return `${hoursFormatter.format(leaveQuotaHours(application))} 小時`
 }
 
 export function formatShortDate(date: string) {

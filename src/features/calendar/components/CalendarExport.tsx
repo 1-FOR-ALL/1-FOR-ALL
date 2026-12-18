@@ -1,5 +1,5 @@
 /** 匯出目前可見範圍的行程，提供 A4 預覽並使用瀏覽器列印。 */
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { EVENT_SCOPE_LABELS, type CalendarEvent } from '../calendar'
 import { getCalendarCells, getDateKey, WEEKDAYS } from '../utils/calendarDates'
@@ -73,6 +73,24 @@ export function CalendarExport({
   const [preview, setPreview] = useState<{ grouped: DayEvents; pages: ExportPage[] } | null>(null)
   const [error, setError] = useState('')
   const [empty, setEmpty] = useState(false)
+  const isPreview = preview !== null
+
+  useEffect(() => {
+    const container = papers.current
+    const paper = container?.querySelector('.calendar-export-paper')
+    if (!isPreview || !container || !paper) return
+
+    // 分頁完成後才縮放螢幕上的紙張，列印仍使用原本的 A4 版寬。
+    const paperWidth = parseFloat(getComputedStyle(paper).width)
+    if (!paperWidth) return
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      if (contentRect.width > 0) {
+        container.style.setProperty('--calendar-export-zoom', String(Math.min(1, contentRect.width / paperWidth)))
+      }
+    })
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [isPreview])
 
   // 先驗證日期，再展開這段期間的重複及跨日行程。
   function showPreview(event: FormEvent<HTMLFormElement>) {

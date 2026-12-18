@@ -5,6 +5,7 @@ export type TaiwanHoliday = Readonly<{ date: string; name: string; type: '放假
 
 const FIRST_DATE = '2026-01-01'
 const LAST_DATE = '2027-12-31'
+// 出勤模組的 leavePolicy.ts 也使用這份假日資料及下方的 resolveHoliday。
 export const TAIWAN_HOLIDAY_ENTRIES = Object.freeze(
   data.map(({ date, name, type }): TaiwanHoliday =>
     Object.freeze({

@@ -8,6 +8,7 @@ import {
   isLocalDateTime,
   isPendingOrApproved,
   isTime,
+  LEAVE_SCHEDULE_VERSION,
   type Application,
   type AttendanceSnapshot,
   type Decision,
@@ -57,7 +58,7 @@ export async function submitLeave(store: AttendanceStore, user: User, applicatio
   const error = validateLeave(application.leaveType, application.start, application.end)
   if (error) return error
   if (application.proof && !isProof(application.proof, PROOF_LIMIT)) return '請選擇有效的證明文件。'
-  const submitted = { ...application, reason: application.reason.trim() }
+  const submitted: typeof application = { ...application, reason: application.reason.trim(), scheduleVersion: LEAVE_SCHEDULE_VERSION }
   if (submitted.leaveType === '事假') submitted.workHoursOnly = true
   else delete submitted.workHoursOnly
   return store.update((snapshot) => {

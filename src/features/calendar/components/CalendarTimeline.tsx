@@ -12,14 +12,18 @@ function toMinutes(time: string) {
 }
 
 // 依畫面上的區間分欄，讓需要最小高度的短行程也不遮住下一筆。
-function layoutDay(events: CalendarEvent[], date: string, minimumMinutes: number) {
+const WEEK_MINIMUM_MINUTES = 32
+const MINUTES_PER_DAY = 1440
+
+function layoutDay(events: CalendarEvent[], date: string, isWeek: boolean) {
+  const minimumMinutes = isWeek ? WEEK_MINIMUM_MINUTES : 48
   const sorted = events
     .map((event) => {
       const times = getEventDayTimes(event, date)
       const start = toMinutes(times.start)
       const end = toMinutes(times.end)
-      const displayStart = Math.min(start, 1440 - minimumMinutes)
-      const displayEnd = Math.max(end, displayStart + minimumMinutes)
+      const displayStart = isWeek ? start : Math.min(start, MINUTES_PER_DAY - minimumMinutes)
+      const displayEnd = Math.min(MINUTES_PER_DAY, Math.max(end, displayStart + minimumMinutes))
       return { event, times, start, end, displayStart, displayEnd }
     })
     .sort((a, b) => a.start - b.start || b.end - a.end)
@@ -65,7 +69,7 @@ export function CalendarTimeline({
   const columns = dates.map((date) => {
     const key = getDateKey(date)
     const daily = eventsByDate[key] ?? []
-    return { date, events: layoutDay(daily, key, isWeek ? 32 : 48) }
+    return { date, events: layoutDay(daily, key, isWeek) }
   })
   const events = columns.flatMap((column) => column.events)
   const earliestHour = Math.min(9, ...events.map((event) => Math.floor(event.displayStart / 60)))
@@ -120,8 +124,10 @@ export function CalendarTimeline({
               <button
                 type="button"
                 className={`timeline-event ${event.scope}${!isWeek && end - start >= 120 ? ' timeline-event-stacked' : ''}`}
+                data-compact={isWeek && displayEnd - displayStart < WEEK_MINIMUM_MINUTES ? true : undefined}
                 key={getOccurrenceKey(event)}
                 title={`${event.title} · ${times.start}–${times.end}${event.allDay ? ` · ${WORKDAY_LABEL}` : ''}`}
+                aria-label={isWeek ? `${event.title} ${times.start}–${times.end}，開啟日檢視` : undefined}
                 ref={!isWeek && getOccurrenceKey(event) === returnFocusKey ? returnFocus : undefined}
                 onClick={() => (isWeek ? onOpenDay(date) : onOpenEvent(event))}
                 style={{

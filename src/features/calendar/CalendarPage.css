@@ -538,6 +538,16 @@
 :where(.calendar-page) .timeline-event small {
   font-size: 11px;
 }
+:where(.calendar-page) .timeline-event[data-compact] {
+  border: 0;
+  border-radius: 2px;
+}
+:where(.calendar-page) .timeline-event[data-compact] small {
+  display: none;
+}
+:where(.calendar-page) .timeline-event[data-compact]:focus-visible {
+  outline-offset: 0;
+}
 :where(.calendar-page) .calendar-timeline:not(.is-week) .timeline-event {
   display: grid;
   grid-template-columns: minmax(0, 27%) minmax(0, 1fr);
@@ -776,6 +786,7 @@
 }
 :where(.calendar-page) .calendar-export-pages {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 24px;
   overflow: auto;
@@ -794,6 +805,14 @@
   background: var(--color-paper);
   color: var(--color-ink);
   font-size: 12px;
+}
+@media screen {
+  :where(.calendar-page) .calendar-export {
+    container: calendar-export / inline-size;
+  }
+  :where(.calendar-page) .calendar-export-paper {
+    zoom: var(--calendar-export-zoom, 1);
+  }
 }
 :where(.calendar-page) .calendar-export-paper h2 {
   margin: 0;
@@ -875,12 +894,17 @@
   cursor: pointer;
 }
 
-@media (max-width: 1000px) {
+@container calendar-export (max-width: 840px) {
   :where(.calendar-page) .calendar-export-preview {
     grid-template-columns: minmax(0, 1fr);
   }
   :where(.calendar-page) .calendar-export-settings {
     grid-row: 1;
+  }
+}
+@container calendar-export (max-width: 420px) {
+  :where(.calendar-page) .calendar-export-pages {
+    padding: 8px;
   }
 }
 

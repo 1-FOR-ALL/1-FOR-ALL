@@ -8,7 +8,7 @@ import { ProofButton } from './ProofButton'
 import { withdrawLeave } from './actions'
 import { useAttendance } from './attendanceContext'
 import { applicationPeriod, applicationTitle, DECISION_LABELS, formatSubmittedDate } from './format'
-import { demoWorkHours, usesPersonalLeaveQuota } from './leavePolicy'
+import { leaveQuotaHours, usesPersonalLeaveQuota } from './leavePolicy'
 import type { AttendanceRequest } from './model'
 
 export function EmployeeApplicationsDialog({
@@ -52,8 +52,7 @@ export function EmployeeApplicationsDialog({
   if (selected?.application.type === 'leave') {
     const { application } = selected
     const status = selected.decision?.status
-    const hasReservedHours =
-      !status && usesPersonalLeaveQuota(application.leaveType) && demoWorkHours(application.start, application.end) > 0
+    const hasReservedHours = !status && usesPersonalLeaveQuota(application.leaveType) && leaveQuotaHours(application) > 0
     return (
       <AttendanceDialog
         title={status ? DECISION_LABELS[status] : '確定撤回請假？'}

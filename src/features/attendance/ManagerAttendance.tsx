@@ -11,7 +11,7 @@ import { AttendanceTag } from './AttendanceTag'
 import { ProofButton } from './ProofButton'
 import { reviewRequest, type ReviewChoice } from './actions'
 import { useAttendance } from './attendanceContext'
-import { applicationPeriod, DECISION_LABELS, formatDemoWorkHours, formatSubmittedDate } from './format'
+import { applicationPeriod, DECISION_LABELS, formatLeaveQuotaHours, formatSubmittedDate } from './format'
 import { firstLeaveDate, usesPersonalLeaveQuota } from './leavePolicy'
 import { PUNCH_LABELS, type AttendanceRequest } from './model'
 import { attendanceForEmployee, canReview, newestApplicationFirst, newestDecisionFirst, pendingLeaveRequests } from './queries'
@@ -322,7 +322,7 @@ function RequestDetails({ request }: { request: AttendanceRequest }) {
           {usesPersonalLeaveQuota(application.leaveType) && (
             <>
               <dt>示範扣帳時數</dt>
-              <dd>{formatDemoWorkHours(application.start, application.end)}</dd>
+              <dd>{formatLeaveQuotaHours(application)}</dd>
             </>
           )}
           {application.leaveType === '補休' && (

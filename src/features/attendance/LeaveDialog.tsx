@@ -335,7 +335,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         </div>
         {usesSharedQuota && (
           <div className="text-xs text-ink-2" aria-live="polite">
-            <p>請至少選一段班表內的時間。這類假別僅計入週一至週五 09:00–12:00、13:00–18:00 的工時。</p>
+            <p>請至少選一段班表內的時間。工作日依臺灣辦公日曆認定，工時為 09:00–12:00、13:00–18:00。</p>
             {requestedHours !== undefined && <p className="mt-1">本次申請 {requestedHours}，計入事假額度。</p>}
           </div>
         )}

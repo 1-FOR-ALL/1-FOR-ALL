@@ -6,7 +6,7 @@ import { CARE_PERSONAL_LEAVE, isPendingOrApproved, type Application, type Attend
 export const CHILDCARE_POLICY_START = '2027-01-01'
 const MINUTE_MS = 60_000
 export const DAY_MS = 24 * 60 * MINUTE_MS
-const WORKDAYS_PER_WEEK = 5
+export const LEAVE_DAYS = { calendar: 1, weekdays: 2, workdays: 4, exceptHolidays: 8 } as const
 const workdayOverrides = new Map(
   TAIWAN_HOLIDAY_ENTRIES.map((entry) => {
     const date = new Date(`${entry.date}T00:00:00Z`)
@@ -66,83 +66,124 @@ function isWeekday(day: number) {
   return weekday >= 1 && weekday <= 5
 }
 
-export function isDemoWorkday(day: number) {
-  return workdayOverrides.get(day) ?? isWeekday(day)
+function allowedDayRules(weekday: boolean, override?: boolean) {
+  return (
+    LEAVE_DAYS.calendar |
+    (weekday ? LEAVE_DAYS.weekdays : 0) |
+    ((override ?? weekday) ? LEAVE_DAYS.workdays : 0) |
+    (override === false ? 0 : LEAVE_DAYS.exceptHolidays)
+  )
 }
 
-export function countDemoWorkdays(first: number, last: number) {
+export function matchesLeaveDay(day: number, rules: number) {
+  return (allowedDayRules(isWeekday(day), workdayOverrides.get(day)) & rules) !== 0
+}
+
+export function countLeaveDays(first: number, last: number, rules: number, requireAll = false) {
   if (last < first) return 0
+  if (rules === LEAVE_DAYS.calendar || (!requireAll && rules & LEAVE_DAYS.calendar)) return last - first + 1
+  const matches = (weekday: boolean, override?: boolean) => {
+    const allowed = allowedDayRules(weekday, override) & rules
+    return Number(requireAll ? allowed === rules : allowed !== 0)
+  }
   const days = last - first + 1
-  let count = Math.floor(days / 7) * WORKDAYS_PER_WEEK
+  let count = Math.floor(days / 7) * (5 * matches(true) + 2 * matches(false))
   for (let day = first; day < first + (days % 7); day++) {
-    if (isWeekday(day)) count++
+    count += matches(isWeekday(day))
   }
   for (const [day, workday] of workdayOverrides) {
-    if (day >= first && day <= last) count += Number(workday) - Number(isWeekday(day))
+    if (day < first || day > last) continue
+    const weekday = isWeekday(day)
+    count += matches(weekday, workday) - matches(weekday)
   }
   return count
 }
 
-export function demoWorkPeriods(day: number, start: number, end: number) {
-  if (!isDemoWorkday(day)) return []
+export function countDemoWorkdays(first: number, last: number) {
+  return countLeaveDays(first, last, LEAVE_DAYS.workdays)
+}
+
+export function leavePeriodsOnDay(day: number, start: number, end: number, rules: number, workHours: boolean) {
+  if ((allowedDayRules(isWeekday(day), workdayOverrides.get(day)) & rules) !== rules) return []
 
   const midnight = day * DAY_MS
-  return DEMO_WORK_INTERVALS.flatMap(([from, to]) => {
+  const intervals = workHours ? DEMO_WORK_INTERVALS : [[0, 24]]
+  return intervals.flatMap(([from, to]) => {
     const periodStart = Math.max(start, midnight + from * 60 * MINUTE_MS)
     const periodEnd = Math.min(end, midnight + to * 60 * MINUTE_MS)
     return periodStart < periodEnd ? [{ start: periodStart, end: periodEnd }] : []
   })
 }
 
-function workMinutesOnDay(day: number, start: number, end: number) {
-  return demoWorkPeriods(day, start, end).reduce((minutes, period) => minutes + (period.end - period.start) / MINUTE_MS, 0)
+function leaveMinutes(start: number, end: number, rules: number, workHours: boolean) {
+  if (start >= end) return 0
+  const first = Math.floor(start / DAY_MS)
+  const last = Math.floor((end - 1) / DAY_MS)
+  const minutesOnDay = (day: number) =>
+    leavePeriodsOnDay(day, start, end, rules, workHours).reduce((minutes, period) => minutes + (period.end - period.start) / MINUTE_MS, 0)
+  const firstMinutes = minutesOnDay(first)
+  if (first === last) return firstMinutes
+  return firstMinutes + countLeaveDays(first + 1, last - 1, rules, true) * (workHours ? WORKDAY_HOURS : 24) * 60 + minutesOnDay(last)
 }
 
-function demoWorkMinutes(start: string, end: string, year?: number) {
+function demoWorkMinutes(start: string, end: string, rules: number, year?: number) {
   const yearBoundary = (value: number) => Date.parse(`${String(value).padStart(4, '0')}-01-01T00:00Z`)
   const startMs = year === undefined ? localInstant(start) : Math.max(localInstant(start), yearBoundary(year))
   const endMs = year === undefined || year === 9999 ? localInstant(end) : Math.min(localInstant(end), yearBoundary(year + 1))
-  if (startMs >= endMs) return 0
-
-  const firstDay = Math.floor(startMs / DAY_MS)
-  const fullDaysStart = firstDay + 1
-  const fullWeeks = Math.max(0, Math.floor((endMs - fullDaysStart * DAY_MS) / (7 * DAY_MS)))
-  const remainingDaysStart = fullDaysStart + fullWeeks * 7
-  let minutes = workMinutesOnDay(firstDay, startMs, endMs) + countDemoWorkdays(fullDaysStart, remainingDaysStart - 1) * WORKDAY_HOURS * 60
-  for (let day = remainingDaysStart; day * DAY_MS < endMs; day++) {
-    minutes += workMinutesOnDay(day, startMs, endMs)
-  }
-  return minutes
+  return leaveMinutes(startMs, endMs, rules, true)
 }
 
 export function demoWorkHours(start: string, end: string) {
-  return demoWorkMinutes(start, end) / 60
+  return demoWorkMinutes(start, end, LEAVE_DAYS.workdays) / 60
 }
 
-function usesWorkHoursForPeriod(application: LeaveApplication) {
-  // 舊版事假沒有這個標記，沿用原申請時段。後來新增的照顧假別一律依班表。
-  return application.leaveType === '事假' ? application.workHoursOnly === true : usesPersonalLeaveQuota(application.leaveType)
+function usesCalendarDays(leaveType: LeaveType) {
+  return leaveType === '育兒假' || leaveType === '產假'
+}
+
+function quotaDays(application: LeaveApplication) {
+  return application.scheduleVersion ? LEAVE_DAYS.workdays : LEAVE_DAYS.weekdays
+}
+
+export function leaveQuotaHours(application: LeaveApplication) {
+  return demoWorkMinutes(application.start, application.end, quotaDays(application)) / 60
+}
+
+function leaveSchedule(application: LeaveApplication) {
+  const { leaveType, scheduleVersion, workHoursOnly } = application
+  if (usesPersonalLeaveQuota(leaveType) && (leaveType !== '事假' || scheduleVersion || workHoursOnly)) {
+    return { rules: quotaDays(application), workHours: true }
+  }
+  // 舊假單保留原申請時段，產假與育兒假保留曆日規則。
+  const rules = scheduleVersion && !usesCalendarDays(leaveType) ? LEAVE_DAYS.exceptHolidays : LEAVE_DAYS.calendar
+  return { rules, workHours: false }
 }
 
 export function leavePeriodsOverlap(left: LeaveApplication, right: LeaveApplication) {
   const start = left.start > right.start ? left.start : right.start
   const end = left.end < right.end ? left.end : right.end
   if (start >= end) return false
-  const workHoursOnly = usesWorkHoursForPeriod(left) || usesWorkHoursForPeriod(right)
-  return !workHoursOnly || demoWorkMinutes(start, end) > 0
+  const leftSchedule = leaveSchedule(left)
+  const rightSchedule = leaveSchedule(right)
+  return (
+    leaveMinutes(
+      localInstant(start),
+      localInstant(end),
+      leftSchedule.rules | rightSchedule.rules,
+      leftSchedule.workHours || rightSchedule.workHours,
+    ) > 0
+  )
 }
 
 export function leaveCoverage(application: LeaveApplication) {
   const start = localInstant(application.start)
   const end = localInstant(application.end)
-  const weekdaysOnly = usesWorkHoursForPeriod(application)
+  const { rules, workHours } = leaveSchedule(application)
   let first = Math.floor(start / DAY_MS)
   let last = Math.floor((end - 1) / DAY_MS)
-  if (weekdaysOnly) {
-    while (first <= last && demoWorkPeriods(first, start, end).length === 0) first++
-    while (last >= first && demoWorkPeriods(last, start, end).length === 0) last--
-  }
-  if (first <= last) return { first, last, start, end, weekdaysOnly }
+  while (first <= last && leavePeriodsOnDay(first, start, end, rules, workHours).length === 0) first++
+  while (last >= first && leavePeriodsOnDay(last, start, end, rules, workHours).length === 0) last--
+  if (first <= last) return { first, last, start, end, rules, workHours }
 }
 
 export function firstLeaveDate(application: LeaveApplication) {
@@ -150,21 +191,26 @@ export function firstLeaveDate(application: LeaveApplication) {
   return coverage && new Date(coverage.first * DAY_MS).toISOString().slice(0, 10)
 }
 
-function* workingMinutesByYear(start: string, end: string) {
+function* workingMinutesByYear(start: string, end: string, rules: number) {
   const firstYear = Number(start.slice(0, 4))
   const lastYear = Number(end.slice(0, 4))
   for (let year = firstYear; year <= lastYear; year++) {
-    const minutes = demoWorkMinutes(start, end, year)
+    const minutes = demoWorkMinutes(start, end, rules, year)
     if (minutes > 0) yield { year, minutes }
   }
 }
 
 export function validateLeaveWorkTime(leaveType: LeaveType, start: string, end: string) {
-  if (!usesPersonalLeaveQuota(leaveType)) return ''
-  if (demoWorkMinutes(start, end) === 0) return '這段時間沒有示範班表的工時，請調整請假時段。'
+  if (usesCalendarDays(leaveType)) return ''
+  if (!usesPersonalLeaveQuota(leaveType)) {
+    return leaveMinutes(localInstant(start), localInstant(end), LEAVE_DAYS.exceptHolidays, false) > 0
+      ? ''
+      : '所選時段皆為公告放假日，請調整請假時段。'
+  }
+  if (demoWorkHours(start, end) === 0) return '這段時間沒有示範班表的工時，請調整請假時段。'
 
   if (leaveType === '家庭照顧假' || leaveType === CARE_PERSONAL_LEAVE) {
-    for (const { year, minutes } of workingMinutesByYear(start, end)) {
+    for (const { year, minutes } of workingMinutesByYear(start, end, LEAVE_DAYS.workdays)) {
       if (minutes % 60 !== 0) return `${leaveType}在 ${year} 年的請假工時須為整小時。`
     }
   }
@@ -174,7 +220,7 @@ export function validateLeaveWorkTime(leaveType: LeaveType, start: string, end: 
 export function validateLeaveQuota(snapshot: AttendanceSnapshot, employeeId: number, application: LeaveApplication) {
   if (!usesPersonalLeaveQuota(application.leaveType)) return ''
 
-  for (const { year, minutes: requested } of workingMinutesByYear(application.start, application.end)) {
+  for (const { year, minutes: requested } of workingMinutesByYear(application.start, application.end, quotaDays(application))) {
     const requestedFamilyCare = application.leaveType === '家庭照顧假' ? requested : 0
     let personalUsed = 0
     let familyCareUsed = 0
@@ -182,7 +228,7 @@ export function validateLeaveQuota(snapshot: AttendanceSnapshot, employeeId: num
       const leave = request.application
       if (request.employeeId !== employeeId || !isPendingOrApproved(request.decision) || leave.type !== 'leave') continue
       if (!usesPersonalLeaveQuota(leave.leaveType)) continue
-      const minutes = demoWorkMinutes(leave.start, leave.end, year)
+      const minutes = demoWorkMinutes(leave.start, leave.end, quotaDays(leave), year)
       personalUsed += minutes
       if (leave.leaveType === '家庭照顧假') familyCareUsed += minutes
     }
