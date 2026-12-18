@@ -34,15 +34,21 @@ const scheduleColors = {
 
 const cardClass = 'min-w-0 rounded-lg border border-line'
 
+function SectionHeading({ id, title, action }: { id: string; title: string; action?: ReactNode }) {
+  return (
+    <div className="flex min-h-9 flex-wrap items-start justify-between gap-x-3 border-b-2 border-line-strong pb-1">
+      <h2 id={id} className="text-xl leading-7 font-bold">
+        {title}
+      </h2>
+      {action}
+    </div>
+  )
+}
+
 function Section({ id, title, action, children }: { id: string; title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-h-9 flex-wrap items-start justify-between gap-x-3 border-b-2 border-line-strong pb-1">
-        <h2 id={id} className="text-xl leading-7 font-bold">
-          {title}
-        </h2>
-        {action}
-      </div>
+      <SectionHeading id={id} title={title} action={action} />
       {children}
     </section>
   )
@@ -57,39 +63,35 @@ function DetailLink({ to, children, shared = false }: { to: string; children: Re
   )
 }
 
-function PendingRow({
-  label,
-  to,
-  status,
-  tone,
-  empty,
-}: {
+type DashboardItem = {
   label: string
-  to?: string
-  status?: string
-  tone?: StatusTagType
-  empty: string
-}) {
-  const content = (
-    <>
-      <span className="font-semibold">{label}</span>
-      <span className="min-w-0 flex-1">
-        {status && tone ? <StatusTag type={tone}>{status}</StatusTag> : <span className="text-sm text-ink-2">{empty}</span>}
-      </span>
-      {to && <ArrowRight size={16} className="shrink-0" aria-hidden="true" />}
-    </>
-  )
-  const layout = 'flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 @5xl:px-6'
+  to: string
+  status: string
+  tone: StatusTagType
+}
+
+function DashboardItems({ items, empty, notice }: { items: DashboardItem[]; empty: string; notice?: string }) {
   return (
-    <li className="relative not-last:after:pointer-events-none not-last:after:absolute not-last:after:inset-x-4 not-last:after:bottom-0 not-last:after:border-b not-last:after:border-line @5xl:not-last:after:inset-x-6">
-      {to ? (
-        <Link className={`${layout} hover:bg-paper-soft focus-visible:bg-paper-soft focus-visible:-outline-offset-2`} to={to}>
-          {content}
-        </Link>
-      ) : (
-        <div className={layout}>{content}</div>
+    <>
+      {items.length > 0 && (
+        <ul className="divide-y divide-line">
+          {items.map(({ label, to, status, tone }) => (
+            <li key={label}>
+              <Link
+                className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 hover:bg-paper-soft focus-visible:bg-paper-soft focus-visible:-outline-offset-2 @5xl:px-6"
+                to={to}
+              >
+                <span className="font-semibold">{label}</span>
+                <StatusTag type={tone}>{status}</StatusTag>
+                <ArrowRight size={16} className="ms-auto shrink-0" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
-    </li>
+      {notice && <p className="px-4 py-2 text-sm text-ink-2 @5xl:px-6">{notice}</p>}
+      {!notice && items.length === 0 && <p className="px-4 py-2 text-sm text-ink-2 @5xl:px-6">{empty}</p>}
+    </>
   )
 }
 
@@ -106,7 +108,7 @@ export function HomePage() {
   const index = attendance.records.indexOf(day)
   const today = index >= 0 ? attendance.records.slice(index, 1)[0] : undefined
   const manager = currentUser.role === 'manager'
-  const admin = currentUser.role === 'admin'
+  const employee = currentUser.role === 'employee'
   const pendingLeaveCount = pendingLeaveRequests(snapshot, currentUser).length
   const pendingApprovals = usePendingApprovalCount(currentUser.id)
   const { events } = useCalendarEvents()
@@ -120,12 +122,39 @@ export function HomePage() {
   // 訂閱專案封存與復原，讓可審核的任務成果筆數同步更新。
   useProjects()
   const workspace = taskWorkspace({ version: 1, tasks: [...taskSnapshot] }, currentUser.id)
-  const pendingReviews = pendingTaskReviews(taskSnapshot, currentUser.id).length
+  const pendingReviews = pendingTaskReviews(taskSnapshot, currentUser.id)
+  const pendingReviewIds = new Set(pendingReviews.map(({ id }) => id))
   const managedIds = new Set(workspace.tasks.map((task) => task.id))
-  const latest = latestTaskResult([...workspace.tasks, ...workspace.mine.filter((task) => !managedIds.has(task.id))])
+  const visibleTasks = [...workspace.tasks, ...workspace.mine.filter(({ id }) => !managedIds.has(id))]
+  const latest = latestTaskResult(visibleTasks.filter(({ id }) => !pendingReviewIds.has(id)))
   const schedule = dailySchedule(day, dailyEvents)
   const calendarDay = `/calendar?day=${day}`
   const attendanceStatus = attendanceLoading ? '讀取中' : attendanceError ? '暫時無法讀取' : undefined
+  const leaveNotice = attendanceStatus && `請假申請${attendanceStatus}`
+  const pending: DashboardItem[] = []
+  const progress: DashboardItem[] = []
+
+  if (!attendanceStatus && pendingLeaveCount > 0) {
+    if (manager) {
+      pending.push({ label: '請假申請', to: pendingLeavePath, status: `待你審核 ${pendingLeaveCount} 筆`, tone: '需我處理' })
+    } else if (employee) {
+      progress.push({ label: '我的請假', to: pendingLeavePath, status: `等候主管審核 ${pendingLeaveCount} 筆`, tone: '等待他人' })
+    }
+  }
+  if (pendingApprovals > 0) {
+    pending.push({ label: '文件簽核', to: approvalPaths.pending, status: `待你簽核 ${pendingApprovals} 筆`, tone: '需我處理' })
+  }
+  if (pendingReviews.length > 0) {
+    pending.push({ label: '任務成果', to: taskPaths.pendingReview, status: `待你審核 ${pendingReviews.length} 筆`, tone: '需我處理' })
+  }
+  if (latest) {
+    progress.push({
+      label: '任務成果',
+      to: taskPaths.details(latest.id),
+      status: TASK_STATUS_LABELS[latest.status],
+      tone: latest.status === 'returned' ? '退回錯誤' : latest.status === 'completed' ? '已完成' : '等待他人',
+    })
+  }
 
   return (
     <div className="@container px-4 py-8 text-ink sm:px-8">
@@ -178,41 +207,20 @@ export function HomePage() {
             </Link>
           </Section>
 
-          <Section id="home-pending" title="待我處理">
-            <ul className={`${cardClass} flex-1 overflow-hidden py-2`}>
-              <PendingRow
-                label="請假申請"
-                to={admin ? undefined : pendingLeavePath}
-                status={!admin && !attendanceStatus && pendingLeaveCount ? `待審核 ${pendingLeaveCount} 筆` : undefined}
-                tone={manager ? '需我處理' : '等待他人'}
-                empty={attendanceStatus ?? '目前無待審核請假'}
-              />
-              <PendingRow
-                label="文件簽核"
-                to={approvalPaths.pending}
-                status={pendingApprovals ? `待你簽核 ${pendingApprovals} 筆` : undefined}
-                tone="需我處理"
-                empty="目前無待簽核文件"
-              />
-              {pendingReviews > 0 ? (
-                <PendingRow
-                  label="任務成果"
-                  to={taskPaths.pendingReview}
-                  status={`待你審核 ${pendingReviews} 筆`}
-                  tone="需我處理"
-                  empty="暫無成果更新"
-                />
-              ) : (
-                <PendingRow
-                  label="任務成果"
-                  to={latest && taskPaths.details(latest.id)}
-                  status={latest && TASK_STATUS_LABELS[latest.status]}
-                  tone={latest?.status === 'returned' ? '退回錯誤' : latest?.status === 'completed' ? '已完成' : '等待他人'}
-                  empty="暫無成果更新"
-                />
-              )}
-            </ul>
-          </Section>
+          <div className="flex min-w-0 flex-col gap-3">
+            <SectionHeading id="home-pending" title="待我處理" />
+            <div className={`${cardClass} flex-1 overflow-hidden`}>
+              <section aria-labelledby="home-pending" className="py-2">
+                <DashboardItems items={pending} empty="目前沒有待處理項目" notice={manager ? leaveNotice : undefined} />
+              </section>
+              <section aria-labelledby="home-progress" className="border-t border-line py-2">
+                <h3 id="home-progress" className="px-4 py-2 text-base leading-6 font-bold @5xl:px-6">
+                  進度追蹤
+                </h3>
+                <DashboardItems items={progress} empty="暫無進度更新" notice={employee ? leaveNotice : undefined} />
+              </section>
+            </div>
+          </div>
         </div>
       </div>
     </div>
