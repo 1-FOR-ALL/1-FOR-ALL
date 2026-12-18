@@ -83,13 +83,22 @@ export function CalendarExport({
     // 分頁完成後才縮放螢幕上的紙張，列印仍使用原本的 A4 版寬。
     const paperWidth = parseFloat(getComputedStyle(paper).width)
     if (!paperWidth) return
+    let frame = 0
+    let zoom = 1
     const observer = new ResizeObserver(([{ contentRect }]) => {
-      if (contentRect.width > 0) {
-        container.style.setProperty('--calendar-export-zoom', String(Math.min(1, contentRect.width / paperWidth)))
-      }
+      if (contentRect.width <= 0) return
+      const nextZoom = Math.min(1, contentRect.width / paperWidth)
+      if (nextZoom === zoom) return
+      zoom = nextZoom
+      cancelAnimationFrame(frame)
+      // 縮放也會改變容器高度，延到下一幀更新可避免在觀察回呼內反覆排版。
+      frame = requestAnimationFrame(() => container.style.setProperty('--calendar-export-zoom', String(zoom)))
     })
     observer.observe(container)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
   }, [isPreview])
 
   // 先驗證日期，再展開這段期間的重複及跨日行程。
