@@ -53,7 +53,7 @@ function getDestinations(user: Pick<User, 'role' | 'department'>) {
       Icon: appearance[path]?.Icon ?? FileText,
       personal: group === '個人作業',
     }))
-  return [{ path: approvalPaths.mine, label: '我的申請', detail: '查看本人申請進度', Icon: FileText, personal: true }, ...destinations]
+  return [{ path: approvalPaths.mine, label: '我的申請', detail: '本人申請進度', Icon: FileText, personal: true }, ...destinations]
 }
 
 function readShortcuts(storageKey: string, allowed: Set<string>): Shortcut[] {
