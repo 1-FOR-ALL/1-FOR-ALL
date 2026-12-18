@@ -5,14 +5,16 @@ export type TaiwanHoliday = Readonly<{ date: string; name: string; type: '放假
 
 const FIRST_DATE = '2026-01-01'
 const LAST_DATE = '2027-12-31'
-const entries = data.map(({ date, name, type }): TaiwanHoliday =>
-  Object.freeze({
-    date,
-    name,
-    type: type === '補班' ? '補班' : '放假',
-  }),
+export const TAIWAN_HOLIDAY_ENTRIES = Object.freeze(
+  data.map(({ date, name, type }): TaiwanHoliday =>
+    Object.freeze({
+      date,
+      name,
+      type: type === '補班' ? '補班' : '放假',
+    }),
+  ),
 )
-const byDate = new Map(entries.map((entry) => [entry.date, entry]))
+const byDate = new Map(TAIWAN_HOLIDAY_ENTRIES.map((entry) => [entry.date, entry]))
 
 // 檢查日期格式與實際日曆日期，避免 JS 將 2 月 30 日自動進位。
 function parseDate(date: string) {
@@ -41,5 +43,5 @@ export function isHoliday(date: string): boolean | undefined {
 // 含起訖日，只列具名假日及補班。超出涵蓋範圍或日期無效時回傳 undefined。
 export function getHolidays(start: string, end: string): readonly TaiwanHoliday[] | undefined {
   if (start < FIRST_DATE || end > LAST_DATE || start > end || !parseDate(start) || !parseDate(end)) return undefined
-  return entries.filter(({ date }) => date >= start && date <= end)
+  return TAIWAN_HOLIDAY_ENTRIES.filter(({ date }) => date >= start && date <= end)
 }

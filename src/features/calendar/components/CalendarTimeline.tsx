@@ -3,7 +3,7 @@ import { CalendarHolidayLabel } from './CalendarHolidayLabel'
 import { useEffect, useRef, type CSSProperties } from 'react'
 import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calendar'
 import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
-import { getEventDayTimes } from '../utils/calendarOccurrences'
+import { getEventDayTimes, getOccurrenceKey } from '../utils/calendarOccurrences'
 
 // 將本機示範資料的 HH:mm 轉為分鐘，供時間軸定位。
 function toMinutes(time: string) {
@@ -49,7 +49,7 @@ export function CalendarTimeline({
   onOpenDay,
   onOpenEvent,
   unreadEventIds,
-  returnFocusId,
+  returnFocusKey,
 }: {
   dates: Date[]
   eventsByDate: Record<string, CalendarEvent[]>
@@ -57,7 +57,7 @@ export function CalendarTimeline({
   onOpenDay: (date: Date) => void
   onOpenEvent: (event: CalendarEvent) => void
   unreadEventIds: ReadonlySet<string>
-  returnFocusId: string | null
+  returnFocusKey: string | null
 }) {
   const returnFocus = useRef<HTMLButtonElement>(null)
   const dayHeading = useRef<HTMLHeadingElement>(null)
@@ -65,12 +65,12 @@ export function CalendarTimeline({
   const columns = dates.map((date) => {
     const key = getDateKey(date)
     const daily = eventsByDate[key] ?? []
-    return { date, events: layoutDay(daily, key, isWeek ? 0 : 48) }
+    return { date, events: layoutDay(daily, key, isWeek ? 32 : 48) }
   })
   const events = columns.flatMap((column) => column.events)
-  const earliestHour = Math.min(9, ...events.map((event) => Math.floor(event.start / 60)))
+  const earliestHour = Math.min(9, ...events.map((event) => Math.floor(event.displayStart / 60)))
   const firstHour = isWeek ? earliestHour : 0
-  const lastHour = isWeek ? Math.min(23, Math.max(18, ...events.map((event) => Math.ceil(event.end / 60)))) : 23
+  const lastHour = isWeek ? Math.min(23, Math.max(18, ...events.map((event) => Math.ceil(event.displayEnd / 60)))) : 23
   const hourCount = lastHour - firstHour + 1
   const hoursPerRow = isWeek ? 1 : 2
   const hours = Array.from({ length: hourCount / hoursPerRow }, (_, index) => firstHour + index * hoursPerRow)
@@ -81,7 +81,7 @@ export function CalendarTimeline({
     if (isWeek) return
     const target = returnFocus.current ?? dayHeading.current
     target?.focus()
-  }, [isWeek, returnFocusId])
+  }, [isWeek, returnFocusKey])
 
   return (
     <section className={`calendar-timeline${isWeek ? ' is-week' : ''}`} aria-label={isWeek ? '週行程時間軸' : '日行程時間軸'}>
@@ -120,9 +120,9 @@ export function CalendarTimeline({
               <button
                 type="button"
                 className={`timeline-event ${event.scope}${!isWeek && end - start >= 120 ? ' timeline-event-stacked' : ''}`}
-                key={`${event.id}-${event.date}`}
+                key={getOccurrenceKey(event)}
                 title={`${event.title} · ${times.start}–${times.end}${event.allDay ? ` · ${WORKDAY_LABEL}` : ''}`}
-                ref={!isWeek && event.id === returnFocusId ? returnFocus : undefined}
+                ref={!isWeek && getOccurrenceKey(event) === returnFocusKey ? returnFocus : undefined}
                 onClick={() => (isWeek ? onOpenDay(date) : onOpenEvent(event))}
                 style={{
                   top: `${((displayStart - firstHour * 60) / (hourCount * 60)) * 100}%`,

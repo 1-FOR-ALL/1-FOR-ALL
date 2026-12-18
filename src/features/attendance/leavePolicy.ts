@@ -1,3 +1,4 @@
+import { resolveHoliday, TAIWAN_HOLIDAY_ENTRIES } from '../calendar/holidays.ts'
 import { CARE_PERSONAL_LEAVE, isPendingOrApproved, type Application, type AttendanceSnapshot, type LeaveType } from './model.ts'
 
 // 原型起日採勞動部預告的規劃日期，正式施行日期由行政院定之。
@@ -6,6 +7,12 @@ export const CHILDCARE_POLICY_START = '2027-01-01'
 const MINUTE_MS = 60_000
 export const DAY_MS = 24 * 60 * MINUTE_MS
 const WORKDAYS_PER_WEEK = 5
+const workdayOverrides = new Map(
+  TAIWAN_HOLIDAY_ENTRIES.map((entry) => {
+    const date = new Date(`${entry.date}T00:00:00Z`)
+    return [date.getTime() / DAY_MS, !resolveHoliday(date.getUTCDay(), entry)] as const
+  }),
+)
 const DEMO_WORK_INTERVALS = [
   [9, 12],
   [13, 18],
@@ -54,16 +61,24 @@ function localInstant(value: string) {
   return Date.parse(`${value}Z`)
 }
 
-export function isDemoWorkday(day: number) {
+function isWeekday(day: number) {
   const weekday = new Date(day * DAY_MS).getUTCDay()
   return weekday >= 1 && weekday <= 5
 }
 
+export function isDemoWorkday(day: number) {
+  return workdayOverrides.get(day) ?? isWeekday(day)
+}
+
 export function countDemoWorkdays(first: number, last: number) {
+  if (last < first) return 0
   const days = last - first + 1
   let count = Math.floor(days / 7) * WORKDAYS_PER_WEEK
   for (let day = first; day < first + (days % 7); day++) {
-    if (isDemoWorkday(day)) count++
+    if (isWeekday(day)) count++
+  }
+  for (const [day, workday] of workdayOverrides) {
+    if (day >= first && day <= last) count += Number(workday) - Number(isWeekday(day))
   }
   return count
 }
@@ -92,8 +107,9 @@ function demoWorkMinutes(start: string, end: string, year?: number) {
   const firstDay = Math.floor(startMs / DAY_MS)
   const fullDaysStart = firstDay + 1
   const fullWeeks = Math.max(0, Math.floor((endMs - fullDaysStart * DAY_MS) / (7 * DAY_MS)))
-  let minutes = workMinutesOnDay(firstDay, startMs, endMs) + fullWeeks * WORKDAYS_PER_WEEK * WORKDAY_HOURS * 60
-  for (let day = fullDaysStart + fullWeeks * 7; day * DAY_MS < endMs; day++) {
+  const remainingDaysStart = fullDaysStart + fullWeeks * 7
+  let minutes = workMinutesOnDay(firstDay, startMs, endMs) + countDemoWorkdays(fullDaysStart, remainingDaysStart - 1) * WORKDAY_HOURS * 60
+  for (let day = remainingDaysStart; day * DAY_MS < endMs; day++) {
     minutes += workMinutesOnDay(day, startMs, endMs)
   }
   return minutes
