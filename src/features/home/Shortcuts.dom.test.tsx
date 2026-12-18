@@ -40,6 +40,12 @@ it('無效 JSON 使用原本的預設捷徑', () => {
   expect(linksFor()).toEqual(defaults)
 })
 
+it('通訊管理捷徑的副標說明其聊天室目的地', () => {
+  expect(linksFor().find(({ path }) => path === '/messages')?.label).toBe('通訊管理查看聊天室與訊息')
+  localStorage.setItem(keyFor(user.id), JSON.stringify([{ path: '/messages', label: '我的對話' }]))
+  expect(linksFor().find(({ path }) => path === '/messages')?.label).toBe('我的對話查看聊天室與訊息')
+})
+
 it('忽略越權入口、重複入口和過長名稱，只讀取目前帳號的捷徑', () => {
   localStorage.setItem(
     keyFor(user.id),

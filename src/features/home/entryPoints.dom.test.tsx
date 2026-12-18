@@ -111,12 +111,15 @@ async function click(target: HTMLElement | null) {
 }
 
 const pending = () => container.querySelector('[aria-labelledby="home-pending"]')!
+const progress = () => container.querySelector('[aria-labelledby="home-progress"]')!
 const dialog = () => document.querySelector('[role="dialog"]')
 
 it('主管可從首頁的待審核筆數打開任務清單和審核視窗', async () => {
   const page = await openAs(8)
   const entry = pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]')
   expect(entry?.textContent).toContain('待你審核 3 筆')
+  expect(progress().querySelector('a[href^="/tasks?task="]')).not.toBeNull()
+  expect(progress().querySelector('a[href="/tasks?review=pending"]')).toBeNull()
   await click(entry)
   expect(page.state.location.search).toBe('?review=pending')
   const rows = container.querySelectorAll('tbody tr')
@@ -124,7 +127,11 @@ it('主管可從首頁的待審核筆數打開任務清單和審核視窗', asyn
   expect(Array.from(rows).every((row) => row.textContent?.includes('待審核'))).toBe(true)
   await click(rows[0].querySelector('button'))
   expect(dialog()?.getAttribute('aria-label')).toBe('任務成果審核')
-  await act(() => page.navigate('/attendance?show=pending-leave'))
+  await act(() => page.navigate('/'))
+  const leave = pending().querySelector<HTMLAnchorElement>('a[href="/attendance?show=pending-leave"]')
+  expect(leave?.textContent).toContain('待你審核 1 筆')
+  expect(progress().querySelector('a[href="/attendance?show=pending-leave"]')).toBeNull()
+  await click(leave)
   const leaves = container.querySelector('table[aria-label="待審核請假"] tbody')
   expect(leaves?.querySelectorAll('tr')).toHaveLength(1)
   expect(leaves?.textContent).not.toContain('補登')
@@ -208,26 +215,36 @@ it('瀏覽器上一頁與下一頁會關閉離開畫面的任務視窗', async (
   expect(dialog()).toBeNull()
 })
 
-it('員工從首頁只看到待審核請假，出缺勤一般清單仍包含補登', async () => {
+it('員工從進度追蹤查看待審核請假並可撤回，出缺勤一般清單仍包含補登', async () => {
   await openAs(9)
   expect(container.querySelector('[aria-labelledby="home-attendance"]')?.textContent).toContain('尚未下班打卡')
-  const entry = pending().querySelector<HTMLAnchorElement>('a[href="/attendance?show=pending-leave"]')
-  expect(entry?.textContent).toContain('待審核 1 筆')
+  const href = 'a[href="/attendance?show=pending-leave"]'
+  expect(pending().querySelector(href)).toBeNull()
+  const entry = progress().querySelector<HTMLAnchorElement>(href)
+  expect(entry?.textContent).toContain('我的請假')
+  expect(entry?.textContent).toContain('等候主管審核 1 筆')
   await click(entry)
   expect(dialog()?.getAttribute('aria-label')).toBe('待審核請假')
   expect(dialog()?.textContent).toContain('共 1 筆')
   expect(dialog()?.textContent).not.toContain('補登')
+  expect(dialog()?.querySelector<HTMLButtonElement>('button[aria-label^="撤回請假"]')?.disabled).toBe(false)
   await click(button(dialog()!, '關閉'))
   await click(button(container, '待審核申請'))
   expect(dialog()?.textContent).toContain('共 2 筆')
   expect(dialog()?.textContent).toContain('補登')
 })
 
-it('管理員的請假列沒有可開啟的個人或部門申請入口', async () => {
+it('管理員只在進度追蹤看到已完成成果，兩區皆無待審核請假入口', async () => {
   await openAs(1)
-  const leave = Array.from(pending().querySelectorAll('li')).find((row) => row.textContent?.includes('請假申請'))!
-  expect(leave.textContent).toContain('目前無待審核請假')
-  expect(leave.querySelector('a')).toBeNull()
+  const leave = 'a[href="/attendance?show=pending-leave"]'
+  const task = 'a[href^="/tasks?task="]'
+  expect(pending().querySelector(leave)).toBeNull()
+  expect(progress().querySelector(leave)).toBeNull()
+  expect(pending().querySelector(task)).toBeNull()
+  const result = progress().querySelector<HTMLAnchorElement>(task)
+  expect(result?.textContent).toContain('已完成')
+  await click(result)
+  expect(dialog()?.getAttribute('aria-label')).toBe('任務詳情')
 })
 
 it('員工的任務詳情網址直接開啟該筆可見任務', async () => {

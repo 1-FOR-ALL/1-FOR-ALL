@@ -57,39 +57,50 @@ function DetailLink({ to, children, shared = false }: { to: string; children: Re
   )
 }
 
-function PendingRow({
-  label,
-  to,
-  status,
-  tone,
-  empty,
-}: {
+type DashboardItem = {
   label: string
-  to?: string
-  status?: string
-  tone?: StatusTagType
+  to: string
+  status: string
+  tone: StatusTagType
+}
+
+function DashboardGroup({
+  id,
+  title,
+  items,
+  empty,
+  notice,
+}: {
+  id: string
+  title: string
+  items: DashboardItem[]
   empty: string
+  notice?: string
 }) {
-  const content = (
-    <>
-      <span className="font-semibold">{label}</span>
-      <span className="min-w-0 flex-1">
-        {status && tone ? <StatusTag type={tone}>{status}</StatusTag> : <span className="text-sm text-ink-2">{empty}</span>}
-      </span>
-      {to && <ArrowRight size={16} className="shrink-0" aria-hidden="true" />}
-    </>
-  )
-  const layout = 'flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 @5xl:px-6'
   return (
-    <li className="relative not-last:after:pointer-events-none not-last:after:absolute not-last:after:inset-x-4 not-last:after:bottom-0 not-last:after:border-b not-last:after:border-line @5xl:not-last:after:inset-x-6">
-      {to ? (
-        <Link className={`${layout} hover:bg-paper-soft focus-visible:bg-paper-soft focus-visible:-outline-offset-2`} to={to}>
-          {content}
-        </Link>
-      ) : (
-        <div className={layout}>{content}</div>
+    <section aria-labelledby={id} className="py-2 not-first:border-t not-first:border-line">
+      <h2 id={id} className="px-4 py-2 text-xl leading-7 font-bold @5xl:px-6">
+        {title}
+      </h2>
+      {items.length > 0 && (
+        <ul className="divide-y divide-line">
+          {items.map(({ label, to, status, tone }) => (
+            <li key={label}>
+              <Link
+                className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 hover:bg-paper-soft focus-visible:bg-paper-soft focus-visible:-outline-offset-2 @5xl:px-6"
+                to={to}
+              >
+                <span className="font-semibold">{label}</span>
+                <StatusTag type={tone}>{status}</StatusTag>
+                <ArrowRight size={16} className="ms-auto shrink-0" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
-    </li>
+      {notice && <p className="px-4 py-2 text-sm text-ink-2 @5xl:px-6">{notice}</p>}
+      {!notice && items.length === 0 && <p className="px-4 py-2 text-sm text-ink-2 @5xl:px-6">{empty}</p>}
+    </section>
   )
 }
 
@@ -106,7 +117,7 @@ export function HomePage() {
   const index = attendance.records.indexOf(day)
   const today = index >= 0 ? attendance.records.slice(index, 1)[0] : undefined
   const manager = currentUser.role === 'manager'
-  const admin = currentUser.role === 'admin'
+  const employee = currentUser.role === 'employee'
   const pendingLeaveCount = pendingLeaveRequests(snapshot, currentUser).length
   const pendingApprovals = usePendingApprovalCount(currentUser.id)
   const { events } = useCalendarEvents()
@@ -126,6 +137,31 @@ export function HomePage() {
   const schedule = dailySchedule(day, dailyEvents)
   const calendarDay = `/calendar?day=${day}`
   const attendanceStatus = attendanceLoading ? '讀取中' : attendanceError ? '暫時無法讀取' : undefined
+  const leaveNotice = attendanceStatus && `請假申請${attendanceStatus}`
+  const pending: DashboardItem[] = []
+  const progress: DashboardItem[] = []
+
+  if (!attendanceStatus && pendingLeaveCount > 0) {
+    if (manager) {
+      pending.push({ label: '請假申請', to: pendingLeavePath, status: `待你審核 ${pendingLeaveCount} 筆`, tone: '需我處理' })
+    } else if (employee) {
+      progress.push({ label: '我的請假', to: pendingLeavePath, status: `等候主管審核 ${pendingLeaveCount} 筆`, tone: '等待他人' })
+    }
+  }
+  if (pendingApprovals > 0) {
+    pending.push({ label: '文件簽核', to: approvalPaths.pending, status: `待你簽核 ${pendingApprovals} 筆`, tone: '需我處理' })
+  }
+  if (pendingReviews > 0) {
+    pending.push({ label: '任務成果', to: taskPaths.pendingReview, status: `待你審核 ${pendingReviews} 筆`, tone: '需我處理' })
+  }
+  if (latest) {
+    progress.push({
+      label: '任務成果',
+      to: taskPaths.details(latest.id),
+      status: TASK_STATUS_LABELS[latest.status],
+      tone: latest.status === 'returned' ? '退回錯誤' : latest.status === 'completed' ? '已完成' : '等待他人',
+    })
+  }
 
   return (
     <div className="@container px-4 py-8 text-ink sm:px-8">
@@ -178,41 +214,22 @@ export function HomePage() {
             </Link>
           </Section>
 
-          <Section id="home-pending" title="待我處理">
-            <ul className={`${cardClass} flex-1 overflow-hidden py-2`}>
-              <PendingRow
-                label="請假申請"
-                to={admin ? undefined : pendingLeavePath}
-                status={!admin && !attendanceStatus && pendingLeaveCount ? `待審核 ${pendingLeaveCount} 筆` : undefined}
-                tone={manager ? '需我處理' : '等待他人'}
-                empty={attendanceStatus ?? '目前無待審核請假'}
-              />
-              <PendingRow
-                label="文件簽核"
-                to={approvalPaths.pending}
-                status={pendingApprovals ? `待你簽核 ${pendingApprovals} 筆` : undefined}
-                tone="需我處理"
-                empty="目前無待簽核文件"
-              />
-              {pendingReviews > 0 ? (
-                <PendingRow
-                  label="任務成果"
-                  to={taskPaths.pendingReview}
-                  status={`待你審核 ${pendingReviews} 筆`}
-                  tone="需我處理"
-                  empty="暫無成果更新"
-                />
-              ) : (
-                <PendingRow
-                  label="任務成果"
-                  to={latest && taskPaths.details(latest.id)}
-                  status={latest && TASK_STATUS_LABELS[latest.status]}
-                  tone={latest?.status === 'returned' ? '退回錯誤' : latest?.status === 'completed' ? '已完成' : '等待他人'}
-                  empty="暫無成果更新"
-                />
-              )}
-            </ul>
-          </Section>
+          <div className={`${cardClass} overflow-hidden`}>
+            <DashboardGroup
+              id="home-pending"
+              title="待我處理"
+              items={pending}
+              empty="目前沒有待處理項目"
+              notice={manager ? leaveNotice : undefined}
+            />
+            <DashboardGroup
+              id="home-progress"
+              title="進度追蹤"
+              items={progress}
+              empty="暫無進度更新"
+              notice={employee ? leaveNotice : undefined}
+            />
+          </div>
         </div>
       </div>
     </div>
