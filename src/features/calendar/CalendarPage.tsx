@@ -10,7 +10,7 @@ import { CalendarTimeline } from './components/CalendarTimeline'
 import { canEditEvent, canViewEvent, WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventScope } from './calendar'
 import { useCalendarEvents } from './calendarEventsContext'
 import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
-import { getCalendarOccurrences, getEventDayTimes } from './utils/calendarOccurrences'
+import { getCalendarOccurrences, getEventDayTimes, getOccurrenceKey } from './utils/calendarOccurrences'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import './CalendarPage.css'
 
@@ -44,9 +44,19 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   const originalEvent = visibleEvents.find((event) => event.id === selectedEvent?.id)
   const openedEvent = originalEvent ? selectedEvent : null
   const editableEvent = originalEvent && canEditEvent(originalEvent, currentUser) ? originalEvent : undefined
-  const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
+  const [returnFocusKey, setReturnFocusKey] = useState<string | null>(null)
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(requestedDay ?? null)
   const [filter, setFilter] = useState<CalendarFilter>('all')
+  const [previousUserId, setPreviousUserId] = useState(currentUser.id)
+  if (currentUser.id !== previousUserId) {
+    setPreviousUserId(currentUser.id)
+    setIsCreateTabOpen(false)
+    setEditingEvent(null)
+    setExportRange(null)
+    setOpenedEvent(null)
+    setReturnFocusKey(null)
+    setActiveTab('calendar')
+  }
   if (requestedDay !== previousRequestedDay) {
     setPreviousRequestedDay(requestedDay)
     // 清除網址參數時保留目前檢視與已開啟的草稿頁籤。
@@ -55,7 +65,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       setSelectedDateKey(requestedDay)
       setView('day')
       setOpenedEvent(null)
-      setReturnFocusId(null)
+      setReturnFocusKey(null)
       setActiveTab('calendar')
     }
   }
@@ -123,13 +133,13 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   // 從月份日期格或週檢視欄位開啟指定日期。
   function openDay(date: Date) {
     selectDate(date)
-    setReturnFocusId(null)
+    setReturnFocusKey(null)
     setView('day')
   }
 
   // 返回同一天的時間軸並聚焦原本的行程。
   function returnToDay() {
-    setReturnFocusId(openedEvent?.id ?? null)
+    setReturnFocusKey(openedEvent && getOccurrenceKey(openedEvent))
     setOpenedEvent(null)
   }
 
@@ -144,7 +154,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
     dispatch({ type: 'create', event, actor: currentUser, noticeId: event.id, time: new Date().toISOString() })
     setOpenedEvent(null)
     openDay(new Date(`${event.date}T00:00`))
-    setReturnFocusId(event.id)
+    setReturnFocusKey(getOccurrenceKey(event))
     closeCreateTab()
   }
 
@@ -213,7 +223,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
     })
     if (editingEvent?.id === editableEvent.id) setEditingEvent(null)
     setOpenedEvent(null)
-    setReturnFocusId(null)
+    setReturnFocusKey(null)
   }
 
   const tabs = useMemo<TopBarTab[]>(() => {
@@ -347,7 +357,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
                       className={view === option ? 'view-label' : undefined}
                       aria-pressed={view === option}
                       onClick={() => {
-                        setReturnFocusId(null)
+                        setReturnFocusKey(null)
                         setView(option)
                       }}
                     >
@@ -439,7 +449,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
                   onOpenDay={openDay}
                   onOpenEvent={openEvent}
                   unreadEventIds={unreadEventIds}
-                  returnFocusId={returnFocusId}
+                  returnFocusKey={returnFocusKey}
                 />
               )}
               <p className="demo-note">畫面行程為假資料，僅供展示</p>

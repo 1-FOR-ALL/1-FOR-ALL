@@ -1,28 +1,54 @@
 /** 匯出目前可見範圍的行程，提供 A4 預覽並使用瀏覽器列印。 */
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { EVENT_SCOPE_LABELS, type CalendarEvent } from '../calendar'
 import { getCalendarCells, getDateKey, WEEKDAYS } from '../utils/calendarDates'
-import { getCalendarOccurrences, getEventDayTimes } from '../utils/calendarOccurrences'
+import { getCalendarOccurrences, getEventDayTimes, getOccurrenceKey } from '../utils/calendarOccurrences'
 
 type DayEvents = ReturnType<typeof getCalendarOccurrences>
-const ROWS_PER_PAGE = 10
+type ExportRow = { date: string; event: CalendarEvent }
+type ExportPage = { month: string; index: number; rows: ExportRow[] }
+const MAX_ROWS_PER_PAGE = 10
 
-// 依月份分頁，讓每張月曆和行程明細保持相同的日期範圍。
-function makePages(grouped: DayEvents) {
-  const months = new Map<string, { date: string; event: CalendarEvent }[]>()
+function groupByMonth(grouped: DayEvents): ExportPage[] {
+  const months = new Map<string, ExportRow[]>()
   for (const [date, events] of Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b))) {
     const month = date.slice(0, -3)
     const rows = months.get(month) ?? []
     for (const event of events) rows.push({ date, event })
     months.set(month, rows)
   }
-  return Array.from(months, ([month, rows]) =>
-    Array.from({ length: Math.ceil(rows.length / ROWS_PER_PAGE) }, (_, index) => ({
-      month,
-      index,
-      rows: rows.slice(index * ROWS_PER_PAGE, (index + 1) * ROWS_PER_PAGE),
-    })),
-  ).flat()
+  return Array.from(months, ([month, rows]) => ({ month, index: 0, rows }))
+}
+
+// 預覽和列印使用同一個版寬，依明細實際換行後的高度分頁。
+function paginate(months: ExportPage[], container: HTMLDivElement) {
+  const papers = container.querySelectorAll('.calendar-export-paper')
+  const heightLimit = container.querySelector('.calendar-export-page-limit')!.getBoundingClientRect().height
+
+  return months.flatMap(({ month, rows }, monthIndex) => {
+    const paper = papers[monthIndex]
+    const tableBody = paper.querySelector('.calendar-export-list tbody')!
+    const calendarHeight = paper.querySelector('.calendar-export-month')!.getBoundingClientRect().height
+    const contentHeight = paper.querySelector('footer')!.getBoundingClientRect().bottom - paper.getBoundingClientRect().top
+    const firstPageHeaderHeight = contentHeight - tableBody.getBoundingClientRect().height
+    const nextPageHeaderHeight = firstPageHeaderHeight - calendarHeight
+    let height = firstPageHeaderHeight
+    let page: ExportPage = { month, index: 0, rows: [] }
+    const pages = [page]
+
+    rows.forEach((row, index) => {
+      const rowHeight = tableBody.children[index].getBoundingClientRect().height
+      if (page.rows.length && (page.rows.length >= MAX_ROWS_PER_PAGE || height + rowHeight > heightLimit)) {
+        page = { month, index: pages.length, rows: [] }
+        pages.push(page)
+        height = nextPageHeaderHeight
+      }
+      page.rows.push(row)
+      height += rowHeight
+    })
+    return pages
+  })
 }
 
 // 預覽採用提交時的日期和行程，返回後仍保留原本選填的日期。
@@ -41,11 +67,39 @@ export function CalendarExport({
 }) {
   const startField = useRef<HTMLInputElement>(null)
   const endField = useRef<HTMLInputElement>(null)
+  const papers = useRef<HTMLDivElement>(null)
   const [start, setStart] = useState(initialStart)
   const [end, setEnd] = useState(initialEnd)
-  const [preview, setPreview] = useState<DayEvents | null>(null)
+  const [preview, setPreview] = useState<{ grouped: DayEvents; pages: ExportPage[] } | null>(null)
   const [error, setError] = useState('')
   const [empty, setEmpty] = useState(false)
+  const isPreview = preview !== null
+
+  useEffect(() => {
+    const container = papers.current
+    const paper = container?.querySelector('.calendar-export-paper')
+    if (!isPreview || !container || !paper) return
+
+    // 分頁完成後才縮放螢幕上的紙張，列印仍使用原本的 A4 版寬。
+    const paperWidth = parseFloat(getComputedStyle(paper).width)
+    if (!paperWidth) return
+    let frame = 0
+    let zoom = 1
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      if (contentRect.width <= 0) return
+      const nextZoom = Math.min(1, contentRect.width / paperWidth)
+      if (nextZoom === zoom) return
+      zoom = nextZoom
+      cancelAnimationFrame(frame)
+      // 縮放也會改變容器高度，延到下一幀更新可避免在觀察回呼內反覆排版。
+      frame = requestAnimationFrame(() => container.style.setProperty('--calendar-export-zoom', String(zoom)))
+    })
+    observer.observe(container)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [isPreview])
 
   // 先驗證日期，再展開這段期間的重複及跨日行程。
   function showPreview(event: FormEvent<HTMLFormElement>) {
@@ -59,9 +113,12 @@ export function CalendarExport({
     }
     const grouped = getCalendarOccurrences(events, start, end)
     setError('')
-    setEmpty(Object.keys(grouped).length === 0)
-    if (Object.keys(grouped).length) {
-      setPreview(grouped)
+    const months = groupByMonth(grouped)
+    setEmpty(months.length === 0)
+    if (months.length) {
+      // 先將完整明細放進文件量測，下一次繪製前套用正式頁數。
+      flushSync(() => setPreview({ grouped, pages: months }))
+      if (papers.current) setPreview({ grouped, pages: paginate(months, papers.current) })
     }
   }
 
@@ -69,7 +126,7 @@ export function CalendarExport({
     <section className="calendar-detail calendar-export" aria-labelledby="calendar-export-title">
       <h1 id="calendar-export-title">{preview ? 'PDF 預覽' : '匯出行事曆'}</h1>
       {preview ? (
-        <ExportPreview grouped={preview} start={start} end={end} scopeLabel={scopeLabel} onBack={() => setPreview(null)} />
+        <ExportPreview {...preview} papers={papers} start={start} end={end} scopeLabel={scopeLabel} onBack={() => setPreview(null)} />
       ) : (
         <form noValidate onSubmit={showPreview}>
           <div className="calendar-export-fields">
@@ -142,21 +199,25 @@ export function CalendarExport({
 // 預覽和實際列印共用同一份文件內容。
 function ExportPreview({
   grouped,
+  pages,
+  papers,
   start,
   end,
   scopeLabel,
   onBack,
 }: {
   grouped: DayEvents
+  pages: ExportPage[]
+  papers: React.Ref<HTMLDivElement>
   start: string
   end: string
   scopeLabel: string
   onBack: () => void
 }) {
-  const pages = makePages(grouped)
   return (
     <div className="calendar-export-preview">
-      <div className="calendar-export-pages">
+      <div className="calendar-export-pages" ref={papers}>
+        <div className="calendar-export-page-limit" aria-hidden="true" />
         {pages.map(({ month, index, rows }, pageIndex) => {
           const [year, monthNumber] = month.split('-').map(Number)
           const cells = getCalendarCells(year, monthNumber - 1)
@@ -191,7 +252,7 @@ function ExportPreview({
                               <td key={day}>
                                 {inMonth && date.getDate()}
                                 {events.slice(0, 2).map((event) => (
-                                  <span key={`${event.id}-${event.date}`} className={event.scope}>
+                                  <span key={getOccurrenceKey(event)} className={event.scope}>
                                     {event.title}
                                   </span>
                                 ))}
@@ -219,7 +280,7 @@ function ExportPreview({
                   {rows.map(({ date, event }) => {
                     const { start, end } = getEventDayTimes(event, date)
                     return (
-                      <tr key={`${date}-${event.id}-${event.date}`}>
+                      <tr key={`${date}-${getOccurrenceKey(event)}`}>
                         <td>{date.slice(-5).replace('-', '/')}</td>
                         <td>
                           {start}–{end}

@@ -7,7 +7,13 @@ import { once } from 'node:events'
 import { after, before, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { crc32 } from 'node:zlib'
-import { PROOF_LIMIT, STORAGE_KEY, type Application, type AttendanceRequest } from '../src/features/attendance/model.ts'
+import {
+  LEAVE_SCHEDULE_VERSION,
+  PROOF_LIMIT,
+  STORAGE_KEY,
+  type Application,
+  type AttendanceRequest,
+} from '../src/features/attendance/model.ts'
 import { readStoredSnapshot } from '../src/features/attendance/storage.ts'
 
 const browserExecutable = process.env.ATTENDANCE_BROWSER
@@ -1155,7 +1161,7 @@ test('switching between timed and full-day leave requires a new period', { skip 
   await clickAttendanceButton('取消')
 })
 
-test('childcare leave submits an inclusive calendar day without a time field', { skip }, async () => {
+test('childcare leave submits an inclusive calendar day on a holiday without a time field', { skip }, async () => {
   await seedAttendance()
   await chooseUser(9)
   await clickAttendanceButton('請假申請')
@@ -1165,20 +1171,21 @@ test('childcare leave submits an inclusive calendar day without a time field', {
     [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="date"]')].map((field) => field.name),
   )
   assert.deepEqual(dateFields, ['start', 'end'])
-  await setField('[role="dialog"] input[name="start"]', '2027-01-04')
-  await setField('[role="dialog"] input[name="end"]', '2027-01-04')
+  await setField('[role="dialog"] input[name="start"]', '2027-01-01')
+  await setField('[role="dialog"] input[name="end"]', '2027-01-01')
   await clickAttendanceButton('送出申請')
   const confirmation = await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? '')
-  assert.match(confirmation, /2027\/01\/04/)
-  assert.doesNotMatch(confirmation, /2027\/01\/05|00:00/)
+  assert.match(confirmation, /2027\/01\/01/)
+  assert.doesNotMatch(confirmation, /2027\/01\/02|00:00/)
   await clickAttendanceButton('確定送出')
   assert.deepEqual((await persistedRequests()).at(-1)?.application, {
     type: 'leave',
     leaveType: '育兒假',
-    start: '2027-01-04T00:00',
-    end: '2027-01-05T00:00',
+    start: '2027-01-01T00:00',
+    end: '2027-01-02T00:00',
     reason: '',
     proof: null,
+    scheduleVersion: LEAVE_SCHEDULE_VERSION,
   })
   await clickAttendanceButton('完成')
 })
