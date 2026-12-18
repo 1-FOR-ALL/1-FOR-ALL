@@ -122,7 +122,7 @@ tests:
 ---
 ### Requirement: Reset mail preview
 
-The mail preview at `/forgot-password/mail?token=<token>` SHALL show the label 信件預覽（demo）, the subject 【1 FOR ALL】重設您的密碼, 寄件者：1 FOR ALL 企業資訊入口 <no-reply@company.com>, 收件者：<email>, the greeting <name> 您好：, the body 我們收到您重設 1 FOR ALL 帳號（userNNN）密碼的申請，請點選下方按鈕設定新密碼。, a 重設密碼 button that navigates to `/reset-password?token=<token>`, and the note 此連結將於 30 分鐘後失效。若您沒有申請重設密碼，請忽略此信，您的密碼不會變更。 While the preview stays open it SHALL check the token again when the token reaches its expiry time, when another browser tab changes the login data, and when the page is restored from the back-forward cache; once the token is expired, replaced or used it SHALL show 連結已失效 instead of the mail, so 重設密碼 can no longer be pressed.
+The mail preview at `/forgot-password/mail?token=<token>` SHALL show the label 信件預覽（demo）, the subject 【1 FOR ALL】重設您的密碼, 寄件者：1 FOR ALL 企業資訊入口 <no-reply@company.com>, 收件者：<email>, the greeting <name> 您好：, the body 我們收到您重設 1 FOR ALL 帳號（userNNN）密碼的申請，請點選下方按鈕設定新密碼。, a 重設密碼 button that navigates to `/reset-password?token=<token>`, and the note 此連結自建立起 30 分鐘內有效。若您沒有申請重設密碼，請忽略此信，您的密碼不會變更。 While the preview stays open it SHALL check the token again when the token reaches its expiry time, when another browser tab changes the login data, and when the page is restored from the back-forward cache; once the token is expired, replaced or used it SHALL show 連結已失效 instead of the mail, so 重設密碼 can no longer be pressed.
 
 #### Scenario: Mail preview expires while open
 

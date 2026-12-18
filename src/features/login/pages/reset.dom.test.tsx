@@ -110,7 +110,7 @@ describe('Reset mail preview', () => {
     expect(pageText()).toContain('收件者：xiaoming.wang@company.com')
     expect(pageText()).toContain('王小明 您好：')
     expect(pageText()).toContain('帳號（user009）')
-    expect(pageText()).toContain('此連結將於 30 分鐘後失效。')
+    expect(pageText()).toContain('此連結自建立起 30 分鐘內有效。')
     await click(byText('重設密碼'))
     expect(path(app)).toBe('/reset-password?token=t1')
   })
