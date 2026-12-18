@@ -8,7 +8,7 @@ import { EmployeeApplicationsDialog } from './EmployeeApplicationsDialog'
 import { LeaveDialog } from './LeaveDialog'
 import { useAttendance } from './attendanceContext'
 import { DEMO_MONTH, type Punch } from './model'
-import { attendanceForEmployee, pendingLeaveRequests } from './queries'
+import { attendanceForEmployee } from './queries'
 
 export function EmployeeAttendance({
   showPending,
@@ -29,7 +29,7 @@ export function EmployeeAttendance({
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const { pending, withdrawn } = attendance
   const dialogView = leaveOnly ? 'pending-leave' : showPending ? 'pending' : applicationsView
-  const dialogRequests = leaveOnly ? pendingLeaveRequests(snapshot, currentUser) : pending
+  const dialogRequests = leaveOnly ? pending.filter(({ application }) => application.type === 'leave') : pending
 
   useEffect(() => {
     if (dialogView || !focusPendingAfterClose.current) return
@@ -76,7 +76,11 @@ export function EmployeeAttendance({
           </div>
         )}
       </section>
-      <AttendanceRecords records={attendance.records} pending={pending} onCorrection={(date, punch) => setCorrection({ date, punch })} />
+      <AttendanceRecords
+        records={attendance.records}
+        pending={pending}
+        onCorrection={currentUser.role === 'employee' ? (date, punch) => setCorrection({ date, punch }) : undefined}
+      />
       {correction && <CorrectionDialog {...correction} onClose={() => setCorrection(null)} />}
       {leaveOpen && <LeaveDialog onClose={() => setLeaveOpen(false)} />}
       {dialogView && (

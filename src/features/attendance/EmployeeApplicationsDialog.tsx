@@ -98,7 +98,7 @@ export function EmployeeApplicationsDialog({
           </div>
         ) : (
           <p className="mt-4 text-sm text-ink-2">
-            撤回後，主管的待審核清單會移除這筆假單。
+            撤回後，人資主管的待審核清單會移除這筆假單。
             {hasReservedHours && '預留的請假時數會釋回。'}
           </p>
         )}
