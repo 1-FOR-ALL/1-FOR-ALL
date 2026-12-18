@@ -37,7 +37,7 @@ export function ResetMailPage() {
             重設密碼
           </Button>
           <p className="text-[13px] leading-5 text-ink-2">
-            此連結將於 {RESET_VALID_MINUTES} 分鐘後失效。若您沒有申請重設密碼，請忽略此信，您的密碼不會變更。
+            此連結自建立起 {RESET_VALID_MINUTES} 分鐘內有效。若您沒有申請重設密碼，請忽略此信，您的密碼不會變更。
           </p>
         </div>
       </article>
