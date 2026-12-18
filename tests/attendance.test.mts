@@ -514,8 +514,8 @@ test('named holidays are excluded from leave validation and workdays across comp
 
 test('stored holiday leave keeps its original hours after approval and reload alongside new requests', async () => {
   const employee = mockUsers.find((user) => user.id === 9)!
-  const manager = mockUsers.find((user) => user.id === 8)!
-  const approved = { status: 'approved', reviewerId: manager.id, decidedAt: '2026-12-26T00:00:00Z' } as const
+  const manager = mockUsers.find((user) => user.id === 2)!
+  const approved = { status: 'approved', reviewerId: 8, decidedAt: '2026-12-26T00:00:00Z' } as const
   const legacy = {
     type: 'leave',
     leaveType: '事假',
@@ -574,7 +574,7 @@ test('stored holiday leave keeps its original hours after approval and reload al
 test('holiday rules are separate from personal quotas and preserve calendar-day leave', async () => {
   const store = createAttendanceStore(memoryStorage())
   const employee = mockUsers.find((user) => user.id === 9)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   const leave = { type: 'leave', start: '2026-12-25T09:00', end: '2026-12-25T18:00', reason: '', proof: null } as const
   for (const leaveType of ['病假', '特休', '補休'] as const) {
     assert.match(validateLeave(leaveType, leave.start, leave.end), /放假日/)
