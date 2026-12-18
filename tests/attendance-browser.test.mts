@@ -1636,10 +1636,12 @@ test('HR home links separate personal leave progress from reviews and show withd
     employeeId: 2,
   })
   await chooseUser(2)
-  await waitFor(async () => /出缺勤審核管理/.test(await mainHeading()), 'Manager attendance did not finish loading')
   await clickLink(homeLink)
   await clickLink('[aria-labelledby="home-progress"] a[href="/attendance?show=pending-leave&view=personal"]')
-  const personalLeave = await evaluate(() => document.querySelector('[role="dialog"][aria-label="待審核請假"]')?.textContent ?? '')
+  const personalLeave = await waitFor(
+    () => evaluate(() => document.querySelector('[role="dialog"][aria-label="待審核請假"]')?.textContent),
+    'The HR manager’s personal leave dialog did not render',
+  )
   assert.match(personalLeave, /11\/26/)
   assert.doesNotMatch(personalLeave, /11\/25/)
   await clickAttendanceButton('關閉')
