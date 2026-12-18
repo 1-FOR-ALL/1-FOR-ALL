@@ -13,7 +13,7 @@ const isRequest = (value: unknown): value is ResetRequestState =>
   value !== null &&
   ['email', 'maskedEmail', 'token'].every((key) => typeof (value as Record<string, unknown>)[key] === 'string')
 
-/** 重設信已寄出：開啟信件（demo）、重新寄送、返回登入 */
+/** 重設信已建立：示範版本不寄真實郵件，引導開啟信件（demo）、重新寄送、返回登入 */
 export function ResetSentPage() {
   const service = useLoginService()
   const navigate = useNavigate()
@@ -43,17 +43,20 @@ export function ResetSentPage() {
   return (
     <AuthScreen>
       <AuthCard>
-        <CardTitle title="請查看您的信箱" />
+        <CardTitle title="請開啟重設信件" />
         {saveError && <Notice tone="error" title={saveError} />}
         {linkValid ? (
-          <Notice tone="success" title="已寄出" message={`已寄至 ${request.maskedEmail}，連結 ${RESET_VALID_MINUTES} 分鐘內有效。`} />
+          <Notice
+            tone="success"
+            title="已建立示範信件"
+            message={`示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 ${request.maskedEmail} 的信件，連結 ${RESET_VALID_MINUTES} 分鐘內有效。`}
+          />
         ) : info?.status === 'unreadable' ? (
           // 讀不到登入資料：還不知道連結是否有效，不顯示「連結已失效」；恢復後自動換成實際的狀態
           <Notice tone="error" title="讀取失敗" message="目前讀不到瀏覽器裡的登入資料，讀取恢復後會自動更新。" />
         ) : (
           <Notice tone="error" title="連結已失效" message="請重新寄送重設連結。" />
         )}
-        <p className="text-[13px] leading-5 text-ink-2">若幾分鐘內沒有收到，請檢查垃圾郵件匣，或重新寄送。</p>
         <div className="flex flex-col items-center gap-2">
           <Button
             className="h-11 w-full"

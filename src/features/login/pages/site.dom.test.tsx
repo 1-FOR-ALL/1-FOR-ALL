@@ -130,7 +130,7 @@ describe('Login pages are registered as public pages', () => {
         service.requestReset('xiaoming.wang@company.com', new Date())
         return { email: 'xiaoming.wang@company.com', maskedEmail: 'x***@company.com', token: 't1' }
       },
-      '請查看您的信箱',
+      '請開啟重設信件',
     ],
     [
       '/forgot-password/mail?token=t1',

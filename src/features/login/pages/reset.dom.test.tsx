@@ -41,8 +41,11 @@ describe('Request a reset link', () => {
     const app = await requestFor('xiaoming.wang@company.com')
     expect(path(app)).toBe('/forgot-password/sent')
     expect(app.service.resetInfo('t1', new Date())).toMatchObject({ userId: 9 })
-    expect(pageText()).toContain('請查看您的信箱')
-    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    expect(pageText()).toContain('請開啟重設信件')
+    expect(pageText()).not.toContain('垃圾郵件匣')
+    expect(banners()).toEqual([
+      '已建立示範信件示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 x************@company.com 的信件，連結 30 分鐘內有效。',
+    ])
   })
 
   it('Unknown email', async () => {
@@ -305,7 +308,9 @@ describe('sent page after the link expires', () => {
     expect((byText('開啟重設信件（demo）') as HTMLButtonElement).disabled).toBe(true)
     // 重新寄送後可開啟新連結
     await click(byText('重新寄送'))
-    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    expect(banners()).toEqual([
+      '已建立示範信件示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 x************@company.com 的信件，連結 30 分鐘內有效。',
+    ])
     await click(byText('開啟重設信件（demo）'))
     expect(path(back)).toBe('/forgot-password/mail?token=t2')
     expect(pageText()).not.toContain('連結已失效')
@@ -366,7 +371,9 @@ describe('staying on the sent page', () => {
 
     storage.failWrites = false
     await click(byText('重新寄送'))
-    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    expect(banners()).toEqual([
+      '已建立示範信件示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 x************@company.com 的信件，連結 30 分鐘內有效。',
+    ])
     await click(byText('開啟重設信件（demo）'))
     // 寫入失敗的那次已產生 t2（沒有存下來），成功重寄的是 t3
     expect(path(app)).toBe('/forgot-password/mail?token=t3')
@@ -445,7 +452,9 @@ describe('Reset link while the login data is temporarily unreadable', () => {
     expect(byText('開啟重設信件（demo）').closest('button')?.disabled).toBe(true)
 
     await recover()
-    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    expect(banners()).toEqual([
+      '已建立示範信件示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 x************@company.com 的信件，連結 30 分鐘內有效。',
+    ])
     expect(byText('開啟重設信件（demo）').closest('button')?.disabled).toBe(false)
   })
 
