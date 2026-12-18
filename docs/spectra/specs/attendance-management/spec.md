@@ -16,6 +16,7 @@ The `/attendance` page SHALL use the active demo identity. It SHALL show employe
 #### Scenario: Open attendance as an administrator
 - **WHEN** an administrator opens the attendance menu
 - **THEN** the department, employee, and month filters start empty, and the attendance totals, records, and request list are hidden until all three selections are valid
+- **AND** while results are hidden, a hint explains which filters are needed and identifies the demo data month
 - **AND** the page offers no submission, approval, or rejection actions
 
 #### Scenario: Filter the administrator overview

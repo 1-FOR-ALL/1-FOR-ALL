@@ -6,7 +6,7 @@ import { AttendanceRecords } from './AttendanceRecords'
 import { AttendanceRequestTable } from './AttendanceRequestTable'
 import { AttendanceSummary } from './AttendanceSummary'
 import { useAttendance } from './attendanceContext'
-import { isDate } from './model'
+import { DEMO_MONTH, isDate } from './model'
 import { attendanceForEmployee, newestApplicationFirst } from './queries'
 
 const employees = mockUsers.filter((user) => user.role === 'employee')
@@ -70,7 +70,7 @@ export function AdminAttendance() {
             required
           />
         </div>
-        {showResults && (
+        {showResults ? (
           <>
             <div className="mt-3 grid grid-cols-1 divide-y divide-line rounded-lg border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
               <AttendanceSummary label={`${month} 完整打卡`} value={`${completedDays} ${selectedEmployee ? '天' : '人日'}`} />
@@ -92,6 +92,8 @@ export function AdminAttendance() {
               <AttendanceRequestTable label="請假與補登申請" requests={requests} showDepartment />
             </section>
           </>
+        ) : (
+          <p className="mt-3 text-sm text-ink-2">請選擇部門、員工與月份，即可查看出缺勤結果。示範資料可先查看 {DEMO_MONTH}。</p>
         )}
       </section>
     </>

@@ -401,10 +401,10 @@ test('existing route opens the current role’s attendance view', { skip }, asyn
 })
 
 async function assertAdminResultsHidden() {
-  assert.doesNotMatch(
-    await evaluate(() => document.querySelector('main')?.textContent ?? ''),
-    /完整打卡|異常紀錄|待審核申請|請假與補登申請|個人的出缺勤紀錄|的出缺勤紀錄/,
-  )
+  const content = await evaluate(() => document.querySelector('main')?.textContent ?? '')
+  assert.doesNotMatch(content, /完整打卡|異常紀錄|待審核申請|請假與補登申請|的出缺勤紀錄/)
+  assert.match(content, /請選擇部門、員工與月份，即可查看出缺勤結果。/)
+  assert.match(content, /示範資料可先查看 2026-11。/)
 }
 
 // spectra-scenario: attendance-management / Filter the administrator overview
@@ -423,6 +423,7 @@ test('administrator filters requests and records across departments and sees the
   await setField(employeeSelect, 'all')
   await assertAdminResultsHidden()
   await setField(monthField, '2026-11')
+  assert.doesNotMatch(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /即可查看出缺勤結果/)
   assert.ok(await evaluate(() => document.querySelector<HTMLTableElement>('main table[aria-label="請假與補登申請"]')?.clientWidth))
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /王小明.*業務部.*待審核.*蔡佩珊.*財務部/s)
   assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /2026-11 完整打卡6 人日/)
@@ -1386,6 +1387,8 @@ test('an employee can withdraw a pending leave while a manager has its review op
   }
 
   await chooseUser(1)
+  await setField('main select[name="department"]', 'all')
+  await setField('main select[name="employee"]', 'all')
   await setField('main input[type="month"]', '2026-11')
   assert.match(
     await evaluate(() => document.querySelector('main table[aria-label="請假與補登申請"] tbody')?.textContent ?? ''),
