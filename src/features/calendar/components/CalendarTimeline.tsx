@@ -11,10 +11,12 @@ function toMinutes(time: string) {
   return hour * 60 + minute
 }
 
-// 依畫面上的區間分欄，讓需要最小高度的短行程也不遮住下一筆。
 const WEEK_MINIMUM_MINUTES = 32
+// 週檢視每小時 66.4px，至少約 13 分鐘才放得下一行 14px 的標題。
+const WEEK_TITLE_MINIMUM_MINUTES = 13
 const MINUTES_PER_DAY = 1440
 
+// 依畫面上的區間分欄，讓需要最小高度的短行程也不遮住下一筆。
 function layoutDay(events: CalendarEvent[], date: string, isWeek: boolean) {
   const minimumMinutes = isWeek ? WEEK_MINIMUM_MINUTES : 48
   const sorted = events
@@ -69,7 +71,18 @@ export function CalendarTimeline({
   const columns = dates.map((date) => {
     const key = getDateKey(date)
     const daily = eventsByDate[key] ?? []
-    return { date, events: layoutDay(daily, key, isWeek) }
+    const events = layoutDay(daily, key, isWeek).map((item) => {
+      const unread = unreadEventIds.has(item.event.id)
+      const timeRange = `${item.times.start}–${item.times.end}`
+      return {
+        ...item,
+        unread,
+        timeRange,
+        weekLabel: `${item.event.title} ${timeRange}${unread ? '，未讀行程通知' : ''}，開啟日檢視`,
+        markerOnly: isWeek && item.displayEnd - item.displayStart < WEEK_TITLE_MINIMUM_MINUTES,
+      }
+    })
+    return { date, events, shortEvents: events.filter(({ markerOnly }) => markerOnly) }
   })
   const events = columns.flatMap((column) => column.events)
   const earliestHour = Math.min(9, ...events.map((event) => Math.floor(event.displayStart / 60)))
@@ -120,40 +133,85 @@ export function CalendarTimeline({
         </div>
         {columns.map(({ date, events: dayEvents }) => (
           <div className="timeline-column" key={getDateKey(date)} aria-label={getDateKey(date)}>
-            {dayEvents.map(({ event, times, start, end, displayStart, displayEnd, lane, lanes }) => (
-              <button
-                type="button"
-                className={`timeline-event ${event.scope}${!isWeek && end - start >= 120 ? ' timeline-event-stacked' : ''}`}
-                data-compact={isWeek && displayEnd - displayStart < WEEK_MINIMUM_MINUTES ? true : undefined}
-                key={getOccurrenceKey(event)}
-                title={`${event.title} · ${times.start}–${times.end}${event.allDay ? ` · ${WORKDAY_LABEL}` : ''}`}
-                aria-label={isWeek ? `${event.title} ${times.start}–${times.end}，開啟日檢視` : undefined}
-                ref={!isWeek && getOccurrenceKey(event) === returnFocusKey ? returnFocus : undefined}
-                onClick={() => (isWeek ? onOpenDay(date) : onOpenEvent(event))}
-                style={{
-                  top: `${((displayStart - firstHour * 60) / (hourCount * 60)) * 100}%`,
-                  height: `${((displayEnd - displayStart) / (hourCount * 60)) * 100}%`,
-                  insetInlineStart: `${(lane / lanes) * 100}%`,
-                  width: `${100 / lanes}%`,
-                }}
-              >
-                <strong>
-                  {unreadEventIds.has(event.id) && <span className="dot calendar-invitation-dot" role="img" aria-label="未讀行程通知" />}
-                  {event.title}
-                </strong>
-                <small>
-                  <span className="timeline-event-time">
-                    {times.start}–{times.end}
-                  </span>
-                  {isWeek ? ' · ' : '　｜　'}
-                  {event.allDay && `${WORKDAY_LABEL} · `}
-                  {event.department ?? EVENT_SCOPE_LABELS[event.scope]}
-                </small>
-              </button>
-            ))}
+            {dayEvents.map(({ event, start, end, displayStart, displayEnd, lane, lanes, timeRange, unread, weekLabel, markerOnly }) => {
+              const key = getOccurrenceKey(event)
+              const title = `${event.title} · ${timeRange}${event.allDay ? ` · ${WORKDAY_LABEL}` : ''}`
+              const style = {
+                top: `${((displayStart - firstHour * 60) / (hourCount * 60)) * 100}%`,
+                height: `${((displayEnd - displayStart) / (hourCount * 60)) * 100}%`,
+                insetInlineStart: `${(lane / lanes) * 100}%`,
+                width: `${100 / lanes}%`,
+              }
+              if (markerOnly) {
+                return (
+                  <span
+                    className={`timeline-event timeline-event-marker ${event.scope}`}
+                    key={key}
+                    title={title}
+                    style={style}
+                    aria-hidden="true"
+                  />
+                )
+              }
+              return (
+                <button
+                  type="button"
+                  className={`timeline-event ${event.scope}${!isWeek && end - start >= 120 ? ' timeline-event-stacked' : ''}`}
+                  data-compact={isWeek && displayEnd - displayStart < WEEK_MINIMUM_MINUTES ? true : undefined}
+                  key={key}
+                  title={title}
+                  aria-label={isWeek ? weekLabel : undefined}
+                  ref={!isWeek && key === returnFocusKey ? returnFocus : undefined}
+                  onClick={() => (isWeek ? onOpenDay(date) : onOpenEvent(event))}
+                  style={style}
+                >
+                  <strong>
+                    {unread && (
+                      <span
+                        className="dot calendar-invitation-dot"
+                        role="img"
+                        aria-label="未讀行程通知"
+                        aria-hidden={isWeek || undefined}
+                      />
+                    )}
+                    {event.title}
+                  </strong>
+                  <small>
+                    <span className="timeline-event-time">{timeRange}</span>
+                    {isWeek ? ' · ' : '　｜　'}
+                    {event.allDay && `${WORKDAY_LABEL} · `}
+                    {event.department ?? EVENT_SCOPE_LABELS[event.scope]}
+                  </small>
+                </button>
+              )
+            })}
           </div>
         ))}
       </div>
+      {columns.some(({ shortEvents }) => shortEvents.length > 0) && (
+        <div className="timeline-short-events">
+          <span aria-hidden="true">24:00</span>
+          {columns.map(({ date, shortEvents }) =>
+            shortEvents.length ? (
+              <ul key={getDateKey(date)} aria-label={`${getDateKey(date)} 的短行程`}>
+                {shortEvents.map(({ event, timeRange, unread, weekLabel }) => (
+                  <li key={getOccurrenceKey(event)}>
+                    <button className={event.scope} type="button" aria-label={weekLabel} onClick={() => onOpenDay(date)}>
+                      <strong>
+                        {unread && <span className="dot calendar-invitation-dot" aria-hidden="true" />}
+                        {event.title}
+                      </strong>
+                      <small>{timeRange}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span key={getDateKey(date)} aria-hidden="true" />
+            ),
+          )}
+        </div>
+      )}
     </section>
   )
 }
