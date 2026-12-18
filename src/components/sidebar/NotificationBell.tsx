@@ -67,8 +67,8 @@ function UserNotificationBell() {
     ...mockNotifications.map(({ id, title, time }) => ({ id: `mock:${id}`, title, time })),
     ...Object.entries(moduleItems).flatMap(([name, items]) => items.map((item) => ({ ...item, id: `module:${name}:${item.id}` }))),
   ]
-  const hasUnread = notifications.some((notice) => !readIds.has(notice.id))
-  const sorted = notifications.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+  const sorted = notifications.sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 30)
+  const hasUnread = sorted.some((notice) => !readIds.has(notice.id))
 
   useEffect(() => {
     if (!open) return
@@ -88,7 +88,7 @@ function UserNotificationBell() {
 
   const toggle = () => {
     if (!open) {
-      setReadIds((previous) => new Set([...previous, ...notifications.map(({ id }) => id)]))
+      setReadIds((previous) => new Set([...previous, ...sorted.map(({ id }) => id)]))
     }
     setOpen(!open)
   }
