@@ -11,13 +11,13 @@ import {
   Plus,
   Settings,
 } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { canAccessPage } from '../../auth/access'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { Select } from '../../components/ui/Select'
+import { Select, type SelectOption } from '../../components/ui/Select'
 import { TextField } from '../../components/ui/TextField'
 import { navItems } from '../../config/navItems'
 import { readLocalPreference, writeLocalPreference } from '../../lib/localPreferences'
@@ -30,7 +30,7 @@ const appearance: Partial<Record<string, { label?: string; detail?: string; Icon
   '/message-board': { Icon: MessageSquare },
   '/attendance': { Icon: ClipboardCheck },
   '/calendar': { Icon: CalendarDays, detail: '查看與管理行程' },
-  '/messages': { Icon: Mail, detail: '查看聊天室與訊息' },
+  '/messages': { Icon: Mail, detail: '聊天室與訊息' },
   '/files': { Icon: Folder, detail: '個人專案檔案' },
   [approvalPaths.home]: { Icon: Check, label: '簽核中心', detail: '處理待簽核項目' },
 }
@@ -77,6 +77,58 @@ function readShortcuts(storageKey: string, allowed: Set<string>): Shortcut[] {
     }
   }
   return defaultPaths.filter((path) => allowed.has(path)).map((path) => ({ path, label: '' }))
+}
+
+function ShortcutDestinationSelect({
+  value,
+  options,
+  onChange,
+}: {
+  value: string
+  options: SelectOption<string>[]
+  onChange: (path: string) => void
+}) {
+  const fieldRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const field = fieldRef.current
+    const dialog = field?.closest<HTMLElement>('[role="dialog"]')
+    const trigger = field?.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')
+    if (!field || !dialog || !trigger) return
+
+    // 以對話框的捲動視窗為界，避免選單可捲動的區域落在對話框外。
+    const fitMenu = () => {
+      const top = dialog.getBoundingClientRect().top + dialog.clientTop
+      const button = trigger.getBoundingClientRect()
+      const gap = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) / 4 || 4
+      const above = button.top - top - gap
+      const below = top + dialog.clientHeight - button.bottom - gap
+      field.toggleAttribute('data-menu-above', above > below)
+      field.style.setProperty('--shortcut-menu-height', `${Math.max(0, Math.floor(Math.max(above, below)))}px`)
+    }
+
+    const observer = new ResizeObserver(fitMenu)
+    observer.observe(dialog)
+    observer.observe(trigger)
+    dialog.addEventListener('scroll', fitMenu)
+    fitMenu()
+    return () => {
+      observer.disconnect()
+      dialog.removeEventListener('scroll', fitMenu)
+    }
+  }, [])
+
+  return (
+    <div
+      ref={fieldRef}
+      className={`[&_[role=listbox]]:max-h-[min(8rem,var(--shortcut-menu-height,8rem))]
+        [&_[role=listbox]]:overflow-y-auto [&_[role=listbox]]:overscroll-y-contain [&_[role=option]]:shrink-0
+        [&[data-menu-above]_[role=listbox]]:top-auto [&[data-menu-above]_[role=listbox]]:bottom-full
+        [&[data-menu-above]_[role=listbox]]:mt-0 [&[data-menu-above]_[role=listbox]]:mb-1`}
+    >
+      <Select className="w-full" label="功能入口" value={value} options={options} onChange={onChange} />
+    </div>
+  )
 }
 
 export function Shortcuts({ user }: { user: User }) {
@@ -243,9 +295,7 @@ export function Shortcuts({ user }: { user: User }) {
               save()
             }}
           >
-            <Select
-              className="w-full [&_[role=listbox]]:max-h-32 [&_[role=listbox]]:overflow-y-auto [&_[role=listbox]]:overscroll-y-contain [&_[role=option]]:shrink-0"
-              label="功能入口"
+            <ShortcutDestinationSelect
               value={editor.path}
               options={options.map(({ path, label }) => ({ value: path, label }))}
               onChange={(path) => setEditor({ ...editor, path })}

@@ -77,6 +77,7 @@ afterEach(async () => {
 async function openAs(userId: number, path = '/') {
   const user = mockUsers.find(({ id }) => id === userId)!
   const routes = { ...homeModule.routes, ...announcementsModule.routes, ...attendanceModule.routes, ...taskModule.routes }
+  router?.dispose()
   router = createMemoryRouter(
     Object.entries(routes).map(([routePath, route]) => ({ path: routePath, ...route })),
     { initialEntries: [path] },
@@ -175,6 +176,42 @@ it('跨部門專案成果可從首頁進入待審核清單並完成審核', asyn
       projects.removeMember(owner, projectId, 11)
     })
   }
+})
+
+it('最新提交的成果留在員工的進度追蹤，主管只從待辦開啟該筆審核', async () => {
+  const store = createTaskStore(indexedTaskStorage)
+  await store.reload()
+  const title = '首頁成果分流測試'
+  expect((await createTask(store, 8, { title, description: '', assigneeId: 9, deadline: '', kind: 'general', projectId: '' })).ok).toBe(
+    true,
+  )
+  const task = () => store.getState().snapshot.tasks.find((item) => item.title === title)!
+  expect((await startTask(store, 9, task())).ok).toBe(true)
+  expect((await submitTask(store, 9, task(), '已提交一般任務成果', null)).ok).toBe(true)
+
+  const progressLink = () => progress().querySelector<HTMLAnchorElement>('a[href^="/tasks?task="]')
+  await openAs(9)
+  expect(progressLink()?.getAttribute('href')).toBe(`/tasks?task=${task().id}`)
+  expect(progressLink()?.textContent).toContain('待審核')
+  await click(progressLink())
+  expect(dialog()?.textContent).toContain(title)
+
+  const page = await openAs(8)
+  expect(progressLink()?.getAttribute('href')).toBe('/tasks?task=demo-02')
+  expect(progressLink()?.textContent).toContain('已完成')
+  const review = () => pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]')
+  expect(review()?.textContent).toContain('待你審核 4 筆')
+  await click(review())
+  const row = Array.from(container.querySelectorAll('tbody tr')).find((item) => item.textContent?.includes(title))
+  await click(row?.querySelector('button') ?? null)
+  expect(dialog()?.textContent).toContain('已提交一般任務成果')
+  await click(button(dialog()!, '審核通過'))
+  await click(button(dialog()!, '確認通過'))
+  expect(dialog()?.getAttribute('aria-label')).toBe('審核已通過')
+  await act(() => page.navigate('/'))
+  expect(review()?.textContent).toContain('待你審核 3 筆')
+  expect(progressLink()?.getAttribute('href')).toBe(`/tasks?task=${task().id}`)
+  expect(progressLink()?.textContent).toContain('已完成')
 })
 
 it('瀏覽器返回待審核網址時，即使在我的任務，也會回到待審核清單並能開啟審核視窗', async () => {
