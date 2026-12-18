@@ -13,7 +13,7 @@ const isRequest = (value: unknown): value is ResetRequestState =>
   value !== null &&
   ['email', 'maskedEmail', 'token'].every((key) => typeof (value as Record<string, unknown>)[key] === 'string')
 
-/** 重設信已建立：示範版本不寄真實郵件，引導開啟信件（demo）、重新寄送、返回登入 */
+/** 重設信已建立：示範版本不寄真實郵件，引導開啟信件（demo）、重新產生示範連結、返回登入 */
 export function ResetSentPage() {
   const service = useLoginService()
   const navigate = useNavigate()
@@ -43,7 +43,7 @@ export function ResetSentPage() {
   return (
     <AuthScreen>
       <AuthCard>
-        <CardTitle title="請開啟重設信件" />
+        <CardTitle title="重設密碼" />
         {saveError && <Notice tone="error" title={saveError} />}
         {linkValid ? (
           <Notice
@@ -55,7 +55,7 @@ export function ResetSentPage() {
           // 讀不到登入資料：還不知道連結是否有效，不顯示「連結已失效」；恢復後自動換成實際的狀態
           <Notice tone="error" title="讀取失敗" message="目前讀不到瀏覽器裡的登入資料，讀取恢復後會自動更新。" />
         ) : (
-          <Notice tone="error" title="連結已失效" message="請重新寄送重設連結。" />
+          <Notice tone="error" title="連結已失效" message="請重新產生示範連結。" />
         )}
         <div className="flex flex-col items-center gap-2">
           <Button
@@ -66,7 +66,7 @@ export function ResetSentPage() {
             開啟重設信件（demo）
           </Button>
           <Button variant="secondary" className="h-11 w-full" onClick={resend}>
-            重新寄送
+            重新產生示範連結
           </Button>
           <Button variant="text" onClick={() => navigate(loginPaths.signIn, { state: flow })}>
             返回登入

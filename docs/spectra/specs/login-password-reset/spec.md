@@ -8,7 +8,7 @@ Defines the forgot-password flow: requesting a reset link by company email, the 
 
 ### Requirement: Request a reset link
 
-The forgot password page at `/forgot-password` SHALL show the title 忘記密碼, the text 輸入帳號綁定的公司 Email，我們會寄送重設密碼連結給您。, a 公司 Email * field, a primary button 寄送重設連結, and a text button 返回登入. An empty email SHALL show 請輸入 Email; a malformed email SHALL show Email 格式不正確，例：name@company.com; a well-formed email not bound to any account SHALL show 此 Email 未綁定任何帳號. Account emails come from the login module mock keyed by user id (user 9 is `xiaoming.wang@company.com`), matched case-insensitively. A known email SHALL create a reset token valid for 30 minutes, invalidate earlier tokens of that account, and navigate to `/forgot-password/sent`. When the sign-in page carries an original page (`from`), the 忘記密碼？ and 改用 Email 重設密碼 buttons SHALL pass it on, and the forgot password, sent, mail preview, reset and 連結已失效 pages SHALL keep passing it through their navigation (including 返回登入 and 重新申請, and across reloads), so that signing in with the new password returns to that page.
+The forgot password page at `/forgot-password` SHALL show the title 忘記密碼, the text 輸入帳號綁定的公司 Email。示範版本不會寄出真實郵件，送出後可在站內開啟重設信件。, a 公司 Email * field, a primary button 建立示範重設連結, and a text button 返回登入. An empty email SHALL show 請輸入 Email; a malformed email SHALL show Email 格式不正確，例：name@company.com; a well-formed email not bound to any account SHALL show 此 Email 未綁定任何帳號. Account emails come from the login module mock keyed by user id (user 9 is `xiaoming.wang@company.com`), matched case-insensitively. A known email SHALL create a reset token valid for 30 minutes, invalidate earlier tokens of that account, and navigate to `/forgot-password/sent`. When the sign-in page carries an original page (`from`), the 忘記密碼？ and 改用 Email 重設密碼 buttons SHALL pass it on, and the forgot password, sent, mail preview, reset and 連結已失效 pages SHALL keep passing it through their navigation (including 返回登入 and 重新申請, and across reloads), so that signing in with the new password returns to that page.
 
 #### Scenario: Known email
 
@@ -69,16 +69,16 @@ tests:
 ---
 ### Requirement: Link sent page
 
-The sent page SHALL show the title 請開啟重設信件 and a banner 已建立示範信件 with 示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 <masked email> 的信件，連結 30 分鐘內有效。, since the demo sends no real email it SHALL NOT tell the user to check their inbox or spam folder; it SHALL show a primary button 開啟重設信件（demo） that navigates to `/forgot-password/mail?token=<token>`, a secondary button 重新寄送 that issues a new token (invalidating the previous one), and a text button 返回登入. The masked email SHALL keep the first character of the local part, replace the rest of the local part with *, and keep the domain. Opening the sent page without a pending request SHALL redirect to `/forgot-password`. Each time the sent page is shown it SHALL check the request's token with `resetInfo(token, now)`; when the token is not valid (expired, replaced by 重新寄送, or used), the page SHALL show the error banner 連結已失效 with 請重新寄送重設連結。 instead of the 已建立示範信件 banner, SHALL disable 開啟重設信件（demo）, and SHALL keep 重新寄送 and 返回登入 available. While the page stays open, it SHALL switch to 連結已失效 when the shown token reaches its expiry time, without any user action; after 重新寄送 it SHALL time the new token instead. It SHALL also check the token again when another browser tab changes the login data (a `storage` event for `eip.login.v1`) and when the page is restored from the back-forward cache, so a token replaced by 重新寄送 in another tab switches to 連結已失效. Pressing 重新寄送 SHALL clear a 無法儲存 banner left by an earlier failed attempt.
+The sent page SHALL show the title 重設密碼 and a banner 已建立示範信件 with 示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 <masked email> 的信件，連結 30 分鐘內有效。, since the demo sends no real email it SHALL NOT tell the user to check their inbox or spam folder; it SHALL show a primary button 開啟重設信件（demo） that navigates to `/forgot-password/mail?token=<token>`, a secondary button 重新產生示範連結 that issues a new token (invalidating the previous one), and a text button 返回登入. The masked email SHALL keep the first character of the local part, replace the rest of the local part with *, and keep the domain. Opening the sent page without a pending request SHALL redirect to `/forgot-password`. Each time the sent page is shown it SHALL check the request's token with `resetInfo(token, now)`; when the token is not valid (expired, replaced by 重新產生示範連結, or used), the page SHALL show the error banner 連結已失效 with 請重新產生示範連結。 instead of the 已建立示範信件 banner, SHALL disable 開啟重設信件（demo）, and SHALL keep 重新產生示範連結 and 返回登入 available. While the page stays open, it SHALL switch to 連結已失效 when the shown token reaches its expiry time, without any user action; after 重新產生示範連結 it SHALL time the new token instead. It SHALL also check the token again when another browser tab changes the login data (a `storage` event for `eip.login.v1`) and when the page is restored from the back-forward cache, so a token replaced by 重新產生示範連結 in another tab switches to 連結已失效. Pressing 重新產生示範連結 SHALL clear a 無法儲存 banner left by an earlier failed attempt.
 
 #### Scenario: Resend invalidates the old link
 
-- **WHEN** the user presses 重新寄送 on the sent page and then opens the mail preview with the previous token
+- **WHEN** the user presses 重新產生示範連結 on the sent page and then opens the mail preview with the previous token
 - **THEN** the preview shows 連結已失效 while the new token opens the mail
 
 #### Scenario: Another tab resends while the sent page is open
 
-- **WHEN** user 9's sent page is open with token `t1` and another tab of the same browser presses 重新寄送 for the same email
+- **WHEN** user 9's sent page is open with token `t1` and another tab of the same browser presses 重新產生示範連結 for the same email
 - **THEN** the open page switches to 連結已失效 and disables 開啟重設信件（demo） without any user action
 
 #### Scenario: Sent page without a request
@@ -97,16 +97,16 @@ The sent page SHALL show the title 請開啟重設信件 and a banner 已建立�
 #### Scenario: Returning to the sent page after the link expires
 
 - **WHEN** user 9 requests a reset at 10:00 and goes back to the sent page at 10:31
-- **THEN** the page shows 連結已失效 請重新寄送重設連結。 and not 30 分鐘內有效, 開啟重設信件（demo） is disabled, and after 重新寄送 the page shows the 已建立示範信件 banner again and 開啟重設信件（demo） opens the mail preview for the new token
+- **THEN** the page shows 連結已失效 請重新產生示範連結。 and not 30 分鐘內有效, 開啟重設信件（demo） is disabled, and after 重新產生示範連結 the page shows the 已建立示範信件 banner again and 開啟重設信件（demo） opens the mail preview for the new token
 
 #### Scenario: Staying on the sent page until the link expires
 
 - **WHEN** user 9 requests a reset at 10:00 and stays on the sent page until 10:30
-- **THEN** the page switches to 連結已失效 and disables 開啟重設信件（demo）; after 重新寄送 at 10:30 it stays 已建立示範信件 until 11:00 and then switches to 連結已失效 again
+- **THEN** the page switches to 連結已失效 and disables 開啟重設信件（demo）; after 重新產生示範連結 at 10:30 it stays 已建立示範信件 until 11:00 and then switches to 連結已失效 again
 
 #### Scenario: Resend error clears after a successful retry
 
-- **WHEN** 重新寄送 fails with 無法儲存，瀏覽器儲存空間不足 and the user presses 重新寄送 again after storage recovers
+- **WHEN** 重新產生示範連結 fails with 無法儲存，瀏覽器儲存空間不足 and the user presses 重新產生示範連結 again after storage recovers
 - **THEN** the 無法儲存 banner disappears, the page shows 已建立示範信件, and 開啟重設信件（demo） opens the mail preview for the new token
 
 
@@ -173,7 +173,7 @@ tests:
 ---
 ### Requirement: Set a new password
 
-The reset page at `/reset-password?token=<token>` SHALL show the title 設定新密碼, the subtitle 帳號：userNNN, the fields 新密碼 * and 確認新密碼 *, the password rules panel, and a full-width 確認重設 button, with the same validation as the forced change page. A successful reset SHALL save, in one localStorage write, the new password (keeping the 3 most recent), the last change time set to now, the token marked used, the cleared failed attempts and lock of the account, and the removal of every forced change ticket of the account (changed or not; other accounts' tickets are kept); it SHALL then open the dialog 密碼已重設 with 請使用新密碼重新登入。 and the button 返回登入, which navigates to `/login`. When the write fails, nothing SHALL change and the page SHALL show the storage failure message. The user SHALL NOT be signed in by the reset. Reopening or reloading the reset page with a token that was used by a successful reset SHALL show the 密碼已重設 dialog again. When the token does not exist, was replaced by 重新寄送, or expired, the mail preview and the reset page SHALL show 連結已失效 with a 重新申請 button that navigates to `/forgot-password`; the mail preview SHALL also show 連結已失效 for a used token. While the reset page is open, it SHALL check the link again when the link expires and when another tab of the same browser changes the login data: a replaced or expired link SHALL switch the page to 連結已失效 without waiting for 確認重設, and a link used by another tab SHALL show the 密碼已重設 dialog; after this page has reset successfully, its 密碼已重設 dialog SHALL stay open even if the link is later replaced. When the token in the address changes while the page stays mounted (for example an in-app navigation to another link), the page SHALL start over for the new token: nothing typed for the previous link, its account, or its completed or expired state SHALL carry over, also when the new link cannot be read at first.
+The reset page at `/reset-password?token=<token>` SHALL show the title 設定新密碼, the subtitle 帳號：userNNN, the fields 新密碼 * and 確認新密碼 *, the password rules panel, and a full-width 確認重設 button, with the same validation as the forced change page. A successful reset SHALL save, in one localStorage write, the new password (keeping the 3 most recent), the last change time set to now, the token marked used, the cleared failed attempts and lock of the account, and the removal of every forced change ticket of the account (changed or not; other accounts' tickets are kept); it SHALL then open the dialog 密碼已重設 with 請使用新密碼重新登入。 and the button 返回登入, which navigates to `/login`. When the write fails, nothing SHALL change and the page SHALL show the storage failure message. The user SHALL NOT be signed in by the reset. Reopening or reloading the reset page with a token that was used by a successful reset SHALL show the 密碼已重設 dialog again. When the token does not exist, was replaced by 重新產生示範連結, or expired, the mail preview and the reset page SHALL show 連結已失效 with a 重新申請 button that navigates to `/forgot-password`; the mail preview SHALL also show 連結已失效 for a used token. While the reset page is open, it SHALL check the link again when the link expires and when another tab of the same browser changes the login data: a replaced or expired link SHALL switch the page to 連結已失效 without waiting for 確認重設, and a link used by another tab SHALL show the 密碼已重設 dialog; after this page has reset successfully, its 密碼已重設 dialog SHALL stay open even if the link is later replaced. When the token in the address changes while the page stays mounted (for example an in-app navigation to another link), the page SHALL start over for the new token: nothing typed for the previous link, its account, or its completed or expired state SHALL carry over, also when the new link cannot be read at first.
 
 #### Scenario: Reset revokes forced change tickets
 
@@ -187,7 +187,7 @@ The reset page at `/reset-password?token=<token>` SHALL show the title 設定新
 
 #### Scenario: Another tab replaces the link while setting a new password
 
-- **WHEN** user 9 has `/reset-password?token=t1` open and another tab of the same browser presses 重新寄送 for the same email
+- **WHEN** user 9 has `/reset-password?token=t1` open and another tab of the same browser presses 重新產生示範連結 for the same email
 - **THEN** the open page switches to 連結已失效 without the user pressing 確認重設; if this page had already reset successfully, its 密碼已重設 dialog stays open instead
 
 #### Scenario: Switching to another link on the same page
@@ -206,7 +206,7 @@ The reset page at `/reset-password?token=<token>` SHALL show the title 設定新
 | ----------- | --- | ---------------- |
 | issued 10:00 | 10:29 | form |
 | issued 10:00 | 10:30 | 連結已失效 |
-| superseded by 重新寄送 | 10:05 | 連結已失效 |
+| superseded by 重新產生示範連結 | 10:05 | 連結已失效 |
 | used by a successful reset at 10:05 | 10:10 | 密碼已重設 dialog |
 
 <!-- @trace

@@ -95,7 +95,7 @@ describe('Login pages are registered as public pages', () => {
   // spectra-scenario: login-signin / Site route shows the module sign-in page / registered paths
   it.each([
     ['/login', '1 FOR ALL'],
-    ['/forgot-password', '寄送重設連結'],
+    ['/forgot-password', '建立示範重設連結'],
     ['/reset-password', '連結已失效'],
   ])('%s renders the login module page outside the shared layout', async (path, expected) => {
     const router = await mountSite(path)
@@ -130,7 +130,7 @@ describe('Login pages are registered as public pages', () => {
         service.requestReset('xiaoming.wang@company.com', new Date())
         return { email: 'xiaoming.wang@company.com', maskedEmail: 'x***@company.com', token: 't1' }
       },
-      '請開啟重設信件',
+      '已建立示範信件',
     ],
     [
       '/forgot-password/mail?token=t1',
@@ -234,6 +234,6 @@ describe('Signed-in visitor opening the sign-in page', () => {
   it('only /login itself redirects; forgot and reset pages stay reachable', async () => {
     const forgot = await mountSite('/forgot-password', { userId: 9 })
     expect(forgot.state.location.pathname).toBe('/forgot-password')
-    expect(text()).toContain('寄送重設連結')
+    expect(text()).toContain('建立示範重設連結')
   })
 })

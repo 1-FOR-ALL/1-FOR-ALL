@@ -15,7 +15,7 @@ export interface ResetRequestState extends FromState {
   token: string
 }
 
-/** 忘記密碼：輸入公司 Email 寄送重設連結 */
+/** 忘記密碼：輸入公司 Email 建立示範重設連結（示範版本不寄真實郵件） */
 export function ForgotPasswordPage() {
   const service = useLoginService()
   const navigate = useNavigate()
@@ -51,7 +51,7 @@ export function ForgotPasswordPage() {
   return (
     <AuthScreen>
       <AuthCard>
-        <CardTitle title="忘記密碼" subtitle="輸入帳號綁定的公司 Email，我們會寄送重設密碼連結給您。" />
+        <CardTitle title="忘記密碼" subtitle="輸入帳號綁定的公司 Email。示範版本不會寄出真實郵件，送出後可在站內開啟重設信件。" />
         {saveError && <Notice tone="error" title={saveError} />}
         <form className="flex flex-col gap-6" onSubmit={submit} noValidate>
           <TextField
@@ -68,7 +68,7 @@ export function ForgotPasswordPage() {
           />
           <div className="flex flex-col items-center gap-2">
             <Button type="submit" className="h-11 w-full">
-              寄送重設連結
+              建立示範重設連結
             </Button>
             <Button variant="text" onClick={() => navigate(loginPaths.signIn, { state: { from } satisfies FromState })}>
               返回登入
