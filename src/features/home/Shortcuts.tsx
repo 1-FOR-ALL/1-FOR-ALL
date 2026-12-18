@@ -244,7 +244,7 @@ export function Shortcuts({ user }: { user: User }) {
             }}
           >
             <Select
-              className="w-full"
+              className="w-full [&_[role=listbox]]:max-h-32 [&_[role=listbox]]:overflow-y-auto [&_[role=listbox]]:overscroll-y-contain [&_[role=option]]:shrink-0"
               label="功能入口"
               value={editor.path}
               options={options.map(({ path, label }) => ({ value: path, label }))}
