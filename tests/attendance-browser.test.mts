@@ -952,6 +952,7 @@ test('approved review updates employee attendance and managers can only preview 
   await chooseUser(2)
   await clickRequestAction('11/19', '查看出勤紀錄')
   assert.match(await mainHeading(), /王小明/)
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /人資主管唯讀預覽/)
   assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('body label.fixed select')?.value), '2')
   assert.equal(
     await evaluate(() => document.querySelectorAll('main button[aria-label^="申請補登"], main button[aria-label="請假申請"]').length),

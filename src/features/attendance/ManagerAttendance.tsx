@@ -48,7 +48,7 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-[28px] leading-9 font-black">{applicantName(preview.employeeId)}的出缺勤紀錄</h1>
-            <p className="mt-1 text-sm text-ink-2">主管唯讀預覽</p>
+            <p className="mt-1 text-sm text-ink-2">人資主管唯讀預覽</p>
           </div>
           <Button type="button" variant="secondary" onClick={() => setPreviewId(null)}>
             返回審核清單
