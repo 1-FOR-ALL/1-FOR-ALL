@@ -1,13 +1,18 @@
-import { Select, type SelectOption } from '../../components/ui/Select'
 import { TextField } from '../../components/ui/TextField'
 
-const periodOptions: SelectOption<LeaveDateTime['period']>[] = [
+const periodOptions: TimeOption<LeaveDateTime['period']>[] = [
   { value: 'am', label: '上午' },
   { value: 'pm', label: '下午' },
 ]
-const twoDigits = (value: number) => String(value).padStart(2, '0')
-const hours = Array.from({ length: 12 }, (_, index) => twoDigits(index + 1))
-const minutes = Array.from({ length: 60 }, (_, index) => twoDigits(index))
+type TimeOption<Value extends string> = { value: Value; label: string }
+
+function numberOption(number: number) {
+  const value = String(number).padStart(2, '0')
+  return { value, label: value }
+}
+
+const hours = Array.from({ length: 12 }, (_, index) => numberOption(index + 1))
+const minutes = Array.from({ length: 60 }, (_, index) => numberOption(index))
 
 export type LeaveDateTime = {
   date: string
@@ -52,15 +57,17 @@ export function LeaveDateTimeField({
       <legend className="mb-1 text-sm font-bold">{label}時間 *</legend>
       {dateField}
       <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
-        <Select
+        <TimePartSelect
           label="時段"
-          className="min-w-0 [&_button]:gap-1 [&_button]:px-2 [&_[role=option]]:px-1"
+          ariaLabel={`${label}時段`}
+          name={`${name}-period`}
           value={value.period}
           options={periodOptions}
           onChange={(period) => onChange({ ...value, period })}
         />
         <TimePartSelect
           label="時"
+          placeholder="—"
           name={`${name}-hour`}
           options={hours}
           value={value.hour}
@@ -78,35 +85,45 @@ export function LeaveDateTimeField({
   )
 }
 
-function TimePartSelect({
+function TimePartSelect<Value extends string>({
   label,
+  ariaLabel,
   name,
   options,
+  placeholder,
   value,
   onChange,
 }: {
   label: string
+  ariaLabel?: string
   name: string
-  options: string[]
-  value: string
-  onChange: (value: string) => void
+  options: TimeOption<Value>[]
+  placeholder?: string
+  value: Value | ''
+  onChange: (value: Value) => void
 }) {
   return (
     <label className="flex min-w-0 flex-col gap-1 text-[12px] leading-4 font-bold text-ink">
       {label}
       <select
-        className={`font-mono tabular-nums h-9 w-full rounded border bg-white ps-2 text-[15px] font-normal focus:border-ink focus:outline-none ${value ? 'border-ink-3' : 'border-line text-ink-3'}`}
+        className={`font-mono tabular-nums h-9 w-full min-w-0 rounded border bg-white ps-2 text-[15px] font-normal focus:border-ink focus:outline-none ${value ? 'border-ink-3' : 'border-line text-ink-3'}`}
+        aria-label={ariaLabel}
         name={name}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          const selected = options.find((option) => option.value === event.currentTarget.value)
+          if (selected) onChange(selected.value)
+        }}
         required
       >
-        <option value="" disabled>
-          —
-        </option>
+        {placeholder && (
+          <option value="" disabled>
+            {placeholder}
+          </option>
+        )}
         {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
+          <option key={option.value} value={option.value}>
+            {option.label}
           </option>
         ))}
       </select>

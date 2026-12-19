@@ -368,8 +368,6 @@ async function setField(selector: string, value: string) {
   if (response.exceptionDetails) throw new Error(JSON.stringify(response.exceptionDetails))
 }
 
-const periodButton = (name: 'start' | 'end') => `[role="dialog"] fieldset:has(input[name="${name}"]) button[aria-haspopup="listbox"]`
-
 async function clickControl(selector: string) {
   const response = await send('Runtime.evaluate', {
     expression: `(() => {
@@ -384,16 +382,11 @@ async function clickControl(selector: string) {
 async function setLeaveDateTime(name: 'start' | 'end', value: string) {
   const [date, time] = value.split('T')
   const [hour, minute] = time.split(':')
-  const period = Number(hour) < 12 ? '上午' : '下午'
+  const period = Number(hour) < 12 ? 'am' : 'pm'
   await setField(`[role="dialog"] input[name="${name}"]`, date)
+  await setField(`[role="dialog"] select[name="${name}-period"]`, period)
   await setField(`[role="dialog"] select[name="${name}-hour"]`, String(Number(hour) % 12 || 12).padStart(2, '0'))
   await setField(`[role="dialog"] select[name="${name}-minute"]`, minute)
-  await clickControl(periodButton(name))
-  const result = await send('Runtime.evaluate', {
-    expression: `[...document.querySelectorAll('[role="dialog"] [role="listbox"] [role="option"]')]
-      .find((option) => option.textContent.trim().endsWith(${JSON.stringify(period)})).click()`,
-  })
-  assert.equal(result.exceptionDetails, undefined, `Could not set the ${name} time period`)
 }
 
 async function readLeaveFields() {
@@ -403,7 +396,7 @@ async function readLeaveFields() {
       const date = dialog.querySelector<HTMLInputElement>(`input[name="${name}"]`)!
       const hour = dialog.querySelector<HTMLSelectElement>(`select[name="${name}-hour"]`)
       const minute = dialog.querySelector<HTMLSelectElement>(`select[name="${name}-minute"]`)
-      const period = date.closest('fieldset')?.querySelector('button[aria-haspopup="listbox"]')?.textContent?.trim()
+      const period = dialog.querySelector<HTMLSelectElement>(`select[name="${name}-period"]`)?.selectedOptions[0]?.label
       return { date: date.value, ...(hour && { period, hour: hour.value, minute: minute?.value }) }
     }),
   )
@@ -832,6 +825,19 @@ test('a department manager can request leave and HR can review employees and man
   await clickAttendanceButton('完成')
   const managerRequest = (await persistedRequests()).at(-1)!
   assert.equal(managerRequest.employeeId, 8)
+
+  await chooseUser(1)
+  await setField('main select[name="department"]', 'all')
+  await setField('main select[name="employee"]', 'all')
+  await setField('main input[type="month"]', '2026-12')
+  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /待審核申請1 筆/)
+  const companyRequests = await evaluate(() => document.querySelector('main table[aria-label="請假與補登申請"] tbody')?.textContent)
+  assert.match(companyRequests ?? '', /陳志豪.*業務部.*病假.*待審核/)
+
+  await setField('main select[name="department"]', 'sales')
+  await setField('main select[name="employee"]', '8')
+  assert.ok(await evaluate(() => document.querySelector('main table[aria-label="陳志豪的出缺勤紀錄"]') !== null))
+  assert.equal(await evaluate(() => document.querySelector('main table[aria-label="請假與補登申請"] tbody')?.textContent), companyRequests)
 
   await chooseUser(2)
   assert.equal(await evaluate(() => document.querySelectorAll('main table[aria-label="待審核申請"] tbody tr').length), 6)
@@ -1274,26 +1280,34 @@ test('switching between timed and full-day leave requires a new period', { skip 
 })
 
 // spectra-scenario: attendance-management / Reopen the time picker
-test('both time pickers keep AM first and fit below dates in a narrow dialog', { skip }, async () => {
+test('both time pickers keep AM first, expose their current values, and fit below dates in a narrow dialog', { skip }, async () => {
   await seedAttendance()
   await chooseUser(9)
   await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: false })
   try {
     await clickAttendanceButton('請假申請')
     await chooseLeaveType('病假')
-    for (const name of ['start', 'end'] as const) {
-      await setLeaveDateTime(name, '2026-12-02T14:45')
-      for (let opening = 0; opening < 2; opening++) {
-        await clickControl(periodButton(name))
-        assert.deepEqual(
-          await evaluate(() =>
-            [...document.querySelectorAll('[role="dialog"] [role="option"]')].map((option) => option.textContent.trim().slice(-2)),
-          ),
-          ['上午', '下午'],
-        )
-        await clickControl(periodButton(name))
-      }
-    }
+    const periodOptions = () =>
+      evaluate(() =>
+        [...document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select[name$="-period"]')].map((select) =>
+          [...select.options].map((option) => option.label),
+        ),
+      )
+    const expectedOptions = [
+      ['上午', '下午'],
+      ['上午', '下午'],
+    ]
+    assert.deepEqual(await periodOptions(), expectedOptions)
+    await setLeaveDateTime('start', '2026-12-02T02:45')
+    await setLeaveDateTime('end', '2026-12-02T14:45')
+    assert.deepEqual(await periodOptions(), expectedOptions)
+
+    const { nodes } = await send('Accessibility.getFullAXTree')
+    const accessibilityNodes = nodes as { name?: { value: string }; role?: { value: string }; value?: { value: string } }[]
+    const periodValues = ['開始時段', '結束時段'].map(
+      (name) => accessibilityNodes.find((node) => node.role?.value === 'combobox' && node.name?.value === name)?.value?.value,
+    )
+    assert.deepEqual(periodValues, ['上午', '下午'])
     assert.ok(
       await evaluate(() => {
         const dialog = document.querySelector('[role="dialog"]')!
@@ -1311,7 +1325,10 @@ test('both time pickers keep AM first and fit below dates in a narrow dialog', {
         )
       }),
     )
-    assert.ok((await readLeaveFields()).every(({ period, hour, minute }) => period === '下午' && hour === '02' && minute === '45'))
+    assert.deepEqual(await readLeaveFields(), [
+      { date: '2026-12-02', period: '上午', hour: '02', minute: '45' },
+      { date: '2026-12-02', period: '下午', hour: '02', minute: '45' },
+    ])
     await clickAttendanceButton('取消')
   } finally {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false })

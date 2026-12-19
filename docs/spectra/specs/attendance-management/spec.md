@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The attendance prototype lets employees and managers inspect their attendance and request leave. Employees can also request punch corrections. HR managers review requests across departments. Administrators can monitor attendance and request status across the company.
+The attendance prototype lets employees and managers inspect their attendance and request leave. Employees can also request punch corrections. HR managers review requests across departments. Administrators can monitor attendance and request status for employees and managers across the company.
 
 ## Requirements
 
@@ -153,6 +153,7 @@ The leave form SHALL require a supported leave type and start and end times with
 - **WHEN** the applicant opens or reopens the time-period menu for either endpoint
 - **THEN** the menu lists 上午 above 下午 regardless of the selected period
 - **AND** both endpoints show their date and time in separate rows
+- **AND** each period control exposes its start or end label and its selected period to assistive technology
 
 #### Scenario: Confirm leave with proof
 - **WHEN** an employee submits a valid 事假 form with a supported proof file and confirms it
