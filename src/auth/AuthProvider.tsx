@@ -1,17 +1,28 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ApiError, isApiEnabled } from '../lib/api/client'
 import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
 import { mockUsers } from '../mocks/users'
+import { clearApiSession, readApiSession, writeApiSession } from './apiSession'
+import { fetchCurrentUser, onSessionRejected } from './authApi'
 import { AuthContext } from './authContext'
 import { clearSignedOut, markSignedInThisPageOnly, markSignedOut, signOutState } from './signOutMarker'
 
 /** localStorage 裡存登入者 id 的鍵；舊的開發用切換鍵不再讀取 */
 export const AUTH_STORAGE_KEY = 'eip.auth.v1'
 
+/**
+ * 示範模式：id 對得到 mock 使用者。
+ * 改用後端 API 時：id 必須是登入憑證（apiSession）裡的登入者，憑證不存在或已到期就視為未登入。
+ */
 function isKnownUserId(id: number): boolean {
+  if (isApiEnabled()) return readApiSession()?.user.id === id
   return mockUsers.some((user) => user.id === id)
 }
 
-/** 存檔內容對應的登入者 id；沒有存檔、不是數字或對不到 mock 使用者時視為未登入 */
+/** setTimeout 能接受的最長時間（毫秒） */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1
+
+/** 存檔內容對應的登入者 id；沒有存檔、不是數字或對不到使用者時視為未登入 */
 function userIdOf(stored: string | null): number | null {
   if (stored === null || !/^\d+$/.test(stored)) return null
   const id = Number(stored)
@@ -167,11 +178,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  /** 這次登出是登入憑證到期或被後端拒絕（不是使用者自己登出）；再登入或自己登出後就不成立 */
+  const [sessionEnded, setSessionEnded] = useState(false)
+
+  const signOut = useCallback(() => {
+    setSessionEnded(false)
+    cancelRetries.current()
+    clearStoredUserId()
+    clearApiSession()
+    markSignedOut()
+    setUserId(null)
+    setOthersMaySignedIn(otherTabsMayStillBeSignedIn(null))
+  }, [])
+
+  const endSession = useCallback(() => {
+    signOut()
+    setSessionEnded(true)
+  }, [signOut])
+
+  // 改用後端 API 時，登入期間：
+  // - 向後端確認一次登入憑證（重新整理後憑證可能已被後端拒絕），並更新登入者的姓名、角色、部門；連不上時沿用存下來的資料
+  // - 憑證到期時登出；後端拒絕憑證（401）時登出
+  useEffect(() => {
+    if (userId === null || !isApiEnabled()) return
+    const session = readApiSession()
+    if (!session) return
+    const controller = new AbortController()
+    fetchCurrentUser(session.token, controller.signal)
+      .then((user) => {
+        const current = readApiSession()
+        if (current?.token !== session.token) return
+        const saved = current.user
+        if (saved.name !== user.name || saved.role !== user.role || saved.department !== user.department) {
+          writeApiSession({ ...current, user })
+        }
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 401 && readApiSession()?.token === session.token) endSession()
+      })
+    let timer: ReturnType<typeof setTimeout>
+    const watchExpiry = () => {
+      // 其他分頁以同一位重新登入時憑證會換新：到期時重讀，仍有效就繼續等
+      const current = readApiSession()
+      if (!current) return endSession()
+      timer = setTimeout(watchExpiry, Math.min(current.expiresAt - Date.now(), MAX_TIMEOUT_MS))
+    }
+    watchExpiry()
+    const unsubscribe = onSessionRejected(endSession)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      unsubscribe()
+    }
+  }, [userId, endSession])
+
   const value = useMemo(
     () => ({
       userId,
       signIn: (id: number) => {
         if (!isKnownUserId(id)) return
+        setSessionEnded(false)
         cancelRetries.current()
         // 新的登入者已存檔，才把「未登出」存下來；寫不進去時（瀏覽器拒絕寫入），存檔可能仍是上一位，
         // 重新整理不可因此以上一位的身分恢復登入。寫入成功就不再讀回確認（讀取偶爾失敗時不會誤判成沒存進去）；
@@ -182,16 +248,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUserId(id)
         setOthersMaySignedIn(false)
       },
-      signOut: () => {
-        cancelRetries.current()
-        clearStoredUserId()
-        markSignedOut()
-        setUserId(null)
-        setOthersMaySignedIn(otherTabsMayStillBeSignedIn(null))
-      },
+      signOut,
       otherTabsMayStillBeSignedIn: othersMaySignedIn,
+      sessionEnded,
     }),
-    [userId, othersMaySignedIn],
+    [userId, othersMaySignedIn, signOut, sessionEnded],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

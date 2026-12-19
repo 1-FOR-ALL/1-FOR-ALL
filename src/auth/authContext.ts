@@ -3,7 +3,10 @@ import { createContext, useContext } from 'react'
 export interface AuthContextValue {
   /** 登入者的使用者 id；未登入為 null */
   userId: number | null
-  /** 以指定使用者登入；id 對不到 mock 使用者時不做任何事 */
+  /**
+   * 以指定使用者登入；id 對不到 mock 使用者時不做任何事。
+   * 改用後端 API 時，id 必須是已經用 writeApiSession 存好的登入憑證裡的登入者（見 src/auth/apiSession.ts）
+   */
   signIn: (userId: number) => void
   /** 登出 */
   signOut: () => void
@@ -13,6 +16,12 @@ export interface AuthContextValue {
    * 選用欄位：測試裡自己組的假登入狀態不用補，沒有值視為 false。
    */
   otherTabsMayStillBeSignedIn?: boolean
+  /**
+   * 改用後端 API 時：這個頁面是因為登入憑證到期或被後端拒絕而登出，不是使用者自己登出。
+   * 導向登入頁時照樣記住原本的頁面，登入頁用來提示重新登入；再登入、自己登出或重新整理後就不成立。
+   * 選用欄位：沒有值視為 false。
+   */
+  sessionEnded?: boolean
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)
