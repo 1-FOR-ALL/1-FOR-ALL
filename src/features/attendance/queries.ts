@@ -81,19 +81,24 @@ export function newestDecisionFirst(left: AttendanceRequest, right: AttendanceRe
   return Date.parse(rightTime) - Date.parse(leftTime) || left.id.localeCompare(right.id)
 }
 
+export function isAttendanceReviewer(user: User) {
+  return user.role === 'manager' && user.department === 'hr'
+}
+
 export function canReview(user: User, request: AttendanceRequest) {
-  if (user.role !== 'manager' || !user.department) return false
-  const employee = mockUsers.find((person) => person.id === request.employeeId)
-  return employee?.role === 'employee' && employee.department === user.department
+  if (!isAttendanceReviewer(user) || request.employeeId === user.id) return false
+  const applicant = mockUsers.find((person) => person.id === request.employeeId)
+  return applicant?.role === 'employee' || applicant?.role === 'manager'
 }
 
 export function pendingLeaveRequests(snapshot: AttendanceSnapshot, user: User) {
+  if (user.role === 'admin') return []
   return snapshot.requests
     .filter(
       (request) =>
         request.application.type === 'leave' &&
         request.decision === null &&
-        (user.role === 'employee' ? request.employeeId === user.id : canReview(user, request)),
+        (isAttendanceReviewer(user) ? canReview(user, request) : request.employeeId === user.id),
     )
     .sort(newestApplicationFirst)
 }
