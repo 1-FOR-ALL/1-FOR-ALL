@@ -6,28 +6,27 @@ import { AttendanceRecords } from './AttendanceRecords'
 import { AttendanceRequestTable } from './AttendanceRequestTable'
 import { AttendanceSummary } from './AttendanceSummary'
 import { useAttendance } from './attendanceContext'
-import { isDate } from './model'
-import { attendanceForEmployee, attendanceOverviewMonth, newestApplicationFirst } from './queries'
+import { DEMO_MONTH, isDate } from './model'
+import { attendanceForEmployee, newestApplicationFirst } from './queries'
 
 const employees = mockUsers.filter((user) => user.role !== 'admin')
-const employeeIds = new Set(employees.map(({ id }) => id))
 const departmentOptions = [
+  { value: '', label: '請選擇部門' },
   { value: 'all', label: '全公司' },
   ...Object.entries(departmentLabels).map(([value, label]) => ({ value, label })),
 ]
 
 export function AdminAttendance() {
   const { snapshot } = useAttendance()
-  const [department, setDepartment] = useState('all')
-  const [employeeId, setEmployeeId] = useState('all')
-  const [{ month, input: monthInput }, setMonthFilter] = useState(() => {
-    const month = attendanceOverviewMonth(snapshot, employeeIds)
-    return { month, input: month }
-  })
+  const [department, setDepartment] = useState('')
+  const [employeeId, setEmployeeId] = useState('')
+  const [month, setMonth] = useState('')
   const departmentEmployees = employees.filter((employee) => department === 'all' || employee.department === department)
   const selectedEmployee = departmentEmployees.find((employee) => String(employee.id) === employeeId)
+  const validMonth = isDate(`${month}-01`)
+  const showResults = department !== '' && (employeeId === 'all' || selectedEmployee !== undefined) && validMonth
   const visibleEmployees = selectedEmployee ? [selectedEmployee] : departmentEmployees
-  const attendance = visibleEmployees.map((employee) => attendanceForEmployee(snapshot, employee.id, month))
+  const attendance = showResults ? visibleEmployees.map((employee) => attendanceForEmployee(snapshot, employee.id, month)) : []
   const requests = attendance.flatMap((employee) => employee.applications).sort(newestApplicationFirst)
   const completedDays = attendance.reduce((sum, employee) => sum + employee.completedDays, 0)
   const anomalies = attendance.reduce((sum, employee) => sum + employee.anomalies, 0)
@@ -46,14 +45,16 @@ export function AdminAttendance() {
             options={departmentOptions}
             onChange={(value) => {
               setDepartment(value)
-              setEmployeeId('all')
+              setEmployeeId('')
             }}
           />
           <AttendanceFilterSelect
             label="員工"
             name="employee"
             value={employeeId}
+            disabled={department === ''}
             options={[
+              { value: '', label: '請選擇員工' },
               { value: 'all', label: '全部員工' },
               ...departmentEmployees.map((employee) => ({ value: String(employee.id), label: employee.name })),
             ]}
@@ -63,33 +64,37 @@ export function AdminAttendance() {
             label="月份"
             type="month"
             placeholder="YYYY-MM"
-            value={monthInput}
-            error={monthInput === month ? undefined : '請輸入有效月份（YYYY-MM）。'}
-            onChange={({ currentTarget: { value } }) => {
-              setMonthFilter((previous) => ({ input: value, month: isDate(`${value}-01`) ? value : previous.month }))
-            }}
+            value={month}
+            error={month && !validMonth ? '請輸入有效月份（YYYY-MM）。' : undefined}
+            onChange={({ currentTarget: { value } }) => setMonth(value)}
             required
           />
         </div>
-        <div className="mt-3 grid grid-cols-1 divide-y divide-line rounded-lg border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <AttendanceSummary label={`${month} 完整打卡`} value={`${completedDays} ${selectedEmployee ? '天' : '人日'}`} />
-          <AttendanceSummary label="異常紀錄" value={`${anomalies} 筆`} />
-          <AttendanceSummary label="待審核申請" value={`${pending} 筆`} />
-        </div>
-      </section>
-      {selectedEmployee ? (
-        <AttendanceRecords
-          key={`${selectedEmployee.id}-${month}`}
-          records={attendance[0].records}
-          stackOnNarrow
-          title={`${selectedEmployee.name}的出缺勤紀錄`}
-        />
-      ) : (
-        <p className="mt-3 text-sm text-ink-2">選擇員工即可查看個人的出缺勤紀錄。</p>
-      )}
-      <section className="mt-7">
-        <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">請假與補登申請</h2>
-        <AttendanceRequestTable label="請假與補登申請" requests={requests} showDepartment />
+        {showResults ? (
+          <>
+            <div className="mt-3 grid grid-cols-1 divide-y divide-line rounded-lg border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <AttendanceSummary label={`${month} 完整打卡`} value={`${completedDays} ${selectedEmployee ? '天' : '人日'}`} />
+              <AttendanceSummary label="異常紀錄" value={`${anomalies} 筆`} />
+              <AttendanceSummary label="待審核申請" value={`${pending} 筆`} />
+            </div>
+            {selectedEmployee ? (
+              <AttendanceRecords
+                key={`${selectedEmployee.id}-${month}`}
+                records={attendance[0].records}
+                stackOnNarrow
+                title={`${selectedEmployee.name}的出缺勤紀錄`}
+              />
+            ) : (
+              <p className="mt-3 text-sm text-ink-2">選擇個別員工即可查看個人的出缺勤紀錄。</p>
+            )}
+            <section className="mt-7">
+              <h2 className="border-b-2 border-ink pb-3 text-xl leading-7 font-black">請假與補登申請</h2>
+              <AttendanceRequestTable label="請假與補登申請" requests={requests} showDepartment />
+            </section>
+          </>
+        ) : (
+          <p className="mt-3 text-sm text-ink-2">請選擇部門、員工與月份，即可查看出缺勤結果。示範資料可先查看 {DEMO_MONTH}。</p>
+        )}
       </section>
     </>
   )
@@ -99,12 +104,14 @@ function AttendanceFilterSelect({
   label,
   name,
   value,
+  disabled,
   options,
   onChange,
 }: {
   label: string
   name: string
   value: string
+  disabled?: boolean
   options: { value: string; label: string }[]
   onChange: (value: string) => void
 }) {
@@ -112,9 +119,10 @@ function AttendanceFilterSelect({
     <label className="flex min-w-0 flex-col gap-1">
       <span className="text-xs leading-4 font-bold text-ink">{label}</span>
       <select
-        className="h-9 w-full min-w-0 rounded border border-ink-3 bg-white px-3 text-sm text-ink focus:border-ink"
+        className="h-9 w-full min-w-0 rounded border border-ink-3 bg-white px-3 text-sm text-ink focus:border-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-paper-soft disabled:text-ink-3"
         name={name}
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.value)}
       >
         {options.map((option) => (
