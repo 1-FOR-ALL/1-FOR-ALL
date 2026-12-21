@@ -149,7 +149,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
 
       <ContentTabs label="留言狀態" tabs={statusTabs} value={status} onChange={(value) => navigate(manageTabPath(value))} />
 
-      <div className="flex items-center justify-between gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <Select
           aria-label="範圍"
           value={scope}
@@ -159,9 +159,9 @@ export function ManageListPage({ status }: { status: PostStatus }) {
             setPage(1)
           }}
         />
-        <form className="flex items-center gap-3" role="search" onSubmit={onSubmit}>
+        <form className="ml-auto flex max-w-full min-w-0 items-center gap-3" role="search" onSubmit={onSubmit}>
           <TextField
-            className="w-80"
+            className="w-80 min-w-0 shrink"
             placeholder="搜尋留言標題、內容或發文者"
             aria-label="搜尋留言"
             value={draft}
