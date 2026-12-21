@@ -37,7 +37,7 @@ async function otherTabChanged() {
 async function requestFor(email: string, options: { service?: LoginService; state?: unknown } = {}) {
   const app = await mountLogin('/forgot-password', options)
   await type(field('公司 Email *'), email)
-  await click(byText('寄送重設連結'))
+  await click(byText('建立示範重設連結'))
   return app
 }
 
@@ -57,7 +57,7 @@ describe('Reset link pages follow other tabs and expiry', () => {
 
     other.requestReset('xiaoming.wang@company.com', new Date())
     await otherTabChanged()
-    expect(banners()).toEqual(['連結已失效請重新寄送重設連結。'])
+    expect(banners()).toEqual(['連結已失效請重新產生示範連結。'])
     expect(openMailButton().disabled).toBe(true)
   })
 
@@ -170,7 +170,7 @@ describe('Forgot password keeps the original page', () => {
     const app = await mountLogin('/login', { state: { from: '/approvals' } })
     await click(byText('忘記密碼？'))
     await type(field('公司 Email *'), 'xiaoming.wang@company.com')
-    await click(byText('寄送重設連結'))
+    await click(byText('建立示範重設連結'))
 
     // 已寄出頁重新整理仍保留
     const reloaded = await mountLogin('/forgot-password/sent', { service: app.service, state: app.router.state.location.state })
@@ -195,7 +195,7 @@ describe('Forgot password keeps the original page', () => {
 
     await click(byText('忘記密碼？'))
     await type(field('公司 Email *'), 'xiaoming.wang@company.com')
-    await click(byText('寄送重設連結'))
+    await click(byText('建立示範重設連結'))
     await click(byText('返回登入'))
     expect(app.router.state.location.state).toEqual({ from: '/approvals' })
 

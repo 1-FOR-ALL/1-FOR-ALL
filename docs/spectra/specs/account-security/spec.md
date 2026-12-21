@@ -60,7 +60,12 @@ code:
 
 ### Requirement: Login records
 
-The page SHALL show a 登入紀錄 section labelled 顯示最近 7 筆 with a table of columns 登入時間, 裝置 / 瀏覽器, IP 位址 and 狀態. It SHALL list at most 7 records from the account module mock, newest first, with time shown as `YYYY/MM/DD HH:mm`. Status SHALL be shown as 成功 or 失敗, with 失敗 visually marked as an error.
+The page SHALL show a 登入紀錄 section labelled 顯示最近 7 筆 with a table of columns 登入時間, 裝置 / 瀏覽器, IP 位址 and 狀態. It SHALL list at most 7 records from the account module mock, newest first, with time shown as `YYYY/MM/DD HH:mm`. Status SHALL be shown as 成功 or 失敗, with 失敗 visually marked as an error. Because the records are fixed demo data shared by every account and actual sign-ins are not recorded, the section SHALL show the note 示範資料：以下為固定的範例紀錄，不會記錄實際登入。
+
+#### Scenario: Marked as demo data
+
+- **WHEN** any account opens the page
+- **THEN** the 登入紀錄 section shows 示範資料：以下為固定的範例紀錄，不會記錄實際登入。
 
 #### Scenario: Newest first
 

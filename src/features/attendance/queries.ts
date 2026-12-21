@@ -1,7 +1,6 @@
 import { mockUsers } from '../../mocks/users.ts'
 import type { User } from '../../types.ts'
-import { formatTaipeiMonth } from './format.ts'
-import { countDemoWorkdays, DAY_MS, demoWorkPeriods, isDemoWorkday, leaveCoverage } from './leavePolicy.ts'
+import { countLeaveDays, DAY_MS, LEAVE_DAYS, leaveCoverage, leavePeriodsOnDay, matchesLeaveDay } from './leavePolicy.ts'
 import { DEMO_MONTH, type AttendanceRecord, type AttendanceRequest, type AttendanceSnapshot, type LeaveType } from './model.ts'
 
 export const RECORDS_PER_PAGE = 5
@@ -24,7 +23,7 @@ export interface AttendanceRecordList {
   slice(offset: number, count: number): AttendanceRow[]
 }
 
-type DayRange = { first: number; last: number; weekdaysOnly: boolean }
+type DayRange = { first: number; last: number; rules: number }
 
 function dayNumber(instant: number) {
   return Math.floor(instant / DAY_MS)
@@ -36,39 +35,36 @@ function calendarDay(date: string) {
 
 function combineDates(ranges: DayRange[]) {
   const boundaries = ranges
-    .flatMap(({ first, last, weekdaysOnly }) => [
-      { day: first, totalChange: 1, unrestrictedChange: weekdaysOnly ? 0 : 1 },
-      { day: last + 1, totalChange: -1, unrestrictedChange: weekdaysOnly ? 0 : -1 },
+    .flatMap(({ first, last, rules }) => [
+      { day: first, rule: rules, change: 1 },
+      { day: last + 1, rule: rules, change: -1 },
     ])
     .sort((left, right) => left.day - right.day)
 
-  // 打卡或其他假別的日期可涵蓋週末。區間先合併，分頁時才展開有效日期。
+  // 合併同時生效的班表，分頁時才展開符合任一班表的日期。
   const combined: DayRange[] = []
-  let total = 0
-  let unrestricted = 0
+  const active = new Map<number, number>()
+  let rules = 0
   let first = 0
-  for (const { day, totalChange, unrestrictedChange } of boundaries) {
-    if (total > 0 && day > first) combined.push({ first, last: day - 1, weekdaysOnly: unrestricted === 0 })
-    total += totalChange
-    unrestricted += unrestrictedChange
+  for (const { day, rule, change } of boundaries) {
+    if (rules && day > first) combined.push({ first, last: day - 1, rules })
+    const remaining = (active.get(rule) ?? 0) + change
+    active.set(rule, remaining)
+    rules = remaining ? rules | rule : rules & ~rule
     first = day
   }
   return combined.reverse()
 }
 
-function countDays(first: number, last: number, weekdaysOnly: boolean) {
-  return weekdaysOnly ? countDemoWorkdays(first, last) : last - first + 1
-}
-
-function dayAtOffset({ first, last, weekdaysOnly }: DayRange, offset: number) {
-  if (!weekdaysOnly) return last - offset
+function dayAtOffset({ first, last, rules }: DayRange, offset: number) {
+  if (rules & LEAVE_DAYS.calendar) return last - offset
 
   // 找出從尾端起的第 offset 個工作日，避免跳頁時逐日掃描。
   let low = first
   let high = last
   while (low < high) {
     const middle = Math.ceil((low + high) / 2)
-    if (countDemoWorkdays(middle, last) > offset) low = middle
+    if (countLeaveDays(middle, last, rules) > offset) low = middle
     else high = middle - 1
   }
   return low
@@ -84,10 +80,26 @@ export function newestDecisionFirst(left: AttendanceRequest, right: AttendanceRe
   return Date.parse(rightTime) - Date.parse(leftTime) || left.id.localeCompare(right.id)
 }
 
+function isHrManager(user: User) {
+  return user.role === 'manager' && user.department === 'hr'
+}
+
+export function leaveReviewerRole(applicant: User) {
+  return isHrManager(applicant) ? 'admin' : 'hrManager'
+}
+
+export function isAttendanceReviewer(user: User) {
+  return user.role === 'admin' || isHrManager(user)
+}
+
 export function canReview(user: User, request: AttendanceRequest) {
-  if (user.role !== 'manager' || !user.department) return false
-  const employee = mockUsers.find((person) => person.id === request.employeeId)
-  return employee?.role === 'employee' && employee.department === user.department
+  if (!isAttendanceReviewer(user) || request.employeeId === user.id) return false
+  const applicant = mockUsers.find((person) => person.id === request.employeeId)
+  if (!applicant) return false
+  if (request.application.type === 'leave') {
+    return leaveReviewerRole(applicant) === 'admin' ? user.role === 'admin' : isHrManager(user)
+  }
+  return isHrManager(user) && (applicant.role === 'employee' || applicant.role === 'manager')
 }
 
 export function pendingLeaveRequests(snapshot: AttendanceSnapshot, user: User) {
@@ -96,43 +108,9 @@ export function pendingLeaveRequests(snapshot: AttendanceSnapshot, user: User) {
       (request) =>
         request.application.type === 'leave' &&
         request.decision === null &&
-        (user.role === 'employee' ? request.employeeId === user.id : canReview(user, request)),
+        (isAttendanceReviewer(user) ? canReview(user, request) : request.employeeId === user.id),
     )
     .sort(newestApplicationFirst)
-}
-
-export function attendanceOverviewMonth(snapshot: AttendanceSnapshot, employeeIds: ReadonlySet<number>, now = new Date()) {
-  const currentMonth = formatTaipeiMonth(now)
-  let latestPast = ''
-  let earliestFuture = ''
-
-  function includeMonths(first: string, last = first) {
-    if (first <= currentMonth) {
-      const candidate = last < currentMonth ? last : currentMonth
-      if (candidate > latestPast) latestPast = candidate
-    } else if (!earliestFuture || first < earliestFuture) {
-      earliestFuture = first
-    }
-  }
-
-  for (const { employeeId, date } of snapshot.records) {
-    if (employeeIds.has(employeeId)) includeMonths(date.slice(0, 7))
-  }
-  for (const { employeeId, application } of snapshot.requests) {
-    if (!employeeIds.has(employeeId)) continue
-    if (application.type === 'correction') {
-      includeMonths(application.date.slice(0, 7))
-    } else {
-      const lastDay = new Date(Date.parse(`${application.end}Z`) - 1)
-      includeMonths(application.start.slice(0, 7), lastDay.toISOString().slice(0, 7))
-    }
-  }
-
-  if (!latestPast || !earliestFuture) return latestPast || earliestFuture || currentMonth
-  const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5))
-  return monthNumber(currentMonth) - monthNumber(latestPast) < monthNumber(earliestFuture) - monthNumber(currentMonth)
-    ? latestPast
-    : earliestFuture
 }
 
 export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: number, month?: string) {
@@ -151,7 +129,7 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
   const monthStart = month ? new Date(`${firstDate}T00:00:00Z`) : null
   const firstDay = monthStart ? dayNumber(monthStart.getTime()) : -Infinity
   const lastDay = monthStart ? dayNumber(monthStart.setUTCMonth(monthStart.getUTCMonth() + 1)) - 1 : Infinity
-  const leaveRanges: (DayRange & { start: number; end: number; leaveType: LeaveType })[] = []
+  const leaveRanges: (DayRange & { start: number; end: number; leaveType: LeaveType; workHours: boolean })[] = []
   for (const { application, decision } of applications) {
     if (decision?.status !== 'approved') continue
     if (application.type === 'correction') {
@@ -168,20 +146,21 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
       if (first <= last) leaveRanges.push({ ...coverage, first, last, leaveType: application.leaveType })
     }
   }
-  const calendar = combineDates([...byDay.keys()].map((day) => ({ first: day, last: day, weekdaysOnly: false })).concat(leaveRanges))
-  const count = calendar.reduce((sum, { first, last, weekdaysOnly }) => sum + countDays(first, last, weekdaysOnly), 0)
+  const punchRanges: DayRange[] = [...byDay.keys()].map((day) => ({ first: day, last: day, rules: LEAVE_DAYS.calendar }))
+  const calendar = combineDates(punchRanges.concat(leaveRanges))
+  const count = calendar.reduce((sum, { first, last, rules }) => sum + countLeaveDays(first, last, rules), 0)
   const punches = [...byDay.values()]
   const records: AttendanceRecordList = {
     count,
     indexOf(date) {
       const day = calendarDay(date)
       let skipped = 0
-      for (const { first, last, weekdaysOnly } of calendar) {
+      for (const { first, last, rules } of calendar) {
         if (day >= first && day <= last) {
-          if (weekdaysOnly && !isDemoWorkday(day)) return -1
-          return skipped + countDays(day + 1, last, weekdaysOnly)
+          if (!matchesLeaveDay(day, rules)) return -1
+          return skipped + countLeaveDays(day + 1, last, rules)
         }
-        skipped += countDays(first, last, weekdaysOnly)
+        skipped += countLeaveDays(first, last, rules)
       }
       return -1
     },
@@ -189,14 +168,14 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
       const rows: AttendanceRow[] = []
       // 以區間保存長假，只展開目前這一頁需要顯示的日期。
       for (const range of calendar) {
-        const { first, last, weekdaysOnly } = range
-        const size = countDays(first, last, weekdaysOnly)
+        const { first, last, rules } = range
+        const size = countLeaveDays(first, last, rules)
         if (offset >= size) {
           offset -= size
           continue
         }
         for (let day = dayAtOffset(range, offset); day >= first && rows.length < limit; day--) {
-          if (weekdaysOnly && !isDemoWorkday(day)) continue
+          if (!matchesLeaveDay(day, rules)) continue
           const row = byDay.get(day)
           const midnight = day * DAY_MS
           rows.push({
@@ -210,16 +189,13 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
             }),
             leave: leaveRanges
               .filter((leave) => day >= leave.first && day <= leave.last)
-              .flatMap(({ leaveType, start, end, weekdaysOnly }) => {
-                const periods = weekdaysOnly
-                  ? demoWorkPeriods(day, start, end)
-                  : [{ start: Math.max(start, midnight), end: Math.min(end, midnight + DAY_MS) }]
-                return periods.map((period) => ({
+              .flatMap(({ leaveType, start, end, rules: leaveRules, workHours }) =>
+                leavePeriodsOnDay(day, start, end, leaveRules, workHours).map((period) => ({
                   leaveType,
                   start: new Date(period.start).toISOString().slice(11, 16),
                   end: period.end === midnight + DAY_MS ? '24:00' : new Date(period.end).toISOString().slice(11, 16),
-                }))
-              })
+                })),
+              )
               .sort((left, right) => left.start.localeCompare(right.start) || left.end.localeCompare(right.end)),
           })
         }

@@ -10,7 +10,7 @@ import { accountPaths } from '../routes'
 
 const columns = 'grid grid-cols-[280px_320px_240px_1fr] items-center gap-0 px-4'
 
-/** 密碼與隱私：密碼狀態與最近 7 筆登入紀錄 */
+/** 密碼與隱私：密碼狀態與最近 7 筆登入紀錄（示範資料，不記錄實際登入） */
 export function SecurityPage() {
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
@@ -45,6 +45,7 @@ export function SecurityPage() {
           <h2 className="text-[16px] leading-6 font-bold">登入紀錄</h2>
           <p className="text-[13px] leading-5 text-ink-2">顯示最近 7 筆</p>
         </div>
+        <p className="mt-1 text-[13px] leading-5 text-ink-2">示範資料：以下為固定的範例紀錄，不會記錄實際登入。</p>
         <div role="table" aria-label="登入紀錄" className="mt-5">
           <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
             <span role="columnheader">登入時間</span>

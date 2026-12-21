@@ -32,7 +32,7 @@ afterEach(() => {
 async function requestFor(email: string, service?: ReturnType<typeof createLoginService>) {
   const app = await mountLogin('/forgot-password', { service })
   await type(field('公司 Email *'), email)
-  await click(byText('寄送重設連結'))
+  await click(byText('建立示範重設連結'))
   return app
 }
 
@@ -41,8 +41,11 @@ describe('Request a reset link', () => {
     const app = await requestFor('xiaoming.wang@company.com')
     expect(path(app)).toBe('/forgot-password/sent')
     expect(app.service.resetInfo('t1', new Date())).toMatchObject({ userId: 9 })
-    expect(pageText()).toContain('請查看您的信箱')
-    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    expect(pageText()).toContain('重設密碼')
+    expect(pageText()).not.toContain('垃圾郵件匣')
+    expect(banners()).toEqual([
+      '已建立示範信件示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 x************@company.com 的信件，連結 30 分鐘內有效。',
+    ])
   })
 
   it('Unknown email', async () => {
@@ -55,7 +58,7 @@ describe('Request a reset link', () => {
     await requestFor('')
     expect(fieldError('公司 Email *')).toBe('請輸入 Email')
     await type(field('公司 Email *'), 'abc')
-    await click(byText('寄送重設連結'))
+    await click(byText('建立示範重設連結'))
     expect(fieldError('公司 Email *')).toBe('Email 格式不正確，例：name@company.com')
   })
 
@@ -72,7 +75,7 @@ describe('Request a reset link', () => {
     expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
     storage.failWrites = false
     await type(field('公司 Email *'), 'abc')
-    await click(byText('寄送重設連結'))
+    await click(byText('建立示範重設連結'))
     expect(fieldError('公司 Email *')).toBe('Email 格式不正確，例：name@company.com')
     expect(banners()).toEqual([])
   })
@@ -82,7 +85,7 @@ describe('Link sent page', () => {
   // spectra-scenario: login-password-reset / Resend invalidates the old link
   it('Resend invalidates the old link', async () => {
     const app = await requestFor('xiaoming.wang@company.com')
-    await click(byText('重新寄送'))
+    await click(byText('重新產生示範連結'))
     await click(byText('開啟重設信件（demo）'))
     expect(path(app)).toBe('/forgot-password/mail?token=t2')
     expect(pageText()).toContain('【1 FOR ALL】重設您的密碼')
@@ -107,7 +110,7 @@ describe('Reset mail preview', () => {
     expect(pageText()).toContain('收件者：xiaoming.wang@company.com')
     expect(pageText()).toContain('王小明 您好：')
     expect(pageText()).toContain('帳號（user009）')
-    expect(pageText()).toContain('此連結將於 30 分鐘後失效。')
+    expect(pageText()).toContain('此連結自建立起 30 分鐘內有效。')
     await click(byText('重設密碼'))
     expect(path(app)).toBe('/reset-password?token=t1')
   })
@@ -172,7 +175,7 @@ describe('error handling in the reset flow', () => {
     const storage = memoryStorage()
     const app = await requestFor('xiaoming.wang@company.com', createLoginService({ storage }))
     storage.failWrites = true
-    await click(byText('重新寄送'))
+    await click(byText('重新產生示範連結'))
     expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
     expect(path(app)).toBe('/forgot-password/sent')
   })
@@ -300,12 +303,14 @@ describe('sent page after the link expires', () => {
     // 31 分鐘後按上一頁回到「已寄出」
     vi.setSystemTime(new Date(2026, 11, 16, 10, 31))
     const back = await mountLogin('/forgot-password/sent', { service: app.service, state })
-    expect(banners()).toEqual(['連結已失效請重新寄送重設連結。'])
+    expect(banners()).toEqual(['連結已失效請重新產生示範連結。'])
     expect(pageText()).not.toContain('30 分鐘內有效')
     expect((byText('開啟重設信件（demo）') as HTMLButtonElement).disabled).toBe(true)
     // 重新寄送後可開啟新連結
-    await click(byText('重新寄送'))
-    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    await click(byText('重新產生示範連結'))
+    expect(banners()).toEqual([
+      '已建立示範信件示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 x************@company.com 的信件，連結 30 分鐘內有效。',
+    ])
     await click(byText('開啟重設信件（demo）'))
     expect(path(back)).toBe('/forgot-password/mail?token=t2')
     expect(pageText()).not.toContain('連結已失效')
@@ -336,10 +341,10 @@ describe('staying on the sent page', () => {
     await act(async () => vi.advanceTimersByTime(29 * 60_000))
     expect(openMail().disabled).toBe(false)
     await act(async () => vi.advanceTimersByTime(61_000))
-    expect(banners()).toEqual(['連結已失效請重新寄送重設連結。'])
+    expect(banners()).toEqual(['連結已失效請重新產生示範連結。'])
     expect(openMail().disabled).toBe(true)
 
-    await click(byText('重新寄送'))
+    await click(byText('重新產生示範連結'))
     expect(openMail().disabled).toBe(false)
     await act(async () => vi.advanceTimersByTime(29 * 60_000))
     expect(openMail().disabled).toBe(false)
@@ -361,12 +366,14 @@ describe('staying on the sent page', () => {
       }),
     )
     storage.failWrites = true
-    await click(byText('重新寄送'))
+    await click(byText('重新產生示範連結'))
     expect(banners()).toContain('無法儲存，瀏覽器儲存空間不足')
 
     storage.failWrites = false
-    await click(byText('重新寄送'))
-    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    await click(byText('重新產生示範連結'))
+    expect(banners()).toEqual([
+      '已建立示範信件示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 x************@company.com 的信件，連結 30 分鐘內有效。',
+    ])
     await click(byText('開啟重設信件（demo）'))
     // 寫入失敗的那次已產生 t2（沒有存下來），成功重寄的是 t3
     expect(path(app)).toBe('/forgot-password/mail?token=t3')
@@ -445,7 +452,9 @@ describe('Reset link while the login data is temporarily unreadable', () => {
     expect(byText('開啟重設信件（demo）').closest('button')?.disabled).toBe(true)
 
     await recover()
-    expect(banners()).toEqual(['已寄出已寄至 x************@company.com，連結 30 分鐘內有效。'])
+    expect(banners()).toEqual([
+      '已建立示範信件示範版本不會寄出真實郵件，請按下方「開啟重設信件（demo）」查看寄給 x************@company.com 的信件，連結 30 分鐘內有效。',
+    ])
     expect(byText('開啟重設信件（demo）').closest('button')?.disabled).toBe(false)
   })
 

@@ -8,7 +8,7 @@ import { EmployeeApplicationsDialog } from './EmployeeApplicationsDialog'
 import { LeaveDialog } from './LeaveDialog'
 import { useAttendance } from './attendanceContext'
 import { DEMO_MONTH, type Punch } from './model'
-import { attendanceForEmployee, pendingLeaveRequests } from './queries'
+import { attendanceForEmployee } from './queries'
 
 export function EmployeeAttendance({
   showPending,
@@ -20,6 +20,7 @@ export function EmployeeAttendance({
   onClosePending: () => void
 }) {
   const { currentUser } = useCurrentUser()
+  const admin = currentUser.role === 'admin'
   const { snapshot } = useAttendance()
   const [applicationsView, setApplicationsView] = useState<'pending' | 'withdrawn' | null>(null)
   const [correction, setCorrection] = useState<{ date: string; punch: Punch } | null>(null)
@@ -29,7 +30,7 @@ export function EmployeeAttendance({
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const { pending, withdrawn } = attendance
   const dialogView = leaveOnly ? 'pending-leave' : showPending ? 'pending' : applicationsView
-  const dialogRequests = leaveOnly ? pendingLeaveRequests(snapshot, currentUser) : pending
+  const dialogRequests = leaveOnly ? pending.filter(({ application }) => application.type === 'leave') : pending
 
   useEffect(() => {
     if (dialogView || !focusPendingAfterClose.current) return
@@ -47,7 +48,7 @@ export function EmployeeAttendance({
     <>
       <h1 className="text-[28px] leading-9 font-black">出缺勤管理首頁</h1>
       <section className="mt-6">
-        <div className="flex min-h-9 items-center justify-between gap-4 border-b-2 border-ink pb-1.5">
+        <div className="attendance-personal-heading flex min-h-9 items-center justify-between gap-4 border-b-2 border-ink pb-1.5">
           <h2 className="text-xl font-black">我的出缺勤</h2>
           <Button type="button" aria-label="請假申請" aria-haspopup="dialog" className="min-w-[132px]" onClick={() => setLeaveOpen(true)}>
             ＋ 請假申請
@@ -76,7 +77,13 @@ export function EmployeeAttendance({
           </div>
         )}
       </section>
-      <AttendanceRecords records={attendance.records} pending={pending} onCorrection={(date, punch) => setCorrection({ date, punch })} />
+      <AttendanceRecords
+        records={attendance.records}
+        pending={pending}
+        stackOnNarrow={admin}
+        emptyMessage={admin ? '目前沒有管理員的示範打卡紀錄。請假核准後會顯示在這裡。' : undefined}
+        onCorrection={currentUser.role === 'employee' ? (date, punch) => setCorrection({ date, punch }) : undefined}
+      />
       {correction && <CorrectionDialog {...correction} onClose={() => setCorrection(null)} />}
       {leaveOpen && <LeaveDialog onClose={() => setLeaveOpen(false)} />}
       {dialogView && (

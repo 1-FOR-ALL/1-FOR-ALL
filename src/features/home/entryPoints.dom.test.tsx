@@ -77,6 +77,7 @@ afterEach(async () => {
 async function openAs(userId: number, path = '/') {
   const user = mockUsers.find(({ id }) => id === userId)!
   const routes = { ...homeModule.routes, ...announcementsModule.routes, ...attendanceModule.routes, ...taskModule.routes }
+  router?.dispose()
   router = createMemoryRouter(
     Object.entries(routes).map(([routePath, route]) => ({ path: routePath, ...route })),
     { initialEntries: [path] },
@@ -111,12 +112,15 @@ async function click(target: HTMLElement | null) {
 }
 
 const pending = () => container.querySelector('[aria-labelledby="home-pending"]')!
+const progress = () => container.querySelector('[aria-labelledby="home-progress"]')!
 const dialog = () => document.querySelector('[role="dialog"]')
 
 it('主管可從首頁的待審核筆數打開任務清單和審核視窗', async () => {
   const page = await openAs(8)
   const entry = pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]')
   expect(entry?.textContent).toContain('待你審核 3 筆')
+  expect(progress().querySelector('a[href^="/tasks?task="]')).not.toBeNull()
+  expect(progress().querySelector('a[href="/tasks?review=pending"]')).toBeNull()
   await click(entry)
   expect(page.state.location.search).toBe('?review=pending')
   const rows = container.querySelectorAll('tbody tr')
@@ -124,10 +128,10 @@ it('主管可從首頁的待審核筆數打開任務清單和審核視窗', asyn
   expect(Array.from(rows).every((row) => row.textContent?.includes('待審核'))).toBe(true)
   await click(rows[0].querySelector('button'))
   expect(dialog()?.getAttribute('aria-label')).toBe('任務成果審核')
-  await act(() => page.navigate('/attendance?show=pending-leave'))
-  const leaves = container.querySelector('table[aria-label="待審核請假"] tbody')
-  expect(leaves?.querySelectorAll('tr')).toHaveLength(1)
-  expect(leaves?.textContent).not.toContain('補登')
+  await act(() => page.navigate('/'))
+  const leave = 'a[href="/attendance?show=pending-leave"]'
+  expect(pending().querySelector(leave)).toBeNull()
+  expect(progress().querySelector(leave)).toBeNull()
 })
 
 it('跨部門專案成果可從首頁進入待審核清單並完成審核', async () => {
@@ -170,6 +174,42 @@ it('跨部門專案成果可從首頁進入待審核清單並完成審核', asyn
   }
 })
 
+it('最新提交的成果留在員工的進度追蹤，主管只從待辦開啟該筆審核', async () => {
+  const store = createTaskStore(indexedTaskStorage)
+  await store.reload()
+  const title = '首頁成果分流測試'
+  expect((await createTask(store, 8, { title, description: '', assigneeId: 9, deadline: '', kind: 'general', projectId: '' })).ok).toBe(
+    true,
+  )
+  const task = () => store.getState().snapshot.tasks.find((item) => item.title === title)!
+  expect((await startTask(store, 9, task())).ok).toBe(true)
+  expect((await submitTask(store, 9, task(), '已提交一般任務成果', null)).ok).toBe(true)
+
+  const progressLink = () => progress().querySelector<HTMLAnchorElement>('a[href^="/tasks?task="]')
+  await openAs(9)
+  expect(progressLink()?.getAttribute('href')).toBe(`/tasks?task=${task().id}`)
+  expect(progressLink()?.textContent).toContain('待審核')
+  await click(progressLink())
+  expect(dialog()?.textContent).toContain(title)
+
+  const page = await openAs(8)
+  expect(progressLink()?.getAttribute('href')).toBe('/tasks?task=demo-02')
+  expect(progressLink()?.textContent).toContain('已完成')
+  const review = () => pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]')
+  expect(review()?.textContent).toContain('待你審核 4 筆')
+  await click(review())
+  const row = Array.from(container.querySelectorAll('tbody tr')).find((item) => item.textContent?.includes(title))
+  await click(row?.querySelector('button') ?? null)
+  expect(dialog()?.textContent).toContain('已提交一般任務成果')
+  await click(button(dialog()!, '審核通過'))
+  await click(button(dialog()!, '確認通過'))
+  expect(dialog()?.getAttribute('aria-label')).toBe('審核已通過')
+  await act(() => page.navigate('/'))
+  expect(review()?.textContent).toContain('待你審核 3 筆')
+  expect(progressLink()?.getAttribute('href')).toBe(`/tasks?task=${task().id}`)
+  expect(progressLink()?.textContent).toContain('已完成')
+})
+
 it('瀏覽器返回待審核網址時，即使在我的任務，也會回到待審核清單並能開啟審核視窗', async () => {
   const page = await openAs(8)
   await click(pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]'))
@@ -208,26 +248,36 @@ it('瀏覽器上一頁與下一頁會關閉離開畫面的任務視窗', async (
   expect(dialog()).toBeNull()
 })
 
-it('員工從首頁只看到待審核請假，出缺勤一般清單仍包含補登', async () => {
+it('員工從進度追蹤查看待審核請假並可撤回，出缺勤一般清單仍包含補登', async () => {
   await openAs(9)
   expect(container.querySelector('[aria-labelledby="home-attendance"]')?.textContent).toContain('尚未下班打卡')
-  const entry = pending().querySelector<HTMLAnchorElement>('a[href="/attendance?show=pending-leave"]')
-  expect(entry?.textContent).toContain('待審核 1 筆')
+  const href = 'a[href="/attendance?show=pending-leave"]'
+  expect(pending().querySelector(href)).toBeNull()
+  const entry = progress().querySelector<HTMLAnchorElement>(href)
+  expect(entry?.textContent).toContain('我的請假')
+  expect(entry?.textContent).toContain('等候人資審核 1 筆')
   await click(entry)
   expect(dialog()?.getAttribute('aria-label')).toBe('待審核請假')
   expect(dialog()?.textContent).toContain('共 1 筆')
   expect(dialog()?.textContent).not.toContain('補登')
+  expect(dialog()?.querySelector<HTMLButtonElement>('button[aria-label^="撤回請假"]')?.disabled).toBe(false)
   await click(button(dialog()!, '關閉'))
   await click(button(container, '待審核申請'))
   expect(dialog()?.textContent).toContain('共 2 筆')
   expect(dialog()?.textContent).toContain('補登')
 })
 
-it('管理員的請假列沒有可開啟的個人或部門申請入口', async () => {
+it('管理員只在進度追蹤看到已完成成果，兩區皆無待審核請假入口', async () => {
   await openAs(1)
-  const leave = Array.from(pending().querySelectorAll('li')).find((row) => row.textContent?.includes('請假申請'))!
-  expect(leave.textContent).toContain('目前無待審核請假')
-  expect(leave.querySelector('a')).toBeNull()
+  const leave = 'a[href="/attendance?show=pending-leave"]'
+  const task = 'a[href^="/tasks?task="]'
+  expect(pending().querySelector(leave)).toBeNull()
+  expect(progress().querySelector(leave)).toBeNull()
+  expect(pending().querySelector(task)).toBeNull()
+  const result = progress().querySelector<HTMLAnchorElement>(task)
+  expect(result?.textContent).toContain('已完成')
+  await click(result)
+  expect(dialog()?.getAttribute('aria-label')).toBe('任務詳情')
 })
 
 it('員工的任務詳情網址直接開啟該筆可見任務', async () => {

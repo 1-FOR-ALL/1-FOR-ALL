@@ -3,12 +3,18 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { mockUsers } from '../src/mocks/users.ts'
 import { reviewRequest, submitCorrection, submitLeave, validateLeave, withdrawLeave } from '../src/features/attendance/actions.ts'
-import { applicationPeriod } from '../src/features/attendance/format.ts'
-import { demoWorkHours, leavePolicyNote } from '../src/features/attendance/leavePolicy.ts'
-import { CARE_PERSONAL_LEAVE, PROOF_LIMIT, type AttendanceRequest, type AttendanceSnapshot } from '../src/features/attendance/model.ts'
+import { applicationPeriod, formatLeaveQuotaHours } from '../src/features/attendance/format.ts'
+import { countDemoWorkdays, DAY_MS, demoWorkHours, leavePolicyNote, validateLeaveQuota } from '../src/features/attendance/leavePolicy.ts'
+import {
+  CARE_PERSONAL_LEAVE,
+  LEAVE_SCHEDULE_VERSION,
+  PROOF_LIMIT,
+  type AttendanceRequest,
+  type AttendanceSnapshot,
+} from '../src/features/attendance/model.ts'
 import { attendanceNotificationsForUser } from '../src/features/attendance/notifications.ts'
 import { readProof } from '../src/features/attendance/proof.ts'
-import { attendanceForEmployee, attendanceOverviewMonth, pendingLeaveRequests } from '../src/features/attendance/queries.ts'
+import { attendanceForEmployee, pendingLeaveRequests } from '../src/features/attendance/queries.ts'
 import { createAttendanceStore } from '../src/features/attendance/storage.ts'
 
 function memoryStorage(initial: string | null = null) {
@@ -44,8 +50,9 @@ test('demo fixtures leave both missing punches available for submission', () => 
 test('home leave counts exclude pending punch corrections and respect the viewer scope', async () => {
   const store = createAttendanceStore(memoryStorage())
   const employee = mockUsers.find((user) => user.id === 9)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   const otherManager = mockUsers.find((user) => user.id === 5)!
+  const salesManager = mockUsers.find((user) => user.id === 8)!
   const correction = { type: 'correction', date: '2026-11-19', punch: 'clockIn', time: '09:00' } as const
   assert.equal(await submitCorrection(store, employee, correction), '')
 
@@ -55,30 +62,10 @@ test('home leave counts exclude pending punch corrections and respect the viewer
   assert.equal(pendingLeave.length, 1)
   assert.deepEqual(pendingLeaveRequests(snapshot, manager), pendingLeave)
   assert.deepEqual(pendingLeaveRequests(snapshot, otherManager), [])
+  assert.deepEqual(pendingLeaveRequests(snapshot, salesManager), [])
 
   assert.equal(await reviewRequest(store, manager, pendingLeave[0].id, { status: 'approved' }), '')
   assert.deepEqual(pendingLeaveRequests(store.getState().snapshot, employee), [])
-})
-
-test('the overview opens the nearest month containing attendance data in Taipei time', () => {
-  const { snapshot } = createAttendanceStore(memoryStorage()).getState()
-  const employees = new Set([9])
-  const now = new Date('2026-11-30T16:00:00Z')
-  const endingAtMidnight = {
-    ...snapshot.requests[0],
-    application: { type: 'leave', leaveType: '事假', start: '2026-11-30T09:00', end: '2026-12-01T00:00', reason: '', proof: null },
-  } satisfies AttendanceRequest
-  const crossingTheMonth = { ...endingAtMidnight, application: { ...endingAtMidnight.application, end: '2026-12-01T00:01' } }
-  const upcomingRecord = { ...snapshot.records[0], date: '2027-01-01' }
-
-  assert.equal(attendanceOverviewMonth({ ...snapshot, records: [], requests: [] }, employees, now), '2026-12')
-  assert.equal(attendanceOverviewMonth({ ...snapshot, requests: [endingAtMidnight] }, employees, now), '2026-11')
-  assert.equal(attendanceOverviewMonth({ ...snapshot, requests: [crossingTheMonth] }, employees, now), '2026-12')
-  assert.equal(attendanceOverviewMonth({ ...snapshot, records: [...snapshot.records, upcomingRecord] }, employees, now), '2027-01')
-  assert.equal(
-    attendanceOverviewMonth({ ...snapshot, records: [...snapshot.records, { ...upcomingRecord, employeeId: 6 }] }, employees, now),
-    '2026-11',
-  )
 })
 
 test('approved work-hour leave is clipped to the selected month', () => {
@@ -177,20 +164,68 @@ test('review commits one eligible final decision and rejects any repeated decisi
   const administrator = mockUsers.find((user) => user.role === 'admin')!
   const salesManager = mockUsers.find((user) => user.id === 8)!
   const financeManager = mockUsers.find((user) => user.id === 5)!
+  const hrManager = mockUsers.find((user) => user.id === 2)!
   assert.match(await reviewRequest(store, administrator, id, { status: 'approved' }), /無法審核/)
+  assert.match(await reviewRequest(store, salesManager, id, { status: 'approved' }), /無法審核/)
   assert.match(await reviewRequest(store, financeManager, id, { status: 'approved' }), /無法審核/)
   assert.equal(store.getState().snapshot.requests[0].decision, null)
-  assert.match(await reviewRequest(store, salesManager, id, { status: 'rejected', reason: '   ' }), /駁回原因/)
+  assert.match(await reviewRequest(store, hrManager, id, { status: 'rejected', reason: '   ' }), /駁回原因/)
   assert.equal(store.getState().snapshot.requests[0].decision, null)
-  assert.equal(await reviewRequest(store, salesManager, id, { status: 'rejected', reason: ' 請補充資料。 ' }), '')
+  assert.equal(await reviewRequest(store, hrManager, id, { status: 'rejected', reason: ' 請補充資料。 ' }), '')
   const given = store.getState().snapshot.requests[0].decision
   assert.equal(given?.status, 'rejected')
   if (given?.status === 'rejected') assert.equal(given.reason, '請補充資料。')
-  assert.match(await reviewRequest(store, salesManager, id, { status: 'approved' }), /已完成審核/)
+  assert.match(await reviewRequest(store, hrManager, id, { status: 'approved' }), /已完成審核/)
   assert.deepEqual(store.getState().snapshot.requests[0].decision, given)
   const reloaded = createAttendanceStore(storage)
   await reloaded.refresh()
   assert.deepEqual(reloaded.getState().snapshot.requests[0].decision, given)
+})
+
+test('administrator and HR manager leave goes to the other role for review', async () => {
+  const store = createAttendanceStore(memoryStorage())
+  const administrator = mockUsers.find((user) => user.id === 1)!
+  const hrManager = mockUsers.find((user) => user.id === 2)!
+  const salesManager = mockUsers.find((user) => user.id === 8)!
+  const application = {
+    type: 'leave',
+    leaveType: '病假',
+    start: '2026-12-01T09:00',
+    end: '2026-12-01T10:00',
+    reason: '',
+    proof: null,
+  } as const
+
+  assert.equal(await submitLeave(store, salesManager, application), '')
+  const salesLeave = store.getState().snapshot.requests.at(-1)!
+  assert.equal(await submitLeave(store, hrManager, application), '')
+  const hrLeave = store.getState().snapshot.requests.at(-1)!
+  assert.equal(await submitLeave(store, administrator, application), '')
+  const adminLeave = store.getState().snapshot.requests.at(-1)!
+  assert.deepEqual(pendingLeaveRequests(store.getState().snapshot, salesManager), [salesLeave])
+  assert.deepEqual(pendingLeaveRequests(store.getState().snapshot, administrator), [hrLeave])
+  assert.deepEqual(
+    pendingLeaveRequests(store.getState().snapshot, hrManager)
+      .map(({ employeeId }) => employeeId)
+      .sort(),
+    [1, 8, 9],
+  )
+
+  assert.match(await reviewRequest(store, hrManager, hrLeave.id, { status: 'approved' }), /無法審核/)
+  assert.match(await reviewRequest(store, administrator, adminLeave.id, { status: 'approved' }), /無法審核/)
+  assert.match(await reviewRequest(store, administrator, salesLeave.id, { status: 'approved' }), /無法審核/)
+  assert.match(await reviewRequest(store, salesManager, hrLeave.id, { status: 'approved' }), /無法審核/)
+  assert.equal(await reviewRequest(store, hrManager, salesLeave.id, { status: 'approved' }), '')
+  assert.equal(await reviewRequest(store, administrator, hrLeave.id, { status: 'approved' }), '')
+  assert.equal(await reviewRequest(store, hrManager, adminLeave.id, { status: 'rejected', reason: '請補充資料。' }), '')
+  const decisions = store.getState().snapshot.requests
+  assert.equal(decisions.find(({ id }) => id === hrLeave.id)?.decision?.status, 'approved')
+  assert.equal(decisions.find(({ id }) => id === adminLeave.id)?.decision?.status, 'rejected')
+
+  assert.equal(await submitLeave(store, administrator, application), '')
+  const replacement = store.getState().snapshot.requests.at(-1)!
+  assert.equal(await withdrawLeave(store, administrator, replacement.id), '')
+  assert.equal(store.getState().snapshot.requests.at(-1)?.decision?.status, 'withdrawn')
 })
 
 test('a review from a stale tab preserves new requests and the first review decision', async () => {
@@ -201,7 +236,7 @@ test('a review from a stale tab preserves new requests and the first review deci
   const original = managerTab.getState().snapshot.requests[0]
   assert.equal(original.application.type, 'leave')
   const employee = mockUsers.find((user) => user.id === original.employeeId)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   const application = { ...original.application, start: '2026-11-26T09:00', end: '2026-11-26T18:00', reason: '新申請' }
 
   assert.equal(await submitLeave(employeeTab, employee, application), '')
@@ -221,7 +256,7 @@ test('withdrawal is limited to the applicant and preserves the winning review or
   const managerTab = createAttendanceStore(storage)
   const employee = mockUsers.find((user) => user.id === 9)!
   const coworker = mockUsers.find((user) => user.id === 10)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   const original = employeeTab.getState().snapshot.requests[0]
   assert.equal(original.application.type, 'leave')
 
@@ -296,7 +331,7 @@ test('overlap checks the latest pending or approved leave for the same employee'
   const secondTab = createAttendanceStore(storage)
   const employee = mockUsers.find((user) => user.id === 9)!
   const coworker = mockUsers.find((user) => user.id === 10)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   const application = {
     type: 'leave',
     leaveType: '事假',
@@ -359,7 +394,7 @@ test('loading an older approval preserves its original personal leave period', a
 test('approved family care marks only working hours and leaves the weekend available for sick leave', async () => {
   const store = createAttendanceStore(memoryStorage())
   const employee = mockUsers.find((user) => user.id === 9)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   const familyCare = {
     type: 'leave',
     leaveType: '家庭照顧假',
@@ -399,7 +434,7 @@ test('approved family care marks only working hours and leaves the weekend avail
 test('personal leave excludes the lunch break from overlap and attendance intervals', async () => {
   const store = createAttendanceStore(memoryStorage())
   const employee = mockUsers.find((user) => user.id === 9)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   const sickLeave = {
     type: 'leave',
     leaveType: '病假',
@@ -428,7 +463,7 @@ test('family care uses working hours, reserves both quotas, and frees the hours 
   const storage = memoryStorage()
   const store = createAttendanceStore(storage)
   const employee = mockUsers.find((user) => user.id === 9)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   const base = { type: 'leave', leaveType: '家庭照顧假', reason: '', proof: null } as const
   const familyCare = { ...base, start: '2026-12-01T09:00', end: '2026-12-09T18:00' }
   const nextHour = { ...base, start: '2026-12-10T09:00', end: '2026-12-10T10:00' }
@@ -446,7 +481,10 @@ test('family care uses working hours, reserves both quotas, and frees the hours 
   assert.equal(await submitLeave(freshStore, employee, carePersonalLeave), '')
   const caseReload = createAttendanceStore(storage)
   await caseReload.refresh()
-  assert.deepEqual(caseReload.getState().snapshot.requests.at(-1)?.application, carePersonalLeave)
+  assert.deepEqual(caseReload.getState().snapshot.requests.at(-1)?.application, {
+    ...carePersonalLeave,
+    scheduleVersion: LEAVE_SCHEDULE_VERSION,
+  })
   const personalLeave = { ...base, leaveType: '事假', start: '2026-12-10T10:00', end: '2026-12-18T18:00' } as const
   assert.match(await submitLeave(freshStore, employee, personalLeave), /合計時數超過/)
   assert.equal(await reviewRequest(freshStore, manager, familyCareRequest.id, { status: 'rejected', reason: '日期需更正' }), '')
@@ -461,10 +499,98 @@ test('personal leave rejects empty working periods and caregiving personal leave
   assert.equal(validateLeave(CARE_PERSONAL_LEAVE, '2026-12-01T10:00', '2026-12-01T11:00'), '')
 })
 
+test('named holidays are excluded from leave validation and workdays across complete weeks', () => {
+  assert.match(validateLeave('事假', '2026-12-25T09:00', '2026-12-25T12:00'), /沒有示範班表的工時/)
+  assert.equal(demoWorkHours('2026-12-20T00:00', '2027-01-04T00:00'), 64)
+  assert.equal(countDemoWorkdays(Date.parse('2026-12-21') / DAY_MS, Date.parse('2027-01-03') / DAY_MS), 8)
+  assert.equal(demoWorkHours('2028-01-03T09:00', '2028-01-03T18:00'), 8)
+})
+
+test('stored holiday leave keeps its original hours after approval and reload alongside new requests', async () => {
+  const employee = mockUsers.find((user) => user.id === 9)!
+  const manager = mockUsers.find((user) => user.id === 2)!
+  const approved = { status: 'approved', reviewerId: 8, decidedAt: '2026-12-26T00:00:00Z' } as const
+  const legacy = {
+    type: 'leave',
+    leaveType: '事假',
+    start: '2026-12-25T09:00',
+    end: '2026-12-25T18:00',
+    reason: '',
+    proof: null,
+    workHoursOnly: true,
+  } as const
+  const newLeave = { ...legacy, start: '2026-12-24T17:00', end: '2026-12-28T10:00' }
+  const seed = { id: 'legacy-holiday', employeeId: employee.id, submittedAt: '2026-12-20T00:00:00Z', application: legacy, decision: null }
+  const snapshot: AttendanceSnapshot = { version: 1, records: [], requests: [seed] }
+
+  for (const initialDecision of [null, approved]) {
+    const storage = memoryStorage(JSON.stringify({ ...snapshot, requests: [{ ...seed, decision: initialDecision }] }))
+    const store = createAttendanceStore(storage)
+    await store.refresh()
+    assert.equal(store.getState().error, '')
+    assert.match(await submitLeave(store, employee, legacy), /沒有示範班表的工時/)
+    assert.equal(await submitLeave(store, employee, newLeave), '')
+    const current = store.getState().snapshot.requests.at(-1)!
+    assert.equal(current.application.type, 'leave')
+    assert.equal(current.application.scheduleVersion, LEAVE_SCHEDULE_VERSION)
+    assert.match(await submitLeave(store, employee, { ...newLeave, start: '2026-12-28T09:30' }), /時段.*重疊/)
+    if (!initialDecision) assert.equal(await reviewRequest(store, manager, seed.id, { status: 'approved' }), '')
+    assert.equal(await reviewRequest(store, manager, current.id, { status: 'approved' }), '')
+
+    const reloaded = createAttendanceStore(storage)
+    await reloaded.refresh()
+    const saved = reloaded.getState().snapshot
+    const [oldRequest, newRequest] = saved.requests
+    assert.deepEqual(oldRequest.application, legacy)
+    assert.deepEqual(newRequest.application, { ...newLeave, scheduleVersion: LEAVE_SCHEDULE_VERSION })
+    assert.equal(formatLeaveQuotaHours(legacy), '8 小時')
+    assert.equal(formatLeaveQuotaHours({ ...newLeave, scheduleVersion: LEAVE_SCHEDULE_VERSION }), '2 小時')
+    const { records } = attendanceForEmployee(saved, employee.id)
+    assert.deepEqual(
+      records.slice(0, 3).map(({ date, leave }) => [date, leave.map(({ start, end }) => `${start}–${end}`)]),
+      [
+        ['2026-12-28', ['09:00–10:00']],
+        ['2026-12-25', ['09:00–12:00', '13:00–18:00']],
+        ['2026-12-24', ['17:00–18:00']],
+      ],
+    )
+    assert.equal(records.count, 3)
+    assert.equal(records.indexOf('2026-12-25'), 1)
+  }
+
+  const older = { ...seed, id: 'prior-quota', application: { ...legacy, start: '2026-12-01T09:00', end: '2026-12-17T18:00' } }
+  const quota = { ...snapshot, requests: [seed, older] }
+  const versioned = { ...newLeave, scheduleVersion: LEAVE_SCHEDULE_VERSION }
+  assert.equal(validateLeaveQuota({ ...quota, requests: [older] }, employee.id, versioned), '')
+  assert.match(validateLeaveQuota(quota, employee.id, versioned), /合計時數超過/)
+})
+
+test('holiday rules are separate from personal quotas and preserve calendar-day leave', async () => {
+  const store = createAttendanceStore(memoryStorage())
+  const employee = mockUsers.find((user) => user.id === 9)!
+  const manager = mockUsers.find((user) => user.id === 2)!
+  const leave = { type: 'leave', start: '2026-12-25T09:00', end: '2026-12-25T18:00', reason: '', proof: null } as const
+  for (const leaveType of ['病假', '特休', '補休'] as const) {
+    assert.match(validateLeave(leaveType, leave.start, leave.end), /放假日/)
+    assert.match(await submitLeave(store, employee, { ...leave, leaveType }), /放假日/)
+  }
+  assert.equal(validateLeave('育兒假', '2027-01-01T00:00', '2027-01-02T00:00'), '')
+  assert.equal(validateLeave('產假', leave.start, leave.end), '')
+  assert.equal(await submitLeave(store, employee, { ...leave, leaveType: '特休', start: '2026-12-24T17:00', end: '2026-12-26T10:00' }), '')
+  const id = store.getState().snapshot.requests.at(-1)!.id
+  assert.equal(await reviewRequest(store, manager, id, { status: 'approved' }), '')
+  const { records } = attendanceForEmployee(store.getState().snapshot, employee.id, '2026-12')
+  assert.equal(records.indexOf('2026-12-25'), -1)
+  assert.deepEqual(
+    records.slice(0, 2).map(({ date }) => date),
+    ['2026-12-26', '2026-12-24'],
+  )
+})
+
 test('caregiving leave requires whole working hours in each year it covers', async () => {
   const employee = mockUsers.find((user) => user.id === 9)!
   const start = '2026-12-31T17:30'
-  const end = '2027-01-01T09:30'
+  const end = '2027-01-04T09:30'
   assert.equal(demoWorkHours(start, end), 1)
 
   for (const leaveType of ['家庭照顧假', CARE_PERSONAL_LEAVE] as const) {
@@ -475,10 +601,10 @@ test('caregiving leave requires whole working hours in each year it covers', asy
     assert.match(await submitLeave(store, employee, application), /2026 年.*整小時/)
     assert.deepEqual(store.getState().snapshot, before)
 
-    const wholeHours = { ...application, start: '2026-12-31T17:00', end: '2027-01-01T10:00' }
+    const wholeHours = { ...application, start: '2026-12-31T17:00', end: '2027-01-04T10:00' }
     assert.match(validateLeave(leaveType, wholeHours.start, end), /2027 年.*整小時/)
     assert.equal(await submitLeave(store, employee, wholeHours), '')
-    assert.deepEqual(store.getState().snapshot.requests.at(-1)?.application, wholeHours)
+    assert.deepEqual(store.getState().snapshot.requests.at(-1)?.application, { ...wholeHours, scheduleVersion: LEAVE_SCHEDULE_VERSION })
   }
 
   assert.equal(validateLeave('家庭照顧假', '2026-12-31T17:00', '2027-01-01T00:00'), '')
@@ -554,7 +680,7 @@ test('an approved correction cannot be resubmitted against the original missing 
   const store = createAttendanceStore(storage)
   const application = { type: 'correction', date: '2026-11-19', punch: 'clockIn', time: '09:00' } as const
   const employee = mockUsers.find((user) => user.id === 9)!
-  const manager = mockUsers.find((user) => user.id === 8)!
+  const manager = mockUsers.find((user) => user.id === 2)!
   assert.equal(await submitCorrection(store, employee, application), '')
   const id = store.getState().snapshot.requests.at(-1)!.id
   assert.equal(await reviewRequest(store, manager, id, { status: 'approved' }), '')
@@ -603,9 +729,9 @@ test('only the applicant receives the persisted decision and its rejection reaso
   const storage = memoryStorage()
   const store = createAttendanceStore(storage)
   const request = store.getState().snapshot.requests[0]
-  const salesManager = mockUsers.find((user) => user.id === 8)!
+  const hrManager = mockUsers.find((user) => user.id === 2)!
   assert.deepEqual(attendanceNotificationsForUser(store.getState().snapshot, 9), [])
-  assert.equal(await reviewRequest(store, salesManager, request.id, { status: 'rejected', reason: '請補充證明。' }), '')
+  assert.equal(await reviewRequest(store, hrManager, request.id, { status: 'rejected', reason: '請補充證明。' }), '')
 
   const reloaded = createAttendanceStore(storage)
   await reloaded.refresh()

@@ -11,18 +11,19 @@ import { AttendanceTag } from './AttendanceTag'
 import { ProofButton } from './ProofButton'
 import { reviewRequest, type ReviewChoice } from './actions'
 import { useAttendance } from './attendanceContext'
-import { applicationPeriod, DECISION_LABELS, formatDemoWorkHours, formatSubmittedDate } from './format'
+import { applicationPeriod, DECISION_LABELS, formatLeaveQuotaHours, formatSubmittedDate } from './format'
 import { firstLeaveDate, usesPersonalLeaveQuota } from './leavePolicy'
 import { PUNCH_LABELS, type AttendanceRequest } from './model'
 import { attendanceForEmployee, canReview, newestApplicationFirst, newestDecisionFirst, pendingLeaveRequests } from './queries'
 
-function employeeName(id: number) {
-  return mockUsers.find((user) => user.id === id)?.name ?? '未知員工'
+function applicantName(id: number) {
+  return mockUsers.find((user) => user.id === id)?.name ?? '未知申請人'
 }
 
 export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean; onShowAll: () => void }) {
   const { currentUser } = useCurrentUser()
   const { snapshot } = useAttendance()
+  const reviewerLabel = currentUser.role === 'admin' ? '管理員' : '人資主管'
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const eligible = snapshot.requests.filter((request) => canReview(currentUser, request))
@@ -47,10 +48,10 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
       <>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-[28px] leading-9 font-black">{employeeName(preview.employeeId)}的出缺勤紀錄</h1>
-            <p className="mt-1 text-sm text-ink-2">主管唯讀預覽</p>
+            <h1 className="text-[28px] leading-9 font-black">{applicantName(preview.employeeId)}的出缺勤紀錄</h1>
+            <p className="mt-1 text-sm text-ink-2">{reviewerLabel}唯讀預覽</p>
           </div>
-          <Button type="button" variant="secondary" onClick={() => setPreviewId(null)}>
+          <Button type="button" variant="secondary" className="attendance-review-action" onClick={() => setPreviewId(null)}>
             返回審核清單
           </Button>
         </div>
@@ -61,12 +62,12 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
 
   return (
     <>
-      <h1 className="text-[28px] leading-9 font-black">出缺勤審核管理（主管）</h1>
+      <h1 className="text-[28px] leading-9 font-black">出缺勤審核管理（{reviewerLabel}）</h1>
       <section className="mt-6">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink pb-3">
           <h2 className="text-xl leading-7 font-black">{pendingTitle}</h2>
           {leaveOnly && (
-            <Button variant="text" onClick={onShowAll}>
+            <Button variant="text" className="attendance-review-action" onClick={onShowAll}>
               查看全部待審核申請
             </Button>
           )}
@@ -74,6 +75,7 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
         <AttendanceRequestTable
           label={pendingTitle}
           requests={pending}
+          showDepartment
           action={(request) => (
             <Button type="button" aria-haspopup="dialog" variant="secondary" onClick={() => setSelectedId(request.id)}>
               查看詳情
@@ -88,10 +90,11 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
           <AttendanceRequestTable
             label="審核紀錄"
             requests={history}
+            showDepartment
             action={(request) =>
               request.decision?.status === 'approved' ? (
                 <Button type="button" variant="secondary" onClick={() => openPreview(request.id)}>
-                  查看員工出勤
+                  查看出勤紀錄
                 </Button>
               ) : (
                 <Button type="button" aria-haspopup="dialog" variant="secondary" onClick={() => setSelectedId(request.id)}>
@@ -118,7 +121,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
   const summary = (
     <>
       <p className="font-bold">
-        {employeeName(request.employeeId)}｜{application.type === 'leave' ? '請假' : '補登'}
+        {applicantName(request.employeeId)}｜{application.type === 'leave' ? '請假' : '補登'}
       </p>
       <p className="font-mono tabular-nums mt-1 text-sm text-ink-2">{applicationPeriod(application)}</p>
     </>
@@ -148,7 +151,7 @@ function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequ
             </Button>
             {decision.status === 'approved' && (
               <Button type="button" className="min-w-28" onClick={onPreview}>
-                預覽員工結果
+                預覽出勤結果
               </Button>
             )}
           </>
@@ -308,7 +311,7 @@ function RequestDetails({ request }: { request: AttendanceRequest }) {
   return (
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-3 text-sm [&_dt]:text-ink-2">
       <dt>申請人</dt>
-      <dd className="font-bold">{employeeName(request.employeeId)}</dd>
+      <dd className="font-bold">{applicantName(request.employeeId)}</dd>
       <dt>類型</dt>
       <dd>{application.type === 'leave' ? '請假' : '補登'}</dd>
       <dt>{application.type === 'leave' ? '請假日期／時間' : '補登日期／時間'}</dt>
@@ -322,7 +325,7 @@ function RequestDetails({ request }: { request: AttendanceRequest }) {
           {usesPersonalLeaveQuota(application.leaveType) && (
             <>
               <dt>示範扣帳時數</dt>
-              <dd>{formatDemoWorkHours(application.start, application.end)}</dd>
+              <dd>{formatLeaveQuotaHours(application)}</dd>
             </>
           )}
           {application.leaveType === '補休' && (

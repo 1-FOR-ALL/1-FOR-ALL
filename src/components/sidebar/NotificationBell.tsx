@@ -48,7 +48,13 @@ function formatTime(iso: string) {
   })
 }
 
-/** 鈴鐺與通知清單：已讀狀態只存在記憶體，重新整理會回到 mock 初始值 */
+/** 鈴鐺顯示的通知筆數上限（依 #37 決議） */
+const MAX_VISIBLE_NOTIFICATIONS = 30
+
+/**
+ * 鈴鐺與通知清單：只顯示最近 30 筆，紅點與標記已讀也只看這 30 筆。
+ * 已讀狀態只存在記憶體，重新整理會回到 mock 初始值
+ */
 export function NotificationBell() {
   const { currentUser } = useCurrentUser()
   return <UserNotificationBell key={currentUser.id} />
@@ -67,8 +73,8 @@ function UserNotificationBell() {
     ...mockNotifications.map(({ id, title, time }) => ({ id: `mock:${id}`, title, time })),
     ...Object.entries(moduleItems).flatMap(([name, items]) => items.map((item) => ({ ...item, id: `module:${name}:${item.id}` }))),
   ]
-  const hasUnread = notifications.some((notice) => !readIds.has(notice.id))
-  const sorted = notifications.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+  const sorted = notifications.sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, MAX_VISIBLE_NOTIFICATIONS)
+  const hasUnread = sorted.some((notice) => !readIds.has(notice.id))
 
   useEffect(() => {
     if (!open) return
@@ -88,7 +94,7 @@ function UserNotificationBell() {
 
   const toggle = () => {
     if (!open) {
-      setReadIds((previous) => new Set([...previous, ...notifications.map(({ id }) => id)]))
+      setReadIds((previous) => new Set([...previous, ...sorted.map(({ id }) => id)]))
     }
     setOpen(!open)
   }

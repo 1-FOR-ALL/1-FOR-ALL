@@ -2,6 +2,10 @@
 import type { CalendarEvent } from '../calendar'
 import { addDays, getDateKey } from './calendarDates'
 
+export function getOccurrenceKey({ id, date }: CalendarEvent) {
+  return `${id}-${date}`
+}
+
 // 用 UTC 日期序號計算日數，避免本地時鐘調整影響週期。
 function dayNumber(key: string) {
   return Date.parse(`${key}T00:00:00Z`) / 86_400_000

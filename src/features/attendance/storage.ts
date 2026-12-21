@@ -1,4 +1,4 @@
-import { DEMO_MONTH, isDate, isLeaveType, isLocalDateTime, isTime, type AttendanceSnapshot } from './model.ts'
+import { DEMO_MONTH, isDate, isLeaveType, isLocalDateTime, isTime, LEAVE_SCHEDULE_VERSION, type AttendanceSnapshot } from './model.ts'
 import { isProof } from './proof.ts'
 
 function demoSnapshot(): AttendanceSnapshot {
@@ -65,6 +65,7 @@ function isApplication(value: unknown) {
     isLocalDateTime(value.end) &&
     value.start < value.end &&
     (value.workHoursOnly === undefined || (value.leaveType === '事假' && value.workHoursOnly === true)) &&
+    (value.scheduleVersion === undefined || value.scheduleVersion === LEAVE_SCHEDULE_VERSION) &&
     typeof value.reason === 'string' &&
     (value.proof === null || isProof(value.proof))
   )

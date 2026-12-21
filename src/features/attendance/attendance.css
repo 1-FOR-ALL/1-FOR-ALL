@@ -1,3 +1,24 @@
+[data-attendance-admin] {
+  container: attendance-admin-content / inline-size;
+}
+
+@container attendance-admin-content (width < 15rem) {
+  .attendance-personal-heading {
+    flex-wrap: wrap;
+    gap: calc(var(--spacing) * 2);
+  }
+
+  .attendance-personal-heading > button,
+  .attendance-review-action {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: calc(var(--spacing) * 9);
+    padding-inline: var(--spacing);
+    white-space: normal;
+  }
+}
+
 .attendance-card span.inline-flex {
   height: auto;
   min-height: calc(var(--spacing) * 6);

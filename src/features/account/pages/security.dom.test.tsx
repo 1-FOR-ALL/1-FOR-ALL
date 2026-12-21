@@ -78,6 +78,12 @@ describe('Login records', () => {
     expect(rows[0].textContent).toContain('成功')
     expect(mainText()).toContain('顯示最近 7 筆')
   })
+
+  // spectra-scenario: account-security / Marked as demo data
+  it('Marked as demo data: every account sees the same fixed records, so the section says so', async () => {
+    app = await mountAccount('/account/security', 1)
+    expect(mainText()).toContain('示範資料：以下為固定的範例紀錄，不會記錄實際登入。')
+  })
 })
 
 describe('Password rules checklist', () => {

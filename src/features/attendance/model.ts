@@ -1,6 +1,7 @@
 export const DEMO_MONTH = '2026-11'
 export const STORAGE_KEY = 'eip.attendance.v1'
 export const CARE_PERSONAL_LEAVE = '事假（照顧家庭成員）'
+export const LEAVE_SCHEDULE_VERSION = 'holiday-calendar-v1'
 export const COMMON_LEAVE_TYPES = ['事假', '病假', '特休'] as const
 export const OTHER_LEAVE_TYPES = [
   '補休',
@@ -37,7 +38,16 @@ export interface Proof {
 
 export type Application =
   | { type: 'correction'; date: string; punch: Punch; time: string }
-  | { type: 'leave'; leaveType: LeaveType; start: string; end: string; reason: string; proof: Proof | null; workHoursOnly?: true }
+  | {
+      type: 'leave'
+      leaveType: LeaveType
+      start: string
+      end: string
+      reason: string
+      proof: Proof | null
+      workHoursOnly?: true
+      scheduleVersion?: typeof LEAVE_SCHEDULE_VERSION
+    }
 
 export type Decision =
   | { status: 'approved'; reviewerId: number; decidedAt: string }
