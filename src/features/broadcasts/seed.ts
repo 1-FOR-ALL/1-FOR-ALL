@@ -13,7 +13,7 @@ function atHour(base: number, offsetMs: number, hour: number): string {
 /** 建立者使用既有 mock 使用者中的管理員與主管：1 張雅婷、8 陳志豪、2 李美玲 */
 const LIVE: Array<Pick<Broadcast, 'message' | 'button_text' | 'link_url' | 'created_by'> & { startDays: number; endDays: number }> = [
   {
-    message: '2027 年度尾牙報名開跑！請於 12/20 前完成線上報名',
+    message: '2027 年度尾牙報名開跑！名額有限，請儘早完成線上報名',
     button_text: '立即報名',
     link_url: 'https://forms.example.com/year-end-party-2027',
     created_by: 1,
