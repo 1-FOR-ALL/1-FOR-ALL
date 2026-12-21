@@ -2,12 +2,12 @@
 
 ## Purpose
 
-The attendance prototype lets employees and managers inspect their attendance and request leave. Employees can also request punch corrections. HR managers review requests across departments. Administrators can monitor attendance and request status for employees and managers across the company.
+The attendance prototype lets employees, managers, and administrators inspect their attendance and request leave. Employees can also request punch corrections. HR managers review requests across departments and leave from administrators. Administrators review HR managers' leave and can monitor attendance and request status across the company, including requests from administrators.
 
 ## Requirements
 
 ### Requirement: Role-scoped attendance entry
-The `/attendance` page SHALL use the active demo identity. It SHALL offer personal attendance to employees and managers, review and personal tabs to HR managers, and a read-only company-wide attendance overview to administrators. A role switch SHALL close dialogs and recalculate what the new identity can see and do.
+The `/attendance` page SHALL use the active demo identity. It SHALL offer personal attendance to employees and managers, and review and personal tabs to HR managers and administrators. Administrators SHALL also have a read-only company-wide attendance overview as their default tab. A role switch SHALL close dialogs and recalculate what the new identity can see and do.
 
 #### Scenario: Switch from an employee form to the manager view
 - **WHEN** the development identity switches from an employee with a leave draft open to an HR manager
@@ -17,12 +17,14 @@ The `/attendance` page SHALL use the active demo identity. It SHALL offer person
 - **WHEN** an administrator opens the attendance menu
 - **THEN** the department, employee, and month filters start empty, and the attendance totals, records, and request list are hidden until all three selections are valid
 - **AND** while results are hidden, a hint explains which filters are needed and identifies the demo data month
-- **AND** the page offers no submission, approval, or rejection actions
+- **AND** the overview is read-only, with separate tabs for personal attendance and review
 
 #### Scenario: Filter the administrator overview
 - **WHEN** an administrator selects a department, an employee in that department, and a month
 - **THEN** the totals, attendance records, and requests reflect the selected employee and month
 - **AND** the administrator can explicitly select the entire company or all employees in the selected scope to see aggregate totals and requests
+- **AND** the entire-company scope includes administrators in the employee selector, totals, and application list
+- **AND** switching attendance tabs preserves the selected department, employee, and month for the same identity
 - **AND** changing the department clears the employee selection and hides the results until an employee option is selected again
 - **AND** clearing the month or entering an invalid month hides the results until a valid month is selected
 
@@ -33,6 +35,7 @@ updated: 2026-12-04
 code:
   - src/components/sidebar/NotificationBell.tsx
   - src/components/sidebar/ProfileArea.tsx
+  - src/features/attendance/AdminAttendance.tsx
   - src/features/attendance/AttendanceDialog.tsx
   - src/features/attendance/AttendancePage.tsx
   - src/features/attendance/AttendanceProvider.tsx
@@ -214,19 +217,24 @@ code:
 -->
 
 ---
-### Requirement: HR manager review
-HR managers SHALL be able to open pending request details across departments, confirm an approval, or enter a nonblank rejection reason and confirm the rejection in a separate step. The system SHALL record one final decision per request, move it from the pending queue into history, and allow HR managers to view rejection reasons and read-only approved attendance results. An HR manager's own requests SHALL be available in their personal attendance and excluded from their review queue and decision actions.
+### Requirement: Attendance review
+HR managers SHALL review employee punch corrections and leave from employees, managers outside HR, and administrators. Administrators SHALL review leave from HR managers. Eligible reviewers SHALL be able to open pending request details, confirm an approval, or enter a nonblank rejection reason and confirm the rejection in a separate step. The system SHALL record one final decision per request, move it from the pending queue into history, and allow the reviewer to view rejection reasons and read-only approved attendance results. A reviewer's own requests SHALL be available in their personal attendance and excluded from their review queue and decision actions.
 
 #### Scenario: Reject with a documented reason
 - **WHEN** the manager rejects a pending request, first trying an empty or whitespace-only reason and then confirming a nonblank reason
 - **THEN** the first attempt displays a required-field error and leaves the request pending
 - **AND** the confirmed rejection removes it from the pending queue and puts the reason in review history
 
-#### Scenario: Review is reserved for HR managers
+#### Scenario: Employee and department manager leave goes to HR managers
 - **GIVEN** sales employee 王小明 and sales manager 陳志豪 have submitted leave
 - **WHEN** HR manager 李美玲 opens 出缺勤審核
 - **THEN** both requests are available for review
 - **AND** 陳志豪 sees his own request in personal attendance and has no access to the review queue
+
+#### Scenario: Route administrator and HR manager leave for cross-review
+- **WHEN** HR manager 李美玲 and administrator 張雅婷 submit leave from their respective personal attendance tabs
+- **THEN** 李美玲's request appears for 張雅婷 to review, and 張雅婷's request appears for 李美玲 to review
+- **AND** each applicant can track their own request from the home page, which identifies the reviewing role
 
 #### Scenario: Approve and inspect the result
 - **WHEN** a manager confirms approval and uses the approved history entry to view the employee's attendance

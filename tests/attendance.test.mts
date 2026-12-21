@@ -182,8 +182,9 @@ test('review commits one eligible final decision and rejects any repeated decisi
   assert.deepEqual(reloaded.getState().snapshot.requests[0].decision, given)
 })
 
-test('managers can submit and withdraw their own leave, with decisions reserved for HR', async () => {
+test('administrator and HR manager leave goes to the other role for review', async () => {
   const store = createAttendanceStore(memoryStorage())
+  const administrator = mockUsers.find((user) => user.id === 1)!
   const hrManager = mockUsers.find((user) => user.id === 2)!
   const salesManager = mockUsers.find((user) => user.id === 8)!
   const application = {
@@ -199,17 +200,31 @@ test('managers can submit and withdraw their own leave, with decisions reserved 
   const salesLeave = store.getState().snapshot.requests.at(-1)!
   assert.equal(await submitLeave(store, hrManager, application), '')
   const hrLeave = store.getState().snapshot.requests.at(-1)!
+  assert.equal(await submitLeave(store, administrator, application), '')
+  const adminLeave = store.getState().snapshot.requests.at(-1)!
   assert.deepEqual(pendingLeaveRequests(store.getState().snapshot, salesManager), [salesLeave])
+  assert.deepEqual(pendingLeaveRequests(store.getState().snapshot, administrator), [hrLeave])
   assert.deepEqual(
     pendingLeaveRequests(store.getState().snapshot, hrManager)
       .map(({ employeeId }) => employeeId)
       .sort(),
-    [8, 9],
+    [1, 8, 9],
   )
 
   assert.match(await reviewRequest(store, hrManager, hrLeave.id, { status: 'approved' }), /無法審核/)
+  assert.match(await reviewRequest(store, administrator, adminLeave.id, { status: 'approved' }), /無法審核/)
+  assert.match(await reviewRequest(store, administrator, salesLeave.id, { status: 'approved' }), /無法審核/)
+  assert.match(await reviewRequest(store, salesManager, hrLeave.id, { status: 'approved' }), /無法審核/)
   assert.equal(await reviewRequest(store, hrManager, salesLeave.id, { status: 'approved' }), '')
-  assert.equal(await withdrawLeave(store, hrManager, hrLeave.id), '')
+  assert.equal(await reviewRequest(store, administrator, hrLeave.id, { status: 'approved' }), '')
+  assert.equal(await reviewRequest(store, hrManager, adminLeave.id, { status: 'rejected', reason: '請補充資料。' }), '')
+  const decisions = store.getState().snapshot.requests
+  assert.equal(decisions.find(({ id }) => id === hrLeave.id)?.decision?.status, 'approved')
+  assert.equal(decisions.find(({ id }) => id === adminLeave.id)?.decision?.status, 'rejected')
+
+  assert.equal(await submitLeave(store, administrator, application), '')
+  const replacement = store.getState().snapshot.requests.at(-1)!
+  assert.equal(await withdrawLeave(store, administrator, replacement.id), '')
   assert.equal(store.getState().snapshot.requests.at(-1)?.decision?.status, 'withdrawn')
 })
 
