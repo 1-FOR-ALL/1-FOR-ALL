@@ -222,11 +222,7 @@ export function HomePage() {
                 <h3 id="home-progress" className="px-4 py-2 text-base leading-6 font-bold @5xl:px-6">
                   進度追蹤
                 </h3>
-                <DashboardItems
-                  items={progress}
-                  empty="暫無進度更新"
-                  notice={attendanceReviewer ? undefined : leaveNotice}
-                />
+                <DashboardItems items={progress} empty="暫無進度更新" notice={attendanceReviewer ? undefined : leaveNotice} />
               </section>
             </div>
           </div>

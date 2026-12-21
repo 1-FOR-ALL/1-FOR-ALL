@@ -1,36 +1,3 @@
-/* 依管理員頂部列的可用寬度換列，側欄展開時也能顯示所有頁籤。 */
-div:has(> main > [data-attendance-admin]) > div > div:has(> header > [role='tablist']) {
-  container: attendance-admin-tabs / inline-size;
-}
-
-@container attendance-admin-tabs (width < 20rem) {
-  header {
-    height: auto;
-    min-height: calc(var(--spacing) * 16);
-  }
-
-  header > [role='tablist'] {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
-  }
-
-  header > [role='tablist'] > [role='tab'] {
-    height: auto;
-    min-height: calc(var(--spacing) * 11);
-    margin-bottom: 0;
-    padding-inline: var(--spacing);
-    justify-content: center;
-    font-size: var(--text-sm);
-    text-align: center;
-  }
-
-  header > [role='tablist'] > [role='tab'] > button {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
-
 [data-attendance-admin] {
   container: attendance-admin-content / inline-size;
 }
@@ -41,7 +8,8 @@ div:has(> main > [data-attendance-admin]) > div > div:has(> header > [role='tabl
     gap: calc(var(--spacing) * 2);
   }
 
-  .attendance-personal-heading > button {
+  .attendance-personal-heading > button,
+  .attendance-review-action {
     min-width: 0;
     max-width: 100%;
     height: auto;

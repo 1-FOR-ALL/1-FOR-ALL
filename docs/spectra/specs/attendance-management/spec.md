@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The attendance prototype lets employees, managers, and administrators inspect their attendance and request leave. Employees can also request punch corrections. HR managers review requests across departments and leave from administrators. Administrators review HR managers' leave and can monitor attendance and request status for employees and managers across the company.
+The attendance prototype lets employees, managers, and administrators inspect their attendance and request leave. Employees can also request punch corrections. HR managers review requests across departments and leave from administrators. Administrators review HR managers' leave and can monitor attendance and request status across the company, including requests from administrators.
 
 ## Requirements
 
@@ -23,6 +23,8 @@ The `/attendance` page SHALL use the active demo identity. It SHALL offer person
 - **WHEN** an administrator selects a department, an employee in that department, and a month
 - **THEN** the totals, attendance records, and requests reflect the selected employee and month
 - **AND** the administrator can explicitly select the entire company or all employees in the selected scope to see aggregate totals and requests
+- **AND** the entire-company scope includes administrators in the employee selector, totals, and application list
+- **AND** switching attendance tabs preserves the selected department, employee, and month for the same identity
 - **AND** changing the department clears the employee selection and hides the results until an employee option is selected again
 - **AND** clearing the month or entering an invalid month hides the results until a valid month is selected
 
@@ -33,6 +35,7 @@ updated: 2026-12-04
 code:
   - src/components/sidebar/NotificationBell.tsx
   - src/components/sidebar/ProfileArea.tsx
+  - src/features/attendance/AdminAttendance.tsx
   - src/features/attendance/AttendanceDialog.tsx
   - src/features/attendance/AttendancePage.tsx
   - src/features/attendance/AttendanceProvider.tsx

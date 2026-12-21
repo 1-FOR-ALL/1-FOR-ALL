@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { TextField } from '../../components/ui/TextField'
 import { mockUsers } from '../../mocks/users'
 import { departmentLabels } from '../../types'
@@ -9,19 +8,28 @@ import { useAttendance } from './attendanceContext'
 import { DEMO_MONTH, isDate } from './model'
 import { attendanceForEmployee, newestApplicationFirst } from './queries'
 
-const employees = mockUsers.filter((user) => user.role !== 'admin')
+export interface OverviewFilters {
+  department: string
+  employeeId: string
+  month: string
+}
+
 const departmentOptions = [
   { value: '', label: '請選擇部門' },
   { value: 'all', label: '全公司' },
   ...Object.entries(departmentLabels).map(([value, label]) => ({ value, label })),
 ]
 
-export function AdminAttendance() {
+export function AdminAttendance({
+  filters,
+  onFiltersChange,
+}: {
+  filters: OverviewFilters
+  onFiltersChange: (filters: OverviewFilters) => void
+}) {
   const { snapshot } = useAttendance()
-  const [department, setDepartment] = useState('')
-  const [employeeId, setEmployeeId] = useState('')
-  const [month, setMonth] = useState('')
-  const departmentEmployees = employees.filter((employee) => department === 'all' || employee.department === department)
+  const { department, employeeId, month } = filters
+  const departmentEmployees = mockUsers.filter((employee) => department === 'all' || employee.department === department)
   const selectedEmployee = departmentEmployees.find((employee) => String(employee.id) === employeeId)
   const validMonth = isDate(`${month}-01`)
   const showResults = department !== '' && (employeeId === 'all' || selectedEmployee !== undefined) && validMonth
@@ -43,10 +51,7 @@ export function AdminAttendance() {
             name="department"
             value={department}
             options={departmentOptions}
-            onChange={(value) => {
-              setDepartment(value)
-              setEmployeeId('')
-            }}
+            onChange={(value) => onFiltersChange({ ...filters, department: value, employeeId: '' })}
           />
           <AttendanceFilterSelect
             label="員工"
@@ -58,7 +63,7 @@ export function AdminAttendance() {
               { value: 'all', label: '全部員工' },
               ...departmentEmployees.map((employee) => ({ value: String(employee.id), label: employee.name })),
             ]}
-            onChange={setEmployeeId}
+            onChange={(value) => onFiltersChange({ ...filters, employeeId: value })}
           />
           <TextField
             label="月份"
@@ -66,7 +71,7 @@ export function AdminAttendance() {
             placeholder="YYYY-MM"
             value={month}
             error={month && !validMonth ? '請輸入有效月份（YYYY-MM）。' : undefined}
-            onChange={({ currentTarget: { value } }) => setMonth(value)}
+            onChange={({ currentTarget: { value } }) => onFiltersChange({ ...filters, month: value })}
             required
           />
         </div>

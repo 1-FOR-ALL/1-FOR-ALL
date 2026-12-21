@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useSearchParams, type SetURLSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs } from '../../components/topBar/topBarTabsContext'
-import { AdminAttendance } from './AdminAttendance'
+import type { User } from '../../types'
+import { AdminAttendance, type OverviewFilters } from './AdminAttendance'
 import { useAttendance } from './attendanceContext'
 import { EmployeeAttendance } from './EmployeeAttendance'
 import { ManagerAttendance } from './ManagerAttendance'
@@ -12,7 +13,12 @@ import './attendance.css'
 
 export function AttendancePage() {
   const { currentUser } = useCurrentUser()
+  return <AttendanceWorkspace key={currentUser.id} currentUser={currentUser} />
+}
+
+function AttendanceWorkspace({ currentUser }: { currentUser: User }) {
   const { error, loading } = useAttendance()
+  const [overviewFilters, setOverviewFilters] = useState<OverviewFilters>({ department: '', employeeId: '', month: '' })
   const [params, setParams] = useSearchParams()
   const pendingView = params.get('show')
   const leaveOnly = pendingView === PENDING_LEAVE_VIEW
@@ -50,11 +56,11 @@ export function AttendancePage() {
           正在讀取出缺勤資料。
         </p>
       ) : overviewView ? (
-        <AdminAttendance key={currentUser.id} />
+        <AdminAttendance filters={overviewFilters} onFiltersChange={setOverviewFilters} />
       ) : reviewView ? (
-        <ManagerAttendance key={currentUser.id} leaveOnly={leaveOnly} onShowAll={closePending} />
+        <ManagerAttendance leaveOnly={leaveOnly} onShowAll={closePending} />
       ) : (
-        <EmployeeAttendance key={currentUser.id} showPending={showPending} leaveOnly={leaveOnly} onClosePending={closePending} />
+        <EmployeeAttendance showPending={showPending} leaveOnly={leaveOnly} onClosePending={closePending} />
       )}
     </section>
   )
