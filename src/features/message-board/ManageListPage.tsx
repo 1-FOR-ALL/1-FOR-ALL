@@ -64,8 +64,8 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
       aria-label={post.title}
       className={`relative flex flex-col gap-2 rounded-lg border border-line bg-white p-6 text-ink ${openable ? 'hover:border-ink-3' : ''}`}
     >
-      <div className="flex items-start justify-between gap-4">
-        <h2 className="flex min-w-0 items-center gap-2 text-[16px] leading-6 font-bold">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <h2 className="flex min-w-48 flex-1 items-center gap-2 text-[16px] leading-6 font-bold">
           {post.is_pinned && <Pin className="size-4 shrink-0" strokeWidth={1.5} aria-label="置頂" />}
           {openable ? (
             <Link
@@ -79,7 +79,7 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
           )}
           <StatusTag type="範圍">{scopeLabel(post.scope)}</StatusTag>
         </h2>
-        <div className="flex shrink-0 items-center gap-4">
+        <div className="ml-auto flex shrink-0 items-center gap-4">
           {post.status === 'normal' && (
             <>
               <ActionButton icon={post.is_pinned ? PinOff : Pin} label={post.is_pinned ? '取消置頂' : '置頂'} onClick={togglePin} />
