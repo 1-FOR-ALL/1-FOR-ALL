@@ -15,8 +15,8 @@ export function TopBar() {
   const accent = getTabAccent(navItems, pathname)
 
   return (
-    <header className="flex h-16 shrink-0 items-end border-b border-line bg-white">
-      <div className="flex items-end" role="tablist">
+    <header className="@container/topbar flex min-h-16 shrink-0 items-end border-b border-line bg-white">
+      <div className="flex min-w-0 flex-wrap items-end" role="tablist">
         {tabs ? (
           tabs.map((tab) => (
             <FolderTab

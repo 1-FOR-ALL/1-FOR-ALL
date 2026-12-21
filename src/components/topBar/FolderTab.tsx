@@ -26,10 +26,10 @@ export function FolderTab({
   onClose?: () => void
   accent?: TabAccent
 }) {
-  const base = 'relative -mb-px flex items-center gap-2 px-4'
+  const base = 'relative -mb-px flex min-w-0 max-w-full items-center gap-2 px-4 @max-xs/topbar:gap-1 @max-xs/topbar:px-1'
   const look = selected
-    ? `h-[42px] border-x border-t-2 border-x-line ${ACCENT_BORDER[accent]} bg-white text-[16px] font-bold text-ink`
-    : 'h-10 border border-line bg-paper-soft text-[15px] text-ink-2 hover:text-ink'
+    ? `min-h-[42px] border-x border-t-2 border-x-line ${ACCENT_BORDER[accent]} bg-white text-[16px] font-bold text-ink`
+    : 'min-h-10 border border-line bg-paper-soft text-[15px] text-ink-2 hover:text-ink'
 
   return (
     <div className={`${base} ${look}`} role="tab" aria-selected={selected}>
@@ -37,19 +37,19 @@ export function FolderTab({
         <button
           type="button"
           onClick={onSelect}
-          className="whitespace-nowrap outline-none after:absolute after:inset-0 focus-visible:after:outline focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink"
+          className="min-w-0 wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink"
         >
           {label}
         </button>
       ) : (
-        <span className="whitespace-nowrap">{label}</span>
+        <span className="min-w-0 wrap-anywhere">{label}</span>
       )}
       {onClose && (
         <button
           type="button"
           onClick={onClose}
           aria-label={`關閉「${label}」`}
-          className="relative z-10 -mr-1 rounded p-0.5 hover:bg-black/5"
+          className="relative z-10 -mr-1 shrink-0 rounded p-0.5 hover:bg-black/5"
         >
           <X className="size-4" strokeWidth={1.5} aria-hidden="true" />
         </button>
