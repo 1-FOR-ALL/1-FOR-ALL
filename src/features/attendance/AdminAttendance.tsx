@@ -9,7 +9,7 @@ import { useAttendance } from './attendanceContext'
 import { DEMO_MONTH, isDate } from './model'
 import { attendanceForEmployee, newestApplicationFirst } from './queries'
 
-const employees = mockUsers.filter((user) => user.role === 'employee')
+const employees = mockUsers.filter((user) => user.role !== 'admin')
 const departmentOptions = [
   { value: '', label: '請選擇部門' },
   { value: 'all', label: '全公司' },

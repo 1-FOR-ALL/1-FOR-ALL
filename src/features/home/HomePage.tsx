@@ -9,8 +9,8 @@ import { YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { approvalPaths } from '../approvals/routes'
 import { usePendingApprovalCount } from '../approvals/store/hooks'
 import { useAttendance } from '../attendance/attendanceContext'
-import { attendanceForEmployee, pendingLeaveRequests } from '../attendance/queries'
-import { pendingLeavePath } from '../attendance/routes'
+import { attendanceForEmployee, isAttendanceReviewer, pendingLeaveRequests } from '../attendance/queries'
+import { pendingLeavePath, pendingPersonalLeavePath } from '../attendance/routes'
 import { canViewEvent, EVENT_SCOPE_LABELS } from '../calendar/calendar'
 import { useCalendarEvents } from '../calendar/calendarEventsContext'
 import { getDateKey } from '../calendar/utils/calendarDates'
@@ -107,9 +107,10 @@ export function HomePage() {
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const index = attendance.records.indexOf(day)
   const today = index >= 0 ? attendance.records.slice(index, 1)[0] : undefined
-  const manager = currentUser.role === 'manager'
-  const employee = currentUser.role === 'employee'
-  const pendingLeaveCount = pendingLeaveRequests(snapshot, currentUser).length
+  const attendanceReviewer = isAttendanceReviewer(currentUser)
+  const canApplyLeave = currentUser.role !== 'admin'
+  const leaveReviewCount = attendanceReviewer ? pendingLeaveRequests(snapshot, currentUser).length : 0
+  const personalLeaveCount = attendance.pending.filter(({ application }) => application.type === 'leave').length
   const pendingApprovals = usePendingApprovalCount(currentUser.id)
   const { events } = useCalendarEvents()
   const dailyEvents =
@@ -134,12 +135,16 @@ export function HomePage() {
   const pending: DashboardItem[] = []
   const progress: DashboardItem[] = []
 
-  if (!attendanceStatus && pendingLeaveCount > 0) {
-    if (manager) {
-      pending.push({ label: '請假申請', to: pendingLeavePath, status: `待你審核 ${pendingLeaveCount} 筆`, tone: '需我處理' })
-    } else if (employee) {
-      progress.push({ label: '我的請假', to: pendingLeavePath, status: `等候主管審核 ${pendingLeaveCount} 筆`, tone: '等待他人' })
-    }
+  if (!attendanceStatus && leaveReviewCount > 0) {
+    pending.push({ label: '請假申請', to: pendingLeavePath, status: `待你審核 ${leaveReviewCount} 筆`, tone: '需我處理' })
+  }
+  if (canApplyLeave && !attendanceStatus && personalLeaveCount > 0) {
+    progress.push({
+      label: '我的請假',
+      to: attendanceReviewer ? pendingPersonalLeavePath : pendingLeavePath,
+      status: `等候人資審核 ${personalLeaveCount} 筆`,
+      tone: '等待他人',
+    })
   }
   if (pendingApprovals > 0) {
     pending.push({ label: '文件簽核', to: approvalPaths.pending, status: `待你簽核 ${pendingApprovals} 筆`, tone: '需我處理' })
@@ -211,13 +216,17 @@ export function HomePage() {
             <SectionHeading id="home-pending" title="待我處理" />
             <div className={`${cardClass} flex-1 overflow-hidden`}>
               <section aria-labelledby="home-pending" className="py-2">
-                <DashboardItems items={pending} empty="目前沒有待處理項目" notice={manager ? leaveNotice : undefined} />
+                <DashboardItems items={pending} empty="目前沒有待處理項目" notice={attendanceReviewer ? leaveNotice : undefined} />
               </section>
               <section aria-labelledby="home-progress" className="border-t border-line py-2">
                 <h3 id="home-progress" className="px-4 py-2 text-base leading-6 font-bold @5xl:px-6">
                   進度追蹤
                 </h3>
-                <DashboardItems items={progress} empty="暫無進度更新" notice={employee ? leaveNotice : undefined} />
+                <DashboardItems
+                  items={progress}
+                  empty="暫無進度更新"
+                  notice={canApplyLeave && !attendanceReviewer ? leaveNotice : undefined}
+                />
               </section>
             </div>
           </div>
