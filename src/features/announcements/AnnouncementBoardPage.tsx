@@ -67,8 +67,8 @@ export function AnnouncementBoardPage() {
   return (
     <section className="flex flex-col gap-3 px-8 py-8">
       <h1 className="sr-only">公告區</h1>
-      <div className="flex items-start justify-between gap-6">
-        <div className="w-150">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="max-w-150 min-w-0 flex-auto overflow-x-auto">
           <ContentTabs<BoardTab>
             label="公告分類"
             value={tab}
@@ -82,6 +82,7 @@ export function AnnouncementBoardPage() {
         <SearchBox
           key={search}
           applied={search}
+          className="ml-auto max-w-70 min-w-0 grow basis-52"
           onApply={(value) => {
             setSearch(value)
             setPage(1)
