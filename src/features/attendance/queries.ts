@@ -1,6 +1,5 @@
 import { mockUsers } from '../../mocks/users.ts'
 import type { User } from '../../types.ts'
-import { formatTaipeiMonth } from './format.ts'
 import { countLeaveDays, DAY_MS, LEAVE_DAYS, leaveCoverage, leavePeriodsOnDay, matchesLeaveDay } from './leavePolicy.ts'
 import { DEMO_MONTH, type AttendanceRecord, type AttendanceRequest, type AttendanceSnapshot, type LeaveType } from './model.ts'
 
@@ -96,40 +95,6 @@ export function pendingLeaveRequests(snapshot: AttendanceSnapshot, user: User) {
         (user.role === 'employee' ? request.employeeId === user.id : canReview(user, request)),
     )
     .sort(newestApplicationFirst)
-}
-
-export function attendanceOverviewMonth(snapshot: AttendanceSnapshot, employeeIds: ReadonlySet<number>, now = new Date()) {
-  const currentMonth = formatTaipeiMonth(now)
-  let latestPast = ''
-  let earliestFuture = ''
-
-  function includeMonths(first: string, last = first) {
-    if (first <= currentMonth) {
-      const candidate = last < currentMonth ? last : currentMonth
-      if (candidate > latestPast) latestPast = candidate
-    } else if (!earliestFuture || first < earliestFuture) {
-      earliestFuture = first
-    }
-  }
-
-  for (const { employeeId, date } of snapshot.records) {
-    if (employeeIds.has(employeeId)) includeMonths(date.slice(0, 7))
-  }
-  for (const { employeeId, application } of snapshot.requests) {
-    if (!employeeIds.has(employeeId)) continue
-    if (application.type === 'correction') {
-      includeMonths(application.date.slice(0, 7))
-    } else {
-      const lastDay = new Date(Date.parse(`${application.end}Z`) - 1)
-      includeMonths(application.start.slice(0, 7), lastDay.toISOString().slice(0, 7))
-    }
-  }
-
-  if (!latestPast || !earliestFuture) return latestPast || earliestFuture || currentMonth
-  const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5))
-  return monthNumber(currentMonth) - monthNumber(latestPast) < monthNumber(earliestFuture) - monthNumber(currentMonth)
-    ? latestPast
-    : earliestFuture
 }
 
 export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: number, month?: string) {

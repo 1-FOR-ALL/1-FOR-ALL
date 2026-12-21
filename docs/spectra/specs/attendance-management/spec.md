@@ -15,13 +15,16 @@ The `/attendance` page SHALL use the active demo identity. It SHALL show employe
 
 #### Scenario: Open attendance as an administrator
 - **WHEN** an administrator opens the attendance menu
-- **THEN** the page shows company-wide attendance totals and the status of leave and punch correction requests for the selected month
+- **THEN** the department, employee, and month filters start empty, and the attendance totals, records, and request list are hidden until all three selections are valid
+- **AND** while results are hidden, a hint explains which filters are needed and identifies the demo data month
 - **AND** the page offers no submission, approval, or rejection actions
 
 #### Scenario: Filter the administrator overview
 - **WHEN** an administrator selects a department, an employee in that department, and a month
 - **THEN** the totals, attendance records, and requests reflect the selected employee and month
-- **AND** changing the department resets the employee filter to all employees in that department
+- **AND** the administrator can explicitly select the entire company or all employees in the selected scope to see aggregate totals and requests
+- **AND** changing the department clears the employee selection and hides the results until an employee option is selected again
+- **AND** clearing the month or entering an invalid month hides the results until a valid month is selected
 
 
 <!-- @trace

@@ -386,7 +386,10 @@ test('existing route opens the current role’s attendance view', { skip }, asyn
   await seedAttendance()
   assert.equal(await mainHeading(), '出缺勤管理首頁')
   assert.match(await evaluate(() => document.querySelector('main h2')?.textContent ?? ''), /出缺勤總覽/)
-  assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('main input[type="month"]')?.value), '2026-11')
+  assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('main select[name="department"]')?.value), '')
+  assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('main select[name="employee"]')?.value), '')
+  assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('main input[type="month"]')?.value), '')
+  await assertAdminResultsHidden()
   assert.equal(await evaluate(() => document.querySelectorAll('main table button, main button[aria-label="請假申請"]').length), 0)
   await chooseUser(9)
   assert.equal(await mainHeading(), '出缺勤管理首頁')
@@ -397,6 +400,14 @@ test('existing route opens the current role’s attendance view', { skip }, asyn
   assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
 })
 
+async function assertAdminResultsHidden() {
+  const content = await evaluate(() => document.querySelector('main')?.textContent ?? '')
+  assert.doesNotMatch(content, /完整打卡|異常紀錄|待審核申請|請假與補登申請|的出缺勤紀錄/)
+  assert.match(content, /請選擇部門、員工與月份，即可查看出缺勤結果。/)
+  assert.match(content, /示範資料可先查看 2026-11。/)
+}
+
+// spectra-scenario: attendance-management / Filter the administrator overview
 test('administrator filters requests and records across departments and sees the manager’s decision', { skip }, async () => {
   const financeLeave: AttendanceRequest = {
     ...leaveWithoutProof,
@@ -405,21 +416,29 @@ test('administrator filters requests and records across departments and sees the
     decision: { ...decision, status: 'approved', reviewerId: 5 },
   }
   await seedAttendance(missingClockIn, financeLeave)
+  const departmentSelect = 'main select[name="department"]'
+  const employeeSelect = 'main select[name="employee"]'
+  const monthField = 'main input[type="month"]'
+  await setField(departmentSelect, 'all')
+  await setField(employeeSelect, 'all')
+  await assertAdminResultsHidden()
+  await setField(monthField, '2026-11')
+  assert.doesNotMatch(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /即可查看出缺勤結果/)
   assert.ok(await evaluate(() => document.querySelector<HTMLTableElement>('main table[aria-label="請假與補登申請"]')?.clientWidth))
-  await setField('main input[type="month"]', '2026-11')
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /王小明.*業務部.*待審核.*蔡佩珊.*財務部/s)
   assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /2026-11 完整打卡6 人日/)
-  const departmentSelect = 'main select[name="department"]'
   await setField(departmentSelect, 'hr')
   assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('main select[name="department"]')?.value), 'hr')
+  assert.equal(await evaluate(() => document.querySelector<HTMLSelectElement>('main select[name="employee"]')?.value), '')
+  await assertAdminResultsHidden()
   await setField(departmentSelect, 'finance')
+  await setField(employeeSelect, 'all')
   assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr').length), 1)
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /蔡佩珊/)
-  await setField('main select[name="employee"]', '6')
-  await setField('main input[type="month"]', '')
+  await setField(employeeSelect, '6')
+  await setField(monthField, '')
   assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('main input[type="month"]')?.value), '')
-  assert.match(await evaluate(() => document.querySelector('main [role="alert"]')?.textContent ?? ''), /請輸入有效月份/)
-  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /2026-11 完整打卡0 天/)
+  await assertAdminResultsHidden()
   await evaluate(() => {
     const input = document.querySelector<HTMLInputElement>('main input[type="month"]')!
     input.type = 'text'
@@ -428,6 +447,8 @@ test('administrator filters requests and records across departments and sees the
   })
   await setField('main input[placeholder="YYYY-MM"]', '2026-1')
   assert.equal(await evaluate(() => document.querySelector<HTMLInputElement>('main input[placeholder="YYYY-MM"]')?.value), '2026-1')
+  assert.match(await evaluate(() => document.querySelector('main [role="alert"]')?.textContent ?? ''), /請輸入有效月份/)
+  await assertAdminResultsHidden()
   await setField('main input[placeholder="YYYY-MM"]', '2026-12')
   assert.equal(await evaluate(() => document.querySelector('main [role="alert"]')), null)
   assert.match(
@@ -441,7 +462,9 @@ test('administrator filters requests and records across departments and sees the
   await clickAttendanceButton('核准')
   await clickAttendanceButton('確認核准')
   await chooseUser(1)
-  await setField('main input[type="month"]', '2026-11')
+  await setField(departmentSelect, 'all')
+  await setField(employeeSelect, 'all')
+  await setField(monthField, '2026-11')
   assert.match(await evaluate(() => document.querySelector('main tbody')?.textContent ?? ''), /王小明.*2026\/11\/19.*已核准/s)
   assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /2026-11 完整打卡7 人日/)
   assert.equal(await evaluate(() => document.querySelectorAll('main table button').length), 0)
@@ -462,7 +485,7 @@ test('administrator filters requests and records across departments and sees the
     assert.equal(narrowView.scrollsHorizontally, false)
     assert.match(narrowView.firstCard ?? '', /王小明.*已核准.*業務部.*補登.*11\/19/s)
 
-    await setField('main select[name="employee"]', '9')
+    await setField(employeeSelect, '9')
     const narrowRecords = await evaluate(() => {
       const list = document.querySelector<HTMLUListElement>('main ul[aria-label="王小明的出缺勤紀錄"]')!
       const table = document.querySelector<HTMLTableElement>('main table[aria-label="王小明的出缺勤紀錄"]')!
@@ -504,7 +527,7 @@ test('administrator filters requests and records across departments and sees the
 
     await clickAttendanceButton('下一頁')
     assert.equal(await evaluate(() => document.querySelector('main ul[aria-label="王小明的出缺勤紀錄"]')?.children.length), 3)
-    await setField('main input[type="month"]', '2026-10')
+    await setField(monthField, '2026-10')
     assert.ok(
       await evaluate(() =>
         [...document.querySelectorAll('main section p')].some(
@@ -1364,6 +1387,8 @@ test('an employee can withdraw a pending leave while a manager has its review op
   }
 
   await chooseUser(1)
+  await setField('main select[name="department"]', 'all')
+  await setField('main select[name="employee"]', 'all')
   await setField('main input[type="month"]', '2026-11')
   assert.match(
     await evaluate(() => document.querySelector('main table[aria-label="請假與補登申請"] tbody')?.textContent ?? ''),
