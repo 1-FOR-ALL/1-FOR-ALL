@@ -27,6 +27,7 @@ import {
   type Proof,
 } from './model'
 import { readProof } from './proof'
+import { leaveReviewerRole } from './queries'
 
 const commonLeaveOptions = COMMON_LEAVE_TYPES.map((value) => ({ value, label: value }))
 const emptyLeaveDateTime: LeaveDateTime = { date: '', period: 'am', hour: '', minute: '00' }
@@ -198,7 +199,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         <p className="font-bold">{application.leaveType}</p>
         <p className="font-mono tabular-nums mt-1 text-sm">{applicationPeriod(application)}</p>
         {requestedHours !== undefined && <p className="mt-1 text-sm text-ink-2">示範扣帳時數 {requestedHours}</p>}
-        <p className="mt-4 text-sm text-ink-2">送出後，申請將由人資主管審核。</p>
+        <p className="mt-4 text-sm text-ink-2">送出後，申請將由{leaveReviewerRole(currentUser) === 'admin' ? '管理員' : '人資主管'}審核。</p>
         {formError && <FieldError>{formError}</FieldError>}
       </AttendanceDialog>
     )

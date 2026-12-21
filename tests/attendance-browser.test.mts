@@ -434,6 +434,59 @@ test('existing route opens the current role’s attendance view', { skip }, asyn
   assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
 })
 
+test('all three administrator attendance tabs fit and respond to clicks at 320 px', { skip }, async () => {
+  await seedAttendance()
+  const viewports = { width: 320, height: 800, deviceScaleFactor: 1, mobile: false }
+  const views = [
+    { tab: '出缺勤審核', heading: '待審核申請' },
+    { tab: '我的出缺勤', heading: '我的出缺勤' },
+    { tab: '總覽', heading: '出缺勤總覽' },
+  ]
+
+  try {
+    await send('Emulation.setDeviceMetricsOverride', viewports)
+    for (const sidebarExpanded of [true, false]) {
+      for (const { tab, heading } of views) {
+        const layout = await evaluate(() => ({
+          width: document.documentElement.clientWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          sidebarExpanded: Boolean(document.querySelector('aside')),
+          activeTab: document.querySelector('header [role="tab"][aria-selected="true"]')?.textContent,
+          tabs: [...document.querySelectorAll('header [role="tab"] button')].map((button) => {
+            const { left, right, top, bottom } = button.parentElement!.getBoundingClientRect()
+            const x = (left + right) / 2
+            const y = (top + bottom) / 2
+            return { label: button.textContent, left, right, x, y, clickable: document.elementFromPoint(x, y) === button }
+          }),
+        }))
+        assert.equal(layout.sidebarExpanded, sidebarExpanded)
+        assert.deepEqual(layout.tabs.map(({ label }) => label), ['總覽', '出缺勤審核', '我的出缺勤'])
+        for (const bounds of layout.tabs) {
+          assert.ok(bounds.left >= 0 && bounds.right <= layout.width && bounds.clickable, JSON.stringify({ ...bounds, sidebarExpanded }))
+        }
+        assert.equal(layout.scrollWidth, layout.width, `Unexpected horizontal scroll in ${layout.activeTab} (sidebar expanded: ${sidebarExpanded})`)
+
+        const { x, y } = layout.tabs.find(({ label }) => label === tab)!
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+        await waitFor(async () => {
+          const activeView = await evaluate(() => ({
+            tab: document.querySelector('header [role="tab"][aria-selected="true"]')?.textContent,
+            heading: document.querySelector('main h2')?.textContent,
+          }))
+          return activeView.tab === tab && activeView.heading === heading
+        }, `The ${tab} tab did not open`)
+      }
+      if (sidebarExpanded) await clickControl('button[aria-label="收合側欄"]')
+    }
+  } finally {
+    if (await evaluate(() => Boolean(document.querySelector('button[aria-label="展開側欄"]')))) {
+      await clickControl('button[aria-label="展開側欄"]')
+    }
+    await send('Emulation.setDeviceMetricsOverride', { ...viewports, width: 1440, height: 1024 })
+  }
+})
+
 async function assertAdminResultsHidden() {
   const content = await evaluate(() => document.querySelector('main')?.textContent ?? '')
   assert.doesNotMatch(content, /完整打卡|異常紀錄|待審核申請|請假與補登申請|的出缺勤紀錄/)
@@ -832,7 +885,7 @@ test('leave rejects unreadable proof and preserves the draft when a file is repl
   assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /事假證明\.pdf/)
 })
 
-// spectra-scenario: attendance-management / Review is reserved for HR managers
+// spectra-scenario: attendance-management / Employee and department manager leave goes to HR managers
 test('a department manager can request leave and HR can review employees and managers', { skip }, async () => {
   await seedAttendance(...pendingReviews)
   await chooseUser(8)
@@ -1118,7 +1171,7 @@ test('withdrawal mentions released hours only for leave that reserves working ti
 
   await clickAttendanceButton('撤回請假 事假 2026/11/28 09:00–10:00')
   const weekendText = await confirmationText()
-  assert.match(weekendText, /主管的待審核清單會移除這筆假單/)
+  assert.match(weekendText, /這筆假單會從待審核清單移除/)
   assert.doesNotMatch(weekendText, /預留的請假時數會釋回/)
   await clickAttendanceButton('確認撤回')
   await waitFor(
@@ -1713,6 +1766,95 @@ test('HR home links separate personal leave progress from reviews and show withd
   )
   assert.match(withdrawnDetails, /已撤回.*撤回日期/)
   await clickAttendanceButton('返回審核清單')
+})
+
+// spectra-scenario: attendance-management / Route administrator and HR manager leave for cross-review
+test('HR and administrator submit leave and review each other from the home task list', { skip }, async () => {
+  await seedAttendance()
+  await chooseUser(2)
+
+  async function openPersonalAttendance() {
+    await waitFor(
+      () =>
+        evaluate(() => {
+          const tab = [...document.querySelectorAll<HTMLButtonElement>('header [role="tab"] button')].find(
+            (button) => button.textContent === '我的出缺勤',
+          )
+          tab?.click()
+          return Boolean(tab)
+        }),
+      'The personal attendance tab was unavailable',
+    )
+    await waitFor(
+      () => evaluate(() => Boolean(document.querySelector('main button[aria-label="請假申請"]'))),
+      'The personal attendance page did not load',
+    )
+  }
+
+  async function applyForLeave(date: string, reviewer: string) {
+    await clickAttendanceButton('請假申請')
+    await chooseLeaveType('病假')
+    await setLeaveDateTime('start', `${date}T09:00`)
+    await setLeaveDateTime('end', `${date}T10:00`)
+    await clickAttendanceButton('送出申請')
+    assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), new RegExp(`由${reviewer}審核`))
+    await clickAttendanceButton('確定送出')
+    await clickAttendanceButton('完成')
+    return (await persistedRequests()).at(-1)!.id
+  }
+
+  await openPersonalAttendance()
+  const hrRequest = await applyForLeave('2026-12-02', '管理員')
+  await clickLink(homeLink)
+  const hrProgress = await waitFor(
+    () =>
+      evaluate(
+        () => document.querySelector('[aria-labelledby="home-progress"] a[href="/attendance?show=pending-leave&view=personal"]')?.textContent,
+      ),
+    'The HR manager’s personal leave entry did not load',
+  )
+  assert.match(hrProgress, /等候管理員審核 1 筆/)
+
+  await chooseUser(1)
+  await clickLink(attendanceLink)
+  await openPersonalAttendance()
+  const adminRequest = await applyForLeave('2026-12-03', '人資主管')
+  await clickLink(homeLink)
+  await clickLink(homeLeaveLink)
+  const adminQueue = await waitFor(
+    () => evaluate(() => document.querySelector('main table[aria-label="待審核請假"] tbody')?.textContent),
+    'The administrator review queue did not load',
+  )
+  assert.equal(await mainHeading(), '出缺勤審核管理（管理員）')
+  assert.match(adminQueue, /李美玲.*12\/02/)
+  assert.doesNotMatch(adminQueue, /張雅婷|王小明/)
+  await clickAttendanceButton('查看全部待審核申請')
+  assert.equal(await mainHeading(), '出缺勤審核管理（管理員）')
+  await clickRequestAction('12/02', '查看詳情')
+  await clickAttendanceButton('核准')
+  await clickAttendanceButton('確認核准')
+  await clickAttendanceButton('返回審核清單')
+
+  await chooseUser(2)
+  await clickLink(homeLink)
+  await clickLink(homeLeaveLink)
+  const hrQueue = await waitFor(
+    () => evaluate(() => document.querySelector('main table[aria-label="待審核請假"] tbody')?.textContent),
+    'The HR review queue did not load',
+  )
+  assert.match(hrQueue, /張雅婷.*12\/03/)
+  assert.doesNotMatch(hrQueue, /李美玲/)
+  await clickRequestAction('12/03', '查看詳情')
+  await clickAttendanceButton('核准')
+  await clickAttendanceButton('確認核准')
+  await clickAttendanceButton('返回審核清單')
+
+  const requests = await persistedRequests()
+  for (const [id, reviewerId] of [[hrRequest, 1], [adminRequest, 2]] as const) {
+    const result = requests.find((request) => request.id === id)?.decision
+    assert.equal(result?.status, 'approved')
+    assert.equal(result.reviewerId, reviewerId)
+  }
 })
 
 test('closing the homepage leave dialog with Escape focuses the pending applications button', { skip }, async () => {

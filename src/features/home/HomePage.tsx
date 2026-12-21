@@ -9,7 +9,7 @@ import { YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { approvalPaths } from '../approvals/routes'
 import { usePendingApprovalCount } from '../approvals/store/hooks'
 import { useAttendance } from '../attendance/attendanceContext'
-import { attendanceForEmployee, isAttendanceReviewer, pendingLeaveRequests } from '../attendance/queries'
+import { attendanceForEmployee, isAttendanceReviewer, leaveReviewerRole, pendingLeaveRequests } from '../attendance/queries'
 import { pendingLeavePath, pendingPersonalLeavePath } from '../attendance/routes'
 import { canViewEvent, EVENT_SCOPE_LABELS } from '../calendar/calendar'
 import { useCalendarEvents } from '../calendar/calendarEventsContext'
@@ -108,7 +108,6 @@ export function HomePage() {
   const index = attendance.records.indexOf(day)
   const today = index >= 0 ? attendance.records.slice(index, 1)[0] : undefined
   const attendanceReviewer = isAttendanceReviewer(currentUser)
-  const canApplyLeave = currentUser.role !== 'admin'
   const leaveReviewCount = attendanceReviewer ? pendingLeaveRequests(snapshot, currentUser).length : 0
   const personalLeaveCount = attendance.pending.filter(({ application }) => application.type === 'leave').length
   const pendingApprovals = usePendingApprovalCount(currentUser.id)
@@ -138,11 +137,12 @@ export function HomePage() {
   if (!attendanceStatus && leaveReviewCount > 0) {
     pending.push({ label: '請假申請', to: pendingLeavePath, status: `待你審核 ${leaveReviewCount} 筆`, tone: '需我處理' })
   }
-  if (canApplyLeave && !attendanceStatus && personalLeaveCount > 0) {
+  if (!attendanceStatus && personalLeaveCount > 0) {
+    const reviewer = leaveReviewerRole(currentUser) === 'admin' ? '管理員' : '人資'
     progress.push({
       label: '我的請假',
       to: attendanceReviewer ? pendingPersonalLeavePath : pendingLeavePath,
-      status: `等候人資審核 ${personalLeaveCount} 筆`,
+      status: `等候${reviewer}審核 ${personalLeaveCount} 筆`,
       tone: '等待他人',
     })
   }
@@ -225,7 +225,7 @@ export function HomePage() {
                 <DashboardItems
                   items={progress}
                   empty="暫無進度更新"
-                  notice={canApplyLeave && !attendanceReviewer ? leaveNotice : undefined}
+                  notice={attendanceReviewer ? undefined : leaveNotice}
                 />
               </section>
             </div>

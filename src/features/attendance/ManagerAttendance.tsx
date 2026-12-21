@@ -23,6 +23,7 @@ function applicantName(id: number) {
 export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean; onShowAll: () => void }) {
   const { currentUser } = useCurrentUser()
   const { snapshot } = useAttendance()
+  const reviewerLabel = currentUser.role === 'admin' ? '管理員' : '人資主管'
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const eligible = snapshot.requests.filter((request) => canReview(currentUser, request))
@@ -48,7 +49,7 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-[28px] leading-9 font-black">{applicantName(preview.employeeId)}的出缺勤紀錄</h1>
-            <p className="mt-1 text-sm text-ink-2">人資主管唯讀預覽</p>
+            <p className="mt-1 text-sm text-ink-2">{reviewerLabel}唯讀預覽</p>
           </div>
           <Button type="button" variant="secondary" onClick={() => setPreviewId(null)}>
             返回審核清單
@@ -61,7 +62,7 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
 
   return (
     <>
-      <h1 className="text-[28px] leading-9 font-black">出缺勤審核管理（人資主管）</h1>
+      <h1 className="text-[28px] leading-9 font-black">出缺勤審核管理（{reviewerLabel}）</h1>
       <section className="mt-6">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink pb-3">
           <h2 className="text-xl leading-7 font-black">{pendingTitle}</h2>

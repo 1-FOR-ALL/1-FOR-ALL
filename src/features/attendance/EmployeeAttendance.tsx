@@ -47,7 +47,7 @@ export function EmployeeAttendance({
     <>
       <h1 className="text-[28px] leading-9 font-black">出缺勤管理首頁</h1>
       <section className="mt-6">
-        <div className="flex min-h-9 items-center justify-between gap-4 border-b-2 border-ink pb-1.5">
+        <div className="attendance-personal-heading flex min-h-9 items-center justify-between gap-4 border-b-2 border-ink pb-1.5">
           <h2 className="text-xl font-black">我的出缺勤</h2>
           <Button type="button" aria-label="請假申請" aria-haspopup="dialog" className="min-w-[132px]" onClick={() => setLeaveOpen(true)}>
             ＋ 請假申請
