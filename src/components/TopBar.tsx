@@ -9,11 +9,11 @@ import { useTopBarTabsContext } from './topBar/topBarTabsContext'
 /** 滾輪以「行」為單位時，一行換算成的像素 */
 const WHEEL_LINE_PX = 16
 
-/** 把滾輪的上下滾動量換算成像素：deltaMode 可能是像素、行或頁（一頁＝頁籤列的可視寬度） */
-function wheelDeltaToPx(event: WheelEvent, pageWidth: number): number {
-  if (event.deltaMode === 1) return event.deltaY * WHEEL_LINE_PX
-  if (event.deltaMode === 2) return event.deltaY * pageWidth
-  return event.deltaY
+/** 把滾輪的上下滾動量換算成像素：單位（deltaMode）可能是像素、行或頁（一頁＝頁籤列的可視寬度） */
+function wheelDeltaToPx(deltaMode: number, deltaY: number, pageWidth: number): number {
+  if (deltaMode === 1) return deltaY * WHEEL_LINE_PX
+  if (deltaMode === 2) return deltaY * pageWidth
+  return deltaY
 }
 
 /**
@@ -52,15 +52,28 @@ export function TopBar() {
   useEffect(() => {
     const list = listRef.current
     if (!list) return
+    // 瀏覽器會把捲動位置取整（依螢幕解析度取到整數或 0.5px），每次不到 1px 的滾動可能完全沒有移動：
+    // 把沒套用到的零頭留到下一次同方向的滾動
+    let carry = 0
+    let carryDirection = 0
     const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+      if (event.ctrlKey) return
+      // 先讀單位、再讀滾動量：Firefox 在先讀滾動量的情況下會把行、頁單位直接換成像素，單位就讀不到了
+      const deltaMode = event.deltaMode
+      const deltaY = event.deltaY
+      if (deltaY === 0 || Math.abs(event.deltaX) > Math.abs(deltaY)) return
       const max = list.scrollWidth - list.clientWidth
       if (max <= 0) return
-      const target = Math.min(max, Math.max(0, list.scrollLeft + wheelDeltaToPx(event, list.clientWidth)))
-      // 差距不到 1px 視為已經在盡頭（縮放比例不是整數時 scrollLeft 會有小數）
-      if (Math.abs(target - list.scrollLeft) < 1) return
+      // 往這個方向還能捲多少；不到 1px 視為已經在盡頭（縮放比例不是整數時 scrollLeft 會有小數），交還給瀏覽器
+      const room = deltaY > 0 ? max - list.scrollLeft : list.scrollLeft
+      if (room < 1) return
       event.preventDefault()
+      if (carryDirection !== Math.sign(deltaY)) carry = 0
+      carryDirection = Math.sign(deltaY)
+      const target = Math.min(max, Math.max(0, list.scrollLeft + carry + wheelDeltaToPx(deltaMode, deltaY, list.clientWidth)))
       list.scrollLeft = target
+      const missed = target - list.scrollLeft
+      carry = Math.abs(missed) < 1 ? missed : 0
     }
     list.addEventListener('wheel', onWheel, { passive: false })
     return () => list.removeEventListener('wheel', onWheel)
