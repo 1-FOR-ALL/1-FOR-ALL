@@ -48,28 +48,34 @@ export function AnnouncementListPage() {
   return (
     <section className="flex flex-col gap-3 px-8 py-8">
       <h1 className="sr-only">公告管理</h1>
-      <div className="flex items-center gap-4">
-        <Select
-          aria-label="區域"
-          value={region}
-          onChange={apply(setRegion)}
-          options={regionOptions(currentUser).map((value) => ({
-            value,
-            label: regionLabel(value),
-          }))}
-        />
-        <div className="flex gap-2" role="group" aria-label="狀態篩選">
-          {statusFilters.map((filter) => (
-            <FilterButton key={filter.value} selected={status === filter.value} onClick={() => apply(setStatus)(filter.value)}>
-              {filter.label}
-            </FilterButton>
-          ))}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <Select
+            aria-label="區域"
+            value={region}
+            onChange={apply(setRegion)}
+            options={regionOptions(currentUser).map((value) => ({
+              value,
+              label: regionLabel(value),
+            }))}
+          />
+          <div className="flex gap-2" role="group" aria-label="狀態篩選">
+            {statusFilters.map((filter) => (
+              <FilterButton key={filter.value} selected={status === filter.value} onClick={() => apply(setStatus)(filter.value)}>
+                {filter.label}
+              </FilterButton>
+            ))}
+          </div>
         </div>
-        <SearchBox key={search} applied={search} onApply={apply(setSearch)} className="ml-auto w-70" />
-        <Button variant="secondary" onClick={() => openTab('history')}>
-          歷史公告 →
-        </Button>
-        <Button onClick={() => openTab('new')}>＋ 新增公告</Button>
+        <div className="flex min-w-0 flex-auto flex-wrap items-center justify-end gap-x-4 gap-y-3">
+          <SearchBox key={search} applied={search} onApply={apply(setSearch)} className="max-w-70 min-w-0 grow basis-52" />
+          <div className="flex gap-4">
+            <Button variant="secondary" onClick={() => openTab('history')}>
+              歷史公告 →
+            </Button>
+            <Button onClick={() => openTab('new')}>＋ 新增公告</Button>
+          </div>
+        </div>
       </div>
 
       {loadFailed ? (
