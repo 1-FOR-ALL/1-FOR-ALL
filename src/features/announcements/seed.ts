@@ -7,8 +7,8 @@ const DAY = 24 * HOUR
 
 export const YEAR_END_PARTY_ANNOUNCEMENT_ID = 'seed-a1'
 
-/** 尾牙開始時間 2027/01/22（五）18:00（本地時間）：尾牙的公告、廣播最晚到這個時間，之後不再招募 */
-export const YEAR_END_PARTY_AT = new Date(2027, 0, 22, 18).getTime()
+/** 尾牙開始時間：台北時間 2027/01/22（五）18:00，不隨裝置時區改變。尾牙的公告、廣播最晚到這個時間，之後不再招募 */
+export const YEAR_END_PARTY_AT = Date.parse('2027-01-22T18:00:00+08:00')
 
 /** 以「現在」為基準，往前或往後 days 天，對齊到指定整點 */
 function atHour(base: number, days: number, hour: number, minute = 0): string {
@@ -25,7 +25,7 @@ interface SeedItem {
   expireDays: number
   pinned?: boolean
   content?: string
-  /** 下架時間的上限（毫秒）：基準時間太晚時整則往前移，讓下架時間不超過它 */
+  /** 下架時間的上限（毫秒）：算出來的下架時間超過它時，整則的時間一起往前移到剛好在這個時間下架 */
   expireBy?: number
 }
 
@@ -333,11 +333,15 @@ ${title}，詳細內容請見本公告。
  * 例外：尾牙公告寫了固定的活動日，最晚在尾牙開始時下架；尾牙開始後才載入時，它直接是已下架。
  */
 export function createSeedAnnouncements(now: Date): Announcement[] {
+  const base = now.getTime()
   const build = (item: SeedItem, id: string): Announcement => {
-    const base = item.expireBy === undefined ? now.getTime() : Math.min(now.getTime(), item.expireBy - item.expireDays * DAY)
-    const publish_at = atHour(base, item.publishDays, 9)
-    const expire_at = atHour(base, item.expireDays, 18)
-    const created_at = atHour(base, item.publishDays - 2, 14, 32)
+    const relativeExpireAt = atHour(base, item.expireDays, 18)
+    // 上限套在整點換算之後：atHour 的整點是裝置當地時間，上限則是固定的時間點
+    const shiftMs = item.expireBy === undefined ? 0 : Math.min(0, item.expireBy - Date.parse(relativeExpireAt))
+    const shifted = (iso: string) => (shiftMs === 0 ? iso : new Date(Date.parse(iso) + shiftMs).toISOString())
+    const publish_at = shifted(atHour(base, item.publishDays, 9))
+    const expire_at = shifted(relativeExpireAt)
+    const created_at = shifted(atHour(base, item.publishDays - 2, 14, 32))
     const draft = { publish_at, expire_at }
     return {
       id,
@@ -351,7 +355,7 @@ export function createSeedAnnouncements(now: Date): Announcement[] {
       is_pinned: item.pinned ?? false,
       created_by: item.by,
       created_at,
-      updated_at: atHour(base, item.publishDays - 1, 10, 5),
+      updated_at: shifted(atHour(base, item.publishDays - 1, 10, 5)),
     }
   }
   return [

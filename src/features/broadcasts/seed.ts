@@ -17,7 +17,7 @@ const LIVE: Array<
   Pick<Broadcast, 'message' | 'button_text' | 'link_url' | 'created_by'> & {
     startDays: number
     endDays: number
-    /** 結束時間的上限（毫秒）：基準時間太晚時整則往前移，讓結束時間不超過它 */
+    /** 結束時間的上限（毫秒）：算出來的結束時間超過它時，整則的時間一起往前移到剛好在這個時間結束 */
     endBy?: number
   }
 > = [
@@ -83,15 +83,18 @@ export function createSeedBroadcasts(now: Date): Broadcast[] {
   const base = now.getTime()
 
   const live: Broadcast[] = LIVE.map((item, index) => {
-    const itemBase = item.endBy === undefined ? base : Math.min(base, item.endBy - item.endDays * DAY)
-    const start_at = atHour(itemBase, item.startDays * DAY, 9)
+    const relativeEndAt = atHour(base, item.endDays * DAY, 18)
+    // 上限套在整點換算之後：atHour 的整點是裝置當地時間，上限則是固定的時間點
+    const shiftMs = item.endBy === undefined ? 0 : Math.min(0, item.endBy - Date.parse(relativeEndAt))
+    const shifted = (iso: string) => (shiftMs === 0 ? iso : new Date(Date.parse(iso) + shiftMs).toISOString())
+    const start_at = shifted(atHour(base, item.startDays * DAY, 9))
     return {
       id: `seed-live-${index + 1}`,
       message: item.message,
       button_text: item.button_text,
       link_url: item.link_url,
       start_at,
-      end_at: atHour(itemBase, item.endDays * DAY, 18),
+      end_at: shifted(relativeEndAt),
       status: 'live',
       ended_at: null,
       end_reason: null,
