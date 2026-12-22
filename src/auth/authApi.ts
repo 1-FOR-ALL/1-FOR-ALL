@@ -1,6 +1,6 @@
 import { ApiError, apiRequest, type ApiRequestOptions } from '../lib/api/client'
 import type { Department, Role, User } from '../types'
-import { readApiSession, readApiSessionState } from './apiSession'
+import { isCurrentApiToken, readApiSessionState } from './apiSession'
 
 /** 後端回傳的員工資料（GET /api/auth/me、/api/employees）；bigint 的 id 以字串回傳 */
 export interface EmployeeDto {
@@ -101,8 +101,9 @@ export async function authorizedRequest<T>(path: string, options: Omit<ApiReques
   try {
     return await apiRequest<T>(path, { ...options, token: session.token })
   } catch (error) {
-    // 這期間換了別人登入時，被拒絕的是舊的憑證，不登出新的登入者
-    if (error instanceof ApiError && error.status === 401 && readApiSession()?.token === session.token) reject()
+    // 這期間換了別的憑證時，被拒絕的是舊的憑證，不登出新的登入；
+    // 讀不到存檔（用的是先前讀到的那一份）時也不登出：存檔裡可能已經是其他分頁的新憑證
+    if (error instanceof ApiError && error.status === 401 && isCurrentApiToken(session.token)) reject()
     throw error
   }
 }

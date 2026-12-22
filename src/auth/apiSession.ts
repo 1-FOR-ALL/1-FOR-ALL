@@ -76,18 +76,29 @@ function readStored(): { session: ApiSession | null; unreadable: boolean } {
 
 /**
  * 登入憑證的狀態，分清楚「沒有」「到期」和「暫時讀不到」：
- * - ok：有效的憑證
- * - expired：有憑證但已到期
+ * - ok：有效的憑證。verified 為 false 表示這次讀不到存檔，憑證是這個頁面先前讀到的那一份：
+ *   可以繼續顯示與使用，但存檔裡可能已經換成別的憑證（其他分頁重新登入），不可據此清除共用的存檔
+ * - expired：這次確實讀到、已到期的憑證
  * - none：確定沒有憑證（沒存過、已清除或格式不對）
- * - unreadable：這次讀不到存檔，這個頁面也沒有讀到過，不知道有沒有；不可當成沒有憑證
- * 暫時讀不到、但這個頁面先前讀到過時，沿用先前讀到的內容（ok 或 expired）。
+ * - unreadable：這次讀不到存檔，手上也沒有還有效的憑證（沒讀到過，或先前讀到的那一份已到期）：
+ *   不知道存檔裡現在是什麼，不可當成沒有憑證或已到期
  */
-export type ApiSessionState = { status: 'ok'; session: ApiSession } | { status: 'expired' | 'none' | 'unreadable' }
+export type ApiSessionState = { status: 'ok'; session: ApiSession; verified: boolean } | { status: 'expired' | 'none' | 'unreadable' }
 
 export function readApiSessionState(now: number = Date.now()): ApiSessionState {
   const { session, unreadable } = memory ? { session: memory, unreadable: false } : readStored()
-  if (!session) return { status: unreadable ? 'unreadable' : 'none' }
-  return session.expiresAt > now ? { status: 'ok', session } : { status: 'expired' }
+  if (session && session.expiresAt > now) return { status: 'ok', session, verified: !unreadable }
+  if (unreadable) return { status: 'unreadable' }
+  return { status: session ? 'expired' : 'none' }
+}
+
+/**
+ * token 是不是目前確實讀到的登入憑證。後端拒絕某個 token（401）時用來決定要不要登出：
+ * 這期間換了別的憑證，或這次讀不到存檔（不知道現在是哪一份）時回傳 false，不可因此清掉共用的存檔。
+ */
+export function isCurrentApiToken(token: string): boolean {
+  const state = readApiSessionState()
+  return state.status === 'ok' && state.verified && state.session.token === token
 }
 
 /** 目前的登入憑證；沒有、格式不對、已到期或讀不到時回傳 null（要分辨原因用 readApiSessionState） */
@@ -119,6 +130,16 @@ export function writeApiSession(session: ApiSession): boolean {
 /** 目前的登入憑證有沒有存進 localStorage；false 表示只在目前頁面有效，重新整理後要重新登入 */
 export function isApiSessionPersisted(): boolean {
   return memory === null
+}
+
+/**
+ * 丟掉只存在目前頁面的登入憑證（寫不進存檔的那一份），存檔完全不動：
+ * 這種登入到期時只結束這個頁面的登入，存檔裡是別的分頁的登入，不可一起清掉。
+ */
+export function dropUnpersistedApiSession() {
+  if (memory === null) return
+  memory = null
+  emit()
 }
 
 /** 請訂閱者重新檢查登入憑證：憑證到期不會有任何事件，守衛發現時用這個通知 AuthProvider */
