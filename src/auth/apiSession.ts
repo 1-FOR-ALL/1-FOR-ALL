@@ -1,7 +1,9 @@
 import type { Department, Role, User } from '../types'
 
 /**
- * 改用後端 API 登入時的登入憑證與登入者資料，存在 localStorage（同一個瀏覽器的分頁共用，和登入紀錄 eip.auth.v1 一樣）。
+ * 改用後端 API 登入時的登入憑證與登入者資料，存在 localStorage（同一個瀏覽器的分頁共用）。
+ * 後端模式下這一筆是共用登入狀態的唯一來源：登入者、token、到期時間都從這裡取，不讀示範模式的登入紀錄 eip.auth.v1
+ * （兩個鍵分開寫時，任何一個寫入失敗都會讓共用存檔變成「甲的憑證配乙的登入紀錄」）。
  * 沒有設定後端網址（示範模式）時不會用到。
  */
 export const API_SESSION_KEY = 'eip.auth.session.v1'
@@ -85,11 +87,23 @@ function readStored(): { session: ApiSession | null; unreadable: boolean } {
  */
 export type ApiSessionState = { status: 'ok'; session: ApiSession; verified: boolean } | { status: 'expired' | 'none' | 'unreadable' }
 
-export function readApiSessionState(now: number = Date.now()): ApiSessionState {
-  const { session, unreadable } = memory ? { session: memory, unreadable: false } : readStored()
+function stateOf({ session, unreadable }: { session: ApiSession | null; unreadable: boolean }, now: number): ApiSessionState {
   if (session && session.expiresAt > now) return { status: 'ok', session, verified: !unreadable }
   if (unreadable) return { status: 'unreadable' }
   return { status: session ? 'expired' : 'none' }
+}
+
+/** 這個頁面目前使用的登入憑證：只存在目前頁面的那一份（寫不進存檔時）優先，否則是存檔裡的 */
+export function readApiSessionState(now: number = Date.now()): ApiSessionState {
+  return stateOf(memory ? { session: memory, unreadable: false } : readStored(), now)
+}
+
+/**
+ * 共用存檔裡的登入憑證（不看只存在目前頁面的那一份）：其他分頁與重新整理後的頁面看到的就是這個。
+ * 分頁同步、載入時決定登入者用這個。
+ */
+export function readSharedApiSessionState(now: number = Date.now()): ApiSessionState {
+  return stateOf(readStored(), now)
 }
 
 /**
@@ -125,6 +139,32 @@ export function writeApiSession(session: ApiSession): boolean {
   }
   emit()
   return persisted
+}
+
+/**
+ * 向後端確認登入者後更新姓名、角色、部門。只在目前的憑證仍是送出請求時的那一份（token 相同）時更新：
+ * - 憑證只存在目前頁面：只更新這個頁面的那一份
+ * - 憑證在存檔裡：這次要確實讀到存檔、而且 token 相同才寫回。暫時讀不到時手上只有先前讀到的內容，
+ *   存檔裡可能已是其他分頁的新憑證，寫回去會用舊 token 和舊到期時間蓋掉它，所以略過
+ * 寫入失敗時也略過（不改成只存在目前頁面）。
+ */
+export function updateApiSessionUser(token: string, user: User) {
+  if (memory) {
+    if (memory.token !== token) return
+    memory = { ...memory, user }
+    emit()
+    return
+  }
+  const { session, unreadable } = readStored()
+  if (unreadable || !session || session.token !== token) return
+  try {
+    const raw = JSON.stringify({ ...session, user })
+    window.localStorage.setItem(API_SESSION_KEY, raw)
+    cached = { raw, session: parse(raw) }
+  } catch {
+    return
+  }
+  emit()
 }
 
 /** 目前的登入憑證有沒有存進 localStorage；false 表示只在目前頁面有效，重新整理後要重新登入 */
