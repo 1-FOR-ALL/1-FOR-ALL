@@ -47,19 +47,17 @@ export function RequestTable({
   const minWidth = columns.reduce((sum, column) => sum + column.min, 0) + (columns.length - 1) * 16 + 48
 
   return (
-    <div className="overflow-x-auto">
-      <div role="table" className="w-full" style={{ minWidth }}>
-        <div role="row" className="grid h-10 items-center gap-4 bg-paper-soft px-6" style={{ gridTemplateColumns }}>
-          {columns.map((column) => (
-            <span key={column.header} role="columnheader" className="text-[12px] font-bold text-ink-2">
-              {column.header}
-            </span>
-          ))}
-        </div>
-        {rows.length === 0 ? (
-          <p className="border-b border-line px-6 py-10 text-center text-[15px] text-ink-3">{emptyText}</p>
-        ) : (
-          rows.map((request) => (
+    <div>
+      <div className="overflow-x-auto">
+        <div role="table" className="w-full" style={{ minWidth }}>
+          <div role="row" className="grid h-10 items-center gap-4 bg-paper-soft px-6" style={{ gridTemplateColumns }}>
+            {columns.map((column) => (
+              <span key={column.header} role="columnheader" className="text-[12px] font-bold text-ink-2">
+                {column.header}
+              </span>
+            ))}
+          </div>
+          {rows.map((request) => (
             <div
               key={request.id}
               role="row"
@@ -77,9 +75,11 @@ export function RequestTable({
                 </span>
               ))}
             </div>
-          ))
-        )}
+          ))}
+        </div>
       </div>
+      {/* 放在捲動容器外，窄視窗下不必捲動就能看到完整提示 */}
+      {rows.length === 0 && <p className="border-b border-line px-6 py-10 text-center text-[15px] text-ink-3">{emptyText}</p>}
     </div>
   )
 }
