@@ -114,9 +114,15 @@ function isLocalStorageEvent(event: StorageEvent): boolean {
 /** 載入時讀不到登入憑證（後端模式）：補讀幾次仍讀不到就不再讓需登入的頁面等，改導向登入頁（補讀仍會繼續） */
 export const AUTH_INITIAL_READ_RETRIES = 3
 
-/** 載入時這個分頁沒登出過、共用的登入憑證卻讀不到（後端模式）：還不知道有沒有登入 */
-function initialSignInUnknown(): boolean {
-  return isApiEnabled() && signOutState() === 'signedIn' && readSharedApiSessionState().status === 'unreadable'
+/**
+ * 載入時的登入者，以及「還不知道」：這個分頁沒登出過、共用的登入憑證卻讀不到（後端模式）。
+ * 兩者出自同一次讀取：分開讀的話，讀取若剛好在兩次之間恢復，會得到「沒有登入者、也不用等」而直接被送去登入頁
+ */
+function readInitialSignIn(): { userId: number | null; unknown: boolean } {
+  if (!isApiEnabled()) return { userId: readUserIdForThisTab(), unknown: false }
+  if (signOutState() !== 'signedIn') return { userId: null, unknown: false }
+  const state = readSharedApiSessionState()
+  return { userId: state.status === 'ok' ? state.session.user.id : null, unknown: state.status === 'unreadable' }
 }
 
 /** 讀不到登入紀錄或登出標記時，每隔多久補讀一次（讀得到後照常同步，讀不到期間發生的登出或換人不會漏掉） */
@@ -135,10 +141,11 @@ function otherTabsMayStillBeSignedIn(userId: number | null): boolean {
  * 瀏覽器封鎖本機儲存時，登入與登出只在目前頁面有效，不會拋錯。
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [userId, setUserId] = useState(readUserIdForThisTab)
+  const [initial] = useState(readInitialSignIn)
+  const [userId, setUserId] = useState(initial.userId)
   const [othersMaySignedIn, setOthersMaySignedIn] = useState(() => otherTabsMayStillBeSignedIn(userId))
   /** 載入時讀不到登入憑證，還在補讀：需登入的頁面先不顯示也不導向登入頁；讀到結果、補讀次數用完、或這個頁面登入／登出後結束 */
-  const [checking, setChecking] = useState(initialSignInUnknown)
+  const [checking, setChecking] = useState(initial.unknown)
   const initialReadFailures = useRef(0)
   /** 目前的登入者，給事件處理用（事件發生時 state 可能還沒重畫）；登入、登出時直接更新 */
   const userIdRef = useRef(userId)
@@ -277,7 +284,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       readable()
     }
     // 頁面還原或載入：這個分頁登出過就維持未登入，只在目前頁面登入時維持目前的登入者，其他情況依存檔
-    const applyPageShow = () => {
+    // countFailure：這次讀不到要不要算進載入時的補讀次數（掛載後馬上讀的那一次不算，之後每秒的補讀才算）
+    const applyPageShow = (countFailure = true) => {
       const state = signOutState()
       if (state === 'thisPageOnly') return initialReadDone()
       if (state === 'unknown') return retryLater('pageshow')
@@ -288,7 +296,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const stored = tryReadStoredUserId()
         if (stored === UNREADABLE) {
           sawUnreadable = true
-          initialReadFailed()
+          if (countFailure) initialReadFailed()
           return retryLater('pageshow')
         }
         next = stored
@@ -324,16 +332,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 順序反過來時，只存在這個頁面的憑證剛好到期會先被當成登入逾時送去登入頁，才又跟上其他分頁的新登入
     window.addEventListener('storage', onStorage)
     const unsubscribeSession = subscribeApiSession(onSessionChange)
-    // 載入時讀不到：不等 pageshow，自己排補讀（pageshow 可能在這之前就觸發過了）
-    if (initialSignInUnknown()) retryLater('pageshow')
-    window.addEventListener('pageshow', applyPageShow)
+    // 載入時讀不到：不等 pageshow（可能在這之前就觸發過了），掛載後馬上補讀一次。
+    // 依載入當下的判定決定，不在這裡重讀存檔來判斷：讀取若在這之間恢復，重讀會以為沒事而跳過補讀，
+    // 剛才那次失敗卻已讓登入者是空的、頁面停在等待
+    if (initial.unknown) applyPageShow(false)
+    const onPageShow = () => applyPageShow()
+    window.addEventListener('pageshow', onPageShow)
     return () => {
       unsubscribeSession()
       window.removeEventListener('storage', onStorage)
-      window.removeEventListener('pageshow', applyPageShow)
+      window.removeEventListener('pageshow', onPageShow)
       if (retryTimer !== undefined) clearTimeout(retryTimer)
     }
-  }, [checkApiSession])
+  }, [checkApiSession, initial])
 
   // 改用後端 API 時，登入期間：
   // - 向後端確認一次登入憑證（重新整理後憑證可能已被後端拒絕），並更新登入者的姓名、角色、部門；連不上時沿用存下來的資料
