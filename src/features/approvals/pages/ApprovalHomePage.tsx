@@ -36,17 +36,19 @@ export function ApprovalHomePage() {
   const rows = recentActivity(requests, me)
 
   const columns: Column[] = [
-    { header: '狀態', width: '120px', render: (request) => <StatusTag request={request} viewerId={me} /> },
-    { header: '主旨', width: 'minmax(0,2fr)', render: (request) => <SubjectCell request={request} /> },
+    { header: '狀態', width: '120px', min: 88, render: (request) => <StatusTag request={request} viewerId={me} /> },
+    { header: '主旨', width: '2fr', min: 160, render: (request) => <SubjectCell request={request} /> },
     {
       header: '申請人／進度',
-      width: 'minmax(0,1.6fr)',
+      width: '1.6fr',
+      min: 128,
       render: (request) => <span className="text-ink">{progressText(request, me, userName(request.applicantId))}</span>,
     },
-    { header: '申請編號', width: '200px', render: (request) => <MonoCell>{request.number ?? '—'}</MonoCell> },
+    { header: '申請編號', width: '200px', min: 128, render: (request) => <MonoCell>{request.number ?? '—'}</MonoCell> },
     {
       header: '送出日期',
       width: '100px',
+      min: 72,
       render: (request) => <span className="font-mono font-bold">{formatShortDate(request.submittedAt)}</span>,
     },
   ]
