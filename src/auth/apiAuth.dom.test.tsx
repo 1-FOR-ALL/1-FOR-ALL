@@ -380,3 +380,122 @@ describe('登入憑證寫不進存檔', () => {
     expect(readApiSession()?.token).toBe('tok-2')
   })
 })
+
+describe('暫時讀不到存檔時，先前讀到的舊憑證到期', () => {
+  /** 其他分頁以同一位重新登入：存檔換成新 token（這個頁面讀不到存檔，只收到事件） */
+  async function otherTabRenews(expiresAt: number) {
+    await act(async () => {
+      realStorage.setItem(API_SESSION_KEY, JSON.stringify({ token: 'tok-2', expiresAt, user }))
+      window.dispatchEvent(new StorageEvent('storage', { key: API_SESSION_KEY, storageArea: realStorage }))
+    })
+  }
+
+  it('換頁時發現：不清掉其他分頁的新憑證，讀得到後用新憑證繼續', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    const later = Date.now() + 120_000
+    await otherTabRenews(later + 600_000)
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    await act(async () => {
+      await router.navigate('/projects')
+    })
+    // 舊憑證到期、又讀不到存檔：暫停顯示，不登出、不清存檔
+    expect(home()).toBeNull()
+    expect(login()).toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok-2' })
+    expect(realStorage.getItem(AUTH_STORAGE_KEY)).toBe('21')
+    await wait(AUTH_READ_RETRY_MS + 100)
+    expect(login()).toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok-2' })
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 100)
+    expect(home()?.textContent).toBe('21｜後端員工｜manager')
+    expect(readApiSession()?.token).toBe('tok-2')
+    expect(realStorage.getItem(AUTH_STORAGE_KEY)).toBe('21')
+    expect(auth.sessionEnded).toBe(false)
+  })
+
+  it('到期計時觸發：不清掉其他分頁的新憑證，讀得到後用新憑證繼續', async () => {
+    signedIn({ expiresIn: 150 })
+    await mount('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await otherTabRenews(Date.now() + 600_000)
+    await wait(300)
+    expect(login()).toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok-2' })
+    expect(realStorage.getItem(AUTH_STORAGE_KEY)).toBe('21')
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 100)
+    await act(async () => {
+      await router.navigate('/projects')
+    })
+    expect(home()?.textContent).toBe('21｜後端員工｜manager')
+    expect(readApiSession()?.token).toBe('tok-2')
+    expect(auth.sessionEnded).toBe(false)
+  })
+
+  it('讀得到之後存檔裡真的到期了：才當成登入逾時', async () => {
+    signedIn({ expiresIn: 150 })
+    await mount('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await wait(300)
+    expect(login()).toBeNull()
+    expect(realStorage.getItem(AUTH_STORAGE_KEY)).toBe('21')
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 100)
+    expect(login()?.textContent).toBe('/calendar')
+    expect(auth.sessionEnded).toBe(true)
+  })
+
+  it('讀不到存檔時後端回 401：不清掉存檔（可能已是其他分頁的新憑證）', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await otherTabRenews(Date.now() + 600_000)
+    await act(async () => {
+      await authorizedRequest('/api/employees').catch(() => {})
+    })
+    expect(login()).toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok-2' })
+    expect(realStorage.getItem(AUTH_STORAGE_KEY)).toBe('21')
+    restore()
+  })
+})
+
+describe('換人登入時新憑證寫不進存檔', () => {
+  async function signInAsBInPageOnly(expiresIn = 60_000) {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('setItem', API_SESSION_KEY)
+    await act(async () => {
+      writeApiSession({ token: 'tok-b', expiresAt: Date.now() + expiresIn, user: userB })
+      auth.signIn(22)
+    })
+    await wait(0)
+    restore()
+  }
+
+  it('這個頁面顯示新的人，共用的憑證與登入紀錄仍是原本那位；重新整理後回登入頁', async () => {
+    await signInAsBInPageOnly()
+    expect(home()?.textContent).toBe('22｜另一位｜employee')
+    // 其他分頁依共用存檔判斷：仍是 A
+    expect(storedSession()).toMatchObject({ token: 'tok', user: { id: 21 } })
+    expect(realStorage.getItem(AUTH_STORAGE_KEY)).toBe('21')
+    await reload('/calendar')
+    expect(home()).toBeNull()
+    expect(login()).not.toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok', user: { id: 21 } })
+    expect(realStorage.getItem(AUTH_STORAGE_KEY)).toBe('21')
+  })
+
+  it('只存在這個頁面的憑證到期：只結束這個頁面的登入，共用的存檔不動', async () => {
+    await signInAsBInPageOnly(150)
+    expect(home()?.textContent).toBe('22｜另一位｜employee')
+    await wait(300)
+    expect(login()?.textContent).toBe('/calendar')
+    expect(auth.sessionEnded).toBe(true)
+    expect(storedSession()).toMatchObject({ token: 'tok', user: { id: 21 } })
+    expect(realStorage.getItem(AUTH_STORAGE_KEY)).toBe('21')
+  })
+})

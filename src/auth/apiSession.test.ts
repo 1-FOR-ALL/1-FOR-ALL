@@ -4,8 +4,10 @@ import type { User } from '../types'
 import {
   API_SESSION_KEY,
   clearApiSession,
+  dropUnpersistedApiSession,
   forgetApiSessionInPage,
   isApiSessionPersisted,
+  isCurrentApiToken,
   readApiSession,
   readApiSessionState,
   requestApiSessionCheck,
@@ -113,7 +115,7 @@ describe('readApiSessionState', () => {
   it('分清楚沒有、有效、到期', () => {
     expect(readApiSessionState(1_000)).toEqual({ status: 'none' })
     writeApiSession(session())
-    expect(readApiSessionState(1_000)).toEqual({ status: 'ok', session: session() })
+    expect(readApiSessionState(1_000)).toEqual({ status: 'ok', session: session(), verified: true })
     expect(readApiSessionState(2_000)).toEqual({ status: 'expired' })
     localStorage.setItem(API_SESSION_KEY, '{壞掉')
     expect(readApiSessionState(1_000)).toEqual({ status: 'none' })
@@ -126,12 +128,32 @@ describe('readApiSessionState', () => {
     expect(readApiSession(1_000)).toBeNull()
   })
 
-  it('讀取拋錯、先前讀到過：沿用先前讀到的憑證，到期照樣算到期', () => {
+  it('讀取拋錯、先前讀到過：沿用先前讀到的憑證，但標成沒有經過確認', () => {
     writeApiSession(session())
     const before = readApiSession(1_000)
     failRead()
     expect(readApiSession(1_000)).toBe(before)
-    expect(readApiSessionState(2_000)).toEqual({ status: 'expired' })
+    expect(readApiSessionState(1_000)).toEqual({ status: 'ok', session: session(), verified: false })
+  })
+
+  it('讀取拋錯、先前讀到的那一份已到期：unreadable，不是 expired（存檔裡可能已是其他分頁的新憑證）', () => {
+    writeApiSession(session())
+    readApiSession(1_000)
+    // 其他分頁換了新憑證，這個頁面讀不到
+    realStorage.setItem(API_SESSION_KEY, JSON.stringify(session({ token: 'new', expiresAt: 9_000 })))
+    failRead()
+    expect(readApiSessionState(2_000)).toEqual({ status: 'unreadable' })
+    vi.restoreAllMocks()
+    expect(readApiSession(2_000)?.token).toBe('new')
+  })
+
+  it('isCurrentApiToken：確實讀到同一個 token 才算', () => {
+    writeApiSession(session())
+    vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    expect(isCurrentApiToken('tok')).toBe(true)
+    expect(isCurrentApiToken('other')).toBe(false)
+    failRead()
+    expect(isCurrentApiToken('tok')).toBe(false)
   })
 
   it('清除後讀取拋錯：不會把清掉的憑證讀回來', () => {
@@ -167,6 +189,22 @@ describe('writeApiSession 有沒有存進去', () => {
     vi.restoreAllMocks()
     clearApiSession()
     expect(isApiSessionPersisted()).toBe(true)
+  })
+
+  it('dropUnpersistedApiSession 只丟掉目前頁面的那一份，存檔不動', () => {
+    writeApiSession(session({ token: 'old' }))
+    dropUnpersistedApiSession()
+    expect(readApiSession(1_000)?.token).toBe('old')
+    breakStorage('setItem')
+    writeApiSession(session({ token: 'new' }))
+    vi.restoreAllMocks()
+    const listener = vi.fn()
+    const unsubscribe = subscribeApiSession(listener)
+    dropUnpersistedApiSession()
+    unsubscribe()
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(isApiSessionPersisted()).toBe(true)
+    expect(readApiSession(1_000)?.token).toBe('old')
   })
 })
 

@@ -4,9 +4,12 @@ import { readLocalPreference, writeLocalPreference } from '../lib/localPreferenc
 import { mockUsers } from '../mocks/users'
 import {
   clearApiSession,
+  dropUnpersistedApiSession,
   isApiSessionPersisted,
+  isCurrentApiToken,
   readApiSession,
   readApiSessionState,
+  requestApiSessionCheck,
   subscribeApiSession,
   writeApiSession,
 } from './apiSession'
@@ -138,7 +141,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const endSession = useCallback(() => {
-    signOut()
+    if (isApiEnabled() && !isApiSessionPersisted()) {
+      // 這次登入的憑證只存在目前頁面（寫不進存檔）：只結束這個頁面的登入，
+      // 存檔裡的登入紀錄與憑證是別的分頁的，不動
+      cancelRetries.current()
+      signingOut.current = true
+      try {
+        dropUnpersistedApiSession()
+      } finally {
+        signingOut.current = false
+      }
+      markSignedOut()
+      userIdRef.current = null
+      setUserId(null)
+      setOthersMaySignedIn(otherTabsMayStillBeSignedIn(null))
+    } else {
+      signOut()
+    }
     setSessionEnded(true)
   }, [signOut])
 
@@ -146,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * 改用後端 API 時，對照目前的登入者和登入憑證（憑證變動、頁面還原、守衛發現對不起來時呼叫）：
    * - ended：憑證已到期，或登入紀錄還是這位、憑證卻不見了 → 當成登入逾時登出（記住原本的頁面）
    * - otherUser：憑證是另一位的（其他分頁正在換人登入，登入紀錄隨後就到）→ 不登出，等登入紀錄同步
-   * - unreadable：暫時讀不到 → 維持現狀，稍後補讀
+   * - unreadable：暫時讀不到（包含先前讀到的那一份已到期：存檔裡可能已是其他分頁的新憑證）→ 不登出、不清存檔，稍後補讀
    * 憑證不見、登入紀錄也不是這位時是登出（這個或其他分頁），由登出流程處理，這裡不動。
    */
   const checkApiSession = useCallback((): 'fine' | 'ended' | 'otherUser' | 'unreadable' => {
@@ -191,6 +210,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 讀不到時維持目前的登入者與標記（當成登出會把「已登出」存下來），並排定補讀：讀得到後照常同步，
     // 讀不到期間其他分頁的登出或換人、同分頁新頁面的登出不會因此漏掉
     let retryTimer: ReturnType<typeof setTimeout> | undefined
+    /** 上一次讀取失敗：讀得到之後要請守衛重讀登入憑證（登入者沒變時不會重畫，守衛會一直停在暫停顯示） */
+    let sawUnreadable = false
+    const readable = () => {
+      if (!sawUnreadable) return
+      sawUnreadable = false
+      requestApiSessionCheck()
+    }
     let retryStorage = false
     let retryPageShow = false
     const retryLater = (kind: 'storage' | 'pageshow') => {
@@ -208,10 +234,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 其他分頁改了共用紀錄：以存檔為準（這個分頁登出過也跟著登入）
     const applyStorage = () => {
       const stored = tryReadStoredUserId()
-      if (stored === UNREADABLE) return retryLater('storage')
+      if (stored === UNREADABLE) {
+        sawUnreadable = true
+        return retryLater('storage')
+      }
       // 其他分頁改得動共用紀錄：不論登入或登出，其他分頁都和存檔一致了
       setOthersMaySignedIn(false)
       sync(stored)
+      readable()
     }
     // 頁面還原或載入：這個分頁登出過就維持未登入，只在目前頁面登入時維持目前的登入者，其他情況依存檔
     const applyPageShow = () => {
@@ -223,11 +253,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let next: number | null = null
       if (state === 'signedIn') {
         const stored = tryReadStoredUserId()
-        if (stored === UNREADABLE) return retryLater('pageshow')
+        if (stored === UNREADABLE) {
+          sawUnreadable = true
+          return retryLater('pageshow')
+        }
         next = stored
       }
       setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
       sync(next)
+      readable()
     }
     cancelRetries.current = () => {
       if (retryTimer !== undefined) clearTimeout(retryTimer)
@@ -243,6 +277,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 憑證換成另一位的、或暫時讀不到時不登出，稍後依登入紀錄同步（其他分頁的登入紀錄通常緊接著到，那時就直接換人）
     const onSessionChange = () => {
       const result = checkApiSession()
+      if (result === 'unreadable') sawUnreadable = true
       if (result === 'otherUser' || result === 'unreadable') retryLater('storage')
     }
     const unsubscribeSession = subscribeApiSession(onSessionChange)
@@ -274,7 +309,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch((error: unknown) => {
-        if (error instanceof ApiError && error.status === 401 && readApiSession()?.token === session.token) endSession()
+        if (error instanceof ApiError && error.status === 401 && isCurrentApiToken(session.token)) endSession()
       })
     let timer: ReturnType<typeof setTimeout>
     const watchExpiry = () => {
@@ -306,10 +341,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // 新的登入者已存檔，才把「未登出」存下來；寫不進去時（瀏覽器拒絕寫入），存檔可能仍是上一位，
         // 重新整理不可因此以上一位的身分恢復登入。寫入成功就不再讀回確認（讀取偶爾失敗時不會誤判成沒存進去）；
         // 寫入失敗時讀回比對，存檔本來就是同一位的話照樣算已存檔
-        const saved = writeLocalPreference(AUTH_STORAGE_KEY, String(id))
-        // 改用後端 API 時，這次的登入憑證也要存進去才算：只存在目前頁面時，存檔裡可能是同一位的舊憑證，
-        // 重新整理不可用舊憑證恢復登入
+        // 改用後端 API 時，這次的登入憑證要先存進去才寫共用的登入紀錄：憑證只存在目前頁面時，
+        // 存檔裡是別人或同一位的舊憑證，登入紀錄不可改成這次的人（存檔會變成 A 的憑證配 B 的紀錄，其他分頁的 A 被當成未登入），
+        // 重新整理也不可用舊憑證恢復登入。這時只更新這個頁面，共用的存檔完全不動
         const sessionSaved = !isApiEnabled() || isApiSessionPersisted()
+        const saved = sessionSaved && writeLocalPreference(AUTH_STORAGE_KEY, String(id))
         if (sessionSaved && (saved || readStoredUserId() === id)) clearSignedOut()
         else markSignedInThisPageOnly()
         userIdRef.current = id
