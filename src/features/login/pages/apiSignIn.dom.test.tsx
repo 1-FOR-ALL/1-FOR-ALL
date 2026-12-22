@@ -550,7 +550,8 @@ describe('Sign-in page (backend API): 取得登入者失敗', () => {
     ['一般登入', false],
     ['須先改密碼', true],
   ])('登入回應缺少有效期限（%s）：不寫入憑證、不跳頁，提示格式不正確', async (_name, mustChange) => {
-    const { expires_in: _omitted, ...withoutExpiry } = loginData(mustChange)
+    const withoutExpiry: Record<string, unknown> = loginData(mustChange)
+    delete withoutExpiry.expires_in
     routes['POST /api/auth/login'] = ok(withoutExpiry)
     const app = await mountLogin('/login', { state: { from: '/calendar' } })
     await signIn('tester@company.com', 'Passw0rd!')
