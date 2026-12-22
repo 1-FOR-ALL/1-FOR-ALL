@@ -13,8 +13,8 @@ import { wasSignedOutHere } from './signOutMarker'
  * （在這個分頁登出後則不記，見 signOutMarker）；
  * 已登入時提供 useCurrentUser()（setCurrentUserId 等同 signIn，開發用角色切換因此會直接以選中的人登入）。
  * 改用後端 API 時，登入者是登入憑證裡來自後端的員工，不查 mock 使用者。
- * 登入紀錄和登入憑證對不起來時（憑證到期、其他分頁正在換人登入），這裡不自己登出（登出會清掉共用的憑證，
- * 可能是另一個分頁剛寫入的），只暫停顯示頁面並請 AuthProvider 重新檢查，由它決定登出、換人或繼續。
+ * 目前的登入者和登入憑證對不起來時（憑證到期、暫時讀不到、其他分頁換人登入或登出），這裡不自己登出
+ * （登出會清掉共用的憑證，可能是另一個分頁剛寫入的），只暫停顯示頁面並請 AuthProvider 重新檢查，由它決定登出、換人或繼續。
  */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { userId, signIn, sessionEnded } = useAuth()
@@ -24,7 +24,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const session = useSyncExternalStore(subscribeApiSession, readApiSession)
   const apiUser = session?.user.id === userId ? session.user : undefined
   const currentUser = apiEnabled ? apiUser : mockUsers.find((user) => user.id === userId)
-  // 登入紀錄還在、登入憑證卻不是這位的（到期了而計時還沒觸發，例如電腦休眠；或其他分頁換人登入，憑證先到、登入紀錄還沒到）
+  // 目前的登入者還在、登入憑證卻不是這位的（到期了而計時還沒觸發，例如電腦休眠；暫時讀不到；或其他分頁換人登入、登出）
   const waiting = apiEnabled && userId !== null && !apiUser
   useEffect(() => {
     if (waiting) requestApiSessionCheck()
