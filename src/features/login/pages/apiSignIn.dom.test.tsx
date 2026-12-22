@@ -36,13 +36,15 @@ const loginData = (mustChange = false) => ({
 })
 
 type Reply = { status: number; body?: unknown } | 'network'
+/** 回應也可以是函式：依請求內容決定，用來模擬有狀態的後端（例如密碼已經改掉） */
+type Route = Reply | ((call: Call) => Reply)
 interface Call {
   route: string
   body: unknown
   authorization: string | undefined
 }
 
-let routes: Record<string, Reply>
+let routes: Record<string, Route>
 let calls: Call[]
 
 const ok = (data: unknown): Reply => ({ status: 200, body: { message: 'ok', data } })
@@ -61,9 +63,15 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const route = `${init.method ?? 'GET'} ${url.replace('https://api.test', '')}`
     const headers = init.headers as Record<string, string> | undefined
-    calls.push({ route, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined, authorization: headers?.Authorization })
-    const reply = routes[route]
-    if (!reply) throw new Error(`測試沒有設定 ${route} 的回應`)
+    const call: Call = {
+      route,
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+      authorization: headers?.Authorization,
+    }
+    calls.push(call)
+    const configured = routes[route]
+    if (!configured) throw new Error(`測試沒有設定 ${route} 的回應`)
+    const reply = typeof configured === 'function' ? configured(call) : configured
     if (reply === 'network') throw new TypeError('Failed to fetch')
     return new Response(reply.status === 204 ? null : JSON.stringify(reply.body), { status: reply.status })
   })
@@ -71,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   unmountLogin()
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
@@ -267,8 +276,8 @@ describe('First sign-in password change (backend API)', () => {
     expect(callsTo('PUT /api/auth/password')).toHaveLength(0)
   })
 
-  it('後端回報變更失敗時停在原頁並提示，可以再試', async () => {
-    routes['PUT /api/auth/password'] = fail(500, 'Internal server error')
+  it('後端明確拒絕變更（400）時停在原頁並提示，可以再試', async () => {
+    routes['PUT /api/auth/password'] = fail(400, 'Current password is incorrect')
     const app = await toChangePassword()
     await changeTo('NewPassw0rd!')
     expect(path(app)).toBe('/login/change-password')
@@ -343,6 +352,60 @@ describe('First sign-in password change (backend API)', () => {
     expect(authUserId()).toBe(21)
   })
 
+  it.each([500, 502, 504])('後端已存下新密碼、卻回 %i：提示無法確認、不能重送，用新密碼登入後回到原本的頁面', async (status) => {
+    // 有狀態的假後端：收到改密碼時先存下新密碼，再回錯誤；登入時比對目前的密碼
+    let currentPassword = 'Init1234!'
+    let changed = false
+    routes['POST /api/auth/login'] = (call) =>
+      (call.body as { password: string }).password === currentPassword ? ok(loginData(!changed)) : fail(401, 'Invalid email or password')
+    routes['PUT /api/auth/password'] = (call) => {
+      currentPassword = (call.body as { new_password: string }).new_password
+      changed = true
+      return fail(status, 'Bad gateway')
+    }
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Init1234!')
+    await changeTo('NewPassw0rd!')
+
+    expect(path(app)).toBe('/login/change-password')
+    expect(banners().join()).toContain('無法確認密碼是否已變更')
+    expect(pageText()).toContain('伺服器未能確認結果')
+    expect(pageText()).not.toContain('密碼尚未變更')
+    expect(authUserId()).toBeNull()
+    // 不能再送第二次（原本的密碼已經失效）
+    expect(field('新密碼 *').disabled).toBe(true)
+    expect(document.querySelector('button[type="submit"]')).toBeNull()
+    await act(async () => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(1)
+
+    await click(byText('返回登入'))
+    expect(path(app)).toBe('/login')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+    await signIn('tester@company.com', 'NewPassw0rd!')
+    expect(path(app)).toBe('/calendar')
+    expect(authUserId()).toBe(21)
+  })
+
+  it('改完密碼、取得登入者的期間登入憑證到期：不寫入過期的憑證，回登入頁提醒用新密碼登入，原本的頁面保留', async () => {
+    routes['POST /api/auth/login'] = ok({ ...loginData(true), expires_in: 60 })
+    routes['PUT /api/auth/password'] = { status: 204 }
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Init1234!')
+    const now = Date.now()
+    // 取得登入者的回應回來時已經過了到期時間
+    routes['GET /api/auth/me'] = () => {
+      vi.spyOn(Date, 'now').mockReturnValue(now + 120_000)
+      return ok(employee)
+    }
+    await changeTo('NewPassw0rd!')
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('密碼已更新')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+    expect(authUserId()).toBeNull()
+    expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
+  })
+
   it('按上一頁再按下一頁：暫存已清掉，要重新登入', async () => {
     const app = await toChangePassword({ from: '/calendar' })
     expect(path(app)).toBe('/login/change-password')
@@ -413,6 +476,23 @@ describe('Sign-in page (backend API): 取得登入者失敗', () => {
     expect(banners()[0]).toContain('Email 或密碼錯誤')
     expect(callsTo('GET /api/auth/me')).toHaveLength(0)
     expect(authUserId()).toBeNull()
+  })
+
+  it('取得登入者的期間登入憑證到期：不寫入過期的憑證，留在登入頁並保留原本要去的頁面', async () => {
+    routes['POST /api/auth/login'] = ok({ ...loginData(), expires_in: 60 })
+    const now = Date.now()
+    routes['GET /api/auth/me'] = () => {
+      vi.spyOn(Date, 'now').mockReturnValue(now + 120_000)
+      return ok(employee)
+    }
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Passw0rd!')
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('登入憑證已失效')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+    expect(authUserId()).toBeNull()
+    expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
+    expect(field('密碼').value).toBe('Passw0rd!')
   })
 
   it('取得登入者時連不上：提示無法連線，維持未登入', async () => {

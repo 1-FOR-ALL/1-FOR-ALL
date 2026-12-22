@@ -17,6 +17,15 @@ import { CURRENT_PASSWORD_RULE_LABEL, hasErrors, validateNewPassword, type NewPa
 const PASSWORD_MAX_LENGTH = 128
 
 /**
+ * 變更密碼的請求失敗、卻無法確定後端有沒有存下新密碼：
+ * 連不上或回應中斷（狀態 0），以及伺服器或閘道錯誤（5xx，例如後端已存下新密碼、閘道回 502／504）。
+ * 後端明確拒絕（4xx，例如目前密碼不正確的 400）才是確定沒有變更。
+ */
+function isOutcomeUnknown(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500
+}
+
+/**
  * 首次登入須變更密碼（後端 API）：由人資或管理員建立的帳號，改密碼之前後端只接受取得登入者與改密碼。
  * 送到 PUT /api/auth/password，成功後取得登入者、存下登入憑證並進入系統。
  * 重新整理、或離開這一頁再回來（上一頁再下一頁）後暫存的登入不在了（見 pendingSignIn），回登入頁重新登入。
@@ -42,7 +51,7 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
   const [errors, setErrors] = useState<NewPasswordErrors>({})
   const [saveError, setSaveError] = useState<{ title: string; message?: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  /** 變更密碼的請求送出後斷線：不知道後端有沒有存下新密碼，不可再用原本的密碼重送 */
+  /** 變更密碼的請求送出後斷線，或伺服器回了錯誤（5xx）：不知道後端有沒有存下新密碼，不可再用原本的密碼重送 */
   const [outcomeUnknown, setOutcomeUnknown] = useState(false)
   const mounted = useRef(true)
   useEffect(() => {
@@ -82,12 +91,12 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
       if (!mounted.current) return
       setSubmitting(false)
       if (error instanceof ApiError && error.status === 401) backToSignIn('timeout')
-      else if (error instanceof ApiError && error.status === 0) {
+      else if (isOutcomeUnknown(error)) {
         // 請求可能已經送到後端：新密碼也許已經生效，這時再用原本的密碼重送只會失敗
         setOutcomeUnknown(true)
         setSaveError({
           title: '無法確認密碼是否已變更',
-          message: '連線中斷，新密碼可能已經生效。請返回登入，先用新密碼登入；登不進去時再用原本的密碼。',
+          message: '伺服器未能確認結果，新密碼可能已經生效。請返回登入，先用新密碼登入；登不進去時再用原本的密碼。',
         })
       } else setSaveError({ title: '無法變更密碼', message: '密碼尚未變更，請稍後再試，或重新登入後再變更。' })
       return
@@ -97,6 +106,8 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
     try {
       const user = await fetchCurrentUser(pending.token)
       if (!mounted.current) return
+      // 等待期間登入憑證到期了：不寫入已過期的憑證，回登入頁用新密碼重新登入
+      if (pending.expiresAt <= Date.now()) return backToSignIn('passwordChanged')
       writeApiSession({ token: pending.token, expiresAt: pending.expiresAt, user })
       signIn(user.id)
       navigate(safeRedirectTarget({ from }), { replace: true })

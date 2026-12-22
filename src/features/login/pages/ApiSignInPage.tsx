@@ -97,7 +97,12 @@ export function ApiSignInPage() {
         return
       }
       if (!mounted.current) return
-      // 先存登入憑證再登入：signIn 只接受憑證裡的登入者，其他分頁收到登入紀錄時也已經讀得到憑證
+      // 等待期間登入憑證到期了：不寫入已過期的憑證（共用外框不會接受），留在登入頁，原本要去的頁面保留
+      if (expiresAt <= Date.now()) {
+        setBanner({ title: '登入憑證已失效', message: '請重新登入。' })
+        return
+      }
+      // 先存登入憑證再登入：signIn 只接受憑證裡的登入者
       writeApiSession({ token: data.access_token, expiresAt, user })
       signIn(user.id)
       navigate(safeRedirectTarget(location.state), { replace: true })
