@@ -18,8 +18,8 @@ export function StageList({ stages, onRemove }: { stages: Stage[]; onRemove?: (s
             </span>
             {index < stages.length - 1 && <span className="w-px flex-1 bg-line" aria-hidden="true" />}
           </div>
-          <div className="flex flex-1 items-start justify-between gap-2 pb-6">
-            <div>
+          <div className="flex min-w-0 flex-1 items-start justify-between gap-2 pb-6">
+            <div className="min-w-0 wrap-anywhere">
               <p className="text-[16px] leading-6 font-bold text-ink">{stage.name}</p>
               <p className="text-[13px] leading-5 text-ink-2">{userName(stage.approverId)}</p>
             </div>
@@ -28,7 +28,7 @@ export function StageList({ stages, onRemove }: { stages: Stage[]; onRemove?: (s
                 type="button"
                 onClick={() => onRemove(stage.id)}
                 aria-label={`移除第 ${index + 1} 關「${stage.name}」`}
-                className="flex size-7 items-center justify-center rounded text-ink-2 hover:bg-black/5 hover:text-ink"
+                className="flex size-7 shrink-0 items-center justify-center rounded text-ink-2 hover:bg-black/5 hover:text-ink"
               >
                 <X size={16} aria-hidden="true" />
               </button>
