@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { User } from '../types'
 import { API_SESSION_KEY, forgetApiSessionInPage, readApiSession, writeApiSession } from './apiSession'
 import { authorizedRequest, forgetPendingRejection } from './authApi'
-import { AUTH_READ_RETRY_MS, AUTH_STORAGE_KEY, AuthProvider } from './AuthProvider'
+import { AUTH_INITIAL_READ_RETRIES, AUTH_READ_RETRY_MS, AUTH_STORAGE_KEY, AuthProvider } from './AuthProvider'
 import { useAuth, type AuthContextValue } from './authContext'
 import { useCurrentUser } from './currentUserContext'
 import { RequireAuth } from './RequireAuth'
@@ -711,4 +711,118 @@ describe('連不上後端、刪不掉存檔', () => {
     await reload('/calendar')
     expect(login()).not.toBeNull()
   })
+})
+
+describe('讀不到存檔時其他分頁換人或登出', () => {
+  /** 其他分頁改了存檔（這個頁面讀不到，只收到事件） */
+  async function otherTabSets(value: string | null) {
+    await act(async () => {
+      if (value === null) realStorage.removeItem(API_SESSION_KEY)
+      else realStorage.setItem(API_SESSION_KEY, value)
+      // storageArea 用這個頁面看到的 localStorage（讀取被擋的那一個）：AuthProvider 會確認事件來自 localStorage
+      const event = new StorageEvent('storage', { key: API_SESSION_KEY })
+      Object.defineProperty(event, 'storageArea', { value: window.localStorage })
+      window.dispatchEvent(event)
+    })
+  }
+
+  it('其他分頁換成另一位：讀不到時先維持原狀，讀得到後這個頁面自己換成新的人', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await otherTabSets(sessionOf(userB, 'tok-b'))
+    // 還讀不到：沿用先前讀到、仍有效的憑證，不登出
+    expect(home()?.textContent).toBe('21｜後端員工｜manager')
+    restore()
+    // 只等一輪補讀，不另外送事件
+    await wait(AUTH_READ_RETRY_MS + 100)
+    expect(home()?.textContent).toBe('22｜另一位｜employee')
+    expect(storedSession()).toMatchObject({ token: 'tok-b', user: { id: 22 } })
+  })
+
+  it('其他分頁登出：讀得到後這個頁面跟著一般登出', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await otherTabSets(null)
+    expect(home()?.textContent).toBe('21｜後端員工｜manager')
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 100)
+    expect(login()?.textContent).toBe('')
+    expect(auth.sessionEnded).toBe(false)
+  })
+})
+
+describe('只在這個頁面登入的人自己登出', () => {
+  it('只結束這個頁面的登入：共用存檔裡另一位的憑證不動，不算登入逾時', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('setItem', API_SESSION_KEY)
+    await act(async () => {
+      writeApiSession({ token: 'tok-b', expiresAt: Date.now() + 60_000, user: userB })
+      auth.signIn(22)
+    })
+    await wait(0)
+    restore()
+    expect(home()?.textContent).toBe('22｜另一位｜employee')
+    await act(async () => home()!.click())
+    expect(login()?.textContent).toBe('')
+    expect(auth.userId).toBeNull()
+    expect(auth.sessionEnded).toBe(false)
+    expect(storedSession()).toMatchObject({ token: 'tok', user: { id: 21 } })
+    // 這個分頁登出過：重新整理後仍是登出
+    await reload('/calendar')
+    expect(login()).not.toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok', user: { id: 21 } })
+  })
+})
+
+describe('載入時第一次讀取就失敗', () => {
+  it('補讀前不導向登入頁；讀得到後直接顯示原本的頁面，網址不變', async () => {
+    signedIn()
+    forgetApiSessionInPage()
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await mount('/calendar?view=week#today')
+    expect(auth.checking).toBe(true)
+    expect(login()).toBeNull()
+    expect(home()).toBeNull()
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 100)
+    // 沒有重新掛載：原頁直接顯示
+    expect(home()?.textContent).toBe('21｜後端員工｜manager')
+    expect(auth.checking).toBe(false)
+    const { pathname, search, hash } = router.state.location
+    expect(pathname + search + hash).toBe('/calendar?view=week#today')
+  })
+
+  it('讀得到後確定沒有憑證：導向登入頁並記住原本的頁面', async () => {
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await mount('/calendar?view=week#today')
+    expect(login()).toBeNull()
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 100)
+    expect(login()?.textContent).toBe('/calendar?view=week#today')
+    expect(auth.checking).toBe(false)
+  })
+
+  it('瀏覽器一直封鎖讀取：補讀幾次後導向登入頁（記住原本的頁面），仍然可以登入', async () => {
+    signedIn()
+    forgetApiSessionInPage()
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await mount('/calendar?view=week#today')
+    await wait(AUTH_READ_RETRY_MS * (AUTH_INITIAL_READ_RETRIES - 1) + 100)
+    expect(login()).toBeNull()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.checking).toBe(false)
+    expect(login()?.textContent).toBe('/calendar?view=week#today')
+    // 登入入口可以用
+    await act(async () => {
+      writeApiSession({ token: 'tok-new', expiresAt: Date.now() + 60_000, user })
+      auth.signIn(21)
+      await router.navigate('/calendar')
+    })
+    await wait(0)
+    expect(home()?.textContent).toBe('21｜後端員工｜manager')
+    restore()
+  }, 10_000)
 })
