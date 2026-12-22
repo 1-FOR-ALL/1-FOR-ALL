@@ -22,6 +22,13 @@ export interface AuthContextValue {
    * 選用欄位：沒有值視為 false。
    */
   sessionEnded?: boolean
+  /**
+   * 改用後端 API 時：載入時讀不到共用的登入憑證（瀏覽器暫時拒絕讀取），還不知道有沒有登入，正在補讀。
+   * 這期間 userId 是 null，但需登入的頁面不可因此導向登入頁（守衛先不顯示任何東西）；
+   * 讀到結果、補讀幾次仍讀不到（改導向登入頁，仍可登入）、或在這個頁面登入／登出後變回 false。
+   * 選用欄位：沒有值視為 false。
+   */
+  checking?: boolean
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

@@ -17,7 +17,7 @@ import { wasSignedOutHere } from './signOutMarker'
  * （登出會清掉共用的憑證，可能是另一個分頁剛寫入的），只暫停顯示頁面並請 AuthProvider 重新檢查，由它決定登出、換人或繼續。
  */
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { userId, signIn, sessionEnded } = useAuth()
+  const { userId, signIn, sessionEnded, checking } = useAuth()
   const location = useLocation()
   const apiEnabled = isApiEnabled()
   // 登入憑證換新（例如向後端確認後角色變了）時重畫
@@ -33,7 +33,8 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const value = useMemo(() => (currentUser ? { currentUser, setCurrentUserId: signIn } : null), [currentUser, signIn])
 
   if (!value) {
-    if (waiting) return null
+    // checking：載入時讀不到登入憑證，還在補讀。留在原本的網址，讀到之後直接顯示頁面或導向登入頁
+    if (waiting || checking) return null
     // 這個分頁登出後再到需登入頁面（例如按上一頁）：那是上一位登入者的頁面，不記成原本要去的頁面
     // 登入憑證到期或被後端拒絕而登出的不算：同一位重新登入後回到原本的頁面
     if (wasSignedOutHere() && !sessionEnded) return <Navigate to="/login" replace />

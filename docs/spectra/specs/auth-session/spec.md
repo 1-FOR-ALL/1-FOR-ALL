@@ -516,9 +516,11 @@ tests:
 
 In backend mode the shell SHALL distinguish three results of reading the shared record: a session, no session, and unreadable (the browser threw). Unreadable SHALL NOT be treated as signed out or as expired.
 
-**Reads fail.** When the shared record cannot be read, the shell SHALL keep using the session this page last read while that session is still before its `expiresAt`, SHALL NOT remove or rewrite the shared record, and SHALL retry the read every 1 second until it succeeds. When the last-read session is past its `expiresAt` while reads still fail, the shell SHALL NOT end the session; pages that require sign-in SHALL render nothing, `authorizedRequest` SHALL reject with an `ApiError` of status 0 without sending a request, and the decision SHALL be made from the shared record once it can be read: continue with a newer valid session, or end the session if the record is in fact expired. A 401 received for a token while the shared record cannot be read SHALL be remembered and checked once the record can be read: the session SHALL end only if the record still holds that same token.
+**Reads fail.** When the shared record cannot be read, the shell SHALL keep using the session this page last read while that session is still before its `expiresAt`, SHALL NOT remove or rewrite the shared record, and SHALL retry the read every 1 second until it succeeds. When the last-read session is past its `expiresAt` while reads still fail, the shell SHALL NOT end the session; pages that require sign-in SHALL render nothing, `authorizedRequest` SHALL reject with an `ApiError` of status 0 without sending a request, and the decision SHALL be made from the shared record once it can be read: continue with a newer valid session, or end the session if the record is in fact expired. A 401 received for a token while the shared record cannot be read SHALL be remembered and checked once the record can be read: the session SHALL end only if the record still holds that same token. A change another tab makes to the shared record while this page cannot read it SHALL NOT be lost: the page SHALL keep its current state while reads fail, and SHALL apply the change (switch user, ordinary sign-out, or new token) on the first retry that reads the record, without needing another event from the other tab.
 
-**Writes fail.** When a new session cannot be written to the shared record, the shell SHALL keep it in the current page only: the page SHALL be signed in as that session's user, the shared record SHALL be left exactly as it was, other tabs SHALL NOT change, and a reload SHALL NOT restore a sign-in from whatever older session the shared record holds. When a page-only session expires or is rejected, the shell SHALL end the session for that page only and SHALL leave the shared record untouched. When the shell later follows a change another tab made to the shared record, it SHALL discard the page-only session and use the shared record.
+**Reads fail on load.** When the app loads in a tab that has not signed out and the first read of the shared record throws, the shell SHALL NOT yet treat the visitor as signed out: `useAuth().checking` SHALL be `true`, and pages that require sign-in SHALL render nothing and SHALL stay on the requested location (no redirect to `/login`). The shell SHALL retry the read every 1 second without waiting for any browser event. As soon as a read succeeds, `checking` SHALL become `false` and the page SHALL either show the requested page (valid session) or redirect to `/login` carrying `from` (no session). After 3 failed retries `checking` SHALL become `false` so that the visitor is redirected to `/login` carrying `from` and can sign in; the retries SHALL continue in the background. `checking` SHALL also become `false` when the visitor signs in or out on this page. In demo mode `checking` SHALL always be `false`.
+
+**Writes fail.** When a new session cannot be written to the shared record, the shell SHALL keep it in the current page only: the page SHALL be signed in as that session's user, the shared record SHALL be left exactly as it was, other tabs SHALL NOT change, and a reload SHALL NOT restore a sign-in from whatever older session the shared record holds. When a page-only session expires or is rejected, or its user signs out, the shell SHALL sign out that page only and SHALL leave the shared record untouched; signing out by choice SHALL remain an ordinary sign-out (`sessionEnded` = `false`, no `from`). When the shell later follows a change another tab made to the shared record, it SHALL discard the page-only session and use the shared record.
 
 **Removal fails.** When signing out cannot remove the shared record, the shell SHALL try to overwrite it with an empty value; when that also fails, this tab SHALL stay signed out and `otherTabsMayStillBeSignedIn` SHALL be `true`.
 
@@ -529,8 +531,32 @@ In backend mode the shell SHALL distinguish three results of reading the shared 
 
 #### Scenario: Reads fail on load
 
-- **WHEN** the app loads while reading `eip.auth.session.v1` throws, and the read succeeds 1 second later with a valid session for employee 21
-- **THEN** no sign-out is recorded, pages that require sign-in render nothing at first, and the page becomes signed in as employee 21 after the retry
+- **WHEN** the app loads on `/calendar?view=week#today` while reading `eip.auth.session.v1` throws, and the read succeeds 1 second later
+- **THEN** no sign-out is recorded, `checking` is `true` and nothing is rendered until the retry, the location never becomes `/login` while waiting, and the outcome follows the shared record
+
+##### Example: outcome of the first successful read
+
+| Shared record | Outcome |
+| --- | --- |
+| valid session for employee 21 | the requested page is shown as employee 21; the location is still `/calendar?view=week#today` |
+| (missing) | `/login` with `from` = `/calendar?view=week#today` |
+
+#### Scenario: Reads keep failing on load
+
+- **WHEN** the app loads on `/calendar?view=week#today` and reading `eip.auth.session.v1` keeps throwing
+- **THEN** nothing is rendered for the first 3 retries, then the location becomes `/login` with `from` = `/calendar?view=week#today`, and signing in on that page works
+
+#### Scenario: Another tab changes the shared record while reads fail
+
+- **WHEN** this page shows employee 21, reading `eip.auth.session.v1` starts to throw, another tab changes the shared record, and reads work again before the next retry
+- **THEN** this page keeps showing employee 21 while reads fail, and follows the shared record after one retry with no further event
+
+##### Example: change made by the other tab
+
+| Change | After the retry |
+| --- | --- |
+| stores a session for employee 22 (`tok-b`) | this page shows employee 22; the shared record holds `tok-b` |
+| removes the record | `/login` without `from`; `sessionEnded` = `false` |
 
 #### Scenario: Last-read session expires while another tab has renewed it
 
@@ -570,6 +596,11 @@ In backend mode the shell SHALL distinguish three results of reading the shared 
 
 - **WHEN** the shared record holds employee 21's old session `tok`, writing throws, and employee 21 signs in again with new token `tok-new`
 - **THEN** this page is signed in with `tok-new`, and reloading shows `/login` instead of restoring `tok`
+
+#### Scenario: Page-only user signs out
+
+- **WHEN** employee 22 is signed in with a page-only session while the shared record holds employee 21's session `tok`, and employee 22 signs out
+- **THEN** this page's location becomes `/login` without `from`, `sessionEnded` is `false`, the shared record still holds `tok` for employee 21, and reloading this page still shows `/login`
 
 #### Scenario: Page-only session expires
 
