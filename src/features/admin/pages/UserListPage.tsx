@@ -127,19 +127,27 @@ export function UserListPage() {
         }}
       />
 
+      {/* 內容區變窄時角色、部門與搜尋列各自換列；搜尋框最寬 320，放不下時縮小 */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Select aria-label="角色" value={list.role} options={roleOptions} onChange={(role) => setList({ role, page: 1 })} />
+        <div className="flex max-w-full flex-wrap items-center gap-3">
+          <Select
+            aria-label="角色"
+            className="w-50 max-w-full"
+            value={list.role}
+            options={roleOptions}
+            onChange={(role) => setList({ role, page: 1 })}
+          />
           <Select
             aria-label="部門"
+            className="w-50 max-w-full"
             value={list.department}
             options={departmentOptions}
             onChange={(department) => setList({ department, page: 1 })}
           />
         </div>
-        <form className="flex items-center gap-3" role="search" onSubmit={onSubmit}>
+        <form className="flex max-w-full items-center gap-3" role="search" onSubmit={onSubmit}>
           <TextField
-            className="w-80"
+            className="w-80 min-w-0 shrink"
             placeholder="搜尋姓名、Email 或職稱"
             aria-label="搜尋人員"
             value={draft}
