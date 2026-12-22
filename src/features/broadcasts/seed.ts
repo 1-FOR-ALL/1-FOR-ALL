@@ -1,3 +1,5 @@
+import { YEAR_END_PARTY_AT } from '../announcements/seed'
+import { recordExpired } from './status'
 import type { Broadcast, EndReason } from './types'
 
 const HOUR = 60 * 60 * 1000
@@ -11,7 +13,14 @@ function atHour(base: number, offsetMs: number, hour: number): string {
 }
 
 /** 建立者使用既有 mock 使用者中的管理員與主管：1 張雅婷、8 陳志豪、2 李美玲 */
-const LIVE: Array<Pick<Broadcast, 'message' | 'button_text' | 'link_url' | 'created_by'> & { startDays: number; endDays: number }> = [
+const LIVE: Array<
+  Pick<Broadcast, 'message' | 'button_text' | 'link_url' | 'created_by'> & {
+    startDays: number
+    endDays: number
+    /** 結束時間的上限（毫秒）：基準時間太晚時整則往前移，讓結束時間不超過它 */
+    endBy?: number
+  }
+> = [
   {
     message: '2027 年度尾牙報名開跑！名額有限，請儘早完成線上報名',
     button_text: '立即報名',
@@ -19,6 +28,7 @@ const LIVE: Array<Pick<Broadcast, 'message' | 'button_text' | 'link_url' | 'crea
     created_by: 1,
     startDays: -3,
     endDays: 7,
+    endBy: YEAR_END_PARTY_AT,
   },
   {
     message: '員工旅遊登記開放中，名額有限，額滿為止',
@@ -67,19 +77,21 @@ const CREATORS = [1, 8, 2, 5]
 /**
  * 以「現在」為基準產生範例資料：3 則播放中、20 則已下線（三種下線原因輪流）。
  * 每次在沒有存檔時呼叫，所以範例廣播不會因為日期過去而全部到期。
+ * 例外：尾牙報名的廣播最晚播到尾牙開始；尾牙開始後才載入時，它直接是已下線（到期）。
  */
 export function createSeedBroadcasts(now: Date): Broadcast[] {
   const base = now.getTime()
 
   const live: Broadcast[] = LIVE.map((item, index) => {
-    const start_at = atHour(base, item.startDays * DAY, 9)
+    const itemBase = item.endBy === undefined ? base : Math.min(base, item.endBy - item.endDays * DAY)
+    const start_at = atHour(itemBase, item.startDays * DAY, 9)
     return {
       id: `seed-live-${index + 1}`,
       message: item.message,
       button_text: item.button_text,
       link_url: item.link_url,
       start_at,
-      end_at: atHour(base, item.endDays * DAY, 18),
+      end_at: atHour(itemBase, item.endDays * DAY, 18),
       status: 'live',
       ended_at: null,
       end_reason: null,
@@ -112,5 +124,5 @@ export function createSeedBroadcasts(now: Date): Broadcast[] {
     }
   })
 
-  return [...live, ...history]
+  return [...recordExpired(live, now), ...history]
 }

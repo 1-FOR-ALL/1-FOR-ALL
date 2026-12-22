@@ -7,6 +7,9 @@ const DAY = 24 * HOUR
 
 export const YEAR_END_PARTY_ANNOUNCEMENT_ID = 'seed-a1'
 
+/** 尾牙開始時間 2027/01/22（五）18:00（本地時間）：尾牙的公告、廣播最晚到這個時間，之後不再招募 */
+export const YEAR_END_PARTY_AT = new Date(2027, 0, 22, 18).getTime()
+
 /** 以「現在」為基準，往前或往後 days 天，對齊到指定整點 */
 function atHour(base: number, days: number, hour: number, minute = 0): string {
   const date = new Date(base + days * DAY)
@@ -22,6 +25,8 @@ interface SeedItem {
   expireDays: number
   pinned?: boolean
   content?: string
+  /** 下架時間的上限（毫秒）：基準時間太晚時整則往前移，讓下架時間不超過它 */
+  expireBy?: number
 }
 
 const PARTY_CONTENT = `各位同仁好：
@@ -45,6 +50,7 @@ const ACTIVE: SeedItem[] = [
     expireDays: 17,
     pinned: true,
     content: PARTY_CONTENT,
+    expireBy: YEAR_END_PARTY_AT,
   },
   {
     title: '年底健康檢查時程',
@@ -324,10 +330,11 @@ ${title}，詳細內容請見本公告。
 /**
  * 以「現在」為基準產生種子資料：18 則未下架（14 已發布、4 排程中、2 置頂）、20 則已下架。
  * 每次在沒有存檔時呼叫，所以範例公告不會因為日期過去而全部下架。
+ * 例外：尾牙公告寫了固定的活動日，最晚在尾牙開始時下架；尾牙開始後才載入時，它直接是已下架。
  */
 export function createSeedAnnouncements(now: Date): Announcement[] {
-  const base = now.getTime()
   const build = (item: SeedItem, id: string): Announcement => {
+    const base = item.expireBy === undefined ? now.getTime() : Math.min(now.getTime(), item.expireBy - item.expireDays * DAY)
     const publish_at = atHour(base, item.publishDays, 9)
     const expire_at = atHour(base, item.expireDays, 18)
     const created_at = atHour(base, item.publishDays - 2, 14, 32)
