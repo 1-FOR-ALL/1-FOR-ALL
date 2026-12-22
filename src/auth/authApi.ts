@@ -1,6 +1,6 @@
 import { ApiError, apiRequest, type ApiRequestOptions } from '../lib/api/client'
 import type { Department, Role, User } from '../types'
-import { readApiSession } from './apiSession'
+import { readApiSession, readApiSessionState } from './apiSession'
 
 /** 後端回傳的員工資料（GET /api/auth/me、/api/employees）；bigint 的 id 以字串回傳 */
 export interface EmployeeDto {
@@ -85,9 +85,12 @@ export function onSessionRejected(listener: () => void): () => void {
 /**
  * 需要登入的 API 都用這個：自動帶上目前登入者的 token。
  * 沒有有效的登入憑證，或後端回 401（token 過期、帳號被停用或鎖定）時通知登出，並丟出 401 的 ApiError。
+ * 暫時讀不到登入憑證（瀏覽器拒絕讀取）時不登出，丟出狀態 0 的 ApiError，呼叫端可以稍後再試。
  */
 export async function authorizedRequest<T>(path: string, options: Omit<ApiRequestOptions, 'token'> = {}): Promise<T> {
-  const session = readApiSession()
+  const state = readApiSessionState()
+  if (state.status === 'unreadable') throw new ApiError(0, '暫時讀不到登入憑證，請稍後再試')
+  const session = state.status === 'ok' ? state.session : null
   const reject = () => {
     for (const listener of [...rejectedListeners]) listener()
   }

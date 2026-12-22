@@ -5,7 +5,10 @@ import {
   API_SESSION_KEY,
   clearApiSession,
   forgetApiSessionInPage,
+  isApiSessionPersisted,
   readApiSession,
+  readApiSessionState,
+  requestApiSessionCheck,
   subscribeApiSession,
   writeApiSession,
   type ApiSession,
@@ -13,6 +16,25 @@ import {
 
 const user: User = { id: 21, name: '測試員', role: 'manager', department: 'hr' }
 const session = (overrides: Partial<ApiSession> = {}): ApiSession => ({ token: 'tok', expiresAt: 2_000, user, ...overrides })
+
+/** 真正的 localStorage：breakStorage 換掉 window.localStorage 的期間，測試仍用它看存檔 */
+const realStorage = window.localStorage
+
+/** 讓 localStorage 的某個操作拋錯，其他照常（afterEach 的 restoreAllMocks 會還原） */
+function breakStorage(method: 'getItem' | 'setItem') {
+  const broken = new Proxy(realStorage, {
+    get(target, property) {
+      if (property === method) {
+        return () => {
+          throw new DOMException('blocked', 'SecurityError')
+        }
+      }
+      const value = Reflect.get(target, property)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  vi.spyOn(window, 'localStorage', 'get').mockReturnValue(broken)
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -82,5 +104,78 @@ describe('apiSession', () => {
     unsubscribe()
     writeApiSession(session())
     expect(listener).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('readApiSessionState', () => {
+  const failRead = () => breakStorage('getItem')
+
+  it('分清楚沒有、有效、到期', () => {
+    expect(readApiSessionState(1_000)).toEqual({ status: 'none' })
+    writeApiSession(session())
+    expect(readApiSessionState(1_000)).toEqual({ status: 'ok', session: session() })
+    expect(readApiSessionState(2_000)).toEqual({ status: 'expired' })
+    localStorage.setItem(API_SESSION_KEY, '{壞掉')
+    expect(readApiSessionState(1_000)).toEqual({ status: 'none' })
+  })
+
+  it('讀取拋錯、這個頁面也沒讀到過：unreadable，不是 none', () => {
+    localStorage.setItem(API_SESSION_KEY, JSON.stringify(session()))
+    failRead()
+    expect(readApiSessionState(1_000)).toEqual({ status: 'unreadable' })
+    expect(readApiSession(1_000)).toBeNull()
+  })
+
+  it('讀取拋錯、先前讀到過：沿用先前讀到的憑證，到期照樣算到期', () => {
+    writeApiSession(session())
+    const before = readApiSession(1_000)
+    failRead()
+    expect(readApiSession(1_000)).toBe(before)
+    expect(readApiSessionState(2_000)).toEqual({ status: 'expired' })
+  })
+
+  it('清除後讀取拋錯：不會把清掉的憑證讀回來', () => {
+    writeApiSession(session())
+    readApiSession(1_000)
+    clearApiSession()
+    failRead()
+    expect(readApiSessionState(1_000)).toEqual({ status: 'unreadable' })
+  })
+
+  it('其他分頁清掉憑證後讀取拋錯：不會把清掉的憑證讀回來', () => {
+    writeApiSession(session())
+    localStorage.removeItem(API_SESSION_KEY)
+    expect(readApiSession(1_000)).toBeNull()
+    failRead()
+    expect(readApiSession(1_000)).toBeNull()
+  })
+})
+
+describe('writeApiSession 有沒有存進去', () => {
+  it('存進去回傳 true', () => {
+    expect(writeApiSession(session())).toBe(true)
+    expect(isApiSessionPersisted()).toBe(true)
+  })
+
+  it('寫不進去回傳 false，只在目前頁面有效，存檔裡的舊憑證不動', () => {
+    writeApiSession(session({ token: 'old' }))
+    breakStorage('setItem')
+    expect(writeApiSession(session({ token: 'new' }))).toBe(false)
+    expect(isApiSessionPersisted()).toBe(false)
+    expect(readApiSession(1_000)?.token).toBe('new')
+    expect(JSON.parse(realStorage.getItem(API_SESSION_KEY)!).token).toBe('old')
+    vi.restoreAllMocks()
+    clearApiSession()
+    expect(isApiSessionPersisted()).toBe(true)
+  })
+})
+
+describe('requestApiSessionCheck', () => {
+  it('通知訂閱者重新檢查', () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeApiSession(listener)
+    requestApiSessionCheck()
+    expect(listener).toHaveBeenCalledTimes(1)
+    unsubscribe()
   })
 })
