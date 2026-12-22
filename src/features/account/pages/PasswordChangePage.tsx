@@ -114,8 +114,9 @@ export function PasswordChangePage() {
   return (
     <Page title="變更密碼">
       <Card className="flex flex-col gap-6">
-        <div className="flex gap-8">
-          <div className="flex flex-1 flex-col gap-4">
+        {/* 欄位與密碼規則並排；內容區放不下時密碼規則換到欄位下方 */}
+        <div className="flex flex-wrap gap-8">
+          <div className="flex min-w-60 flex-1 flex-col gap-4">
             <TextField
               label="舊密碼 *"
               type="password"
@@ -142,7 +143,7 @@ export function PasswordChangePage() {
               onChange={(event) => edit('confirm', event.target.value)}
             />
           </div>
-          <div className="w-[360px] shrink-0 rounded-lg bg-paper-soft p-6">
+          <div className="w-[360px] max-w-full shrink-0 rounded-lg bg-paper-soft p-6">
             <h2 className="text-[16px] leading-6 font-bold">密碼規則</h2>
             <ul className="mt-3 flex flex-col gap-3 text-[15px] leading-6" aria-label="密碼規則">
               {PASSWORD_RULES.map((rule) => {
