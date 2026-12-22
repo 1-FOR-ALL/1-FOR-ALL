@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
-import { writeApiSession } from '../../../auth/apiSession'
+import { readApiSessionState, writeApiSession } from '../../../auth/apiSession'
 import { changeOwnPassword, fetchCurrentUser } from '../../../auth/authApi'
 import { useAuth } from '../../../auth/authContext'
 import { safeRedirectTarget } from '../../../auth/signInRedirect'
@@ -23,6 +23,12 @@ const PASSWORD_MAX_LENGTH = 128
  */
 function isOutcomeUnknown(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status === 0 || error.status >= 500
+}
+
+/** 目前的登入憑證是哪一份（token）；沒有、已到期或讀不到時為 null。用來發現等待期間其他分頁改了登入狀態 */
+function sharedSessionToken(): string | null {
+  const state = readApiSessionState()
+  return state.status === 'ok' ? state.session.token : null
 }
 
 /**
@@ -73,6 +79,20 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
     navigate(loginPaths.signIn, { replace: true, state: { from, notice } satisfies SignInPageState })
   }
 
+  // 瀏覽器從往返快取還原整頁（離開後按上一頁）：元件沒有重新掛載，表單還拿著先前的密碼與暫時的 token。
+  // 和重新整理一樣讓它失效，帶著原本要去的頁面回登入頁
+  const expire = useRef(() => {})
+  useEffect(() => {
+    expire.current = () => backToSignIn('timeout')
+  })
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) expire.current()
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (submitting || outcomeUnknown) return
@@ -84,6 +104,8 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
       return
     }
     setErrors({})
+    // 暫時的 token 已經到期：後端不會接受，不送出（送出後若剛好斷線，會被誤報成「無法確認是否已變更」）
+    if (pending.expiresAt <= Date.now()) return backToSignIn('timeout')
     setSubmitting(true)
     try {
       await changeOwnPassword(pending.token, pending.currentPassword, form.next)
@@ -104,8 +126,12 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
     // 新密碼已生效：之後就算取不到登入者，也只需要用新密碼重新登入
     clearPendingSignIn(pending)
     try {
+      // 取得登入者之前共用的登入狀態；等待期間被其他分頁改掉（登入了別人、同一位重新登入或登出）時，
+      // 以其他分頁的為準，不用這次的憑證蓋掉
+      const sessionBefore = sharedSessionToken()
       const user = await fetchCurrentUser(pending.token)
       if (!mounted.current) return
+      if (sharedSessionToken() !== sessionBefore) return backToSignIn('passwordChanged')
       // 等待期間登入憑證到期了：不寫入已過期的憑證，回登入頁用新密碼重新登入
       if (pending.expiresAt <= Date.now()) return backToSignIn('passwordChanged')
       writeApiSession({ token: pending.token, expiresAt: pending.expiresAt, user })

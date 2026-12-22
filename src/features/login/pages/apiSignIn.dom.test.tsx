@@ -393,9 +393,9 @@ describe('First sign-in password change (backend API)', () => {
     const app = await mountLogin('/login', { state: { from: '/calendar' } })
     await signIn('tester@company.com', 'Init1234!')
     const now = Date.now()
-    // 取得登入者的回應回來時已經過了到期時間
+    // 憑證 60 秒到期，取得登入者的回應 75 秒後才回來（還在用戶端 90 秒的等待上限內）
     routes['GET /api/auth/me'] = () => {
-      vi.spyOn(Date, 'now').mockReturnValue(now + 120_000)
+      vi.spyOn(Date, 'now').mockReturnValue(now + 75_000)
       return ok(employee)
     }
     await changeTo('NewPassw0rd!')
@@ -404,6 +404,57 @@ describe('First sign-in password change (backend API)', () => {
     expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
     expect(authUserId()).toBeNull()
     expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
+  })
+
+  it('改完密碼、取得登入者的期間其他分頁登入了別人：不用這次的憑證蓋掉', async () => {
+    routes['PUT /api/auth/password'] = { status: 204 }
+    const other = { token: 'tok-b', expiresAt: Date.now() + 600_000, user: { id: 22, name: '另一位', role: 'employee', department: 'it' } }
+    let otherTabSignedIn = false
+    routes['GET /api/auth/me'] = (call) => {
+      // 另一位的憑證來問時回另一位（共用外框同步成另一位後會向後端確認）
+      if (call.authorization === 'Bearer tok-b') return ok({ ...employee, id: '22', name: '另一位', job_grade: 'staff', department: 'it' })
+      // 這次改密碼流程的回應回來之前，其他分頁以另一位登入（只發生一次）
+      if (!otherTabSignedIn) {
+        otherTabSignedIn = true
+        localStorage.setItem(API_SESSION_KEY, JSON.stringify(other))
+        window.dispatchEvent(new StorageEvent('storage', { key: API_SESSION_KEY, storageArea: localStorage }))
+      }
+      return ok(employee)
+    }
+    await toChangePassword({ from: '/calendar' })
+    await changeTo('NewPassw0rd!')
+    expect(JSON.parse(localStorage.getItem(API_SESSION_KEY)!)).toMatchObject({ token: 'tok-b', user: { id: 22 } })
+    expect(authUserId()).toBe(22)
+  })
+
+  it('瀏覽器從往返快取還原整頁：表單失效，帶著原本的頁面回登入頁', async () => {
+    const app = await toChangePassword({ from: '/calendar' })
+    await type(field('新密碼 *'), 'NewPassw0rd!')
+    await act(async () => {
+      const event = new Event('pageshow')
+      Object.defineProperty(event, 'persisted', { value: true })
+      window.dispatchEvent(event)
+    })
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('操作逾時')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+    expect(getPendingSignIn()).toBeNull()
+    // 一般載入的 pageshow（不是從快取還原）不受影響
+    const again = await toChangePassword()
+    await act(async () => window.dispatchEvent(new Event('pageshow')))
+    expect(path(again)).toBe('/login/change-password')
+  })
+
+  it('暫時的憑證在送出前已到期：不呼叫改密碼 API，回登入頁說明逾時', async () => {
+    // 就算這時連不上後端，也不會被說成「無法確認是否已變更」
+    routes['PUT /api/auth/password'] = 'network'
+    const app = await toChangePassword({ from: '/calendar' })
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_700_000)
+    await changeTo('NewPassw0rd!')
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(0)
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('操作逾時')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
   })
 
   it('按上一頁再按下一頁：暫存已清掉，要重新登入', async () => {
@@ -482,7 +533,7 @@ describe('Sign-in page (backend API): 取得登入者失敗', () => {
     routes['POST /api/auth/login'] = ok({ ...loginData(), expires_in: 60 })
     const now = Date.now()
     routes['GET /api/auth/me'] = () => {
-      vi.spyOn(Date, 'now').mockReturnValue(now + 120_000)
+      vi.spyOn(Date, 'now').mockReturnValue(now + 75_000)
       return ok(employee)
     }
     const app = await mountLogin('/login', { state: { from: '/calendar' } })
@@ -493,6 +544,24 @@ describe('Sign-in page (backend API): 取得登入者失敗', () => {
     expect(authUserId()).toBeNull()
     expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
     expect(field('密碼').value).toBe('Passw0rd!')
+  })
+
+  it.each([
+    ['一般登入', false],
+    ['須先改密碼', true],
+  ])('登入回應缺少有效期限（%s）：不寫入憑證、不跳頁，提示格式不正確', async (_name, mustChange) => {
+    const { expires_in: _omitted, ...withoutExpiry } = loginData(mustChange)
+    routes['POST /api/auth/login'] = ok(withoutExpiry)
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Passw0rd!')
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('登入失敗')
+    expect(pageText()).toContain('伺服器回應的格式不正確')
+    expect(authUserId()).toBeNull()
+    expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
+    expect(getPendingSignIn()).toBeNull()
+    expect(callsTo('GET /api/auth/me')).toHaveLength(0)
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
   })
 
   it('取得登入者時連不上：提示無法連線，維持未登入', async () => {

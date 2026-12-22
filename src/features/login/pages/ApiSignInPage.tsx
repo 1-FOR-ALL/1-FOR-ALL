@@ -81,6 +81,11 @@ export function ApiSignInPage() {
     try {
       const data = await login(email.trim(), password)
       const expiresAt = expiresAtOf(data)
+      // 回應沒有可用的有效期限（缺 expires_in 或不是數字）：算不出到期時間，不能存成登入憑證，也不進入改密碼流程
+      if (!Number.isFinite(expiresAt)) {
+        if (mounted.current) setBanner({ title: '登入失敗', message: '伺服器回應的格式不正確，請稍後再試。' })
+        return
+      }
       if (data.must_change_password) {
         if (!mounted.current) return
         setPendingSignIn({ email: email.trim().toLowerCase(), currentPassword: password, token: data.access_token, expiresAt })

@@ -355,7 +355,7 @@ tests:
 ---
 ### Requirement: Backend sign-in page
 
-In backend mode (`VITE_API_BASE_URL` is set; see the `auth-session` specification), `/login` SHALL show the backend sign-in page instead of the demo sign-in page described by the other requirements of this specification: the brand title, an Email field, a 密碼 field (masked), a 忘記密碼？ text button that navigates to `/forgot-password` carrying `from`, and a full-width 登入 button. Submitting SHALL validate that the Email is filled and well-formed and that the password is filled, and SHALL send nothing when either check fails. Otherwise it SHALL send `POST /api/auth/login` with the trimmed Email and the password. Failed-attempt counting and lockout are decided by the backend; the page SHALL only show the result and SHALL NOT keep its own counters.
+In backend mode (`VITE_API_BASE_URL` is set; see the `auth-session` specification), `/login` SHALL show the backend sign-in page instead of the demo sign-in page described by the other requirements of this specification: the brand title, an Email field, a 密碼 field (masked), a 忘記密碼？ text button that navigates to `/forgot-password` carrying `from`, and a full-width 登入 button. Submitting SHALL validate that the Email is filled and well-formed and that the password is filled, and SHALL send nothing when either check fails. Otherwise it SHALL send `POST /api/auth/login` with the trimmed Email and the password. When the login response does not carry a usable `expires_in` (missing or not a number), the page SHALL treat the sign-in as failed whatever `must_change_password` says: it SHALL show the banner 登入失敗 with 伺服器回應的格式不正確, SHALL NOT request `GET /api/auth/me`, SHALL NOT store a session or a pending sign-in, and SHALL NOT navigate. Failed-attempt counting and lockout are decided by the backend; the page SHALL only show the result and SHALL NOT keep its own counters.
 
 When the login response has `must_change_password` = `false`, the page SHALL request `GET /api/auth/me` with the returned token. Only when both requests succeed and the token's expiry time (the time of the login response plus `expires_in` seconds) is still in the future SHALL the page store the session (`writeApiSession`), call `useAuth().signIn(user.id)`, and navigate with history replace to `from` under the same rule as the demo page. In every failure case below the visitor SHALL stay signed out, no session SHALL be stored, the page SHALL stay on `/login`, and `from` SHALL be kept. The banner from a failed attempt SHALL be cleared on the next submit.
 
@@ -398,8 +398,20 @@ When the visitor arrives because the shared shell ended the session (`sessionEnd
 
 #### Scenario: Token expires while waiting for the signed-in user
 
-- **WHEN** the login response says the token lasts 60 seconds and the `GET /api/auth/me` response arrives 120 seconds later, with `from` = `/calendar`
+- **WHEN** the login response says the token lasts 60 seconds and the `GET /api/auth/me` response arrives 75 seconds later (within the client's 90-second request timeout), with `from` = `/calendar`
 - **THEN** no session is stored, the page stays on `/login` with the banner 登入憑證已失效, the entered password is kept, and `from` is still `/calendar`
+
+#### Scenario: Login response without an expiry
+
+- **WHEN** `POST /api/auth/login` succeeds but the response has no `expires_in`, with `from` = `/calendar`
+- **THEN** the page stays on `/login` with the banner 登入失敗, nothing is stored, `GET /api/auth/me` is not requested, and `from` is still `/calendar`
+
+##### Example: `must_change_password` in that response
+
+| `must_change_password` | Result |
+| --- | --- |
+| `false` | stays on `/login`, no session stored |
+| `true` | stays on `/login`, no pending sign-in, change-password page not opened |
 
 #### Scenario: Demo mode is unchanged
 
