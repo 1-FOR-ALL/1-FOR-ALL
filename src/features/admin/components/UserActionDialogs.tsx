@@ -61,7 +61,7 @@ export function ResetPasswordDialog({ user, onClose }: { user: AdminUser; onClos
         </Button>
       }
     >
-      <p className="text-[15px] leading-6">
+      <p className="text-[15px] leading-6 wrap-anywhere">
         重設密碼尚未開放：後端完成後，才會寄送重設密碼信至 {user.email}。目前不會寄出任何信件，也不會變更資料。
       </p>
     </Dialog>

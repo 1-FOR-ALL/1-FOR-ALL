@@ -161,16 +161,19 @@ export function UserListPage() {
 
       {filtered.length === 0 ? (
         query ? (
-          <EmptyState
-            icon={SearchX}
-            title={emptyTitle}
-            description="請試試其他關鍵字，或調整篩選條件。"
-            action={
-              <Button variant="secondary" onClick={() => applySearch('')}>
-                清除搜尋
-              </Button>
-            }
-          />
+          // 標題含使用者輸入的關鍵字，長串無空格文字（例如 Email）也要能斷行（斷行設定由外層繼承）
+          <div className="wrap-anywhere">
+            <EmptyState
+              icon={SearchX}
+              title={emptyTitle}
+              description="請試試其他關鍵字，或調整篩選條件。"
+              action={
+                <Button variant="secondary" onClick={() => applySearch('')}>
+                  清除搜尋
+                </Button>
+              }
+            />
+          </div>
         ) : (
           <EmptyState title={emptyTitle} />
         )
