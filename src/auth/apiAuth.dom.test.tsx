@@ -53,8 +53,14 @@ function Home() {
   )
 }
 
+/** 登入頁顯示過幾次：用來確認過程中沒有先被送去登入頁再回來 */
+let loginShown = 0
+
 function Login() {
   const from = (useLocation().state as { from?: string } | null)?.from
+  useEffect(() => {
+    loginShown += 1
+  }, [])
   return <p data-login>{from ?? ''}</p>
 }
 
@@ -825,4 +831,45 @@ describe('載入時第一次讀取就失敗', () => {
     expect(home()?.textContent).toBe('21｜後端員工｜manager')
     restore()
   }, 10_000)
+})
+
+describe('只存在這個頁面的憑證剛到期時，其他分頁登入', () => {
+  it('到期的計時還沒觸發就收到新憑證：跟上新的登入，不被送去登入頁', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('setItem', API_SESSION_KEY)
+    await act(async () => {
+      writeApiSession({ token: 'tok-b', expiresAt: Date.now() + 60_000, user: userB })
+      auth.signIn(22)
+    })
+    await wait(0)
+    restore()
+    expect(home()?.textContent).toBe('22｜另一位｜employee')
+    // 這個頁面的憑證已過到期時間，計時還沒觸發；這時其他分頁以 B 登入、憑證存進共用存檔
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000)
+    loginShown = 0
+    // 不包在 act 裡：和瀏覽器一樣，同一個事件的兩個監聽函式之間畫面可能先更新
+    localStorage.setItem(API_SESSION_KEY, sessionOf(userB, 'tok-b2'))
+    window.dispatchEvent(new StorageEvent('storage', { key: API_SESSION_KEY, storageArea: localStorage }))
+    await wait(50)
+    expect(loginShown).toBe(0)
+    expect(login()).toBeNull()
+    expect(home()?.textContent).toBe('22｜另一位｜employee')
+    expect(auth.sessionEnded).toBe(false)
+    expect(readApiSession()?.token).toBe('tok-b2')
+  })
+})
+
+describe('其他分頁登出後，同步的事件還沒到就呼叫 API', () => {
+  it('不當成登入逾時：一般登出，不記原本的頁面', async () => {
+    signedIn()
+    await mount('/calendar')
+    // 其他分頁清掉了憑證，這個頁面還沒收到 storage 事件
+    localStorage.removeItem(API_SESSION_KEY)
+    await act(async () => {
+      await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 401 })
+    })
+    expect(login()?.textContent).toBe('')
+    expect(auth.sessionEnded).toBe(false)
+  })
 })
