@@ -478,7 +478,26 @@ tests:
 ---
 ### Requirement: Backend session stays consistent across tabs
 
-In backend mode, when another tab changes `eip.auth.session.v1` (or clears localStorage), every other tab SHALL follow the shared record: a session for a different user SHALL switch the page to that user, a removed record SHALL sign the page out as an ordinary sign-out, and a session for the same user SHALL keep the page signed in with the new token and expiry. A tab SHALL NOT remove or overwrite a shared record that it has not just read and found to be the session it is ending. While the page's user and the session it holds do not match, pages that require sign-in SHALL render nothing (neither the page nor a redirect) until the shell has decided whether to switch user, sign out, or continue. Changes to `eip.auth.v1` from another tab SHALL be ignored.
+In backend mode, when another tab changes `eip.auth.session.v1` (or clears localStorage), every other tab SHALL follow the shared record: a session for a different user SHALL switch the page to that user, a removed record SHALL sign the page out as an ordinary sign-out, and a session for the same user SHALL keep the page signed in with the new token and expiry. A tab SHALL NOT remove or overwrite a shared record that it has not just read and found to be the session it is ending. On manual sign-out the tab SHALL compare the token in the shared record with the token it last adopted (on load, on sign-in, or when following another tab): it SHALL remove the shared record only when the two are the same; when the shared record holds a different token (another tab signed in as anyone, including the same user with a renewed token, and this tab has not been notified yet) or cannot be read, the tab SHALL end only its own sign-in as an ordinary sign-out and leave the shared record untouched. While a page-only session is in use and a follow-up read for another tab's change is still pending, the page-only session reaching its expiry SHALL NOT cancel that read and SHALL NOT be treated as a timeout yet: the page SHALL render nothing until the shared record is read, then follow a valid shared session and stay on the current page, or, when the shared record holds no valid session, sign out as a timeout. While the page's user and the session it holds do not match, pages that require sign-in SHALL render nothing (neither the page nor a redirect) until the shell has decided whether to switch user, sign out, or continue. Changes to `eip.auth.v1` from another tab SHALL be ignored.
+
+#### Scenario: Signing out before being notified of another tab's sign-in
+
+- **WHEN** this tab shows employee 21 with token `tok`, another tab has stored a session with token `tok-new`, no `storage` event has reached this tab, and the user signs out here
+- **THEN** this tab is signed out as an ordinary sign-out (no `from`), and the shared record still holds `tok-new`
+
+##### Example: what the shared record holds at sign-out
+
+| Shared record | Result |
+| --- | --- |
+| `tok` (this tab's token) | removed |
+| `tok-new` for employee 22 | kept |
+| `tok-new` for employee 21 | kept |
+| cannot be read | kept |
+
+#### Scenario: Page-only session expires while a follow-up read is pending
+
+- **WHEN** this tab uses a page-only session for employee 22 that expires in 400 ms, another tab stores a valid session `tok-b2` while this tab cannot read storage, the expiry passes, and reads then recover
+- **THEN** after the pending follow-up read this tab uses `tok-b2`, stays on the same URL, and is not marked as timed out
 
 #### Scenario: Another tab switches to a different user
 
