@@ -203,6 +203,18 @@ export function clearApiSession() {
   emit()
 }
 
+/**
+ * 手動登出用：共用存檔裡確實還是這個頁面登入時用的那一份（token 相同）才清除，回傳有沒有清。
+ * 其他分頁剛寫入別的憑證（換人登入，或同一位換發）而這個頁面還沒收到通知時，存檔裡已經不是這個頁面的登入，不動它；
+ * 暫時讀不到存檔時不知道裡面是哪一份，也不動。存檔裡沒有可用的憑證（沒有或格式不對）時照常清除。
+ */
+export function clearApiSessionIfToken(token: string | null): boolean {
+  const { session, unreadable } = readStored()
+  if (unreadable || (session && session.token !== token)) return false
+  clearApiSession()
+  return true
+}
+
 /** 這個頁面寫入或清除，或其他分頁改了登入憑證時通知；回傳取消訂閱的函式 */
 export function subscribeApiSession(listener: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
