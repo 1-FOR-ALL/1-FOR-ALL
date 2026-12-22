@@ -96,11 +96,18 @@ describe('authorizedRequest', () => {
     expect(rejected).not.toHaveBeenCalled()
   })
 
-  it('沒有登入憑證時不發出請求，並通知登出', async () => {
-    clearApiSession()
+  it('登入憑證已到期時不發出請求，並通知登出（登入逾時）', async () => {
+    writeApiSession({ token: 'tok', expiresAt: Date.now() - 1, user })
     await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 401 })
     expect(fetchMock).not.toHaveBeenCalled()
     expect(rejected).toHaveBeenCalledTimes(1)
+  })
+
+  it('沒有登入憑證（已被清掉，例如其他分頁登出）時不發出請求，也不當成登入逾時', async () => {
+    clearApiSession()
+    await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(rejected).not.toHaveBeenCalled()
   })
 
   it('後端回 401 時通知登出', async () => {

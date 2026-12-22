@@ -417,7 +417,7 @@ tests:
 ---
 ### Requirement: Backend session ends on expiry or rejection
 
-In backend mode the shell SHALL end the session when the session it has actually read is past `expiresAt`, or when the backend answers 401 to a request sent with the current token (`GET /api/auth/me` or any request made through `authorizedRequest`). Ending the session SHALL sign the page out, remove the shared record, set `sessionEnded` to `true` in `useAuth()`, and redirect to `/login` carrying the current location (path, query string, hash) as `from`, so that the same person returns to that page after signing in again. Expiry SHALL be detected by a timer set for `expiresAt`, and also whenever the session is re-checked before the timer fires: on navigation to a page that requires sign-in, on `pageshow`, on a sync from another tab, and on a retry after storage could not be read. The timer SHALL be rescheduled every time the session changes, including when the same user's session is replaced by one that expires earlier. A 401 for a token that is no longer the current token SHALL be ignored. `sessionEnded` SHALL become `false` when the visitor signs in, signs out by choice, or the page syncs to a signed-in state from another tab. An ordinary sign-out (in this tab or another) SHALL NOT set `sessionEnded` and SHALL NOT carry `from`.
+In backend mode the shell SHALL end the session when the session it has actually read is past `expiresAt`, or when the backend answers 401 to a request sent with the current token (`GET /api/auth/me` or any request made through `authorizedRequest`). Ending the session SHALL sign the page out, remove the shared record, set `sessionEnded` to `true` in `useAuth()`, and redirect to `/login` carrying the current location (path, query string, hash) as `from`, so that the same person returns to that page after signing in again. Expiry SHALL be detected by a timer set for `expiresAt`, and also whenever the session is re-checked before the timer fires: on navigation to a page that requires sign-in, on `pageshow`, on a sync from another tab, and on a retry after storage could not be read. The timer SHALL be rescheduled every time the session changes, including when the same user's session is replaced by one that expires earlier. A 401 for a token that is no longer the current token SHALL be ignored. When `authorizedRequest` is called and the shared record has been removed (another tab signed out and this tab has not received the event yet), it SHALL reject with an `ApiError` of status 401 without sending a request, and the page SHALL be signed out as an ordinary sign-out, not as an ended session. `sessionEnded` SHALL become `false` when the visitor signs in, signs out by choice, or the page syncs to a signed-in state from another tab. An ordinary sign-out (in this tab or another) SHALL NOT set `sessionEnded` and SHALL NOT carry `from`.
 
 #### Scenario: Timer fires at expiry
 
@@ -443,6 +443,11 @@ In backend mode the shell SHALL end the session when the session it has actually
 
 - **WHEN** a request sent with token `tok` receives 401 after the shared record has been replaced with token `tok-2`
 - **THEN** the visitor stays signed in and the shared record still holds `tok-2`
+
+#### Scenario: Request made after another tab signed out
+
+- **WHEN** another tab has removed `eip.auth.session.v1`, this tab has not received the storage event yet, and this tab calls `authorizedRequest`
+- **THEN** no request is sent, the call rejects with status 401, this tab's location becomes `/login` without `from`, and `sessionEnded` is `false`
 
 #### Scenario: Another tab signs in again after the session ended
 
@@ -520,7 +525,7 @@ In backend mode the shell SHALL distinguish three results of reading the shared 
 
 **Reads fail on load.** When the app loads in a tab that has not signed out and the first read of the shared record throws, the shell SHALL NOT yet treat the visitor as signed out: `useAuth().checking` SHALL be `true`, and pages that require sign-in SHALL render nothing and SHALL stay on the requested location (no redirect to `/login`). The shell SHALL retry the read every 1 second without waiting for any browser event. As soon as a read succeeds, `checking` SHALL become `false` and the page SHALL either show the requested page (valid session) or redirect to `/login` carrying `from` (no session). After 3 failed retries `checking` SHALL become `false` so that the visitor is redirected to `/login` carrying `from` and can sign in; the retries SHALL continue in the background. `checking` SHALL also become `false` when the visitor signs in or out on this page. In demo mode `checking` SHALL always be `false`.
 
-**Writes fail.** When a new session cannot be written to the shared record, the shell SHALL keep it in the current page only: the page SHALL be signed in as that session's user, the shared record SHALL be left exactly as it was, other tabs SHALL NOT change, and a reload SHALL NOT restore a sign-in from whatever older session the shared record holds. When a page-only session expires or is rejected, or its user signs out, the shell SHALL sign out that page only and SHALL leave the shared record untouched; signing out by choice SHALL remain an ordinary sign-out (`sessionEnded` = `false`, no `from`). When the shell later follows a change another tab made to the shared record, it SHALL discard the page-only session and use the shared record.
+**Writes fail.** When a new session cannot be written to the shared record, the shell SHALL keep it in the current page only: the page SHALL be signed in as that session's user, the shared record SHALL be left exactly as it was, other tabs SHALL NOT change, and a reload SHALL NOT restore a sign-in from whatever older session the shared record holds. When a page-only session expires or is rejected, or its user signs out, the shell SHALL sign out that page only and SHALL leave the shared record untouched; signing out by choice SHALL remain an ordinary sign-out (`sessionEnded` = `false`, no `from`). When the shell later follows a change another tab made to the shared record, it SHALL discard the page-only session and use the shared record; this SHALL also hold when the page-only session has just passed its `expiresAt` and its timer has not fired yet, in which case the page SHALL follow the valid shared session and SHALL NOT be sent to `/login`.
 
 **Removal fails.** When signing out cannot remove the shared record, the shell SHALL try to overwrite it with an empty value; when that also fails, this tab SHALL stay signed out and `otherTabsMayStillBeSignedIn` SHALL be `true`.
 
@@ -596,6 +601,11 @@ In backend mode the shell SHALL distinguish three results of reading the shared 
 
 - **WHEN** the shared record holds employee 21's old session `tok`, writing throws, and employee 21 signs in again with new token `tok-new`
 - **THEN** this page is signed in with `tok-new`, and reloading shows `/login` instead of restoring `tok`
+
+#### Scenario: Another tab signs in just as a page-only session expires
+
+- **WHEN** employee 22 is signed in with a page-only session that has passed its `expiresAt` but whose timer has not fired, and another tab stores a valid session `tok-b2` for employee 22
+- **THEN** this page stays on the current page signed in as employee 22 with `tok-b2`, is never sent to `/login`, and `sessionEnded` is `false`
 
 #### Scenario: Page-only user signs out
 

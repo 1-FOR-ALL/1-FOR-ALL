@@ -257,8 +257,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // 其他分頁改了共用紀錄：以存檔為準（這個分頁登出過也跟著登入）
     const applyStorage = () => {
+      // 這個頁面用的是只存在目前頁面的憑證，而共用的存檔裡確實有有效的憑證（其他分頁剛登入）：直接改以存檔為準，
+      // 不先看這個頁面那一份有沒有到期（剛好到期時會被當成登入逾時送去登入頁，漏接新的登入）
+      const shared = isApiEnabled() && !isApiSessionPersisted() ? readSharedApiSessionState() : null
+      const followShared = shared?.status === 'ok' && shared.verified
       // 補讀或同步時確認目前的憑證已到期：當成登入逾時（記住原本的頁面），不是其他分頁登出
-      if (checkApiSession() === 'ended') return
+      if (!followShared && checkApiSession() === 'ended') return
       const stored = tryReadStoredUserId()
       if (stored === UNREADABLE) {
         sawUnreadable = true
@@ -316,10 +320,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (result === 'otherUser' || result === 'unreadable') retryLater('storage')
       else if (result === 'gone') applyStorage()
     }
+    // storage 事件先由 onStorage 依存檔同步，再輪到 onSessionChange（subscribeApiSession 也聽同一個事件）：
+    // 順序反過來時，只存在這個頁面的憑證剛好到期會先被當成登入逾時送去登入頁，才又跟上其他分頁的新登入
+    window.addEventListener('storage', onStorage)
     const unsubscribeSession = subscribeApiSession(onSessionChange)
     // 載入時讀不到：不等 pageshow，自己排補讀（pageshow 可能在這之前就觸發過了）
     if (initialSignInUnknown()) retryLater('pageshow')
-    window.addEventListener('storage', onStorage)
     window.addEventListener('pageshow', applyPageShow)
     return () => {
       unsubscribeSession()
