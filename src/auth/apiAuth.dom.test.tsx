@@ -873,3 +873,34 @@ describe('其他分頁登出後，同步的事件還沒到就呼叫 API', () => 
     expect(auth.sessionEnded).toBe(false)
   })
 })
+
+describe('載入時讀取失敗，掛載前就恢復', () => {
+  it.each([1, 2, 3])('前 %i 次讀取拋錯後恢復：不等 pageshow 或其他事件，直接顯示原本的頁面，不會停在空白或被送去登入頁', async (count) => {
+    signedIn()
+    forgetApiSessionInPage()
+    let failures = count
+    const flaky = new Proxy(realStorage, {
+      get(target, property) {
+        if (property === 'getItem') {
+          return (name: string) => {
+            if (name === API_SESSION_KEY && failures > 0) {
+              failures -= 1
+              throw new DOMException('blocked', 'SecurityError')
+            }
+            return target.getItem(name)
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const spy = vi.spyOn(window, 'localStorage', 'get').mockReturnValue(flaky)
+    await mount('/calendar?view=week#today')
+    await wait(50)
+    expect(auth.checking).toBe(false)
+    expect(home()?.textContent).toBe('21｜後端員工｜manager')
+    const { pathname, search, hash } = router.state.location
+    expect(pathname + search + hash).toBe('/calendar?view=week#today')
+    spy.mockRestore()
+  })
+})
