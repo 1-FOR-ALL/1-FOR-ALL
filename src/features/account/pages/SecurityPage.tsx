@@ -8,7 +8,9 @@ import { PASSWORD_UNREADABLE, usePasswordStatus } from '../data/usePasswordStatu
 import { formatCompactDateTime, formatDate, formatDateTime, passwordDueDate } from '../dates'
 import { accountPaths } from '../routes'
 
-const columns = 'grid grid-cols-[280px_320px_240px_1fr] items-center gap-0 px-4'
+// 寬螢幕維持原本欄寬（280／320／240），內容區變窄時各欄縮到最小寬度；
+// 比各欄最小寬度合計（min-w-148，592px）還窄時，只在表格容器內水平捲動
+const columns = 'grid grid-cols-[minmax(152px,280px)_minmax(168px,320px)_minmax(128px,240px)_minmax(64px,1fr)] items-center gap-4 px-4'
 
 /** 密碼與隱私：密碼狀態與最近 7 筆登入紀錄（示範資料，不記錄實際登入） */
 export function SecurityPage() {
@@ -46,29 +48,31 @@ export function SecurityPage() {
           <p className="text-[13px] leading-5 text-ink-2">顯示最近 7 筆</p>
         </div>
         <p className="mt-1 text-[13px] leading-5 text-ink-2">示範資料：以下為固定的範例紀錄，不會記錄實際登入。</p>
-        <div role="table" aria-label="登入紀錄" className="mt-5">
-          <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
-            <span role="columnheader">登入時間</span>
-            <span role="columnheader">裝置 / 瀏覽器</span>
-            <span role="columnheader">IP 位址</span>
-            <span role="columnheader">狀態</span>
-          </div>
-          {records.map((record) => (
-            <div role="row" key={`${record.time}-${record.ip}`} className={`${columns} h-12 border-b border-line`}>
-              <span role="cell" className="font-mono text-[13px] font-medium">
-                {formatCompactDateTime(record.time)}
-              </span>
-              <span role="cell" className="text-[15px]">
-                {record.device}
-              </span>
-              <span role="cell" className="font-mono text-[13px] font-medium">
-                {record.ip}
-              </span>
-              <span role="cell">
-                {record.status === 'success' ? <StatusTag type="已完成">成功</StatusTag> : <StatusTag type="退回錯誤">失敗</StatusTag>}
-              </span>
+        <div className="mt-5 overflow-x-auto">
+          <div role="table" aria-label="登入紀錄" className="min-w-148">
+            <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
+              <span role="columnheader">登入時間</span>
+              <span role="columnheader">裝置 / 瀏覽器</span>
+              <span role="columnheader">IP 位址</span>
+              <span role="columnheader">狀態</span>
             </div>
-          ))}
+            {records.map((record) => (
+              <div role="row" key={`${record.time}-${record.ip}`} className={`${columns} h-12 border-b border-line`}>
+                <span role="cell" className="font-mono text-[13px] font-medium">
+                  {formatCompactDateTime(record.time)}
+                </span>
+                <span role="cell" className="text-[15px]">
+                  {record.device}
+                </span>
+                <span role="cell" className="font-mono text-[13px] font-medium">
+                  {record.ip}
+                </span>
+                <span role="cell">
+                  {record.status === 'success' ? <StatusTag type="已完成">成功</StatusTag> : <StatusTag type="退回錯誤">失敗</StatusTag>}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       </Card>
     </Page>
