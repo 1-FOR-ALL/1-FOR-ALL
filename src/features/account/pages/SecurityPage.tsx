@@ -48,7 +48,7 @@ export function SecurityPage() {
           <p className="text-[13px] leading-5 text-ink-2">顯示最近 7 筆</p>
         </div>
         <p className="mt-1 text-[13px] leading-5 text-ink-2">示範資料：以下為固定的範例紀錄，不會記錄實際登入。</p>
-        <div className="mt-5 overflow-x-auto">
+        <div className="mt-5 overflow-x-auto" tabIndex={0} role="region" aria-label="登入紀錄">
           <div role="table" aria-label="登入紀錄" className="min-w-148">
             <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
               <span role="columnheader">登入時間</span>
