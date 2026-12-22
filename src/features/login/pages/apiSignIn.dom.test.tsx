@@ -5,7 +5,7 @@ import { API_SESSION_KEY, forgetApiSessionInPage, readApiSession, writeApiSessio
 import type { EmployeeDto } from '../../../auth/authApi'
 import { AUTH_STORAGE_KEY } from '../../../auth/AuthProvider'
 import { forgetSignOutInPage } from '../../../auth/signOutMarker'
-import { clearPendingSignIn } from '../data/pendingSignIn'
+import { clearPendingSignIn, getPendingSignIn, setPendingSignIn } from '../data/pendingSignIn'
 import { authUserId, banners, byText, click, field, fieldError, mountLogin, pageText, path, type, unmountLogin } from '../test/mountLogin'
 
 /*
@@ -257,18 +257,22 @@ describe('First sign-in password change (backend API)', () => {
     await changeTo('short')
     expect(fieldError('新密碼 *')).toBeTruthy()
     await changeTo('Init1234!')
-    expect(banners().join()).toContain('不可與前 3 次密碼相同')
+    // 後端只比對目前的密碼：提示與規則面板都寫「不可與目前密碼相同」
+    expect(banners().join()).toContain('不可與目前密碼相同')
+    expect(pageText()).not.toContain('前 3 次')
+    expect(document.querySelector('[data-rule="history"]')?.textContent).toContain('不可與目前密碼相同')
+    expect(document.querySelector('[data-rule="history"]')?.getAttribute('data-state')).toBe('unmet')
     await changeTo('NewPassw0rd!', 'NewPassw0rd?')
     expect(fieldError('確認新密碼 *')).toBe('兩次輸入的新密碼不一致')
     expect(callsTo('PUT /api/auth/password')).toHaveLength(0)
   })
 
-  it('後端變更失敗時停在原頁並提示，可以再試', async () => {
-    routes['PUT /api/auth/password'] = 'network'
+  it('後端回報變更失敗時停在原頁並提示，可以再試', async () => {
+    routes['PUT /api/auth/password'] = fail(500, 'Internal server error')
     const app = await toChangePassword()
     await changeTo('NewPassw0rd!')
     expect(path(app)).toBe('/login/change-password')
-    expect(banners().join()).toContain('無法連線到伺服器')
+    expect(banners().join()).toContain('無法變更密碼')
     expect(authUserId()).toBeNull()
 
     routes['PUT /api/auth/password'] = { status: 204 }
@@ -310,5 +314,146 @@ describe('First sign-in password change (backend API)', () => {
     expect(path(app)).toBe('/login')
     expect(banners()[0]).toContain('操作逾時')
     expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+  })
+
+  it('變更密碼的回應中斷：提示無法確認、不能重送，返回登入時帶著原本的頁面', async () => {
+    // 後端可能已經存下新密碼，回應在途中斷線
+    routes['PUT /api/auth/password'] = 'network'
+    const app = await toChangePassword({ from: '/calendar' })
+    await changeTo('NewPassw0rd!')
+    expect(path(app)).toBe('/login/change-password')
+    expect(banners().join()).toContain('無法確認密碼是否已變更')
+    expect(pageText()).toContain('先用新密碼登入')
+    expect(pageText()).not.toContain('密碼尚未變更')
+    expect(authUserId()).toBeNull()
+    // 原本的表單不能再送：欄位停用、沒有送出鈕
+    expect(field('新密碼 *').disabled).toBe(true)
+    expect(field('確認新密碼 *').disabled).toBe(true)
+    expect(document.querySelector('button[type="submit"]')).toBeNull()
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(1)
+
+    await click(byText('返回登入'))
+    expect(path(app)).toBe('/login')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+    // 用新密碼登入，回到原本要去的頁面
+    routes['POST /api/auth/login'] = ok(loginData())
+    await signIn('tester@company.com', 'NewPassw0rd!')
+    expect(callsTo('POST /api/auth/login').at(-1)?.body).toEqual({ email: 'tester@company.com', password: 'NewPassw0rd!' })
+    expect(path(app)).toBe('/calendar')
+    expect(authUserId()).toBe(21)
+  })
+
+  it('按上一頁再按下一頁：暫存已清掉，要重新登入', async () => {
+    const app = await toChangePassword({ from: '/calendar' })
+    expect(path(app)).toBe('/login/change-password')
+    await act(async () => {
+      await app.router.navigate(-1)
+    })
+    expect(path(app)).toBe('/login')
+    await act(async () => {
+      await app.router.navigate(1)
+    })
+    await settle()
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('操作逾時')
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(0)
+  })
+
+  it('改密碼頁開著時，直接重開改密碼網址也要重新登入', async () => {
+    await toChangePassword()
+    const again = await mountLogin('/login/change-password', { keepAuth: true })
+    expect(path(again)).toBe('/login')
+    expect(banners()[0]).toContain('操作逾時')
+  })
+
+  it('StrictMode（開發模式）下首次登入仍能進入改密碼頁並完成', async () => {
+    routes['POST /api/auth/login'] = ok(loginData(true))
+    routes['PUT /api/auth/password'] = { status: 204 }
+    const app = await mountLogin('/login', { strict: true, state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Init1234!')
+    expect(path(app)).toBe('/login/change-password')
+    expect(pageText()).toContain('帳號：tester@company.com')
+    await changeTo('NewPassw0rd!')
+    expect(path(app)).toBe('/calendar')
+    expect(authUserId()).toBe(21)
+  })
+
+  it('舊流程較晚的清除不會清掉之後重新登入的暫存', () => {
+    const first = { email: 'a@company.com', currentPassword: 'a', token: 't-a', expiresAt: Date.now() + 60_000 }
+    const second = { ...first, token: 't-b' }
+    setPendingSignIn(first)
+    setPendingSignIn(second)
+    clearPendingSignIn(first)
+    expect(getPendingSignIn()).toBe(second)
+    clearPendingSignIn(second)
+    expect(getPendingSignIn()).toBeNull()
+  })
+})
+
+describe('Sign-in page (backend API): 取得登入者失敗', () => {
+  it('登入成功但取得登入者回 401：提示登入憑證失效，不說密碼錯誤，也不清空密碼', async () => {
+    routes['POST /api/auth/login'] = ok(loginData())
+    routes['GET /api/auth/me'] = fail(401, 'Invalid or expired access token')
+    const app = await mountLogin('/login')
+    await signIn('tester@company.com', 'Passw0rd!')
+    expect(banners()[0]).toContain('登入憑證已失效')
+    expect(pageText()).not.toContain('Email 或密碼錯誤')
+    expect(fieldError('密碼')).toBeFalsy()
+    expect(field('密碼').value).toBe('Passw0rd!')
+    expect(path(app)).toBe('/login')
+    expect(authUserId()).toBeNull()
+    expect(readApiSession()).toBeNull()
+    expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
+  })
+
+  it('登入 API 回 401 時仍顯示帳密錯誤，不會去取登入者', async () => {
+    routes['POST /api/auth/login'] = fail(401, 'Invalid email or password')
+    await mountLogin('/login')
+    await signIn('tester@company.com', 'wrong')
+    expect(banners()[0]).toContain('Email 或密碼錯誤')
+    expect(callsTo('GET /api/auth/me')).toHaveLength(0)
+    expect(authUserId()).toBeNull()
+  })
+
+  it('取得登入者時連不上：提示無法連線，維持未登入', async () => {
+    routes['POST /api/auth/login'] = ok(loginData())
+    routes['GET /api/auth/me'] = 'network'
+    await mountLogin('/login')
+    await signIn('tester@company.com', 'Passw0rd!')
+    expect(banners()[0]).toContain('無法連線到伺服器')
+    expect(authUserId()).toBeNull()
+    expect(readApiSession()).toBeNull()
+  })
+})
+
+describe('Forgot password (backend API)', () => {
+  it('登入頁的「忘記密碼？」：請聯絡管理員，不進示範的重設流程', async () => {
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await click(byText('忘記密碼？'))
+    expect(path(app)).toBe('/forgot-password')
+    expect(pageText()).toContain('請聯絡管理員協助重設密碼')
+    expect(document.querySelector('input')).toBeNull()
+    await click(byText('返回登入'))
+    expect(path(app)).toBe('/login')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+  })
+
+  it.each(['/forgot-password', '/forgot-password/sent', '/forgot-password/mail', '/reset-password?token=t1'])(
+    '直接開啟 %s：一樣請聯絡管理員',
+    async (url) => {
+      await mountLogin(url)
+      expect(pageText()).toContain('請聯絡管理員協助重設密碼')
+      expect(pageText()).not.toContain('示範')
+      expect(document.querySelector('input')).toBeNull()
+    },
+  )
+
+  it('沒有設定後端網址（示範模式）時，忘記密碼仍是原本的表單，示範帳號可以建立重設連結', async () => {
+    vi.unstubAllEnvs()
+    const app = await mountLogin('/forgot-password')
+    expect(pageText()).not.toContain('請聯絡管理員協助重設密碼')
+    await type(field('公司 Email *'), 'xiaoming.wang@company.com')
+    await click(byText('建立示範重設連結'))
+    expect(path(app)).toBe('/forgot-password/sent')
   })
 })

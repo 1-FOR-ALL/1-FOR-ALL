@@ -11,7 +11,7 @@ import { PasswordRulesPanel } from '../components/PasswordRulesPanel'
 import { AuthCard, AuthScreen, CardTitle, Notice } from '../components/ui'
 import { clearPendingSignIn, getPendingSignIn, type PendingSignIn } from '../data/pendingSignIn'
 import { fromOf, loginPaths, type SignInNotice, type SignInPageState } from '../paths'
-import { hasErrors, validateNewPassword, type NewPasswordErrors, type NewPasswordForm } from '../validation'
+import { CURRENT_PASSWORD_RULE_LABEL, hasErrors, validateNewPassword, type NewPasswordErrors, type NewPasswordForm } from '../validation'
 
 /** 後端接受的密碼長度上限 */
 const PASSWORD_MAX_LENGTH = 128
@@ -19,12 +19,16 @@ const PASSWORD_MAX_LENGTH = 128
 /**
  * 首次登入須變更密碼（後端 API）：由人資或管理員建立的帳號，改密碼之前後端只接受取得登入者與改密碼。
  * 送到 PUT /api/auth/password，成功後取得登入者、存下登入憑證並進入系統。
- * 重新整理後暫存的登入不在了（見 pendingSignIn），回登入頁重新登入。
+ * 重新整理、或離開這一頁再回來（上一頁再下一頁）後暫存的登入不在了（見 pendingSignIn），回登入頁重新登入。
  */
 export function ApiChangePasswordPage() {
   const from = fromOf(useLocation().state)
   // 只在進入頁面時讀一次：完成後暫存會清掉，頁面不能因此在導向前先跳回登入頁
   const [pending] = useState(() => getPendingSignIn())
+  // 暫存（含剛輸入的密碼與暫時的 token）已交給這一次的表單：清掉模組裡的副本，離開後不能再用它打開這一頁
+  useEffect(() => {
+    if (pending) clearPendingSignIn(pending)
+  }, [pending])
   if (!pending) {
     return <Navigate to={loginPaths.signIn} replace state={{ from, notice: 'timeout' } satisfies SignInPageState} />
   }
@@ -38,6 +42,8 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
   const [errors, setErrors] = useState<NewPasswordErrors>({})
   const [saveError, setSaveError] = useState<{ title: string; message?: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  /** 變更密碼的請求送出後斷線：不知道後端有沒有存下新密碼，不可再用原本的密碼重送 */
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -45,7 +51,7 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
       mounted.current = false
     }
   }, [])
-  // 後端只要求新密碼不可與目前密碼相同；規則面板的「不可與前 3 次密碼相同」以目前密碼判斷
+  // 後端只要求新密碼不可與目前密碼相同：規則以目前密碼判斷，文字也改成「不可與目前密碼相同」
   const history = [pending.currentPassword]
 
   const edit = (field: keyof NewPasswordForm, value: string) => {
@@ -54,15 +60,15 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
   }
 
   const backToSignIn = (notice?: SignInNotice) => {
-    clearPendingSignIn()
+    clearPendingSignIn(pending)
     navigate(loginPaths.signIn, { replace: true, state: { from, notice } satisfies SignInPageState })
   }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (submitting) return
+    if (submitting || outcomeUnknown) return
     setSaveError(null)
-    const formErrors = validateNewPassword(form, history)
+    const formErrors = validateNewPassword(form, history, CURRENT_PASSWORD_RULE_LABEL)
     if (!formErrors.next && form.next.length > PASSWORD_MAX_LENGTH) formErrors.next = `密碼最多 ${PASSWORD_MAX_LENGTH} 個字元`
     if (hasErrors(formErrors)) {
       setErrors(formErrors)
@@ -76,13 +82,18 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
       if (!mounted.current) return
       setSubmitting(false)
       if (error instanceof ApiError && error.status === 401) backToSignIn('timeout')
-      else if (error instanceof ApiError && error.status === 0)
-        setSaveError({ title: '無法連線到伺服器', message: '密碼尚未變更，請稍後再試。' })
-      else setSaveError({ title: '無法變更密碼', message: '密碼尚未變更，請稍後再試，或重新登入後再變更。' })
+      else if (error instanceof ApiError && error.status === 0) {
+        // 請求可能已經送到後端：新密碼也許已經生效，這時再用原本的密碼重送只會失敗
+        setOutcomeUnknown(true)
+        setSaveError({
+          title: '無法確認密碼是否已變更',
+          message: '連線中斷，新密碼可能已經生效。請返回登入，先用新密碼登入；登不進去時再用原本的密碼。',
+        })
+      } else setSaveError({ title: '無法變更密碼', message: '密碼尚未變更，請稍後再試，或重新登入後再變更。' })
       return
     }
     // 新密碼已生效：之後就算取不到登入者，也只需要用新密碼重新登入
-    clearPendingSignIn()
+    clearPendingSignIn(pending)
     try {
       const user = await fetchCurrentUser(pending.token)
       if (!mounted.current) return
@@ -108,7 +119,7 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
               type="password"
               autoComplete="new-password"
               value={form.next}
-              disabled={submitting}
+              disabled={submitting || outcomeUnknown}
               error={errors.next}
               onChange={(event) => edit('next', event.target.value)}
             />
@@ -117,21 +128,27 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
               type="password"
               autoComplete="new-password"
               value={form.confirm}
-              disabled={submitting}
+              disabled={submitting || outcomeUnknown}
               error={errors.confirm}
               hint="請再次輸入新密碼"
               onChange={(event) => edit('confirm', event.target.value)}
             />
           </div>
-          <PasswordRulesPanel password={form.next} history={history} />
-          <div className="flex flex-col items-center gap-2">
-            <Button type="submit" className="h-11 w-full" disabled={submitting}>
-              {submitting ? '變更中…' : '變更密碼並登入'}
+          <PasswordRulesPanel password={form.next} history={history} historyLabel={CURRENT_PASSWORD_RULE_LABEL} />
+          {outcomeUnknown ? (
+            <Button className="h-11 w-full" onClick={() => backToSignIn()}>
+              返回登入
             </Button>
-            <Button variant="text" disabled={submitting} onClick={() => backToSignIn()}>
-              登出
-            </Button>
-          </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <Button type="submit" className="h-11 w-full" disabled={submitting}>
+                {submitting ? '變更中…' : '變更密碼並登入'}
+              </Button>
+              <Button variant="text" disabled={submitting} onClick={() => backToSignIn()}>
+                登出
+              </Button>
+            </div>
+          )}
         </form>
       </AuthCard>
     </AuthScreen>

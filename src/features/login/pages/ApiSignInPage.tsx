@@ -7,6 +7,7 @@ import { safeRedirectTarget } from '../../../auth/signInRedirect'
 import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { ApiError } from '../../../lib/api/client'
+import type { User } from '../../../types'
 import { AuthCard, AuthScreen, Brand, Notice } from '../components/ui'
 import { setPendingSignIn } from '../data/pendingSignIn'
 import { loginPaths, type FromState, type SignInNotice, type SignInPageState } from '../paths'
@@ -29,6 +30,13 @@ function bannerOf(error: unknown): Banner & { wrongPassword?: true } {
   if (error.status === 400) return { title: 'Email 或密碼的格式不正確', message: '請確認後再試一次。' }
   if (error.status === 0) return { title: '無法連線到伺服器', message: '請確認網路連線，稍後再試。' }
   return { title: '登入失敗', message: '伺服器發生錯誤，請稍後再試。' }
+}
+
+/** 密碼已通過、取得登入者（GET /api/auth/me）失敗時的提示：這時的 401 是剛拿到的登入憑證被拒絕，不是帳號或密碼錯誤 */
+function meBannerOf(error: unknown): Banner {
+  if (error instanceof ApiError && error.status === 401) return { title: '登入憑證已失效', message: '請重新登入。' }
+  if (error instanceof ApiError && error.status === 0) return { title: '無法連線到伺服器', message: '請確認網路連線，稍後再試。' }
+  return { title: '登入失敗', message: '無法取得登入者資料，請稍後再試。' }
 }
 
 /**
@@ -80,7 +88,14 @@ export function ApiSignInPage() {
         navigate(loginPaths.changePassword, { state: { from } satisfies FromState })
         return
       }
-      const user = await fetchCurrentUser(data.access_token)
+      let user: User
+      try {
+        user = await fetchCurrentUser(data.access_token)
+      } catch (error) {
+        // 兩支請求都成功才寫入登入憑證；這裡失敗時維持未登入，輸入的內容保留
+        if (mounted.current) setBanner(meBannerOf(error))
+        return
+      }
       if (!mounted.current) return
       // 先存登入憑證再登入：signIn 只接受憑證裡的登入者，其他分頁收到登入紀錄時也已經讀得到憑證
       writeApiSession({ token: data.access_token, expiresAt, user })
