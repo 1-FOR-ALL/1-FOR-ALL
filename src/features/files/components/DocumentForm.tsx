@@ -7,10 +7,10 @@ import type { DocTemplate } from '../domain/types'
 import type { DocumentInput } from '../store/actions'
 import { PageHeader } from './ui'
 
-/** 模板卡片（設計稿 2）：4 欄；選中時 2px ink 框與右上勾選 */
+/** 模板卡片（設計稿 2）：4 欄，內容區變窄時每張至少 144px、自動換列；選中時 2px ink 框與右上勾選 */
 export function TemplateCards({ value, onChange }: { value: DocTemplate; onChange: (template: DocTemplate) => void }) {
   return (
-    <div role="radiogroup" aria-label="文件模板" className="grid grid-cols-4 gap-6">
+    <div role="radiogroup" aria-label="文件模板" className="grid grid-cols-[repeat(auto-fit,minmax(144px,1fr))] gap-6">
       {docTemplates.map((template) => {
         const selected = template.id === value
         return (
@@ -73,19 +73,22 @@ export function DocumentForm({
         onSave()
       }}
     >
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <PageHeader title={title} />
         {step && <span className="text-[15px] leading-6 font-bold text-ink-2">{step}</span>}
       </div>
-      <div className="grid grid-cols-[1fr_240px] gap-6">
+      {/* 主題名稱占剩下的寬度、日期 240；內容區放不下兩欄時日期換到下一列 */}
+      <div className="flex flex-wrap gap-6">
         <TextField
           label="主題名稱 *"
+          className="min-w-60 flex-1"
           value={value.title}
           onChange={(event) => onChange({ ...value, title: event.target.value })}
           error={errors.title}
         />
         <TextField
           label="日期 *"
+          className="w-60"
           type="date"
           value={value.date}
           onChange={(event) => onChange({ ...value, date: event.target.value })}
@@ -93,7 +96,7 @@ export function DocumentForm({
         />
       </div>
       <TextArea label="內文" value={value.body} onChange={(event) => onChange({ ...value, body: event.target.value })} className="flex-1" />
-      <div className="mt-auto flex items-center justify-between gap-4 pt-2">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-2">
         <p className="text-[13px] leading-5 text-ink-2">存放位置：{locationText}</p>
         <div className="flex gap-3">
           <Button variant="secondary" onClick={onBack} disabled={saving}>

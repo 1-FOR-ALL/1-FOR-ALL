@@ -89,7 +89,7 @@ export function NewDocumentPage() {
           <TemplateCards value={template} onChange={setTemplate} />
           <Select
             label="存放位置"
-            className="w-108"
+            className="w-full max-w-108"
             value={location.key}
             onChange={setLocationKey}
             options={locations.map((option) => ({ value: option.key, label: option.label }))}
