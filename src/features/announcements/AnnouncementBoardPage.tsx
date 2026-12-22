@@ -1,5 +1,5 @@
 import { SearchX } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -53,6 +53,26 @@ export function AnnouncementBoardPage() {
     setParams(next, { replace: true })
   }, [openedId, opened, loadFailed, params, setParams])
 
+  // 頁籤列放不下時可以左右捲：選中的頁籤被捲出去（切換分類、視窗變窄、從公告詳情帶入部門）就捲回可視範圍
+  const tabsScrollRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const container = tabsScrollRef.current
+    if (!container) return
+    const reveal = () => {
+      const selected = container.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      if (!selected) return
+      const containerRect = container.getBoundingClientRect()
+      const tabRect = selected.getBoundingClientRect()
+      if (tabRect.left < containerRect.left) container.scrollLeft -= containerRect.left - tabRect.left
+      else if (tabRect.right > containerRect.right) container.scrollLeft += tabRect.right - containerRect.right
+    }
+    reveal()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [tab])
+
   function closeAnnouncement() {
     if (tab !== selectedTab) {
       setTab(tab)
@@ -68,7 +88,7 @@ export function AnnouncementBoardPage() {
     <section className="flex flex-col gap-3 px-8 py-8">
       <h1 className="sr-only">公告區</h1>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="max-w-150 min-w-0 flex-auto overflow-x-auto">
+        <div ref={tabsScrollRef} className="max-w-150 min-w-0 flex-auto overflow-x-auto">
           <ContentTabs<BoardTab>
             label="公告分類"
             value={tab}
