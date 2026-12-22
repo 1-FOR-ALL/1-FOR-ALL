@@ -28,7 +28,7 @@ export function TopBar() {
   const accent = getTabAccent(navItems, pathname)
   const listRef = useRef<HTMLDivElement>(null)
 
-  // 頁籤或頂部列寬度改變時，把選中的頁籤捲進可視範圍（只動頁籤列自己的捲動位置，不捲動整頁）
+  // 頁籤、頂部列寬度或任一頁籤的寬度改變時，把選中的頁籤捲進可視範圍（只動頁籤列自己的捲動位置，不捲動整頁）
   useEffect(() => {
     const list = listRef.current
     if (!list) return
@@ -44,6 +44,8 @@ export function TopBar() {
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(reveal)
     observer.observe(list)
+    // 頁籤本身變寬時也要重新確認（例如字型較晚載入，頁籤列的寬度沒變、頁籤卻變寬，選中的頁籤被擠出可視範圍）
+    for (const tab of list.children) observer.observe(tab)
     return () => observer.disconnect()
   }, [tabs, pathname])
 

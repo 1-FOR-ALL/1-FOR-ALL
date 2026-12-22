@@ -275,6 +275,37 @@ describe('選中的頁籤自動捲進可視範圍', () => {
   })
 })
 
+describe('頁籤寬度改變（例如字型較晚載入）', () => {
+  it('頁籤列寬度沒變、頁籤變寬時，重新把選中的頁籤捲進可視範圍', () => {
+    const observed: Element[] = []
+    let notify: () => void = () => {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify = callback
+        }
+        observe(element: Element) {
+          observed.push(element)
+        }
+        disconnect() {}
+      },
+    )
+    const list = renderTopBar(makeTabs(['甲', '乙', '丙'], 2))
+    const tabs = [...list.querySelectorAll<HTMLElement>('[role="tab"]')]
+    // 頁籤列和每個頁籤都有被觀察
+    expect(observed).toContain(list)
+    for (const tab of tabs) expect(observed).toContain(tab)
+
+    // 字型載入後頁籤變寬：選中的頁籤右緣超出頁籤列 40px
+    list.getBoundingClientRect = () => rect(100, 500)
+    tabs[2].getBoundingClientRect = () => rect(420, 540)
+    notify()
+
+    expect(list.scrollLeft).toBe(40)
+  })
+})
+
 describe('長標題頁籤', () => {
   it('頁籤最寬到頁籤列可視寬度、標題可截斷，完整文字與關閉鈕的名稱都保留', () => {
     const list = renderTopBar(makeTabs([LONG_NAME, '乙']))
