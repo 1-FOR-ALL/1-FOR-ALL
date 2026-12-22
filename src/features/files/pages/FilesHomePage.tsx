@@ -173,8 +173,8 @@ function FilesHome({ search }: { search: string }) {
           onSubmit={applySearch}
         />
         {applied && (
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-[15px] leading-6 text-ink">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p className="text-[15px] leading-6 wrap-anywhere text-ink">
               找到 {rows.length} 筆符合「{summaryTerm}」的檔案（{label}）
             </p>
             <Button variant="text" onClick={clearSearch}>
@@ -184,16 +184,19 @@ function FilesHome({ search }: { search: string }) {
         )}
         {rows.length === 0 ? (
           applied ? (
-            <EmptyState
-              icon={SearchX}
-              title={`查無符合「${summaryTerm}」的檔案`}
-              description="請確認關鍵字是否正確，或改用其他關鍵字、調整分類篩選。"
-              action={
-                <Button variant="secondary" onClick={clearSearch}>
-                  清除搜尋
-                </Button>
-              }
-            />
+            // 標題含使用者輸入的關鍵字，長串無空格文字也要能斷行（斷行設定由外層繼承）
+            <div className="wrap-anywhere">
+              <EmptyState
+                icon={SearchX}
+                title={`查無符合「${summaryTerm}」的檔案`}
+                description="請確認關鍵字是否正確，或改用其他關鍵字、調整分類篩選。"
+                action={
+                  <Button variant="secondary" onClick={clearSearch}>
+                    清除搜尋
+                  </Button>
+                }
+              />
+            </div>
           ) : (
             <EmptyState title="這裡還沒有檔案" description="可以上傳檔案、新增文件或建立資料夾。" />
           )
