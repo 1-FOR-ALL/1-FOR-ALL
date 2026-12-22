@@ -351,3 +351,72 @@ tests:
   - src/features/login/test/memoryStorage.ts
   - src/features/login/test/mountLogin.tsx
 -->
+
+---
+### Requirement: Backend sign-in page
+
+In backend mode (`VITE_API_BASE_URL` is set; see the `auth-session` specification), `/login` SHALL show the backend sign-in page instead of the demo sign-in page described by the other requirements of this specification: the brand title, an Email field, a 密碼 field (masked), a 忘記密碼？ text button that navigates to `/forgot-password` carrying `from`, and a full-width 登入 button. Submitting SHALL validate that the Email is filled and well-formed and that the password is filled, and SHALL send nothing when either check fails. Otherwise it SHALL send `POST /api/auth/login` with the trimmed Email and the password. Failed-attempt counting and lockout are decided by the backend; the page SHALL only show the result and SHALL NOT keep its own counters.
+
+When the login response has `must_change_password` = `false`, the page SHALL request `GET /api/auth/me` with the returned token. Only when both requests succeed and the token's expiry time (the time of the login response plus `expires_in` seconds) is still in the future SHALL the page store the session (`writeApiSession`), call `useAuth().signIn(user.id)`, and navigate with history replace to `from` under the same rule as the demo page. In every failure case below the visitor SHALL stay signed out, no session SHALL be stored, the page SHALL stay on `/login`, and `from` SHALL be kept. The banner from a failed attempt SHALL be cleared on the next submit.
+
+When the visitor arrives because the shared shell ended the session (`sessionEnded`), the page SHALL show the info notice 登入已逾時. A visitor who is already signed in with a valid session SHALL be sent on to `from` without seeing the form.
+
+#### Scenario: Successful backend sign-in
+
+- **WHEN** the visitor enters ` Tester@Company.com ` and `Passw0rd!`, the backend accepts them, and `GET /api/auth/me` returns employee 21
+- **THEN** `POST /api/auth/login` was sent with email `Tester@Company.com`, the visitor is signed in as employee 21 with the returned token stored, and the location is `/` (or `from` when present)
+
+#### Scenario: Login request is refused
+
+- **WHEN** `POST /api/auth/login` answers with a failure status
+- **THEN** the page shows the matching banner and does not request `GET /api/auth/me`
+
+##### Example: login responses
+
+| Status | Banner title | Password field |
+| --- | --- | --- |
+| 401 | Email 或密碼錯誤 | cleared, with the field error Email 或密碼錯誤，請重新輸入 |
+| 423 | 帳號已暫時鎖定 | kept |
+| 403 | 帳號已停用 | kept |
+| 429 | 嘗試次數過多 | kept |
+| 400 | Email 或密碼的格式不正確 | kept |
+| network error | 無法連線到伺服器 | kept |
+| 500 | 登入失敗 | kept |
+
+#### Scenario: Login succeeds but the signed-in user cannot be fetched
+
+- **WHEN** `POST /api/auth/login` succeeds and `GET /api/auth/me` fails
+- **THEN** the page shows the matching banner, keeps the entered password, and never shows Email 或密碼錯誤
+
+##### Example: `GET /api/auth/me` responses
+
+| Response | Banner title |
+| --- | --- |
+| 401 | 登入憑證已失效 |
+| network error | 無法連線到伺服器 |
+| any other failure | 登入失敗 |
+
+#### Scenario: Token expires while waiting for the signed-in user
+
+- **WHEN** the login response says the token lasts 60 seconds and the `GET /api/auth/me` response arrives 120 seconds later, with `from` = `/calendar`
+- **THEN** no session is stored, the page stays on `/login` with the banner 登入憑證已失效, the entered password is kept, and `from` is still `/calendar`
+
+#### Scenario: Demo mode is unchanged
+
+- **WHEN** `VITE_API_BASE_URL` is not set and the visitor opens `/login`
+- **THEN** the demo sign-in page with the 帳號 field is shown
+
+
+<!-- @trace
+source: api-auth (PR #73)
+updated: 2026-12-22
+code:
+  - src/features/login/pages/SignInRoutes.tsx
+  - src/features/login/pages/ApiSignInPage.tsx
+  - src/features/login/routes.tsx
+  - src/auth/authApi.ts
+  - src/auth/apiSession.ts
+  - README.md
+tests:
+  - src/features/login/pages/apiSignIn.dom.test.tsx
+-->
