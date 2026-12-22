@@ -47,7 +47,10 @@ function parse(raw: string | null): ApiSession | null {
 
 /** 寫不進 localStorage（瀏覽器拒絕寫入）時改放在這裡：只在目前頁面有效，重新整理後要重新登入 */
 let memory: ApiSession | null = null
-/** 最近一次讀到的存檔內容與解析結果：內容沒變時回傳同一個物件，畫面才不會因為每次讀到新物件而重畫 */
+/**
+ * 最近一次讀到的存檔內容與解析結果：內容沒變時回傳同一個物件，畫面才不會因為每次讀到新物件而重畫。
+ * 暫時讀不到存檔（瀏覽器拒絕讀取）時也沿用這一份，不把仍有效的登入當成沒有憑證
+ */
 let cached: { raw: string; session: ApiSession | null } | null = null
 
 const listeners = new Set<() => void>()
@@ -55,36 +58,77 @@ const emit = () => {
   for (const listener of [...listeners]) listener()
 }
 
-function readStored(): ApiSession | null {
+/** 存檔裡的憑證；unreadable 表示這次讀取拋錯，session 是這個頁面最近一次讀到的內容（沒讀到過則為 null） */
+function readStored(): { session: ApiSession | null; unreadable: boolean } {
   let raw: string | null
   try {
     raw = window.localStorage.getItem(API_SESSION_KEY)
   } catch {
-    return null
+    return { session: cached?.session ?? null, unreadable: true }
   }
-  if (raw === null) return null
+  if (raw === null) {
+    cached = null
+    return { session: null, unreadable: false }
+  }
   if (cached?.raw !== raw) cached = { raw, session: parse(raw) }
-  return cached.session
+  return { session: cached.session, unreadable: false }
 }
 
-/** 目前的登入憑證；沒有、格式不對或已到期時回傳 null */
+/**
+ * 登入憑證的狀態，分清楚「沒有」「到期」和「暫時讀不到」：
+ * - ok：有效的憑證
+ * - expired：有憑證但已到期
+ * - none：確定沒有憑證（沒存過、已清除或格式不對）
+ * - unreadable：這次讀不到存檔，這個頁面也沒有讀到過，不知道有沒有；不可當成沒有憑證
+ * 暫時讀不到、但這個頁面先前讀到過時，沿用先前讀到的內容（ok 或 expired）。
+ */
+export type ApiSessionState = { status: 'ok'; session: ApiSession } | { status: 'expired' | 'none' | 'unreadable' }
+
+export function readApiSessionState(now: number = Date.now()): ApiSessionState {
+  const { session, unreadable } = memory ? { session: memory, unreadable: false } : readStored()
+  if (!session) return { status: unreadable ? 'unreadable' : 'none' }
+  return session.expiresAt > now ? { status: 'ok', session } : { status: 'expired' }
+}
+
+/** 目前的登入憑證；沒有、格式不對、已到期或讀不到時回傳 null（要分辨原因用 readApiSessionState） */
 export function readApiSession(now: number = Date.now()): ApiSession | null {
-  const session = memory ?? readStored()
-  return session && session.expiresAt > now ? session : null
+  const state = readApiSessionState(now)
+  return state.status === 'ok' ? state.session : null
 }
 
-export function writeApiSession(session: ApiSession) {
+/**
+ * 存下登入憑證。寫不進 localStorage 時只放在目前頁面的記憶體，回傳 false：
+ * 存檔裡可能還是舊的憑證，這次登入不可在重新整理後恢復（見 isApiSessionPersisted）。
+ */
+export function writeApiSession(session: ApiSession): boolean {
+  let persisted: boolean
   try {
-    window.localStorage.setItem(API_SESSION_KEY, JSON.stringify(session))
+    const raw = JSON.stringify(session)
+    window.localStorage.setItem(API_SESSION_KEY, raw)
     memory = null
+    cached = { raw, session: parse(raw) }
+    persisted = true
   } catch {
     memory = session
+    persisted = false
   }
+  emit()
+  return persisted
+}
+
+/** 目前的登入憑證有沒有存進 localStorage；false 表示只在目前頁面有效，重新整理後要重新登入 */
+export function isApiSessionPersisted(): boolean {
+  return memory === null
+}
+
+/** 請訂閱者重新檢查登入憑證：憑證到期不會有任何事件，守衛發現時用這個通知 AuthProvider */
+export function requestApiSessionCheck() {
   emit()
 }
 
 export function clearApiSession() {
   memory = null
+  cached = null
   try {
     window.localStorage.removeItem(API_SESSION_KEY)
   } catch {
