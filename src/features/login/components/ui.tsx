@@ -21,7 +21,7 @@ export function AuthCard({ wide = false, inert = false, children }: { wide?: boo
 /** 品牌標題：logo／企業資訊入口（置中）；圖片載入失敗時仍有螢幕閱讀器讀得到的文字 */
 export function Brand() {
   return (
-    <header className="flex flex-col items-center gap-1 text-center">
+    <header className="flex flex-col items-center gap-2 text-center">
       <h1>
         <img src="/assets/brand/logo-full-equal-height.svg" alt="" width={240} height={46} className="block h-auto w-60" />
         <span className="sr-only">1 FOR ALL</span>
