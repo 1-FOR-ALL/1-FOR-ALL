@@ -79,7 +79,7 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
           )}
           <StatusTag type="範圍">{scopeLabel(post.scope)}</StatusTag>
         </h2>
-        <div className="ml-auto flex shrink-0 items-center gap-4">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
           {post.status === 'normal' && (
             <>
               <ActionButton icon={post.is_pinned ? PinOff : Pin} label={post.is_pinned ? '取消置頂' : '置頂'} onClick={togglePin} />
@@ -98,7 +98,7 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
       </div>
       <AuthorLine userId={post.author_id} time={formatDateTime(post.created_at)} />
       <p className="line-clamp-2 text-[15px] leading-6 whitespace-pre-line">{post.body}</p>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {repliersText ? (
           <div className="flex items-center gap-2">
             <span className="flex -space-x-1">
@@ -175,23 +175,25 @@ export function ManageListPage({ status }: { status: PostStatus }) {
 
       {list.length === 0 ? (
         query ? (
-          <EmptyState
-            icon={SearchX}
-            title={`查無符合「${query}」的留言`}
-            description="請試試其他關鍵字，或切換狀態篩選。"
-            action={
-              <Button variant="secondary" onClick={() => applySearch('')}>
-                清除搜尋
-              </Button>
-            }
-          />
+          <div className="wrap-anywhere">
+            <EmptyState
+              icon={SearchX}
+              title={`查無符合「${query}」的留言`}
+              description="請試試其他關鍵字，或切換狀態篩選。"
+              action={
+                <Button variant="secondary" onClick={() => applySearch('')}>
+                  清除搜尋
+                </Button>
+              }
+            />
+          </div>
         ) : (
           <EmptyState title={emptyText[status]} />
         )
       ) : (
         <>
           {query && (
-            <p className="-mb-2 text-[13px] leading-5 text-ink-2">
+            <p className="-mb-2 text-[13px] leading-5 wrap-anywhere text-ink-2">
               搜尋「{query}」共 <span className="font-mono font-medium">{list.length}</span> 筆結果
             </p>
           )}
@@ -200,11 +202,14 @@ export function ManageListPage({ status }: { status: PostStatus }) {
               <ManagePostCard key={post.id} post={post} onDelete={setDeleting} />
             ))}
           </div>
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
-            <p className="text-[13px] leading-5 text-ink-2">
-              共 <span className="font-mono font-medium">{list.length}</span> 則留言
-            </p>
-            <Pagination page={currentPage} pageCount={pageCount} onChange={setPage} />
+          {/* 內容區較窄時，筆數和分頁上下排列；分頁按鈕一列放不下時換列 */}
+          <div className="@container">
+            <div className="grid items-center justify-items-center gap-4 @md:grid-cols-[1fr_auto_1fr] @md:justify-items-stretch [&>nav]:flex-wrap [&>nav]:justify-center">
+              <p className="text-[13px] leading-5 text-ink-2">
+                共 <span className="font-mono font-medium">{list.length}</span> 則留言
+              </p>
+              <Pagination page={currentPage} pageCount={pageCount} onChange={setPage} />
+            </div>
           </div>
         </>
       )}
