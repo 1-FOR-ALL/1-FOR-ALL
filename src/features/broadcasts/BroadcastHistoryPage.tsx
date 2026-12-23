@@ -9,7 +9,8 @@ import { filterHistory, HISTORY_PAGE_SIZE, scopeHistory, shortUrl } from './hist
 import { RepublishDialog } from './RepublishDialog'
 import { endReasonLabels, type Broadcast } from './types'
 
-const columns = 'grid grid-cols-[340px_80px_120px_136px_136px_72px_1fr] items-center gap-6 px-4'
+/** 內容區變窄時廣播文字欄先從 340 縮到 170；再放不下就由表格外層橫向捲動，不撐寬整頁 */
+const columns = 'grid grid-cols-[minmax(170px,340px)_80px_120px_136px_136px_72px_minmax(88px,1fr)] items-center gap-6 px-4'
 
 /** 歷史廣播（畫板 6）：管理員看全部、主管只看自己建立的；點任一列開啟重新發布（畫板 6-1） */
 export function BroadcastHistoryPage() {
@@ -29,7 +30,7 @@ export function BroadcastHistoryPage() {
     return (
       <section className="flex flex-col px-8 py-8">
         <h1 className="sr-only">歷史廣播</h1>
-        <div className="mx-auto mt-16 flex w-[560px] flex-col items-center gap-2 py-8 text-center">
+        <div className="mx-auto mt-16 flex w-full max-w-[560px] flex-col items-center gap-2 py-8 text-center">
           <span className="mb-1 flex size-14 items-center justify-center rounded-full bg-paper-soft">
             <Inbox className="size-6 text-ink-3" strokeWidth={1.5} aria-hidden="true" />
           </span>
@@ -42,9 +43,9 @@ export function BroadcastHistoryPage() {
   return (
     <section className="flex flex-col gap-4 px-8 py-8">
       <h1 className="sr-only">歷史廣播</h1>
-      <div className="flex items-end justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <p className="text-[13px] leading-5 text-ink-2">共 {filtered.length} 筆</p>
-        <label className="flex h-9 w-80 items-center gap-2 rounded border border-line bg-white px-3 focus-within:border-ink">
+        <label className="ml-auto flex h-9 max-w-80 min-w-0 grow basis-52 items-center gap-2 rounded border border-line bg-white px-3 focus-within:border-ink">
           <Search className="size-4 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden="true" />
           <input
             type="search"
@@ -60,46 +61,49 @@ export function BroadcastHistoryPage() {
         </label>
       </div>
 
-      <div role="table" aria-label="歷史廣播" className="flex flex-col">
-        <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
-          {['廣播文字', '按鈕文字', '跳轉連結', '開始時間', '結束時間', '建立者', '下線原因'].map((label) => (
-            <span key={label} role="columnheader">
-              {label}
-            </span>
+      {/* 表格放不下時只捲動這一層；tabIndex 讓鍵盤也能用方向鍵橫向捲動 */}
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="歷史廣播">
+        <div role="table" aria-label="歷史廣播" className="flex min-w-min flex-col">
+          <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
+            {['廣播文字', '按鈕文字', '跳轉連結', '開始時間', '結束時間', '建立者', '下線原因'].map((label) => (
+              <span key={label} role="columnheader">
+                {label}
+              </span>
+            ))}
+          </div>
+          {rows.length === 0 && <p className="py-12 text-center text-[13px] text-ink-2">找不到符合的廣播</p>}
+          {rows.map((broadcast) => (
+            <button
+              key={broadcast.id}
+              type="button"
+              role="row"
+              onClick={() => setRepublishing(broadcast)}
+              className={`${columns} h-12 border-b border-line bg-white text-left text-[15px] leading-6 text-ink hover:bg-teal-50`}
+            >
+              <span role="cell" className="truncate font-bold text-teal-600">
+                {broadcast.message}
+              </span>
+              <span role="cell" className="truncate">
+                {broadcast.button_text ?? '—'}
+              </span>
+              <span role="cell" className="truncate" title={broadcast.link_url ?? undefined}>
+                {broadcast.link_url ? shortUrl(broadcast.link_url) : '—'}
+              </span>
+              <span role="cell" className="font-mono text-[13px] font-medium whitespace-nowrap">
+                {formatDateTime(broadcast.start_at)}
+              </span>
+              <span role="cell" className="font-mono text-[13px] font-medium whitespace-nowrap">
+                {formatDateTime(broadcast.ended_at ?? broadcast.end_at)}
+              </span>
+              <span role="cell" className="truncate">
+                {creatorName(broadcast.created_by)}
+              </span>
+              <span role="cell">
+                <StatusTag type="暫停取消">{endReasonLabels[broadcast.end_reason ?? 'expired']}</StatusTag>
+              </span>
+            </button>
           ))}
         </div>
-        {rows.length === 0 && <p className="py-12 text-center text-[13px] text-ink-2">找不到符合的廣播</p>}
-        {rows.map((broadcast) => (
-          <button
-            key={broadcast.id}
-            type="button"
-            role="row"
-            onClick={() => setRepublishing(broadcast)}
-            className={`${columns} h-12 border-b border-line bg-white text-left text-[15px] leading-6 text-ink hover:bg-teal-50`}
-          >
-            <span role="cell" className="truncate font-bold text-teal-600">
-              {broadcast.message}
-            </span>
-            <span role="cell" className="truncate">
-              {broadcast.button_text ?? '—'}
-            </span>
-            <span role="cell" className="truncate" title={broadcast.link_url ?? undefined}>
-              {broadcast.link_url ? shortUrl(broadcast.link_url) : '—'}
-            </span>
-            <span role="cell" className="font-mono text-[13px] font-medium">
-              {formatDateTime(broadcast.start_at)}
-            </span>
-            <span role="cell" className="font-mono text-[13px] font-medium">
-              {formatDateTime(broadcast.ended_at ?? broadcast.end_at)}
-            </span>
-            <span role="cell" className="truncate">
-              {creatorName(broadcast.created_by)}
-            </span>
-            <span role="cell">
-              <StatusTag type="暫停取消">{endReasonLabels[broadcast.end_reason ?? 'expired']}</StatusTag>
-            </span>
-          </button>
-        ))}
       </div>
 
       <div className="flex justify-end">
