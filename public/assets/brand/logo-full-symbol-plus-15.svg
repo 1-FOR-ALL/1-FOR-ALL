@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="941.978328" height="180.208376" viewBox="145.235598 104.124577 470.989164 90.104188" role="img">
-<title>1FORALL 網頁橫式 Logo（含副標等高版）</title>
-<desc>標準彩色橫式標誌。五邊形與主字標和副標組成的整塊文字上下對齊，透明背景。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="960.356824" height="197.961754" viewBox="145.235598 95.247888 480.178412 98.980877" role="img">
+<title>1FORALL 網頁橫式 Logo（含副標・圖標放大 15%）</title>
+<desc>五邊形較基線對齊版放大 15%，底邊對齊副標最低筆畫。透明背景。</desc>
 <defs>
     <linearGradient id="top-aqua" gradientUnits="userSpaceOnUse" x1="280.07932" y1="5.05991" x2="118.96632" y2="366.92491">
       <stop offset="0.00" stop-color="#C8ECE9"/>
@@ -74,7 +74,7 @@
       <stop offset="1" stop-color="#F9D927"/>
     </linearGradient>
   </defs>
-<g transform="translate(146.435598 105.324577) scale(0.594996) translate(-146.435598 -66.692226)"><g id="five-ribbon-symbol" transform="translate(137,59) scale(.25)">
+<g transform="translate(146.435598 96.418801) scale(0.655414) translate(-146.435598 -66.692226)"><g id="five-ribbon-symbol" transform="translate(137,59) scale(.25)">
       <g id="five-ribbon-artwork-exact-geometry" clip-path="url(#exact-pentagon-and-numeral-knockout)">
         <path id="seam-support-underlay" fill="url(#seam-support-colors)" d="M407.32078 54.2108 L604.67482 208.74967 C623.11553 223.18974 636.46573 243.13893 642.78184 265.69292 C649.09794 288.2469 648.05017 312.22815 639.79108 334.14533 L558.78201 549.11946 C556.72347 554.5822 554.24306 559.84729 551.37415 564.87198 C543.25345 579.0948 532.02 591.39149 518.43078 600.7927 C500.04071 613.5152 478.20987 620.33063 455.84792 620.33063 L240.97131 620.33063 C219.37556 620.33063 198.25753 613.97382 180.25019 602.05274 C162.24285 590.13167 148.14287 573.17375 139.70823 553.29328 L63.2091 372.9846 L46.67626 334.01665 C37.23359 311.76024 35.38633 287.01284 41.42013 263.60119 C47.45393 240.18955 61.03266 219.41783 80.05663 204.49803 L271.62025 54.26165 C290.97658 39.08118 314.86268 30.82685 339.46174 30.81763 C364.0608 30.80842 387.95308 39.04484 407.32078 54.2108Z"/>
         <g id="ribbon-left-upper">
@@ -99,7 +99,7 @@
       </g>
       <!-- 正五邊形輔助線，預設隱藏。 -->
       </g></g>
-<g transform="translate(-61.673631 0)"><g id="wordmark-1FORALL" fill="#065E61">
+<g transform="translate(-52.473262 0)"><g id="wordmark-1FORALL" fill="#065E61">
       <path id="number-1" d="M29 66           C26 55 32 48 43 43           L83 26           C102 18 127 22 120 49           L87 177           C84 190 74 196 57 196           C43 196 38 187 42 172           L68 74           L47 80           Q31 84 29 66Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
       <path id="letter-F" d="M144 195           C130 195 126 186 130 169           L158 66           C166 38 188 23 217 23           H271           C286 23 296 30 294 43           C292 57 282 64 269 64           H219           C205 64 199 69 195 81           L190 100           H245           C259 100 266 107 264 118           C262 131 252 138 239 138           H180           L171 176           C168 189 160 195 144 195Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
       <path id="letter-O" d="M382 23           C431 23 464 60 458 107           C452 158 407 197 356 197           C307 197 274 160 281 113           C288 62 332 23 382 23Z           M374 64           C348 64 325 86 322 111           C319 137 335 157 361 157           C388 157 412 136 416 110           C420 84 402 64 374 64Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
