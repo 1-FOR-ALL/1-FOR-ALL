@@ -205,7 +205,8 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-3">
+      {/* 訊息和按鈕同一列放不下時，按鈕換到訊息下方 */}
+      <div className="flex flex-wrap items-center justify-end gap-3">
         {formError && (
           <p role="alert" className="mr-auto text-[15px] text-warning">
             {formError}
@@ -216,25 +217,27 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
             {notice}
           </p>
         )}
-        {isReturned ? (
-          <>
-            <Button variant="secondary" onClick={() => navigate(approvalPaths.request(request!.id))}>
-              取消
-            </Button>
-            <Button disabled={submitting} onClick={() => void run('resubmit')}>
-              重新送出
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="secondary" disabled={submitting} onClick={() => void run('saveDraft')}>
-              存草稿
-            </Button>
-            <Button disabled={submitting} onClick={() => void run('submit')}>
-              送出申請
-            </Button>
-          </>
-        )}
+        <div className="ml-auto flex flex-wrap justify-end gap-3">
+          {isReturned ? (
+            <>
+              <Button variant="secondary" onClick={() => navigate(approvalPaths.request(request!.id))}>
+                取消
+              </Button>
+              <Button disabled={submitting} onClick={() => void run('resubmit')}>
+                重新送出
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" disabled={submitting} onClick={() => void run('saveDraft')}>
+                存草稿
+              </Button>
+              <Button disabled={submitting} onClick={() => void run('submit')}>
+                送出申請
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {addingStage && (
