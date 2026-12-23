@@ -82,7 +82,7 @@ export function AnnouncementListPage() {
         <LoadFailed onReload={reload} />
       ) : (
         <>
-          <p className="text-[13px] leading-5 text-ink-2">
+          <p className="text-[13px] leading-5 wrap-anywhere text-ink-2">
             共 {filtered.length} 筆{search && `｜搜尋「${search}」`}
           </p>
           {nothingVisible ? (
@@ -92,16 +92,18 @@ export function AnnouncementListPage() {
               action={<Button onClick={() => openTab('new')}>＋ 新增公告</Button>}
             />
           ) : filtered.length === 0 ? (
-            <EmptyState
-              icon={SearchX}
-              title={search ? `查無符合「${search}」的公告` : '查無符合的公告'}
-              description="試試其他關鍵字，或切換區域、狀態篩選"
-              action={
-                <Button variant="secondary" onClick={() => apply(setSearch)('')}>
-                  清除搜尋
-                </Button>
-              }
-            />
+            <div className="wrap-anywhere">
+              <EmptyState
+                icon={SearchX}
+                title={search ? `查無符合「${search}」的公告` : '查無符合的公告'}
+                description="試試其他關鍵字，或切換區域、狀態篩選"
+                action={
+                  <Button variant="secondary" onClick={() => apply(setSearch)('')}>
+                    清除搜尋
+                  </Button>
+                }
+              />
+            </div>
           ) : (
             <>
               {/* 內容區放不下兩欄卡片時改成一欄 */}

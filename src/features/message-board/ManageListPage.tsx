@@ -175,23 +175,25 @@ export function ManageListPage({ status }: { status: PostStatus }) {
 
       {list.length === 0 ? (
         query ? (
-          <EmptyState
-            icon={SearchX}
-            title={`查無符合「${query}」的留言`}
-            description="請試試其他關鍵字，或切換狀態篩選。"
-            action={
-              <Button variant="secondary" onClick={() => applySearch('')}>
-                清除搜尋
-              </Button>
-            }
-          />
+          <div className="wrap-anywhere">
+            <EmptyState
+              icon={SearchX}
+              title={`查無符合「${query}」的留言`}
+              description="請試試其他關鍵字，或切換狀態篩選。"
+              action={
+                <Button variant="secondary" onClick={() => applySearch('')}>
+                  清除搜尋
+                </Button>
+              }
+            />
+          </div>
         ) : (
           <EmptyState title={emptyText[status]} />
         )
       ) : (
         <>
           {query && (
-            <p className="-mb-2 text-[13px] leading-5 text-ink-2">
+            <p className="-mb-2 text-[13px] leading-5 wrap-anywhere text-ink-2">
               搜尋「{query}」共 <span className="font-mono font-medium">{list.length}</span> 筆結果
             </p>
           )}
