@@ -113,6 +113,7 @@ macOS、Linux 或 Git Bash：
 ```sh
 ATTENDANCE_BROWSER="/path/to/chrome" node --test tests/attendance-browser.test.mts
 TASK_DISPATCH_BROWSER="/path/to/chrome" node --test tests/task-dispatch-browser.test.mts
+LAYOUT_BROWSER="/path/to/chrome" node --test tests/layout-browser.test.mts
 ```
 
 Windows PowerShell：
@@ -123,6 +124,9 @@ node --test tests/attendance-browser.test.mts
 
 $env:TASK_DISPATCH_BROWSER = '<瀏覽器路徑>'
 node --test tests/task-dispatch-browser.test.mts
+
+$env:LAYOUT_BROWSER = '<瀏覽器路徑>'
+node --test tests/layout-browser.test.mts
 ```
 
 ## 專案結構
