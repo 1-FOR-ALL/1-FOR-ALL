@@ -23,7 +23,7 @@ export function Brand() {
   return (
     <header className="flex flex-col items-center gap-1 text-center">
       <h1>
-        <img src="/assets/brand/logo-full.svg" alt="" width={240} height={67} className="block h-auto w-60" />
+        <img src="/assets/brand/logo-full-equal-height.svg" alt="" width={240} height={46} className="block h-auto w-60" />
         <span className="sr-only">1 FOR ALL</span>
       </h1>
       <p className="text-[13px] leading-5 text-ink-2">企業資訊入口</p>
