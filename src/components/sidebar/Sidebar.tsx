@@ -6,11 +6,8 @@ import { SidebarNav } from './SidebarNav'
 export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   return (
     <aside className="sticky top-(--bar-h,0px) z-30 flex h-[calc(100vh-var(--bar-h,0px))] w-sidebar shrink-0 flex-col bg-paper-soft">
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-line px-6">
-        <div>
-          <img src="/assets/brand/logo-horizontal.svg" alt="1 FOR ALL" width={144} height={31} className="block h-auto w-36" />
-          <p className="text-[13px] leading-5 text-ink-2">企業資訊入口</p>
-        </div>
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-line pr-2 pl-3">
+        <img src="/assets/brand/logo-full.svg" alt="1 FOR ALL" width={176} height={49} className="block h-auto w-44" />
         <button
           type="button"
           onClick={onCollapse}
