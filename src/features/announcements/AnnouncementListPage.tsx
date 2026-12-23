@@ -117,7 +117,8 @@ export function AnnouncementListPage() {
                   ))}
                 </div>
               </div>
-              <div className="mt-4 flex justify-center">
+              {/* 分頁按鈕一列放不下時換列 */}
+              <div className="mt-4 flex min-w-0 justify-center [&>nav]:min-w-0 [&>nav]:flex-wrap [&>nav]:justify-center">
                 <Pagination page={paged.page} pageCount={paged.pageCount} onChange={setPage} />
               </div>
             </>
