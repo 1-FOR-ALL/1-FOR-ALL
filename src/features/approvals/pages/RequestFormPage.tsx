@@ -130,9 +130,10 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
 
   const confirmation = submitted ? withSaveWarning(submitConfirmation(submitted, isReturned, userName), submitPersisted) : null
 
-  // 不可編輯（已送出、非本人）時導向申請詳情；剛送出、正在顯示確認對話框時不導向。
+  // 不可編輯（已送出、非本人）時導向申請詳情；送出中、正在顯示確認對話框時不導向：
+  // 送出時申請會先變成簽核中，儲存完成後才顯示對話框，太早導向會看不到對話框。
   // 背景頁籤不自行導向，切回這個頁籤時才導向
-  if (request && !submitted && !isEditableBy(request, currentUser.id)) {
+  if (request && !submitting && !submitted && !isEditableBy(request, currentUser.id)) {
     return isActiveTab ? <Navigate to={approvalPaths.request(request.id)} replace /> : null
   }
 
