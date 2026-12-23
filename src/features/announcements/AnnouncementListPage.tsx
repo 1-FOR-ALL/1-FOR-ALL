@@ -104,15 +104,18 @@ export function AnnouncementListPage() {
             />
           ) : (
             <>
-              <div className="mt-1 grid grid-cols-2 gap-6">
-                {paged.rows.map((announcement) => (
-                  <AnnouncementCard
-                    key={announcement.id}
-                    announcement={announcement}
-                    now={now}
-                    onOpen={() => openTab(`detail:${announcement.id}`)}
-                  />
-                ))}
+              {/* 內容區放不下兩欄卡片時改成一欄 */}
+              <div className="@container mt-1">
+                <div className="grid gap-6 @xl:grid-cols-2">
+                  {paged.rows.map((announcement) => (
+                    <AnnouncementCard
+                      key={announcement.id}
+                      announcement={announcement}
+                      now={now}
+                      onOpen={() => openTab(`detail:${announcement.id}`)}
+                    />
+                  ))}
+                </div>
               </div>
               <div className="mt-4 flex justify-center">
                 <Pagination page={paged.page} pageCount={paged.pageCount} onChange={setPage} />
