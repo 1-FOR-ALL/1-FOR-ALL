@@ -8,7 +8,7 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
     <aside className="sticky top-(--bar-h,0px) z-30 flex h-[calc(100vh-var(--bar-h,0px))] w-sidebar shrink-0 flex-col bg-paper-soft">
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-line px-6">
         <div>
-          <p className="text-[20px] leading-7 font-bold text-ink">1 FOR ALL</p>
+          <img src="/assets/brand/logo-horizontal.svg" alt="1 FOR ALL" width={144} height={31} className="block h-auto w-36" />
           <p className="text-[13px] leading-5 text-ink-2">企業資訊入口</p>
         </div>
         <button
