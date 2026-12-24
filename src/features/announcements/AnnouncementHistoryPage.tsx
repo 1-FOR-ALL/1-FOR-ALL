@@ -70,23 +70,25 @@ export function AnnouncementHistoryPage() {
           }}
         />
       </div>
-      <p className="text-[13px] leading-5 text-ink-2">
+      <p className="text-[13px] leading-5 wrap-anywhere text-ink-2">
         共 {filtered.length} 筆{search && `｜搜尋「${search}」`}
       </p>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          icon={SearchX}
-          title={search ? `查無符合「${search}」的公告` : '查無符合的公告'}
-          description="試試其他關鍵字，或切換區域篩選"
-          action={
-            search && (
-              <Button variant="secondary" onClick={() => setSearch('')}>
-                清除搜尋
-              </Button>
-            )
-          }
-        />
+        <div className="wrap-anywhere">
+          <EmptyState
+            icon={SearchX}
+            title={search ? `查無符合「${search}」的公告` : '查無符合的公告'}
+            description="試試其他關鍵字，或切換區域篩選"
+            action={
+              search && (
+                <Button variant="secondary" onClick={() => setSearch('')}>
+                  清除搜尋
+                </Button>
+              )
+            }
+          />
+        </div>
       ) : (
         <>
           {/* 表格放不下時只捲動這一層；tabIndex 讓鍵盤也能用方向鍵橫向捲動 */}
@@ -129,7 +131,8 @@ export function AnnouncementHistoryPage() {
               ))}
             </div>
           </div>
-          <div className="mt-4 flex justify-center">
+          {/* 頁數多時按鈕換列，不撐寬整頁 */}
+          <div className="mt-4 flex min-w-0 justify-center [&>nav]:min-w-0 [&>nav]:flex-wrap [&>nav]:justify-center">
             <Pagination page={paged.page} pageCount={paged.pageCount} onChange={setPage} />
           </div>
         </>

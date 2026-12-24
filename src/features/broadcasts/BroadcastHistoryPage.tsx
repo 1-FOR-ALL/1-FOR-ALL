@@ -71,7 +71,6 @@ export function BroadcastHistoryPage() {
               </span>
             ))}
           </div>
-          {rows.length === 0 && <p className="py-12 text-center text-[13px] text-ink-2">找不到符合的廣播</p>}
           {rows.map((broadcast) => (
             <button
               key={broadcast.id}
@@ -106,7 +105,11 @@ export function BroadcastHistoryPage() {
         </div>
       </div>
 
-      <div className="flex justify-end">
+      {/* 放在捲動容器外，表格橫向捲動時提示仍在看得到的範圍內置中 */}
+      {rows.length === 0 && <p className="py-8 text-center text-[13px] wrap-anywhere text-ink-2">找不到符合的廣播</p>}
+
+      {/* 頁數多時按鈕換列並維持靠右，不會跑到側欄底下 */}
+      <div className="flex min-w-0 justify-end [&>nav]:min-w-0 [&>nav]:flex-wrap [&>nav]:justify-end">
         <Pagination page={current} pageCount={pageCount} onChange={setPage} />
       </div>
       {republishing && <RepublishDialog original={republishing} onClose={() => setRepublishing(null)} />}
