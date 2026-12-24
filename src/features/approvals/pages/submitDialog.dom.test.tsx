@@ -8,6 +8,7 @@ import { AppLayout } from '../../../layouts/AppLayout'
 import { mockUsers } from '../../../mocks/users'
 import { messages } from '../domain/workflow'
 import { featureModule } from '../module'
+import { getApprovalStore } from '../store/approvalStore'
 import { withModuleProviders } from '../test/moduleProviders'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -61,8 +62,27 @@ async function fill(selector: string, value: string) {
   })
 }
 
+/** 包含背景頁籤：已關閉的對話框不可留在保持掛載的頁籤裡 */
 const dialogText = () => document.querySelector('[role="dialog"]')?.textContent ?? null
 const path = () => router.state.location.pathname
+/** 保持掛載的頁籤（含模組首頁） */
+const tabKeys = () => [...document.querySelectorAll('[data-tab]')].map((element) => element.getAttribute('data-tab'))
+
+/** 像點頂部列頁籤一樣換到指定路徑 */
+async function goTo(to: string) {
+  await act(async () => router.navigate(to))
+  await settle()
+}
+
+/** 建立申請頁直接送出（不先存草稿） */
+async function submitNewRequest(subject: string) {
+  await open('/approvals/new')
+  await fill('main select', 'purchase')
+  await fill('main input[placeholder="請輸入主旨"]', subject)
+  await fill('main textarea', '測試內容')
+  await clickButton('送出申請')
+  expect(dialogText()).toContain('申請已送出')
+}
 
 beforeEach(() => {
   container = document.createElement('div')
@@ -103,6 +123,20 @@ describe('Submitting from the edit page', () => {
     await clickButton('返回首頁')
     expect(dialogText()).toBeNull()
     expect(path()).toBe('/approvals')
+    // 回歸：修改頁曾留在背景頁籤，重新點開又出現已關閉的對話框
+    expect(tabKeys()).not.toContain('/approvals/requests/demo-03')
+
+    // 主管再次退回後重新開啟：顯示目前的退回狀態，而不是舊的「申請已重新送出」
+    const store = getApprovalStore()
+    const resubmitted = store.getSnapshot().find((request) => request.id === 'demo-03')!
+    const approverId = resubmitted.stages[resubmitted.currentStageIndex!].approverId
+    const returned = await act(async () =>
+      store.dispatch('demo-03', { type: 'return', comment: '請再補充', notifyApplicant: true }, approverId),
+    )
+    expect(returned.ok).toBe(true)
+    await goTo('/approvals/requests/demo-03/edit')
+    expect(dialogText()).toBeNull()
+    expect(visible('button').some((element) => element.textContent?.trim() === '重新送出')).toBe(true)
   })
 
   it('stays on the edit page and shows the error when the description is missing', async () => {
@@ -117,6 +151,32 @@ describe('Submitting from the edit page', () => {
     expect(dialogText()).toBeNull()
     expect(path()).toBe(editPath)
     expect(visible('main [role=alert]').map((element) => element.textContent)).toContain(messages.descriptionRequired)
+  })
+
+  // 回歸：建立申請頁送出後留在背景頁籤，重新點開「建立申請」又出現已關閉的對話框
+  it('closes the new-request tab when going home from the success dialog', async () => {
+    await submitNewRequest('返回首頁測試')
+
+    await clickButton('返回首頁')
+    expect(path()).toBe('/approvals')
+    expect(tabKeys()).not.toContain('/approvals/new')
+
+    await goTo('/approvals/new')
+    expect(dialogText()).toBeNull()
+    expect(visible<HTMLInputElement>('main input[placeholder="請輸入主旨"]')[0].value).toBe('')
+  })
+
+  it('replaces the new-request tab with the request when viewing it from the success dialog', async () => {
+    await submitNewRequest('查看申請測試')
+
+    await clickButton('查看申請')
+    const requestPath = path()
+    expect(requestPath).toMatch(/^\/approvals\/requests\/[^/]+$/)
+    expect(tabKeys()).toContain(requestPath)
+    expect(tabKeys()).not.toContain('/approvals/new')
+
+    await goTo('/approvals/new')
+    expect(dialogText()).toBeNull()
   })
 
   it('still redirects to the request when the edit page of a submitted request is opened', async () => {

@@ -101,7 +101,8 @@ export interface ModuleTabs {
   tabs: OpenTab[]
   /** 目前頁籤的 key；在模組首頁時為 null */
   activeKey: string | null
-  close(key: string): void
+  /** 關閉頁籤；關閉的是目前頁籤時換到 destination（沒給時換到左邊的頁籤，沒有則回模組首頁） */
+  close(key: string, destination?: string): void
 }
 
 /**
@@ -136,13 +137,14 @@ export function useOpenTabs({ track = true }: { track?: boolean } = {}): ModuleT
   }, [track, store, visited, activeKey, stillClosing])
 
   const close = useCallback(
-    (key: string) => {
+    (key: string, destination?: string) => {
       if (modulePath === null) return
       const result = closeTab(store.getSnapshot().tabs, modulePath, key, activeKey)
+      const navigateTo = result.navigateTo === null ? null : (destination ?? result.navigateTo)
       // 關閉目前頁籤時，換頁是較低優先的更新，會晚於這次 set 才生效；
       // 記下 closingKey，避免換頁前的重新渲染把這個頁籤加回來
-      store.set(result.state, undefined, result.navigateTo ? key : null)
-      if (result.navigateTo) navigate(result.navigateTo)
+      store.set(result.state, undefined, navigateTo ? key : null)
+      if (navigateTo) navigate(navigateTo)
     },
     [store, modulePath, activeKey, navigate],
   )

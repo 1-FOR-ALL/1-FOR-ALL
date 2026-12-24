@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { useIsActiveTab } from '../tabs/activeTab'
+import { useOpenTabs } from '../tabs/useOpenTabs'
 import { mockUsers } from '../../../mocks/users'
 import { AddStageDialog } from '../components/AddStageDialog'
 import { Dialog } from '../components/Dialog'
@@ -53,6 +54,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   // 開始編輯時的版本：其他分頁已撤銷、重送或改過這筆申請時，不會用這份表單覆蓋
   const [seenVersion, trackVersion] = useSeenVersion(request)
   const isActiveTab = useIsActiveTab()
+  const tabs = useOpenTabs({ track: false })
   const ids = { formType: useId(), subject: useId(), description: useId() }
 
   const [fields, setFields] = useState<DraftFields>(() => initialFields(request))
@@ -129,6 +131,18 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   }
 
   const confirmation = submitted ? withSaveWarning(submitConfirmation(submitted, isReturned, userName), submitPersisted) : null
+
+  // 離開確認對話框時不能把表單留在背景頁籤：頁籤保持掛載，重新點開會再看到已過期的對話框。
+  // 查看申請：以取代瀏覽紀錄換頁，申請詳情接手這個頁籤的位置（修改頁與詳情本來就共用頁籤）；
+  // 返回首頁：關閉這個頁籤
+  function viewSubmitted(request: ApprovalRequest) {
+    navigate(approvalPaths.request(request.id), { replace: true })
+  }
+
+  function leaveToHome() {
+    if (tabs.activeKey) tabs.close(tabs.activeKey, approvalPaths.home)
+    else navigate(approvalPaths.home)
+  }
 
   // 不可編輯（已送出、非本人）時導向申請詳情；送出中、正在顯示確認對話框時不導向：
   // 送出時申請會先變成簽核中，儲存完成後才顯示對話框，太早導向會看不到對話框。
@@ -250,10 +264,10 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
           title={confirmation.title}
           footer={
             <>
-              <Button variant="secondary" onClick={() => navigate(approvalPaths.request(submitted.id))}>
+              <Button variant="secondary" onClick={() => viewSubmitted(submitted)}>
                 查看申請
               </Button>
-              <Button onClick={() => navigate(approvalPaths.home)}>返回首頁</Button>
+              <Button onClick={leaveToHome}>返回首頁</Button>
             </>
           }
         >
