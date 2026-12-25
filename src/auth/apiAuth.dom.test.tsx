@@ -860,6 +860,19 @@ describe('只存在這個頁面的憑證剛到期時，其他分頁登入', () =
   })
 })
 
+describe('呼叫 API 時發現登入憑證已到期（計時還沒觸發）', () => {
+  it('當成登入逾時：登出並記住原本的頁面', async () => {
+    signedIn()
+    await mount('/calendar')
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000)
+    await act(async () => {
+      await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 401 })
+    })
+    expect(login()?.textContent).toBe('/calendar')
+    expect(auth.sessionEnded).toBe(true)
+  })
+})
+
 describe('其他分頁登出後，同步的事件還沒到就呼叫 API', () => {
   it('不當成登入逾時：一般登出，不記原本的頁面', async () => {
     signedIn()
