@@ -8,7 +8,7 @@ The shared app shell keeps who is signed in, sends signed-out visitors to the si
 
 ### Requirement: Signed-in user is persisted in local storage
 
-The shell SHALL store the signed-in user's id as a decimal string in localStorage under the key `eip.auth.v1`. On load, the shell SHALL treat the visitor as signed in only when the stored value is the id of a user in `mockUsers`; a missing, non-numeric, or unknown value SHALL mean signed out. The shell SHALL NOT read the old key `eip.devUserId`. When the browser blocks localStorage, signing in and out SHALL still take effect for the current page and SHALL NOT throw.
+In demo mode (no backend URL configured; see "Backend mode is selected by configuration"), the shell SHALL store the signed-in user's id as a decimal string in localStorage under the key `eip.auth.v1`. On load, the shell SHALL treat the visitor as signed in only when the stored value is the id of a user in `mockUsers`; a missing, non-numeric, or unknown value SHALL mean signed out. The shell SHALL NOT read the old key `eip.devUserId`. When the browser blocks localStorage, signing in and out SHALL still take effect for the current page and SHALL NOT throw.
 
 #### Scenario: Stored value decides the initial sign-in state
 
@@ -62,7 +62,7 @@ tests:
 ---
 ### Requirement: Auth hook signs in and out
 
-The shell SHALL export a `useAuth()` hook that returns the signed-in user id (`null` when signed out), `signIn(userId)`, and `signOut()`. `signIn` with an id of a user in `mockUsers` SHALL sign that user in and store the id; `signIn` with any other id SHALL change nothing. `signOut` SHALL sign out and remove the stored value. `useAuth()` SHALL be usable on every page, including pages that do not require sign-in.
+The shell SHALL export a `useAuth()` hook that returns the signed-in user id (`null` when signed out), `signIn(userId)`, and `signOut()`. In demo mode, `signIn` with an id of a user in `mockUsers` SHALL sign that user in and store the id; `signIn` with any other id SHALL change nothing. `signOut` SHALL sign out and remove the stored value. `useAuth()` SHALL be usable on every page, including pages that do not require sign-in.
 
 #### Scenario: Sign in, ignore unknown id, sign out
 
@@ -276,4 +276,443 @@ tests:
   - src/app/featureModules.test.ts
   - src/app/appRoutes.test.tsx
   - src/auth/auth.test.tsx
+-->
+
+---
+### Requirement: Backend mode is selected by configuration
+
+The shell SHALL run in backend mode when the environment variable `VITE_API_BASE_URL` is set to a non-empty value, and in demo mode otherwise. In demo mode the shell SHALL keep every behavior described by the other requirements of this specification and SHALL NOT send any request to the backend. In backend mode the requirements below whose names start with "Backend" SHALL replace the demo-mode rules for where the signed-in user comes from; everything not restated there (redirect to `/login`, `useAuth()`, `useCurrentUser()`, provider wrapping) SHALL stay the same. Automated tests SHALL run in demo mode unless a test sets the variable itself, regardless of the developer's local `.env.local`.
+
+#### Scenario: No backend URL keeps demo mode
+
+- **WHEN** `VITE_API_BASE_URL` is missing or blank and the app loads with `eip.auth.v1` = `2`
+- **THEN** the visitor is signed in as mock user 2 and no network request is sent
+
+#### Scenario: Backend URL turns on backend mode
+
+- **WHEN** `VITE_API_BASE_URL` is `https://api.example` and the app loads with `eip.auth.v1` = `2` and no stored session
+- **THEN** the visitor is signed out
+
+
+<!-- @trace
+source: api-shared (PR #72)
+updated: 2026-12-22
+code:
+  - src/lib/api/client.ts
+  - src/auth/apiSession.ts
+  - src/auth/authApi.ts
+  - src/auth/AuthProvider.tsx
+  - src/auth/RequireAuth.tsx
+  - src/auth/authContext.ts
+  - src/layouts/AppLayout.tsx
+  - vite.config.ts
+  - .env.example
+tests:
+  - src/lib/api/client.test.ts
+  - src/auth/apiSession.test.ts
+  - src/auth/authApi.test.ts
+  - src/auth/apiAuth.dom.test.tsx
+-->
+
+---
+### Requirement: Backend session is the single shared sign-in record
+
+In backend mode the shell SHALL keep one shared sign-in record in localStorage under the key `eip.auth.session.v1`, a JSON object holding the access token, its expiry time in milliseconds (`expiresAt`), and the signed-in user (`id`, `name`, `role`, `department`) as returned by the backend. The signed-in user, the token, and the expiry SHALL all be taken from this one record. The shell SHALL NOT read `eip.auth.v1` to decide who is signed in and SHALL NOT write it when signing in; signing out MAY remove it. The signed-in user's id is the backend employee id and SHALL NOT be looked up in `mockUsers`. A record that is missing, is not valid JSON, lacks a non-empty token, has an unknown role or department, or whose `expiresAt` is not later than the current time SHALL mean signed out. `signIn(id)` SHALL sign in only when `id` is the user of the session the page currently holds; any other id SHALL change nothing. `signOut()` SHALL remove the stored session.
+
+#### Scenario: Stored session decides the initial sign-in state
+
+- **WHEN** the app loads in backend mode with a given value under `eip.auth.session.v1`
+- **THEN** the initial sign-in state follows the stored session
+
+##### Example: stored sessions
+
+| `eip.auth.session.v1` | `eip.auth.v1` | Initial state |
+| --- | --- | --- |
+| (missing) | `21` | signed out |
+| valid session for employee 21, expires in 1 minute | (missing) | signed in as employee 21 |
+| valid session for employee 21, expires in 1 minute | `1` | signed in as employee 21 |
+| session for employee 21, expired 1 second ago | (missing) | signed out |
+| `not json` | (missing) | signed out |
+
+#### Scenario: Signing in does not write the demo-mode key
+
+- **WHEN** a sign-in page stores a session for employee 21 and calls `signIn(21)` while `eip.auth.v1` holds `1`
+- **THEN** the visitor is signed in as employee 21, `eip.auth.v1` still holds `1`, and a reload restores employee 21
+
+#### Scenario: Demo-mode key cannot be written
+
+- **WHEN** employee 21 is signed in, writing `eip.auth.v1` throws, and a sign-in page stores a session for employee 22 and calls `signIn(22)`
+- **THEN** this page, a reloaded page, and any other tab all show employee 22 with employee 22's token
+
+
+<!-- @trace
+source: api-shared (PR #72)
+updated: 2026-12-22
+code:
+  - src/lib/api/client.ts
+  - src/auth/apiSession.ts
+  - src/auth/authApi.ts
+  - src/auth/AuthProvider.tsx
+  - src/auth/RequireAuth.tsx
+  - src/auth/authContext.ts
+  - src/layouts/AppLayout.tsx
+  - vite.config.ts
+  - .env.example
+tests:
+  - src/lib/api/client.test.ts
+  - src/auth/apiSession.test.ts
+  - src/auth/authApi.test.ts
+  - src/auth/apiAuth.dom.test.tsx
+-->
+
+---
+### Requirement: Backend session is confirmed with the backend after load
+
+In backend mode, whenever the page's signed-in user changes from signed out or from another user (on load, on sign-in, or on a sync from another tab), the shell SHALL request `GET /api/auth/me` once with the session token. When the response differs from the stored user in name, role, or department, the shell SHALL update the user in the session and the page SHALL show the new values without a reload. The shell SHALL write the update back to the shared record only when it has just read the shared record successfully and that record still holds the token the request was sent with; otherwise it SHALL skip the write. When the session exists only in the current page, the update SHALL stay in the current page. When the backend cannot be reached, the shell SHALL keep using the stored user and SHALL NOT sign out.
+
+#### Scenario: Role changed on the backend
+
+- **WHEN** a page loads with a stored session whose user role is `manager` and `GET /api/auth/me` returns role `admin`
+- **THEN** the page shows the user as `admin` and the stored session's user role is `admin`
+
+#### Scenario: Late response does not overwrite a newer session
+
+- **WHEN** the `GET /api/auth/me` request for token `tok` is still pending, another tab replaces the shared record with token `tok-2` expiring in 10 minutes, and the pending request then succeeds with a different name
+- **THEN** the shared record still holds `tok-2`, its own expiry, and its own user
+
+##### Example: when the late response arrives
+
+| Shared record readable at that moment | Shared record token | Written back |
+| --- | --- | --- |
+| yes | `tok` (same as the request) | yes |
+| yes | `tok-2` | no |
+| no (read throws) | `tok-2` | no |
+
+#### Scenario: Backend unreachable
+
+- **WHEN** a page loads with a valid stored session and `GET /api/auth/me` fails with a network error
+- **THEN** the visitor stays signed in with the stored user
+
+
+<!-- @trace
+source: api-shared (PR #72)
+updated: 2026-12-22
+code:
+  - src/lib/api/client.ts
+  - src/auth/apiSession.ts
+  - src/auth/authApi.ts
+  - src/auth/AuthProvider.tsx
+  - src/auth/RequireAuth.tsx
+  - src/auth/authContext.ts
+  - src/layouts/AppLayout.tsx
+  - vite.config.ts
+  - .env.example
+tests:
+  - src/lib/api/client.test.ts
+  - src/auth/apiSession.test.ts
+  - src/auth/authApi.test.ts
+  - src/auth/apiAuth.dom.test.tsx
+-->
+
+---
+### Requirement: Backend session ends on expiry or rejection
+
+In backend mode the shell SHALL end the session when the session it has actually read is past `expiresAt`, or when the backend answers 401 to a request sent with the current token (`GET /api/auth/me` or any request made through `authorizedRequest`). Ending the session SHALL sign the page out, remove the shared record, set `sessionEnded` to `true` in `useAuth()`, and redirect to `/login` carrying the current location (path, query string, hash) as `from`, so that the same person returns to that page after signing in again. Expiry SHALL be detected by a timer set for `expiresAt`, and also whenever the session is re-checked before the timer fires: on navigation to a page that requires sign-in, on `pageshow`, on a sync from another tab, and on a retry after storage could not be read. The timer SHALL be rescheduled every time the session changes, including when the same user's session is replaced by one that expires earlier. A 401 for a token that is no longer the current token SHALL be ignored. When `authorizedRequest` is called and the session is past `expiresAt`, it SHALL reject with an `ApiError` of status 401 without sending a request and SHALL leave the decision to the same re-check as above (a timeout, unless a follow-up read for another tab's change is pending for a page-only session). When `authorizedRequest` is called and the shared record has been removed (another tab signed out and this tab has not received the event yet), it SHALL reject with an `ApiError` of status 401 without sending a request, and the page SHALL be signed out as an ordinary sign-out, not as an ended session. `sessionEnded` SHALL become `false` when the visitor signs in, signs out by choice, or the page syncs to a signed-in state from another tab. An ordinary sign-out (in this tab or another) SHALL NOT set `sessionEnded` and SHALL NOT carry `from`.
+
+#### Scenario: Timer fires at expiry
+
+- **WHEN** employee 21 is on `/calendar` and the session reaches `expiresAt`
+- **THEN** the location becomes `/login` with `from` = `/calendar`, `sessionEnded` is `true`, and `eip.auth.session.v1` is removed
+
+#### Scenario: Expiry found before the timer fires
+
+- **WHEN** the session is already past `expiresAt` but the timer has not fired (for example the computer was asleep), and the visitor navigates to `/projects?tab=1`
+- **THEN** the location becomes `/login` with `from` = `/projects?tab=1` and `sessionEnded` is `true`
+
+#### Scenario: Same user's session replaced by a shorter-lived one
+
+- **WHEN** employee 21's session expires in 1 minute and another tab replaces the shared record with a session for employee 21 that expires in 150 ms
+- **THEN** the page is signed out as an ended session about 150 ms later, not after 1 minute
+
+#### Scenario: Backend rejects the current token
+
+- **WHEN** a request made through `authorizedRequest` with the current token receives 401
+- **THEN** the page is signed out as an ended session and the request rejects with an `ApiError` of status 401
+
+#### Scenario: Backend rejects an old token
+
+- **WHEN** a request sent with token `tok` receives 401 after the shared record has been replaced with token `tok-2`
+- **THEN** the visitor stays signed in and the shared record still holds `tok-2`
+
+#### Scenario: Request made after another tab signed out
+
+- **WHEN** another tab has removed `eip.auth.session.v1`, this tab has not received the storage event yet, and this tab calls `authorizedRequest`
+- **THEN** no request is sent, the call rejects with status 401, this tab's location becomes `/login` without `from`, and `sessionEnded` is `false`
+
+#### Scenario: Another tab signs in again after the session ended
+
+- **WHEN** a page shows `/login` with `sessionEnded` = `true` and another tab stores a new session for employee 21
+- **THEN** the page becomes signed in as employee 21 and `sessionEnded` is `false`
+
+
+<!-- @trace
+source: api-shared (PR #72)
+updated: 2026-12-22
+code:
+  - src/lib/api/client.ts
+  - src/auth/apiSession.ts
+  - src/auth/authApi.ts
+  - src/auth/AuthProvider.tsx
+  - src/auth/RequireAuth.tsx
+  - src/auth/authContext.ts
+  - src/layouts/AppLayout.tsx
+  - vite.config.ts
+  - .env.example
+tests:
+  - src/lib/api/client.test.ts
+  - src/auth/apiSession.test.ts
+  - src/auth/authApi.test.ts
+  - src/auth/apiAuth.dom.test.tsx
+-->
+
+---
+### Requirement: Backend session stays consistent across tabs
+
+In backend mode, when another tab changes `eip.auth.session.v1` (or clears localStorage), every other tab SHALL follow the shared record, except a tab that has signed out by choice and is still seeing the record it left behind (see below): a session for a different user SHALL switch the page to that user, a removed record SHALL sign the page out as an ordinary sign-out, and a session for the same user SHALL keep the page signed in with the new token and expiry. A tab SHALL NOT remove or overwrite a shared record that it has not just read and found to belong to the sign-in it is ending. On manual sign-out the tab SHALL compare the shared record with the token it last adopted (on load, on sign-in, or when following another tab) and with the user it is signing out: it SHALL remove the shared record when the token is the same, and also when the record holds a different token for the same user (another tab renewed that account's session and this tab has not been notified yet), because signing out means signing that account out of this browser. When the shared record holds a session for a different user, the tab SHALL end only its own sign-in as an ordinary sign-out and leave the shared record untouched. When the shared record cannot be read at sign-out, the tab SHALL sign out at once, leave the record untouched, and retry the read every 1 second; on the first read that succeeds it SHALL apply the same rule (remove this tab's token or the same user's renewed token, keep a different user's session). A sign-in made on this page before that read succeeds SHALL cancel the pending removal. After a manual sign-out, this tab SHALL stay signed out while the shared record still holds the session that was left in place at sign-out, even when a `storage` event for it arrives afterwards or the tab is reloaded; it SHALL follow the shared record again once the record holds a different token (a sign-in made after the sign-out). While a page-only session is in use and a follow-up read for another tab's change is still pending, the page-only session reaching its expiry SHALL NOT cancel that read and SHALL NOT be treated as a timeout yet: the page SHALL render nothing until the shared record is read, then follow a valid shared session and stay on the current page, or, when the shared record holds no valid session, sign out as a timeout. This SHALL hold whether the expiry is noticed by the timer, by a re-check, or by `authorizedRequest`. When the shared record still cannot be read after 3 retries and the page-only session is past its expiry, the page SHALL stop waiting and sign out as a timeout carrying `from`, leaving the shared record untouched. While the page's user and the session it holds do not match, pages that require sign-in SHALL render nothing (neither the page nor a redirect) until the shell has decided whether to switch user, sign out, or continue. Changes to `eip.auth.v1` from another tab SHALL be ignored.
+
+#### Scenario: Signing out before being notified of another tab's sign-in
+
+- **WHEN** this tab shows employee 21 with token `tok`, another tab has stored a session with token `tok-new`, no `storage` event has reached this tab, and the user signs out here
+- **THEN** this tab is signed out as an ordinary sign-out (no `from`); the shared record is removed when `tok-new` belongs to employee 21 and kept when it belongs to another employee
+
+##### Example: what the shared record holds at sign-out
+
+| Shared record | Result |
+| --- | --- |
+| `tok` (this tab's token) | removed |
+| `tok-new` for employee 22 | kept |
+| `tok-new` for employee 21 | removed |
+| cannot be read | kept until it can be read, then decided by the rows above |
+
+#### Scenario: Storage event for the left-behind session arrives after sign-out
+
+- **WHEN** this tab shows employee 21, another tab has stored `tok-new` for employee 22, the user signs out here before the `storage` event arrives, and the event then arrives
+- **THEN** this tab stays signed out, also after a reload, and the shared record still holds `tok-new`; when another tab later stores `tok-newer`, this tab follows it
+
+#### Scenario: Signing out while the shared record cannot be read
+
+- **WHEN** this tab shows employee 21 with token `tok`, reading the shared record throws, the user signs out, and reads recover
+- **THEN** this tab is signed out at once as an ordinary sign-out, and within one retry the shared record no longer holds `tok`, so a newly opened tab is not signed in
+
+##### Example: what happens after reads recover
+
+| Event after reads recover | Result |
+| --- | --- |
+| none | `tok` is removed on the next retry |
+| another tab rewrites `tok` with a changed name | `tok` is removed; this tab stays signed out |
+| the record holds `tok-b` for employee 22 | kept; this tab stays signed out |
+| the user signed in again on this page with `tok-again` | `tok-again` is kept; this tab is signed in |
+
+#### Scenario: Page-only session expires while a follow-up read is pending
+
+- **WHEN** this tab uses a page-only session for employee 22 that expires in 400 ms, another tab stores a valid session `tok-b2` while this tab cannot read storage, the expiry passes, and reads then recover
+- **THEN** after the pending follow-up read this tab uses `tok-b2`, stays on the same URL, and is not marked as timed out
+
+#### Scenario: Follow-up read keeps failing after a page-only session expired
+
+- **WHEN** this tab uses a page-only session for employee 22 that has expired, a follow-up read for another tab's change is pending, and reading the shared record keeps throwing
+- **THEN** nothing is rendered for the first 3 retries, then the location becomes `/login` with `from` set to the current location, `sessionEnded` is `true`, and the shared record is unchanged
+
+#### Scenario: Another tab switches to a different user
+
+- **WHEN** this tab shows employee 21 and another tab stores a session for employee 22 with token `tok-b`
+- **THEN** this tab shows employee 22, and the shared record still holds `tok-b`
+
+#### Scenario: Another tab signs out
+
+- **WHEN** this tab shows employee 21 on `/calendar` and another tab removes `eip.auth.session.v1`
+- **THEN** this tab's location becomes `/login` without `from`, and `sessionEnded` is `false`
+
+#### Scenario: Another tab renews the same user's session
+
+- **WHEN** this tab holds employee 21's session `tok` expiring in 150 ms and another tab stores a session `tok-2` for employee 21 expiring in 10 minutes
+- **THEN** this tab is still signed in after 300 ms and uses `tok-2`
+
+
+<!-- @trace
+source: api-shared (PR #72)
+updated: 2026-12-22
+code:
+  - src/lib/api/client.ts
+  - src/auth/apiSession.ts
+  - src/auth/authApi.ts
+  - src/auth/AuthProvider.tsx
+  - src/auth/RequireAuth.tsx
+  - src/auth/authContext.ts
+  - src/layouts/AppLayout.tsx
+  - vite.config.ts
+  - .env.example
+tests:
+  - src/lib/api/client.test.ts
+  - src/auth/apiSession.test.ts
+  - src/auth/authApi.test.ts
+  - src/auth/apiAuth.dom.test.tsx
+-->
+
+---
+### Requirement: Backend session tolerates storage failures
+
+In backend mode the shell SHALL distinguish three results of reading the shared record: a session, no session, and unreadable (the browser threw). Unreadable SHALL NOT be treated as signed out or as expired.
+
+**Reads fail.** When the shared record cannot be read, the shell SHALL keep using the session this page last read while that session is still before its `expiresAt`, SHALL NOT remove or rewrite the shared record, and SHALL retry the read every 1 second until it succeeds. When the last-read session is past its `expiresAt` while reads still fail, the shell SHALL NOT end the session; pages that require sign-in SHALL render nothing, `authorizedRequest` SHALL reject with an `ApiError` of status 0 without sending a request, and the decision SHALL be made from the shared record once it can be read: continue with a newer valid session, or end the session if the record is in fact expired. A 401 received for a token while the shared record cannot be read SHALL be remembered and checked once the record can be read: the session SHALL end only if the record still holds that same token. A change another tab makes to the shared record while this page cannot read it SHALL NOT be lost: the page SHALL keep its current state while reads fail, and SHALL apply the change (switch user, ordinary sign-out, or new token) on the first retry that reads the record, without needing another event from the other tab. This SHALL also hold when `window.localStorage` itself cannot be obtained while the event arrives: the event SHALL NOT be discarded, and the page SHALL read the record on a retry.
+
+**Reads fail on load.** When the app loads in a tab that has not signed out and the first read of the shared record throws, the shell SHALL NOT yet treat the visitor as signed out: `useAuth().checking` SHALL be `true`, and pages that require sign-in SHALL render nothing and SHALL stay on the requested location (no redirect to `/login`). The shell SHALL retry the read every 1 second without waiting for any browser event. As soon as a read succeeds, `checking` SHALL become `false` and the page SHALL either show the requested page (valid session) or redirect to `/login` carrying `from` (no session). After 3 failed retries `checking` SHALL become `false` so that the visitor is redirected to `/login` carrying `from` and can sign in; the retries SHALL continue in the background. `checking` SHALL also become `false` when the visitor signs in or out on this page. In demo mode `checking` SHALL always be `false`.
+
+**Writes fail.** When a new session cannot be written to the shared record, the shell SHALL keep it in the current page only: the page SHALL be signed in as that session's user, the shared record SHALL be left exactly as it was, other tabs SHALL NOT change, and a reload SHALL NOT restore a sign-in from whatever older session the shared record holds. When a page-only session expires or is rejected, or its user signs out, the shell SHALL sign out that page only and SHALL leave the shared record untouched; signing out by choice SHALL remain an ordinary sign-out (`sessionEnded` = `false`, no `from`). When the shell later follows a change another tab made to the shared record, it SHALL discard the page-only session and use the shared record; this SHALL also hold when the page-only session has just passed its `expiresAt` and its timer has not fired yet, in which case the page SHALL follow the valid shared session and SHALL NOT be sent to `/login`.
+
+**Removal fails.** When signing out cannot remove the shared record, the shell SHALL try to overwrite it with an empty value; when that also fails, this tab SHALL stay signed out and `otherTabsMayStillBeSignedIn` SHALL be `true`.
+
+#### Scenario: Reads fail after sign-in
+
+- **WHEN** employee 21 is signed in, reading `eip.auth.session.v1` starts to throw, the visitor navigates to another page, and reading works again 2 seconds later
+- **THEN** the visitor stays signed in throughout and the shared record is unchanged
+
+#### Scenario: Reads fail on load
+
+- **WHEN** the app loads on `/calendar?view=week#today` while reading `eip.auth.session.v1` throws, and the read succeeds 1 second later
+- **THEN** no sign-out is recorded, `checking` is `true` and nothing is rendered until the retry, the location never becomes `/login` while waiting, and the outcome follows the shared record
+
+##### Example: outcome of the first successful read
+
+| Shared record | Outcome |
+| --- | --- |
+| valid session for employee 21 | the requested page is shown as employee 21; the location is still `/calendar?view=week#today` |
+| (missing) | `/login` with `from` = `/calendar?view=week#today` |
+
+#### Scenario: Reads keep failing on load
+
+- **WHEN** the app loads on `/calendar?view=week#today` and reading `eip.auth.session.v1` keeps throwing
+- **THEN** nothing is rendered for the first 3 retries, then the location becomes `/login` with `from` = `/calendar?view=week#today`, and signing in on that page works
+
+#### Scenario: Another tab changes the shared record while reads fail
+
+- **WHEN** this page shows employee 21, reading `eip.auth.session.v1` starts to throw, another tab changes the shared record, and reads work again before the next retry
+- **THEN** this page keeps showing employee 21 while reads fail, and follows the shared record after one retry with no further event
+
+##### Example: change made by the other tab
+
+| Change | After the retry |
+| --- | --- |
+| stores a session for employee 22 (`tok-b`) | this page shows employee 22; the shared record holds `tok-b` |
+| removes the record | `/login` without `from`; `sessionEnded` = `false` |
+
+#### Scenario: Last-read session expires while another tab has renewed it
+
+- **WHEN** this page last read session `tok`, reads start to throw, another tab stores `tok-2` for the same user expiring in 10 minutes, and `tok` then passes its `expiresAt`
+- **THEN** the shared record still holds `tok-2`, and once reads work again this page continues signed in with `tok-2`
+
+##### Example: what triggers the re-check
+
+| Trigger while reads throw | Shared record afterwards | After reads work again |
+| --- | --- | --- |
+| navigation to `/files` | `tok-2` | signed in on `/files` with `tok-2` |
+| expiry timer of `tok` | `tok-2` | signed in with `tok-2` |
+
+#### Scenario: Retry confirms the session really expired
+
+- **WHEN** reads throw, the last-read session passes its `expiresAt` before its timer fires, the visitor navigates to `/projects?tab=1#top`, and reads then work again with the same expired record
+- **THEN** the location becomes `/login` with `from` = `/projects?tab=1#top` and `sessionEnded` is `true`
+
+#### Scenario: 401 received while reads fail
+
+- **WHEN** reads throw and a request sent with the last-read token `tok` receives 401
+- **THEN** the visitor is not signed out while reads still throw, and once reads work again the outcome follows the shared record
+
+##### Example: shared record when reads work again
+
+| Shared record token | Outcome |
+| --- | --- |
+| `tok` (the rejected token) | session ends: `/login` with `from`, `sessionEnded` = `true`, shared record removed |
+| `tok-2` (renewed by another tab) | stays signed in, shared record unchanged |
+
+#### Scenario: New session cannot be written when switching user
+
+- **WHEN** the shared record holds employee 21's session `tok`, writing `eip.auth.session.v1` throws, and a sign-in page stores a session for employee 22 and calls `signIn(22)`
+- **THEN** this page shows employee 22, the shared record still holds `tok` for employee 21, another tab still shows employee 21, and reloading this page shows `/login`
+
+#### Scenario: Same user signs in again but the new session cannot be written
+
+- **WHEN** the shared record holds employee 21's old session `tok`, writing throws, and employee 21 signs in again with new token `tok-new`
+- **THEN** this page is signed in with `tok-new`, and reloading shows `/login` instead of restoring `tok`
+
+#### Scenario: Another tab signs in just as a page-only session expires
+
+- **WHEN** employee 22 is signed in with a page-only session that has passed its `expiresAt` but whose timer has not fired, and another tab stores a valid session `tok-b2` for employee 22
+- **THEN** this page stays on the current page signed in as employee 22 with `tok-b2`, is never sent to `/login`, and `sessionEnded` is `false`
+
+#### Scenario: Page-only user signs out
+
+- **WHEN** employee 22 is signed in with a page-only session while the shared record holds employee 21's session `tok`, and employee 22 signs out
+- **THEN** this page's location becomes `/login` without `from`, `sessionEnded` is `false`, the shared record still holds `tok` for employee 21, and reloading this page still shows `/login`
+
+#### Scenario: Page-only session expires
+
+- **WHEN** employee 22 is signed in with a page-only session while the shared record holds employee 21's session, and the page-only session passes its `expiresAt`
+- **THEN** this page's location becomes `/login` with `from`, `sessionEnded` is `true`, and the shared record still holds employee 21's session
+
+
+<!-- @trace
+source: api-shared (PR #72)
+updated: 2026-12-22
+code:
+  - src/lib/api/client.ts
+  - src/auth/apiSession.ts
+  - src/auth/authApi.ts
+  - src/auth/AuthProvider.tsx
+  - src/auth/RequireAuth.tsx
+  - src/auth/authContext.ts
+  - src/layouts/AppLayout.tsx
+  - vite.config.ts
+  - .env.example
+tests:
+  - src/lib/api/client.test.ts
+  - src/auth/apiSession.test.ts
+  - src/auth/authApi.test.ts
+  - src/auth/apiAuth.dom.test.tsx
+-->
+
+---
+### Requirement: Backend mode hides the development role switcher
+
+In backend mode the shared layout SHALL NOT render the development role switcher, because the signed-in user comes from the backend and cannot be replaced by choosing a mock user. In demo mode the switcher SHALL keep being rendered in development builds and SHALL keep working as described in "Current user is available only on pages that require sign-in".
+
+#### Scenario: Switcher is absent in backend mode
+
+- **WHEN** employee 21 is signed in in backend mode and opens any page under the shared layout
+- **THEN** the development role switcher is not rendered
+
+#### Scenario: Switcher is present in demo mode
+
+- **WHEN** mock user 2 is signed in in demo mode in a development build and opens any page under the shared layout
+- **THEN** the development role switcher is rendered
+
+
+<!-- @trace
+source: api-shared (PR #72)
+updated: 2026-12-22
+code:
+  - src/lib/api/client.ts
+  - src/auth/apiSession.ts
+  - src/auth/authApi.ts
+  - src/auth/AuthProvider.tsx
+  - src/auth/RequireAuth.tsx
+  - src/auth/authContext.ts
+  - src/layouts/AppLayout.tsx
+  - vite.config.ts
+  - .env.example
+tests:
+  - src/lib/api/client.test.ts
+  - src/auth/apiSession.test.ts
+  - src/auth/authApi.test.ts
+  - src/auth/apiAuth.dom.test.tsx
 -->

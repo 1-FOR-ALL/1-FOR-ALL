@@ -1,0 +1,161 @@
+import { ApiError, apiRequest, type ApiRequestOptions } from '../lib/api/client'
+import type { Department, Role, User } from '../types'
+import { readApiSessionState, requestApiSessionCheck } from './apiSession'
+
+/** 後端回傳的員工資料（GET /api/auth/me、/api/employees）；bigint 的 id 以字串回傳 */
+export interface EmployeeDto {
+  id: string
+  employee_no: string
+  name: string
+  job_title: string | null
+  department_id: string | null
+  /** 部門代碼，例如 hr；沒有部門時為 null */
+  department: string | null
+  job_grade_id: string
+  /** 職等代碼：admin、manager，其他一律視為一般員工 */
+  job_grade: string
+  email: string | null
+  account_status: string | null
+  created_at: string
+}
+
+/** POST /api/auth/login 成功時的 data */
+export interface LoginData {
+  access_token: string
+  token_type: string
+  /** token 有效秒數 */
+  expires_in: number
+  employee_id: string
+  /** true 時要先改密碼：改之前只能呼叫 GET /api/auth/me 與 PUT /api/auth/password */
+  must_change_password: boolean
+}
+
+const DEPARTMENTS: readonly Department[] = ['hr', 'finance', 'sales', 'marketing', 'it']
+
+/**
+ * 後端員工 → 前端共用的 User。id 直接用後端的員工 id；
+ * 職等不是 admin、manager 時視為一般員工，部門代碼不是前端認得的五個部門時視為沒有部門。
+ */
+export function userOfEmployee(employee: EmployeeDto): User {
+  const id = Number(employee.id)
+  if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError(0, '伺服器回應的格式不正確')
+  const grade = employee.job_grade.trim().toLowerCase()
+  const role: Role = grade === 'admin' ? 'admin' : grade === 'manager' ? 'manager' : 'employee'
+  const department = employee.department?.trim().toLowerCase() as Department | undefined
+  return {
+    id,
+    name: employee.name,
+    role,
+    department: role !== 'admin' && department && DEPARTMENTS.includes(department) ? department : null,
+  }
+}
+
+/** 登入；帳號或密碼錯誤 401、帳號暫時鎖定 423（ACCOUNT_LOCKED）、帳號停用 403、同一來源嘗試太多次 429 */
+export function login(email: string, password: string): Promise<LoginData> {
+  return apiRequest<LoginData>('/api/auth/login', { method: 'POST', body: { email, password } })
+}
+
+/** token 的到期時間（毫秒） */
+export function expiresAtOf(data: LoginData, now: number = Date.now()): number {
+  return now + data.expires_in * 1000
+}
+
+/** 以 token 取得登入者 */
+export async function fetchCurrentUser(token: string, signal?: AbortSignal): Promise<User> {
+  return userOfEmployee(await apiRequest<EmployeeDto>('/api/auth/me', { token, signal }))
+}
+
+/** 修改自己的密碼（首次登入的強制改密碼也用這支）；目前密碼不正確時 400 */
+export function changeOwnPassword(token: string, currentPassword: string, newPassword: string): Promise<void> {
+  return apiRequest<void>('/api/auth/password', {
+    method: 'PUT',
+    token,
+    body: { current_password: currentPassword, new_password: newPassword },
+  })
+}
+
+const rejectedListeners = new Set<() => void>()
+const reject = () => {
+  for (const listener of [...rejectedListeners]) listener()
+}
+
+/** 後端不再接受目前的登入憑證（401）時通知；AuthProvider 用來登出。回傳取消訂閱的函式 */
+export function onSessionRejected(listener: () => void): () => void {
+  rejectedListeners.add(listener)
+  return () => void rejectedListeners.delete(listener)
+}
+
+/** 被後端拒絕、但當時讀不到存檔而無法確認是不是目前憑證的 token；讀得到後由 settlePendingRejection 核對 */
+let pendingRejectedToken: string | null = null
+const pendingListeners = new Set<() => void>()
+
+/** 有待核對的 401 時通知；AuthProvider 用來排定補讀。回傳取消訂閱的函式 */
+export function onRejectionPending(listener: () => void): () => void {
+  pendingListeners.add(listener)
+  return () => void pendingListeners.delete(listener)
+}
+
+/**
+ * 後端拒絕了某個 token（401）：
+ * - 確實讀到的目前憑證就是它 → 通知登出
+ * - 這次讀不到存檔（手上是先前讀到的那一份，存檔裡可能已是其他分頁的新憑證）→ 先記下來，讀得到後再核對，不馬上登出
+ * - 目前的憑證已經是別的 → 被拒絕的是舊憑證，不處理
+ */
+export function reportRejectedToken(token: string) {
+  const state = readApiSessionState()
+  if (state.status === 'ok' && state.verified) {
+    if (state.session.token === token) reject()
+    return
+  }
+  if (state.status === 'unreadable' || (state.status === 'ok' && state.session.token === token)) {
+    pendingRejectedToken = token
+    for (const listener of [...pendingListeners]) listener()
+  }
+}
+
+/**
+ * 核對先前記下的 401：仍讀不到存檔時回傳 pending（稍後再試）；讀得到後，存檔裡仍是被拒絕的那一份才通知登出，
+ * 已換成別的憑證（或已沒有憑證）就作廢。沒有待核對的回傳 none。
+ */
+export function settlePendingRejection(): 'none' | 'pending' | 'settled' {
+  if (pendingRejectedToken === null) return 'none'
+  const state = readApiSessionState()
+  if (state.status === 'unreadable' || (state.status === 'ok' && !state.verified)) return 'pending'
+  const token = pendingRejectedToken
+  pendingRejectedToken = null
+  if (state.status === 'ok' && state.session.token === token) reject()
+  return 'settled'
+}
+
+/** 測試用：清掉待核對的 401，模擬重新整理 */
+export function forgetPendingRejection() {
+  pendingRejectedToken = null
+}
+
+/**
+ * 需要登入的 API 都用這個：自動帶上目前登入者的 token。
+ * 後端回 401（token 過期、帳號被停用或鎖定）時通知登出（登入逾時），並丟出 401 的 ApiError。
+ * 登入憑證已到期或已被清掉（其他分頁登出）時一樣丟出 401，登入狀態交給 AuthProvider 的同步流程判定：
+ * 到期當成登入逾時（有分頁同步在等補讀時先等結果），被清掉則同步成一般登出。
+ * 暫時讀不到登入憑證（瀏覽器拒絕讀取）時不登出，丟出狀態 0 的 ApiError，呼叫端可以稍後再試；
+ * 用先前讀到的憑證送出而被拒絕（401）時先記下來，讀得到存檔後確認仍是同一份才登出（見 reportRejectedToken）。
+ */
+export async function authorizedRequest<T>(path: string, options: Omit<ApiRequestOptions, 'token'> = {}): Promise<T> {
+  const state = readApiSessionState()
+  if (state.status === 'unreadable') throw new ApiError(0, '暫時讀不到登入憑證，請稍後再試')
+  const session = state.status === 'ok' ? state.session : null
+  if (!session) {
+    // 已到期，或確定沒有憑證了（其他分頁登出，同步的事件還沒到）：都請 AuthProvider 的同步流程判定，不在這裡直接登出。
+    // 到期一般會當成登入逾時；只存在目前頁面的憑證到期、而其他分頁剛改了共用憑證時，要先等補讀的結果
+    requestApiSessionCheck()
+    throw new ApiError(401, '登入已失效，請重新登入')
+  }
+  try {
+    return await apiRequest<T>(path, { ...options, token: session.token })
+  } catch (error) {
+    // 這期間換了別的憑證時，被拒絕的是舊的憑證，不登出新的登入；
+    // 讀不到存檔（用的是先前讀到的那一份）時先記下來，讀得到後確認存檔仍是這一份才登出
+    if (error instanceof ApiError && error.status === 401) reportRejectedToken(session.token)
+    throw error
+  }
+}

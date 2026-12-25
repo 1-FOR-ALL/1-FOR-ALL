@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Outlet } from 'react-router'
 import { featureModules } from '../app/featureModules'
 import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
+import { isApiEnabled } from '../lib/api/client'
 import { TopBar } from '../components/TopBar'
 import { TopBarTabsContext, type TopBarTab } from '../components/topBar/topBarTabsContext'
 import { ExpandSidebarButton } from '../components/sidebar/ExpandSidebarButton'
@@ -43,7 +44,8 @@ export function AppLayout() {
               <Outlet />
             </main>
           </div>
-          {import.meta.env.DEV && <DevRoleSwitcher />}
+          {/* 改用後端 API 登入時不能直接換成另一位 mock 使用者 */}
+          {import.meta.env.DEV && !isApiEnabled() && <DevRoleSwitcher />}
         </div>
       </div>
     </TopBarTabsContext.Provider>
