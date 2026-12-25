@@ -98,7 +98,7 @@ export function AddStageDialog({
             <input
               type="radio"
               name={positionGroup}
-              className="size-5 accent-ink"
+              className="size-5 shrink-0 accent-ink"
               checked={insertAt === position.value}
               onChange={() => setInsertAt(position.value)}
             />

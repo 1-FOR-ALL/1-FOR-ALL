@@ -15,6 +15,7 @@ export function AttendanceRecords({
   onCorrection,
   focusDate,
   stackOnNarrow = false,
+  emptyMessage = '目前沒有出缺勤紀錄。',
 }: {
   records: AttendanceRecordList
   title?: string
@@ -22,6 +23,7 @@ export function AttendanceRecords({
   onCorrection?: (date: string, punch: Punch) => void
   focusDate?: string
   stackOnNarrow?: boolean
+  emptyMessage?: string
 }) {
   const [selectedPage, setPage] = useState(() => {
     const index = focusDate ? records.indexOf(focusDate) : 0
@@ -95,7 +97,7 @@ export function AttendanceRecords({
         <p
           className={`border border-line p-6 text-sm text-ink-2 ${stackOnNarrow ? 'mt-3.5 @[542px]:mt-0 @[542px]:border-t-0' : 'border-t-0'}`}
         >
-          目前沒有出缺勤紀錄。
+          {emptyMessage}
         </p>
       )}
       {records.count > 0 && (
@@ -110,7 +112,7 @@ export function AttendanceRecords({
           ) : (
             <nav aria-label="出缺勤紀錄分頁">
               <form
-                className="flex flex-wrap items-center gap-2"
+                className="flex max-w-full flex-wrap items-center gap-2 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal"
                 onSubmit={(event) => {
                   event.preventDefault()
                   const target = Number(pageInput ?? page)
@@ -120,10 +122,10 @@ export function AttendanceRecords({
                 <Button variant="secondary" disabled={page === 1} onClick={() => changePage(page - 1)}>
                   上一頁
                 </Button>
-                <label className="flex items-center gap-1">
+                <label className="flex max-w-full min-w-0 items-center gap-1">
                   第
                   <input
-                    className="h-9 w-22 rounded border border-line px-2 font-mono"
+                    className="h-9 w-22 min-w-0 rounded border border-line px-2 font-mono"
                     name="page"
                     type="number"
                     min={1}

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../lib/api/client'
-import { clearApiSession, forgetApiSessionInPage, writeApiSession } from './apiSession'
+import { clearApiSession, forgetApiSessionInPage, subscribeApiSession, writeApiSession } from './apiSession'
 import { authorizedRequest, changeOwnPassword, login, onSessionRejected, userOfEmployee, type EmployeeDto } from './authApi'
 
 const employee = (overrides: Partial<EmployeeDto> = {}): EmployeeDto => ({
@@ -96,11 +96,15 @@ describe('authorizedRequest', () => {
     expect(rejected).not.toHaveBeenCalled()
   })
 
-  it('登入憑證已到期時不發出請求，並通知登出（登入逾時）', async () => {
+  it('登入憑證已到期時不發出請求，請 AuthProvider 重新檢查（由同步流程判定登入逾時），不在這裡直接登出', async () => {
     writeApiSession({ token: 'tok', expiresAt: Date.now() - 1, user })
+    const checkRequested = vi.fn()
+    const unsubscribe = subscribeApiSession(checkRequested)
     await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 401 })
+    unsubscribe()
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(rejected).toHaveBeenCalledTimes(1)
+    expect(checkRequested).toHaveBeenCalledTimes(1)
+    expect(rejected).not.toHaveBeenCalled()
   })
 
   it('沒有登入憑證（已被清掉，例如其他分頁登出）時不發出請求，也不當成登入逾時', async () => {

@@ -204,15 +204,27 @@ export function clearApiSession() {
 }
 
 /**
- * 手動登出用：共用存檔裡確實還是這個頁面登入時用的那一份（token 相同）才清除，回傳有沒有清。
- * 其他分頁剛寫入別的憑證（換人登入，或同一位換發）而這個頁面還沒收到通知時，存檔裡已經不是這個頁面的登入，不動它；
- * 暫時讀不到存檔時不知道裡面是哪一份，也不動。存檔裡沒有可用的憑證（沒有或格式不對）時照常清除。
+ * 手動登出的結果：
+ * - cleared：共用存檔裡的憑證已清除（或本來就沒有可用的）
+ * - kept：存檔裡是另一位的憑證（其他分頁換人登入，這個頁面還沒收到通知），不動；token 是留下的那一份
+ * - pending：暫時讀不到存檔，不知道裡面是哪一份，先不動；讀得到後要再呼叫一次
  */
-export function clearApiSessionIfToken(token: string | null): boolean {
+export type ApiSignOutResult = { status: 'cleared' } | { status: 'kept'; token: string } | { status: 'pending' }
+
+/**
+ * 手動登出用：清除共用存檔裡屬於這次登出的憑證。token、userId 是這個頁面登出前採用的憑證與登入者。
+ * - 存檔裡還是同一份（token 相同）→ 清除
+ * - 存檔裡是同一位換發的新憑證（其他分頁以同一個帳號重新登入）→ 一併清除：登出的就是這個帳號
+ * - 存檔裡是另一位的憑證 → 不是這個頁面的登入，不動
+ * - 沒有可用的憑證（沒有或格式不對）→ 照常清除
+ * - 暫時讀不到 → 不動，回傳 pending
+ */
+export function clearApiSessionOnSignOut(token: string | null, userId: number | null): ApiSignOutResult {
   const { session, unreadable } = readStored()
-  if (unreadable || (session && session.token !== token)) return false
+  if (unreadable) return { status: 'pending' }
+  if (session && session.token !== token && session.user.id !== userId) return { status: 'kept', token: session.token }
   clearApiSession()
-  return true
+  return { status: 'cleared' }
 }
 
 /** 這個頁面寫入或清除，或其他分頁改了登入憑證時通知；回傳取消訂閱的函式 */

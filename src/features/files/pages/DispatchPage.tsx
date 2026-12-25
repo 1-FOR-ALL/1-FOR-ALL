@@ -161,9 +161,9 @@ export function DispatchPage() {
 
   return (
     <section className="flex flex-col gap-6 p-8">
-      <div className="flex min-h-9 items-center justify-between gap-4">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-4">
         <h1 className="text-[28px] leading-9 font-black text-ink">派發檔案</h1>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="text-[13px] leading-5 text-ink-2">已選取 {selectedItems.length} 個檔案</span>
           <Button variant="secondary" onClick={() => leave(back)}>
             取消

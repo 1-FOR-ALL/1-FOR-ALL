@@ -18,11 +18,14 @@ export function AuthCard({ wide = false, inert = false, children }: { wide?: boo
   )
 }
 
-/** 品牌標題：1 FOR ALL／企業資訊入口（置中） */
+/** 品牌標題：logo／企業資訊入口（置中）；圖片載入失敗時仍有螢幕閱讀器讀得到的文字 */
 export function Brand() {
   return (
-    <header className="flex flex-col items-center gap-1 text-center">
-      <h1 className="text-[28px] leading-9 font-black">1 FOR ALL</h1>
+    <header className="flex flex-col items-center gap-3 text-center">
+      <h1>
+        <img src="/assets/brand/logo-full-symbol-plus-15.svg" alt="" width={240} height={49} className="block h-auto w-60" />
+        <span className="sr-only">1 FOR ALL</span>
+      </h1>
       <p className="text-[13px] leading-5 text-ink-2">企業資訊入口</p>
     </header>
   )

@@ -2,26 +2,31 @@
 
 ## Purpose
 
-The attendance prototype lets employees inspect attendance and request leave or punch corrections. Department managers can review those requests and see the same results the employee sees. Administrators can monitor attendance and request status across the company.
+The attendance prototype lets employees, managers, and administrators inspect their attendance and request leave. Employees can also request punch corrections. HR managers review requests across departments and leave from administrators. Administrators review HR managers' leave and can monitor attendance and request status across the company, including requests from administrators.
 
 ## Requirements
 
 ### Requirement: Role-scoped attendance entry
-The `/attendance` page SHALL use the active demo identity. It SHALL show employee attendance to employees, the department review view to managers, and a read-only company-wide attendance overview to administrators. A role switch SHALL close dialogs and recalculate what the new identity can see and do.
+The `/attendance` page SHALL use the active demo identity. It SHALL offer personal attendance to employees and managers, and review and personal tabs to HR managers and administrators. Administrators SHALL also have a read-only company-wide attendance overview as their default tab. A role switch SHALL close dialogs and recalculate what the new identity can see and do.
 
 #### Scenario: Switch from an employee form to the manager view
-- **WHEN** the development identity switches from an employee with a leave draft open to their department manager
-- **THEN** the draft closes without creating an application and the manager sees their department review queue
+- **WHEN** the development identity switches from an employee with a leave draft open to an HR manager
+- **THEN** the draft closes without creating an application and the HR manager sees the review queue
 
 #### Scenario: Open attendance as an administrator
 - **WHEN** an administrator opens the attendance menu
-- **THEN** the page shows company-wide attendance totals and the status of leave and punch correction requests for the selected month
-- **AND** the page offers no submission, approval, or rejection actions
+- **THEN** the department, employee, and month filters start empty, and the attendance totals, records, and request list are hidden until all three selections are valid
+- **AND** while results are hidden, a hint explains which filters are needed and identifies the demo data month
+- **AND** the overview is read-only, with separate tabs for personal attendance and review
 
 #### Scenario: Filter the administrator overview
 - **WHEN** an administrator selects a department, an employee in that department, and a month
 - **THEN** the totals, attendance records, and requests reflect the selected employee and month
-- **AND** changing the department resets the employee filter to all employees in that department
+- **AND** the administrator can explicitly select the entire company or all employees in the selected scope to see aggregate totals and requests
+- **AND** the entire-company scope includes administrators in the employee selector, totals, and application list
+- **AND** switching attendance tabs preserves the selected department, employee, and month for the same identity
+- **AND** changing the department clears the employee selection and hides the results until an employee option is selected again
+- **AND** clearing the month or entering an invalid month hides the results until a valid month is selected
 
 
 <!-- @trace
@@ -30,6 +35,7 @@ updated: 2026-12-04
 code:
   - src/components/sidebar/NotificationBell.tsx
   - src/components/sidebar/ProfileArea.tsx
+  - src/features/attendance/AdminAttendance.tsx
   - src/features/attendance/AttendanceDialog.tsx
   - src/features/attendance/AttendancePage.tsx
   - src/features/attendance/AttendanceProvider.tsx
@@ -147,7 +153,13 @@ code:
 
 ---
 ### Requirement: Leave request and local proof
-The leave form SHALL require a supported leave type and start and end times with the start before the end. It SHALL accept an optional reason and one optional local PDF, PNG, or JPEG proof file up to 256 KiB. Employees SHALL be able to preview and remove the selected proof. Existing local requests with a valid proof file up to the previous 1 MiB limit SHALL remain readable and their proof files SHALL remain available for preview. Whether or not a file is attached, the flow SHALL validate the form, request confirmation, show success on commit, and return to the employee view with the new pending request.
+The leave form SHALL require a supported leave type and start and end times with the start before the end. It SHALL accept an optional reason and one optional local PDF, PNG, or JPEG proof file up to 256 KiB. Applicants SHALL be able to preview and remove the selected proof. Existing local requests with a valid proof file up to the previous 1 MiB limit SHALL remain readable and their proof files SHALL remain available for preview. Whether or not a file is attached, the flow SHALL validate the form, request confirmation, show success on commit, and return to personal attendance with the new pending request.
+
+#### Scenario: Reopen the time picker
+- **WHEN** the applicant opens or reopens the time-period menu for either endpoint
+- **THEN** the menu lists 上午 above 下午 regardless of the selected period
+- **AND** both endpoints show their date and time in separate rows
+- **AND** each period control exposes its start or end label and its selected period to assistive technology
 
 #### Scenario: Confirm leave with proof
 - **WHEN** an employee submits a valid 事假 form with a supported proof file and confirms it
@@ -205,22 +217,24 @@ code:
 -->
 
 ---
-### Requirement: Department manager review
-Department managers SHALL be able to open pending request details, confirm an approval, or enter a nonblank rejection reason and confirm the rejection in a separate step. The system SHALL record one final decision per request, move it from the pending queue into history, and allow managers to view rejection reasons and read-only approved attendance results. The system SHALL restrict list, detail, proof, preview, and review actions to requests belonging to employees in the active manager's department.
+### Requirement: Attendance review
+HR managers SHALL review employee punch corrections and leave from employees, managers outside HR, and administrators. Administrators SHALL review leave from HR managers. Eligible reviewers SHALL be able to open pending request details, confirm an approval, or enter a nonblank rejection reason and confirm the rejection in a separate step. The system SHALL record one final decision per request, move it from the pending queue into history, and allow the reviewer to view rejection reasons and read-only approved attendance results. A reviewer's own requests SHALL be available in their personal attendance and excluded from their review queue and decision actions.
 
 #### Scenario: Reject with a documented reason
 - **WHEN** the manager rejects a pending request, first trying an empty or whitespace-only reason and then confirming a nonblank reason
 - **THEN** the first attempt displays a required-field error and leaves the request pending
 - **AND** the confirmed rejection removes it from the pending queue and puts the reason in review history
 
-#### Scenario: Review is limited to the manager's department
-- **WHEN** a manager from another department opens attendance
-- **THEN** a sales employee's request, details, proof, review history and attendance preview are unavailable
+#### Scenario: Employee and department manager leave goes to HR managers
+- **GIVEN** sales employee 王小明 and sales manager 陳志豪 have submitted leave
+- **WHEN** HR manager 李美玲 opens 出缺勤審核
+- **THEN** both requests are available for review
+- **AND** 陳志豪 sees his own request in personal attendance and has no access to the review queue
 
-##### Example: Sales and finance review identities
-- **GIVEN** 王小明 in sales has a pending leave request with proof
-- **WHEN** 陳志豪 from sales and 劉建宏 from finance open their review queues separately
-- **THEN** 陳志豪 can open the request and its proof, and 劉建宏 cannot see the request
+#### Scenario: Route administrator and HR manager leave for cross-review
+- **WHEN** HR manager 李美玲 and administrator 張雅婷 submit leave from their respective personal attendance tabs
+- **THEN** 李美玲's request appears for 張雅婷 to review, and 張雅婷's request appears for 李美玲 to review
+- **AND** each applicant can track their own request from the home page, which identifies the reviewing role
 
 #### Scenario: Approve and inspect the result
 - **WHEN** a manager confirms approval and uses the approved history entry to view the employee's attendance
@@ -266,7 +280,7 @@ code:
 On approval of a missed-punch request the system SHALL fill only the referenced punch. On leave approval it SHALL show the approved leave on the covered dates, preserving existing punches and other leave intervals. The system SHALL update counts from the current attendance and requests. A rejection SHALL leave the attendance records unchanged. The notification bell SHALL show the outcome to the applicant and include the reason for rejections.
 
 #### Scenario: Approved correction updates only the missing punch
-- **WHEN** the sales manager approves 王小明's 2026-11-19 correction for a missing clock-in
+- **WHEN** the HR manager approves 王小明's 2026-11-19 correction for a missing clock-in
 - **THEN** 王小明 sees the requested clock-in time, the original clock-out and the approved correction marker
 - **AND** the pending count decreases, and the anomaly count decreases if the correction resolves the row's last missing punch
 

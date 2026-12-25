@@ -29,7 +29,7 @@ export function Dialog({
 
   return (
     <SharedDialog title={title} actions={footer} onClose={onClose} width={560}>
-      <div className="flex flex-col gap-4 text-[15px] leading-6">{children}</div>
+      <div className="flex flex-col gap-4 text-[15px] leading-6 wrap-anywhere">{children}</div>
     </SharedDialog>
   )
 }

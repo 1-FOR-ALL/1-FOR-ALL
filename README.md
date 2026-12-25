@@ -111,15 +111,16 @@ VITE_API_BASE_URL=https://後端網址
 
 ## 指令
 
-| 指令              | 說明                                                      |
-| ----------------- | --------------------------------------------------------- |
-| `npm run dev`     | 啟動開發伺服器                                            |
-| `npm run build`   | 型別檢查並建置到 `dist/`                                  |
-| `npm run preview` | 在本機預覽建置結果                                        |
-| `npm run lint`    | 執行 ESLint                                               |
-| `npm test`        | 執行 `src/` 底下的 Vitest 測試（`.test.ts`、`.test.tsx`） |
+| 指令                | 說明                                                                    |
+| ------------------- | ----------------------------------------------------------------------- |
+| `npm run dev`       | 啟動開發伺服器                                                          |
+| `npm run build`     | 型別檢查並建置到 `dist/`                                                |
+| `npm run preview`   | 在本機預覽建置結果                                                      |
+| `npm run lint`      | 執行 ESLint                                                             |
+| `npm test`          | 執行 `src/` 底下的 Vitest 測試（`.test.ts`、`.test.tsx`）               |
+| `npm run test:node` | 執行 `node:test` 測試（`tests/` 的 `.test.mts`、`src/` 的 `.test.mjs`） |
 
-其他用 `node:test` 寫的測試以 Node 直接執行：
+`npm test` 不包含用 `node:test` 寫的測試，要另外執行 `npm run test:node`。只跑單一檔案時，以 Node 直接執行：
 
 - `tests/` 底下的 `.test.mts`，例如 `node --test tests/attendance.test.mts`
 - `src/` 底下的 `.test.mjs`（行事曆、專案管理），例如 `node --test src/features/projects/store.test.mjs`
@@ -131,6 +132,7 @@ macOS、Linux 或 Git Bash：
 ```sh
 ATTENDANCE_BROWSER="/path/to/chrome" node --test tests/attendance-browser.test.mts
 TASK_DISPATCH_BROWSER="/path/to/chrome" node --test tests/task-dispatch-browser.test.mts
+LAYOUT_BROWSER="/path/to/chrome" node --test tests/layout-browser.test.mts
 ```
 
 Windows PowerShell：
@@ -141,6 +143,9 @@ node --test tests/attendance-browser.test.mts
 
 $env:TASK_DISPATCH_BROWSER = '<瀏覽器路徑>'
 node --test tests/task-dispatch-browser.test.mts
+
+$env:LAYOUT_BROWSER = '<瀏覽器路徑>'
+node --test tests/layout-browser.test.mts
 ```
 
 ## 專案結構

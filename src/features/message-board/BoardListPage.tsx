@@ -132,14 +132,14 @@ export function BoardListPage({ board }: { board: Board }) {
         onChange={(value) => navigate(value === 'dept' ? '/message-board/dept' : '/message-board')}
       />
 
-      <div className="flex items-center justify-between gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <p className="text-[13px] leading-5 text-ink-2">
           未讀留言數：<span className="font-mono font-medium">{unread}</span>｜被提及留言：
           <span className="font-mono font-medium">{mentioned}</span>
         </p>
-        <form className="flex items-center gap-3" role="search" onSubmit={onSubmit}>
+        <form className="ml-auto flex max-w-full min-w-0 items-center gap-3" role="search" onSubmit={onSubmit}>
           <TextField
-            className="w-80"
+            className="w-80 min-w-0 shrink"
             placeholder="搜尋留言標題或內容"
             aria-label="搜尋留言"
             value={draft}

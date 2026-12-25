@@ -54,7 +54,6 @@ export function validateLeave(leaveType: string, start: string, end: string) {
 }
 
 export async function submitLeave(store: AttendanceStore, user: User, application: Extract<Application, { type: 'leave' }>) {
-  if (user.role !== 'employee') return '只有員工可以申請請假。'
   const error = validateLeave(application.leaveType, application.start, application.end)
   if (error) return error
   if (application.proof && !isProof(application.proof, PROOF_LIMIT)) return '請選擇有效的證明文件。'
@@ -79,7 +78,7 @@ export async function submitLeave(store: AttendanceStore, user: User, applicatio
 export function withdrawLeave(store: AttendanceStore, user: User, id: string) {
   return store.update((snapshot) => {
     const request = snapshot.requests.find((item) => item.id === id)
-    if (!request || request.employeeId !== user.id || user.role !== 'employee' || request.application.type !== 'leave') {
+    if (!request || request.employeeId !== user.id || request.application.type !== 'leave') {
       return '你無法撤回這筆請假申請。'
     }
     if (request.decision?.status === 'withdrawn') return '這筆請假已撤回。'
