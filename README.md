@@ -90,6 +90,25 @@ npm run dev
 
 開發模式下，畫面右下角有「開發用角色切換」，不用重新登入就能換成其他使用者。
 
+### 改用後端 API 登入
+
+預設是上面的示範登入，資料都在瀏覽器本機。要改用後端 API（employee-management-api）登入時，把 `.env.example` 複製成 `.env.local`，填上後端網址再重新啟動 `npm run dev`：
+
+```sh
+VITE_API_BASE_URL=https://後端網址
+```
+
+設定後：
+
+- 登入頁改用 Email＋密碼，送到 `POST /api/auth/login`；登入者的 id、姓名、角色、部門來自 `GET /api/auth/me`
+- 由人資或管理員建立的新帳號第一次登入要先改密碼（`PUT /api/auth/password`），改完才進得了系統
+- 登入憑證到期或被後端拒絕時會自動登出，重新登入後回到原本的頁面
+- 忘記密碼頁會提示「請聯絡管理員協助重設密碼」，不進示範的重設流程（示範模式才有重設連結）
+- 「開發用角色切換」不顯示；帳號資訊裡的變更密碼、後臺使用者管理仍是瀏覽器本機的示範資料，還沒接後端
+- 後端只接受允許清單裡的來源，本機請用 http://localhost:5173
+
+需要登入的 API 請用 `src/auth/authApi.ts` 的 `authorizedRequest`，它會帶上登入者的 token，後端回 401 時自動登出。
+
 ## 指令
 
 | 指令                | 說明                                                                    |

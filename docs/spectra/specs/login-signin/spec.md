@@ -351,3 +351,106 @@ tests:
   - src/features/login/test/memoryStorage.ts
   - src/features/login/test/mountLogin.tsx
 -->
+
+---
+### Requirement: Backend sign-in page
+
+In backend mode (`VITE_API_BASE_URL` is set; see the `auth-session` specification), `/login` SHALL show the backend sign-in page instead of the demo sign-in page described by the other requirements of this specification: the brand title, an Email field, a 密碼 field (masked), a 忘記密碼？ text button that navigates to `/forgot-password` carrying `from`, and a full-width 登入 button. Submitting SHALL validate that the Email is filled and well-formed and that the password is filled, and SHALL send nothing when either check fails. Otherwise it SHALL send `POST /api/auth/login` with the trimmed Email and the password. When the login response does not carry a usable `expires_in` (missing, not a JSON number — the string `"3600"` does not count — or not greater than 0), the page SHALL treat the sign-in as failed whatever `must_change_password` says: it SHALL show the banner 登入失敗 with 伺服器回應的格式不正確, SHALL NOT request `GET /api/auth/me`, SHALL NOT store a session or a pending sign-in, and SHALL NOT navigate. Failed-attempt counting and lockout are decided by the backend; the page SHALL only show the result and SHALL NOT keep its own counters.
+
+When the login response has `must_change_password` = `false`, the page SHALL request `GET /api/auth/me` with the returned token. Only when both requests succeed and the token's expiry time (the time of the login response plus `expires_in` seconds) is still in the future SHALL the page store the session (`writeApiSession`), call `useAuth().signIn(user.id)`, and navigate with history replace to `from` under the same rule as the demo page. When the shared sign-in state changed at any time between sending `POST /api/auth/login` and the answer to `GET /api/auth/me` (another tab signed in as anyone, or signed out, including signing in and then out again), the other tab's state SHALL win: the page SHALL NOT store this attempt's session, detecting the change in the same way as the first-sign-in password change (notifications received during the wait, plus the token before and after). When the other tab left a session, this page SHALL follow it and go on to `from` as that user; when it left none, the page SHALL stay on `/login` with the banner 登入狀態已在其他分頁變更 and the entered Email and password kept. In every failure case below the visitor SHALL stay signed out, no session SHALL be stored, the page SHALL stay on `/login`, and `from` SHALL be kept. The banner from a failed attempt SHALL be cleared on the next submit.
+
+When the visitor arrives because the shared shell ended the session (`sessionEnded`), the page SHALL show the info notice 登入已逾時. A visitor who is already signed in with a valid session SHALL be sent on to `from` without seeing the form.
+
+#### Scenario: Successful backend sign-in
+
+- **WHEN** the visitor enters ` Tester@Company.com ` and `Passw0rd!`, the backend accepts them, and `GET /api/auth/me` returns employee 21
+- **THEN** `POST /api/auth/login` was sent with email `Tester@Company.com`, the visitor is signed in as employee 21 with the returned token stored, and the location is `/` (or `from` when present)
+
+#### Scenario: Login request is refused
+
+- **WHEN** `POST /api/auth/login` answers with a failure status
+- **THEN** the page shows the matching banner and does not request `GET /api/auth/me`
+
+##### Example: login responses
+
+| Status | Banner title | Password field |
+| --- | --- | --- |
+| 401 | Email 或密碼錯誤 | cleared, with the field error Email 或密碼錯誤，請重新輸入 |
+| 423 | 帳號已暫時鎖定 | kept |
+| 403 | 帳號已停用 | kept |
+| 429 | 嘗試次數過多 | kept |
+| 400 | Email 或密碼的格式不正確 | kept |
+| network error | 無法連線到伺服器 | kept |
+| 500 | 登入失敗 | kept |
+
+#### Scenario: Login succeeds but the signed-in user cannot be fetched
+
+- **WHEN** `POST /api/auth/login` succeeds and `GET /api/auth/me` fails
+- **THEN** the page shows the matching banner, keeps the entered password, and never shows Email 或密碼錯誤
+
+##### Example: `GET /api/auth/me` responses
+
+| Response | Banner title |
+| --- | --- |
+| 401 | 登入憑證已失效 |
+| network error | 無法連線到伺服器 |
+| any other failure | 登入失敗 |
+
+#### Scenario: Token expires while waiting for the signed-in user
+
+- **WHEN** the login response says the token lasts 60 seconds and the `GET /api/auth/me` response arrives 75 seconds later (within the client's 90-second request timeout), with `from` = `/calendar`
+- **THEN** no session is stored, the page stays on `/login` with the banner 登入憑證已失效, the entered password is kept, and `from` is still `/calendar`
+
+#### Scenario: Another tab changes the sign-in state while this page is signing in
+
+- **WHEN** this page has submitted the sign-in for employee 21 and, before `GET /api/auth/me` answers, another tab changes the shared record
+- **THEN** this attempt's session is not stored
+
+##### Example: what the other tab did
+
+| Other tab | Result on this page |
+| --- | --- |
+| stored `tok-b` for employee 22 (its `storage` event not delivered yet) | `tok-b` stays in the shared record; once the event arrives the page goes to `from` as employee 22 |
+| stored `tok-b` before `POST /api/auth/login` answered | the page goes to `from` as employee 22; `tok-b` stays |
+| stored `tok-b` and then removed it | stays on `/login` with 登入狀態已在其他分頁變更; nobody is signed in; Email and password kept |
+
+#### Scenario: Login response without an expiry
+
+- **WHEN** `POST /api/auth/login` succeeds but the response has no `expires_in`, with `from` = `/calendar`
+- **THEN** the page stays on `/login` with the banner 登入失敗, nothing is stored, `GET /api/auth/me` is not requested, and `from` is still `/calendar`
+
+##### Example: `must_change_password` in that response
+
+| `must_change_password` | Result |
+| --- | --- |
+| `false` | stays on `/login`, no session stored |
+| `true` | stays on `/login`, no pending sign-in, change-password page not opened |
+
+##### Example: `expires_in` values
+
+| `expires_in` | Result |
+| --- | --- |
+| `3600` | accepted |
+| missing | 登入失敗 |
+| `"3600"` (string) | 登入失敗 |
+| `0` or negative | 登入失敗 |
+
+#### Scenario: Demo mode is unchanged
+
+- **WHEN** `VITE_API_BASE_URL` is not set and the visitor opens `/login`
+- **THEN** the demo sign-in page with the 帳號 field is shown
+
+
+<!-- @trace
+source: api-auth (PR #73)
+updated: 2026-12-22
+code:
+  - src/features/login/pages/SignInRoutes.tsx
+  - src/features/login/pages/ApiSignInPage.tsx
+  - src/features/login/routes.tsx
+  - src/auth/authApi.ts
+  - src/auth/apiSession.ts
+  - README.md
+tests:
+  - src/features/login/pages/apiSignIn.dom.test.tsx
+-->

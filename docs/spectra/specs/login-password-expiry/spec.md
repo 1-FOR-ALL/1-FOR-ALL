@@ -255,3 +255,102 @@ tests:
   - src/features/login/pages/reset.dom.test.tsx
   - src/features/login/data/loginService.test.ts
 -->
+
+---
+### Requirement: Backend first sign-in password change
+
+In backend mode, when `POST /api/auth/login` succeeds with `must_change_password` = `true`, the sign-in page SHALL NOT sign the visitor in and SHALL NOT request `GET /api/auth/me`. It SHALL keep the Email, the password just entered, the token, and the token's expiry time in the page's memory only (never in localStorage, sessionStorage, or the URL) and navigate to `/login/change-password` carrying `from`. In backend mode that path SHALL show the backend change-password page instead of the demo forced-change page: the account's Email, a 新密碼 field, a 確認新密碼 field, the password rules panel, a 變更密碼並登入 button, and a 登出 text button that discards the pending sign-in and returns to `/login`.
+
+The page SHALL take the pending sign-in once when it is shown and SHALL then clear the module's copy, so that leaving the page and coming back (browser back then forward, reopening the URL, or reloading) redirects to `/login` with the notice 操作逾時 and `from` kept. Clearing SHALL compare against the pending sign-in the page took, so that a late response from an earlier attempt cannot clear a newer one. This SHALL also work under React Strict Mode. When the browser restores the whole page from its back/forward cache (`pageshow` with `persisted` = `true`), the component is not remounted, so the page SHALL invalidate the form itself: it SHALL discard the pending sign-in and return to `/login` with the notice 操作逾時 and `from` kept. An ordinary `pageshow` (`persisted` = `false`) SHALL change nothing.
+
+The new password SHALL satisfy the rules of "Password rules", except that the history rule is replaced by 不可與目前密碼相同 (compared with the password just used to sign in) both in the rules panel and in the validation error, and the password SHALL be at most 128 characters. When validation passes and the pending token's expiry time has not passed, the page SHALL send `PUT /api/auth/password` with the current and new passwords and the pending token. When the pending token's expiry time has already passed at submit, the page SHALL send nothing and SHALL return to `/login` with the notice 操作逾時 and `from` kept.
+
+- On success the page SHALL request `GET /api/auth/me`, store the session, call `useAuth().signIn(user.id)`, and navigate to `from`. When that request fails, or the token's expiry time has passed by the time it answers, the page SHALL NOT store a session and SHALL return to `/login` with the notice 密碼已更新 and `from` kept. When the shared sign-in state changed at any time between sending `PUT /api/auth/password` and the answer to `GET /api/auth/me` (another tab signed in as anyone, or signed out, including signing in and then out again so that the record is empty both before and after), the page SHALL NOT store this flow's session over it and the other tab's state SHALL stay as it is. A change SHALL be detected both from the change notifications received during the wait and by comparing the token in the shared record before and after, so that neither a sign-in followed by a sign-out nor a write whose notification has not arrived yet is missed. When the change is already known once the password request has answered, the page SHALL NOT request `GET /api/auth/me`. In that case the page SHALL stay on the change-password page and show the success notice 密碼已更新 with 這次不會自動登入 and a 繼續 button, instead of returning to `/login` at once (where an already signed-in visitor would be redirected before seeing any notice); 繼續 SHALL go to `/login` with the notice 密碼已更新 and `from` kept, which sends a signed-in visitor on to `from` and lets a signed-out visitor sign in with the new password.
+- On 401 the page SHALL return to `/login` with the notice 操作逾時 and `from` kept.
+- When the backend explicitly refuses the change (any other 4xx, for example 400 for a wrong current password), the page SHALL stay, show 無法變更密碼 with 密碼尚未變更, and allow another attempt.
+- When the outcome is unknown (the request could not be completed, or the answer is a 5xx such as a gateway's 502 or 504 after the backend may already have saved the new password), the page SHALL show 無法確認密碼是否已變更, SHALL NOT say 密碼尚未變更, SHALL disable both fields and remove the submit button so that the old password cannot be sent again, and SHALL offer 返回登入, which returns to `/login` with `from` kept so that the visitor can confirm with the new password first.
+
+#### Scenario: Backend requires a password change
+
+- **WHEN** the visitor signs in with `Init1234!` and the login response has `must_change_password` = `true`
+- **THEN** the location is `/login/change-password`, the page shows 首次登入須變更密碼 and the account's Email, the visitor is not signed in, no session is stored, and `GET /api/auth/me` has not been requested
+
+#### Scenario: Change and enter
+
+- **WHEN** the visitor arrived with `from` = `/calendar`, enters `NewPassw0rd!` twice, and the backend answers 204
+- **THEN** `PUT /api/auth/password` was sent with `current_password` = `Init1234!` and `new_password` = `NewPassw0rd!`, the visitor is signed in, and the location is `/calendar`
+
+#### Scenario: New password equals the current password
+
+- **WHEN** the visitor enters `Init1234!` (the password just used) as the new password
+- **THEN** nothing is sent, the rules panel and the error both read 不可與目前密碼相同, and the text 前 3 次 does not appear
+
+#### Scenario: Outcome of the change is unknown
+
+- **WHEN** the backend saves the new password but the visitor's browser receives one of the responses below, with `from` = `/calendar`
+- **THEN** the page shows 無法確認密碼是否已變更, both fields are disabled, there is no submit button, a second `PUT /api/auth/password` cannot be sent, and after 返回登入 the visitor can sign in with the new password and lands on `/calendar`
+
+##### Example: responses treated as unknown
+
+| Response to `PUT /api/auth/password` | Treated as |
+| --- | --- |
+| network error or aborted response | unknown |
+| 500 | unknown |
+| 502 | unknown |
+| 504 | unknown |
+| 400 | refused: 無法變更密碼, retry allowed |
+| 401 | back to `/login` with 操作逾時 |
+
+#### Scenario: Token expires while fetching the signed-in user after the change
+
+- **WHEN** the change succeeds, the pending token lasts 60 seconds, and the `GET /api/auth/me` response arrives 75 seconds after sign-in (within the client's 90-second request timeout), with `from` = `/calendar`
+- **THEN** no session is stored and the location is `/login` with the notice 密碼已更新 and `from` = `/calendar`
+
+#### Scenario: Another tab signs in while the signed-in user is being fetched
+
+- **WHEN** the change succeeds and, before `GET /api/auth/me` answers, another tab stores a session `tok-b` for employee 22
+- **THEN** the shared record still holds `tok-b` for employee 22, this page is signed in as employee 22, and it stays on the change-password page showing 密碼已更新 until 繼續 is pressed
+
+##### Example: when the other tab acts
+
+| Other tab, while this page waits | Shared record afterwards | This page |
+| --- | --- | --- |
+| signs in as employee 22 before `PUT /api/auth/password` answers | `tok-b` | 密碼已更新 notice; 繼續 goes to `from` as employee 22 |
+| signs in as employee 22 before `GET /api/auth/me` answers | `tok-b` | 密碼已更新 notice; 繼續 goes to `from` as employee 22 |
+| signs in as employee 22 and signs out again | empty | 密碼已更新 notice; 繼續 goes to `/login` with 密碼已更新 and `from` kept; nobody is signed in |
+
+#### Scenario: Pending token expired before submit
+
+- **WHEN** the pending token's expiry time has passed and the visitor submits a valid new password, with `from` = `/calendar`
+- **THEN** `PUT /api/auth/password` is not sent and the location is `/login` with the notice 操作逾時 and `from` = `/calendar`
+
+#### Scenario: Page restored from the back/forward cache
+
+- **WHEN** the change-password page is restored by `pageshow` with `persisted` = `true` after the visitor typed a new password, with `from` = `/calendar`
+- **THEN** the location is `/login` with the notice 操作逾時, `from` = `/calendar`, and the pending sign-in is discarded
+
+#### Scenario: Leaving and coming back
+
+- **WHEN** the change-password page has been shown and the visitor goes back and then forward, reopens `/login/change-password`, or reloads
+- **THEN** the location becomes `/login` with the notice 操作逾時
+
+#### Scenario: Demo mode is unchanged
+
+- **WHEN** `VITE_API_BASE_URL` is not set
+- **THEN** `/login/change-password` shows the demo forced-change page described by "Forced password change"
+
+
+<!-- @trace
+source: api-auth (PR #73)
+updated: 2026-12-22
+code:
+  - src/features/login/pages/SignInRoutes.tsx
+  - src/features/login/pages/ApiSignInPage.tsx
+  - src/features/login/pages/ApiChangePasswordPage.tsx
+  - src/features/login/data/pendingSignIn.ts
+  - src/features/login/components/PasswordRulesPanel.tsx
+  - src/features/login/validation.ts
+  - src/auth/authApi.ts
+tests:
+  - src/features/login/pages/apiSignIn.dom.test.tsx
+-->
