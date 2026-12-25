@@ -13,8 +13,11 @@ import { RepublishDialog } from './RepublishDialog'
 import { SearchBox } from './SearchBox'
 import { PAGE_SIZE, type RegionFilter } from './types'
 
-/** 欄寬依畫板 5：標題 360、範圍 100、原發布 150、下架 150、建立者 82、最後更新其餘；欄間距 24、左右內距 16 */
-const columns = 'grid grid-cols-[360px_100px_150px_150px_82px_1fr] items-center gap-6 px-4'
+/**
+ * 欄寬依畫板 5：標題 360、範圍 100、原發布 150、下架 150、建立者 82、最後更新其餘；欄間距 24、左右內距 16。
+ * 內容區變窄時標題欄先縮到 200；再放不下就由表格外層橫向捲動，不撐寬整頁。
+ */
+const columns = 'grid grid-cols-[minmax(200px,360px)_100px_150px_150px_82px_minmax(130px,1fr)] items-center gap-6 px-4'
 
 /** 歷史公告（畫板 5）：管理員看全部已下架、主管只看自己建立的；點任一列開重新發布（畫板 5-1） */
 export function AnnouncementHistoryPage() {
@@ -46,9 +49,10 @@ export function AnnouncementHistoryPage() {
   return (
     <section className="flex flex-col gap-3 px-8 py-8">
       <h1 className="sr-only">歷史公告</h1>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <Select
           aria-label="區域"
+          className="w-50 max-w-full"
           value={region}
           onChange={(value) => {
             setRegion(value)
@@ -59,69 +63,76 @@ export function AnnouncementHistoryPage() {
         <SearchBox
           key={search}
           applied={search}
+          className="ml-auto max-w-70 min-w-0 grow basis-52"
           onApply={(value) => {
             setSearch(value)
             setPage(1)
           }}
         />
       </div>
-      <p className="text-[13px] leading-5 text-ink-2">
+      <p className="text-[13px] leading-5 wrap-anywhere text-ink-2">
         共 {filtered.length} 筆{search && `｜搜尋「${search}」`}
       </p>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          icon={SearchX}
-          title={search ? `查無符合「${search}」的公告` : '查無符合的公告'}
-          description="試試其他關鍵字，或切換區域篩選"
-          action={
-            search && (
-              <Button variant="secondary" onClick={() => setSearch('')}>
-                清除搜尋
-              </Button>
-            )
-          }
-        />
+        <div className="wrap-anywhere">
+          <EmptyState
+            icon={SearchX}
+            title={search ? `查無符合「${search}」的公告` : '查無符合的公告'}
+            description="試試其他關鍵字，或切換區域篩選"
+            action={
+              search && (
+                <Button variant="secondary" onClick={() => setSearch('')}>
+                  清除搜尋
+                </Button>
+              )
+            }
+          />
+        </div>
       ) : (
         <>
-          <div role="table" aria-label="歷史公告" className="mt-1 flex flex-col">
-            <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
-              {['標題', '範圍', '原發布時間', '下架時間', '建立者', '最後更新'].map((label) => (
-                <span key={label} role="columnheader">
-                  {label}
-                </span>
+          {/* 表格放不下時只捲動這一層；tabIndex 讓鍵盤也能用方向鍵橫向捲動 */}
+          <div className="mt-1 overflow-x-auto" tabIndex={0} role="region" aria-label="歷史公告">
+            <div role="table" aria-label="歷史公告" className="flex min-w-min flex-col">
+              <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
+                {['標題', '範圍', '原發布時間', '下架時間', '建立者', '最後更新'].map((label) => (
+                  <span key={label} role="columnheader">
+                    {label}
+                  </span>
+                ))}
+              </div>
+              {paged.rows.map((announcement) => (
+                <button
+                  key={announcement.id}
+                  type="button"
+                  role="row"
+                  onClick={() => setRepublishingId(announcement.id)}
+                  className={`${columns} h-12 border-b border-line bg-white text-left text-[15px] leading-6 text-ink hover:bg-teal-50`}
+                >
+                  <span role="cell" className="truncate font-bold text-teal-600">
+                    {announcement.title}
+                  </span>
+                  <span role="cell">
+                    <StatusTag type="範圍">{scopeLabel(announcement)}</StatusTag>
+                  </span>
+                  <span role="cell" className="font-mono text-[13px] font-medium whitespace-nowrap">
+                    {formatDateTime(announcement.publish_at)}
+                  </span>
+                  <span role="cell" className="font-mono text-[13px] font-medium whitespace-nowrap">
+                    {formatDateTime(announcement.expire_at)}
+                  </span>
+                  <span role="cell" className="truncate">
+                    {creatorName(announcement.created_by)}
+                  </span>
+                  <span role="cell" className="font-mono text-[13px] font-medium whitespace-nowrap">
+                    {formatDateTime(announcement.updated_at)}
+                  </span>
+                </button>
               ))}
             </div>
-            {paged.rows.map((announcement) => (
-              <button
-                key={announcement.id}
-                type="button"
-                role="row"
-                onClick={() => setRepublishingId(announcement.id)}
-                className={`${columns} h-12 border-b border-line bg-white text-left text-[15px] leading-6 text-ink hover:bg-teal-50`}
-              >
-                <span role="cell" className="truncate font-bold text-teal-600">
-                  {announcement.title}
-                </span>
-                <span role="cell">
-                  <StatusTag type="範圍">{scopeLabel(announcement)}</StatusTag>
-                </span>
-                <span role="cell" className="font-mono text-[13px] font-medium">
-                  {formatDateTime(announcement.publish_at)}
-                </span>
-                <span role="cell" className="font-mono text-[13px] font-medium">
-                  {formatDateTime(announcement.expire_at)}
-                </span>
-                <span role="cell" className="truncate">
-                  {creatorName(announcement.created_by)}
-                </span>
-                <span role="cell" className="font-mono text-[13px] font-medium">
-                  {formatDateTime(announcement.updated_at)}
-                </span>
-              </button>
-            ))}
           </div>
-          <div className="mt-4 flex justify-center">
+          {/* 頁數多時按鈕換列，不撐寬整頁 */}
+          <div className="mt-4 flex min-w-0 justify-center [&>nav]:min-w-0 [&>nav]:flex-wrap [&>nav]:justify-center">
             <Pagination page={paged.page} pageCount={paged.pageCount} onChange={setPage} />
           </div>
         </>
