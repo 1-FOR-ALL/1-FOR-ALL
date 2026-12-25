@@ -9,6 +9,7 @@
 
 - Vite + React 19 + TypeScript，React Router，Tailwind CSS v4。
 - 顏色、字型、間距一律用 `src/index.css` 的 design tokens（例如 `bg-paper-soft`、`text-ink-2`、`border-line`），不要寫死色碼。
+- 目前只支援電腦版，不需要做手機或平板的排版，也不必用手機測試。視窗變窄、側欄占掉空間時，版面仍要能正常使用。
 - 後端尚未完成，資料先用前端 mock。
 - 格式：`npx prettier --no-semi --single-quote --print-width 140`；送 PR 前 `npm run build`、`npm run lint` 都要通過。
 

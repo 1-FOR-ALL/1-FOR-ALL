@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="725.332" height="121.467" viewBox="315.21 104.1335 362.666 60.7335" role="img">
+  <title>1FORALL 標準字 — 標準彩色</title>
+  <desc>1FORALL web asset; vector outlines, transparent background. Based on approved source artwork v4.</desc>
+  <g id="full-horizontal-logo">
+    <!-- 圖形標誌，五片折面各自成組。中央數字 1 為透明負空間。 -->
+    <!-- 標準字與四角星，可逐字調整路徑。 -->
+    <g id="wordmark-1FORALL" fill="#065E61">
+      <path id="number-1" d="M29 66           C26 55 32 48 43 43           L83 26           C102 18 127 22 120 49           L87 177           C84 190 74 196 57 196           C43 196 38 187 42 172           L68 74           L47 80           Q31 84 29 66Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
+      <path id="letter-F" d="M144 195           C130 195 126 186 130 169           L158 66           C166 38 188 23 217 23           H271           C286 23 296 30 294 43           C292 57 282 64 269 64           H219           C205 64 199 69 195 81           L190 100           H245           C259 100 266 107 264 118           C262 131 252 138 239 138           H180           L171 176           C168 189 160 195 144 195Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
+      <path id="letter-O" d="M382 23           C431 23 464 60 458 107           C452 158 407 197 356 197           C307 197 274 160 281 113           C288 62 332 23 382 23Z           M374 64           C348 64 325 86 322 111           C319 137 335 157 361 157           C388 157 412 136 416 110           C420 84 402 64 374 64Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
+      <path id="letter-R" d="M507 23           H570           C606 23 630 45 627 78           C624 102 606 120 585 130           L608 169           C617 183 610 196 594 196           C582 196 573 190 568 180           L543 138           H515           C508 138 505 142 503 150           L496 177           C492 190 484 196 472 196           C461 196 456 186 460 172           L472 124           C476 108 489 100 506 100           H563           C576 100 583 91 585 80           C586 69 579 64 565 64           H507           C493 64 485 58 487 45           C489 31 496 23 507 23Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
+      <path id="letter-A" d="M641 168           L728 39           C735 29 742 23 754 23           C766 23 777 30 782 42           L831 168           C837 184 831 195 817 196           C803 197 793 191 787 177           L748 72           L678 181           C671 192 658 200 646 194           C635 188 635 179 641 168Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
+      <path id="letter-L-first" d="M863 42           C866 29 876 22 891 22           C908 22 916 31 912 46           L891 127           Q885 152 908 152           H949           C963 152 971 160 967 174           Q962 195 940 195           H896           C856 195 835 171 845 126Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333)"/>
+      <path id="letter-L-second" d="M863 42           C866 29 876 22 891 22           C908 22 916 31 912 46           L891 127           Q885 152 908 152           H949           C963 152 971 160 967 174           Q962 195 940 195           H896           C856 195 835 171 845 126Z" fill-rule="evenodd" transform="translate(307,98) scale(.333333) translate(141 0)"/>
+      <path id="star-in-A" d="M554.2 134.1           C556.2 141 559.3 144.4 567.3 147.7           C559.2 150.2 555.8 154 552.9 162.2           C550.6 154.4 547.5 150.8 540.3 148           C548 144.8 551.5 140.6 554.2 134.1Z" fill="#FBD522" transform="translate(553 148) scale(.856 .94) translate(-554 -148)"/>
+    </g>
+    <!-- One Platform. All Possibilities. — 標語已轉外框。 -->
+    </g>
+</svg>

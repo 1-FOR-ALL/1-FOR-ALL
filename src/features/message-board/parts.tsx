@@ -46,15 +46,15 @@ export function PostStats({ replies, views }: { replies: number; views: number }
   )
 }
 
-/** 提示列（完成）：白底 1px line、圓角 4、高 44、寬 620，置中在內容區頂部列下方 28px */
+/** 提示列（完成）：白底 1px line、圓角 4、高 44、寬 620（內容區較窄時縮小，左右各留 32），置中在內容區頂部列下方 28px */
 export function Toast({ message }: { message: string }) {
   return (
     <div
       role="status"
-      className="absolute top-7 left-1/2 z-40 flex h-11 w-[620px] -translate-x-1/2 items-center gap-2 rounded border border-line bg-white px-4 text-[15px] leading-6 text-ink shadow-sm"
+      className="absolute top-7 left-1/2 z-40 flex h-11 w-[620px] max-w-[calc(100%-4rem)] -translate-x-1/2 items-center gap-2 rounded border border-line bg-white px-4 text-[15px] leading-6 text-ink shadow-sm"
     >
       <CircleCheck className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-      <span className="font-bold">完成</span>
+      <span className="shrink-0 font-bold">完成</span>
       <span className="text-ink-3" aria-hidden="true">
         ｜
       </span>

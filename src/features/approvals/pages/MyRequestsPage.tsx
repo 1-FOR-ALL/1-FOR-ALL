@@ -53,20 +53,22 @@ export function MyRequestsPage() {
   const currentPage = clampPage(page, rows.length)
 
   const columns: Column[] = [
-    { header: '狀態', width: '160px', render: (request) => <StatusTag request={request} viewerId={me} showStage /> },
-    { header: '主旨', width: 'minmax(0,2fr)', render: (request) => <SubjectCell request={request} /> },
+    { header: '狀態', width: '160px', min: 128, render: (request) => <StatusTag request={request} viewerId={me} showStage /> },
+    { header: '主旨', width: '2fr', min: 160, render: (request) => <SubjectCell request={request} /> },
     {
       header: '目前簽核人',
-      width: 'minmax(0,1fr)',
+      width: '1fr',
+      min: 96,
       render: (request) => {
         const approver = currentApproverId(request)
         return approver === null ? '—' : userName(approver)
       },
     },
-    { header: '申請編號', width: '200px', render: (request) => <MonoCell>{request.number ?? '—'}</MonoCell> },
+    { header: '申請編號', width: '200px', min: 128, render: (request) => <MonoCell>{request.number ?? '—'}</MonoCell> },
     {
       header: '送出日期',
       width: '100px',
+      min: 72,
       render: (request) => <span className="font-mono font-bold">{formatShortDate(request.submittedAt)}</span>,
     },
   ]

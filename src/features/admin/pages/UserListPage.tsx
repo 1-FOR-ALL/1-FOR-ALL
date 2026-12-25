@@ -127,19 +127,27 @@ export function UserListPage() {
         }}
       />
 
+      {/* 內容區變窄時角色、部門與搜尋列各自換列；搜尋框最寬 320，放不下時縮小 */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Select aria-label="角色" value={list.role} options={roleOptions} onChange={(role) => setList({ role, page: 1 })} />
+        <div className="flex max-w-full flex-wrap items-center gap-3">
+          <Select
+            aria-label="角色"
+            className="w-50 max-w-full"
+            value={list.role}
+            options={roleOptions}
+            onChange={(role) => setList({ role, page: 1 })}
+          />
           <Select
             aria-label="部門"
+            className="w-50 max-w-full"
             value={list.department}
             options={departmentOptions}
             onChange={(department) => setList({ department, page: 1 })}
           />
         </div>
-        <form className="flex items-center gap-3" role="search" onSubmit={onSubmit}>
+        <form className="flex max-w-full items-center gap-3" role="search" onSubmit={onSubmit}>
           <TextField
-            className="w-80"
+            className="w-80 min-w-0 shrink"
             placeholder="搜尋姓名、Email 或職稱"
             aria-label="搜尋人員"
             value={draft}
@@ -153,16 +161,19 @@ export function UserListPage() {
 
       {filtered.length === 0 ? (
         query ? (
-          <EmptyState
-            icon={SearchX}
-            title={emptyTitle}
-            description="請試試其他關鍵字，或調整篩選條件。"
-            action={
-              <Button variant="secondary" onClick={() => applySearch('')}>
-                清除搜尋
-              </Button>
-            }
-          />
+          // 標題含使用者輸入的關鍵字，長串無空格文字（例如 Email）也要能斷行（斷行設定由外層繼承）
+          <div className="wrap-anywhere">
+            <EmptyState
+              icon={SearchX}
+              title={emptyTitle}
+              description="請試試其他關鍵字，或調整篩選條件。"
+              action={
+                <Button variant="secondary" onClick={() => applySearch('')}>
+                  清除搜尋
+                </Button>
+              }
+            />
+          </div>
         ) : (
           <EmptyState title={emptyTitle} />
         )

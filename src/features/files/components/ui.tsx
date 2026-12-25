@@ -5,12 +5,12 @@ import type { ReactNode } from 'react'
  * 檔案管理專屬的版面元件；按鈕、對話框、輸入框、分頁等用 src/components/ui/ 的共用元件。
  */
 
-/** 頁面標題列：左側 h1，右側放操作按鈕 */
+/** 頁面標題列：左側 h1，右側放操作按鈕；內容區變窄時按鈕換列 */
 export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4">
+    <div className="flex min-h-9 flex-wrap items-center justify-between gap-4">
       <h1 className="text-[28px] leading-9 font-black text-ink">{title}</h1>
-      {actions && <div className="flex items-center gap-3">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
     </div>
   )
 }

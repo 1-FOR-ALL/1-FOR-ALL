@@ -5,7 +5,6 @@ import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
 import { TextArea } from '../../components/ui/TextArea'
-import { TextField } from '../../components/ui/TextField'
 import { mockUsers } from '../../mocks/users'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { AttendanceDialog } from './AttendanceDialog'
@@ -14,6 +13,7 @@ import { ProofButton } from './ProofButton'
 import { submitLeave, validateLeave } from './actions'
 import { useAttendance } from './attendanceContext'
 import { applicationPeriod, formatDemoWorkHours } from './format'
+import { LeaveDateTimeField, type LeaveDateTime } from './LeaveDateTimeField'
 import { CHILDCARE_POLICY_START, leavePolicyNote, usesPersonalLeaveQuota } from './leavePolicy'
 import {
   COMMON_LEAVE_TYPES,
@@ -27,8 +27,16 @@ import {
   type Proof,
 } from './model'
 import { readProof } from './proof'
+import { leaveReviewerRole } from './queries'
 
 const commonLeaveOptions = COMMON_LEAVE_TYPES.map((value) => ({ value, label: value }))
+const emptyLeaveDateTime: LeaveDateTime = { date: '', period: 'am', hour: '', minute: '00' }
+
+function leaveDateTimeValue({ date, period, hour, minute }: LeaveDateTime) {
+  if (!date || !hour || !minute) return ''
+  const hour24 = (Number(hour) % 12) + (period === 'pm' ? 12 : 0)
+  return `${date}T${String(hour24).padStart(2, '0')}:${minute}`
+}
 
 export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const { currentUser } = useCurrentUser()
@@ -43,8 +51,8 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const [leaveType, setLeaveType] = useState<LeaveType | ''>('')
   const [commonMenuVersion, setCommonMenuVersion] = useState(0)
   const [moreTypesOpen, setMoreTypesOpen] = useState(false)
-  const [start, setStart] = useState('')
-  const [end, setEnd] = useState('')
+  const [start, setStart] = useState(emptyLeaveDateTime)
+  const [end, setEnd] = useState(emptyLeaveDateTime)
   const [reason, setReason] = useState('')
   const [proof, setProof] = useState<Proof | null>(null)
   const [readingFile, setReadingFile] = useState(false)
@@ -52,9 +60,9 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const [formError, setFormError] = useState('')
   const [saving, startSaving] = useTransition()
   const fullDay = leaveType === '育兒假'
-  const endExclusive = fullDay && isDate(end) ? offsetDate(end, 1) : ''
-  const requestStart = fullDay ? `${start}T00:00` : start
-  const requestEnd = fullDay ? `${endExclusive}T00:00` : end
+  const endExclusive = fullDay && isDate(end.date) ? offsetDate(end.date, 1) : ''
+  const requestStart = fullDay ? `${start.date}T00:00` : leaveDateTimeValue(start)
+  const requestEnd = fullDay ? `${endExclusive}T00:00` : leaveDateTimeValue(end)
   const application: Extract<Application, { type: 'leave' }> | null = leaveType
     ? { type: 'leave', leaveType, start: requestStart, end: requestEnd, reason, proof }
     : null
@@ -65,7 +73,9 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const policyNote = leavePolicyNote(leaveType)
   const usesSharedQuota = usesPersonalLeaveQuota(leaveType)
   const requestedHours =
-    usesSharedQuota && isLocalDateTime(start) && isLocalDateTime(end) && start < end ? formatDemoWorkHours(start, end) : undefined
+    usesSharedQuota && isLocalDateTime(requestStart) && isLocalDateTime(requestEnd) && requestStart < requestEnd
+      ? formatDemoWorkHours(requestStart, requestEnd)
+      : undefined
 
   useEffect(() => {
     if (phase === 'form' && previousPhase.current === 'hr') document.getElementById(hrEntryId)?.focus()
@@ -74,8 +84,8 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
 
   function selectLeaveType(type: LeaveType) {
     if ((type === '育兒假') !== fullDay) {
-      setStart('')
-      setEnd('')
+      setStart(emptyLeaveDateTime)
+      setEnd(emptyLeaveDateTime)
     }
     setLeaveType(type)
     setMoreTypesOpen(false)
@@ -189,7 +199,9 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         <p className="font-bold">{application.leaveType}</p>
         <p className="font-mono tabular-nums mt-1 text-sm">{applicationPeriod(application)}</p>
         {requestedHours !== undefined && <p className="mt-1 text-sm text-ink-2">示範扣帳時數 {requestedHours}</p>}
-        <p className="mt-4 text-sm text-ink-2">送出後，申請將進入待審核。</p>
+        <p className="mt-4 text-sm text-ink-2">
+          送出後，申請將由{leaveReviewerRole(currentUser) === 'admin' ? '管理員' : '人資主管'}審核。
+        </p>
         {formError && <FieldError>{formError}</FieldError>}
       </AttendanceDialog>
     )
@@ -217,7 +229,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         onSubmit={(event) => {
           event.preventDefault()
           const error =
-            fullDay && isDate(start) && isDate(end) && start > end
+            fullDay && isDate(start.date) && isDate(end.date) && start.date > end.date
               ? '結束日期不得早於開始日期。'
               : validateLeave(leaveType, requestStart, requestEnd)
           setFormError(error)
@@ -303,35 +315,29 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
           </div>
           {policyNote && <p className="text-sm text-ink-2">{policyNote}</p>}
         </div>
-        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <TextField
-            label={fullDay ? '開始日期 *' : '開始時間 *'}
-            className="min-w-0"
-            inputClassName="font-mono tabular-nums"
-            name="start"
-            type={fullDay ? 'date' : 'datetime-local'}
-            min={fullDay ? CHILDCARE_POLICY_START : undefined}
-            value={start}
-            onChange={(event) => {
-              setStart(event.target.value)
-              setFormError('')
-            }}
-            required
-          />
-          <TextField
-            label={fullDay ? '結束日期（含當日）*' : '結束時間 *'}
-            className="min-w-0"
-            inputClassName="font-mono tabular-nums"
-            name="end"
-            type={fullDay ? 'date' : 'datetime-local'}
-            min={fullDay ? start || CHILDCARE_POLICY_START : undefined}
-            value={end}
-            onChange={(event) => {
-              setEnd(event.target.value)
-              setFormError('')
-            }}
-            required
-          />
+        <div className="@container min-w-0">
+          <div className="grid gap-4 @[400px]:grid-cols-2">
+            <LeaveDateTimeField
+              name="start"
+              fullDay={fullDay}
+              min={fullDay ? CHILDCARE_POLICY_START : undefined}
+              value={start}
+              onChange={(value) => {
+                setStart(value)
+                setFormError('')
+              }}
+            />
+            <LeaveDateTimeField
+              name="end"
+              fullDay={fullDay}
+              min={fullDay ? start.date || CHILDCARE_POLICY_START : undefined}
+              value={end}
+              onChange={(value) => {
+                setEnd(value)
+                setFormError('')
+              }}
+            />
+          </div>
         </div>
         {usesSharedQuota && (
           <div className="text-xs text-ink-2" aria-live="polite">
