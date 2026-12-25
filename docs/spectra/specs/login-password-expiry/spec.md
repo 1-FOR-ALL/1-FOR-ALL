@@ -265,7 +265,7 @@ The page SHALL take the pending sign-in once when it is shown and SHALL then cle
 
 The new password SHALL satisfy the rules of "Password rules", except that the history rule is replaced by 不可與目前密碼相同 (compared with the password just used to sign in) both in the rules panel and in the validation error, and the password SHALL be at most 128 characters. When validation passes and the pending token's expiry time has not passed, the page SHALL send `PUT /api/auth/password` with the current and new passwords and the pending token. When the pending token's expiry time has already passed at submit, the page SHALL send nothing and SHALL return to `/login` with the notice 操作逾時 and `from` kept.
 
-- On success the page SHALL request `GET /api/auth/me`, store the session, call `useAuth().signIn(user.id)`, and navigate to `from`. When that request fails, or the token's expiry time has passed by the time it answers, the page SHALL NOT store a session and SHALL return to `/login` with the notice 密碼已更新 and `from` kept. When the shared sign-in state changed while that request was pending (another tab signed in as anyone, or signed out), the page SHALL NOT store this flow's session over it and SHALL likewise return to `/login`; the other tab's session SHALL stay as it is.
+- On success the page SHALL request `GET /api/auth/me`, store the session, call `useAuth().signIn(user.id)`, and navigate to `from`. When that request fails, or the token's expiry time has passed by the time it answers, the page SHALL NOT store a session and SHALL return to `/login` with the notice 密碼已更新 and `from` kept. When the shared sign-in state changed at any time between sending `PUT /api/auth/password` and the answer to `GET /api/auth/me` (another tab signed in as anyone, or signed out, including signing in and then out again so that the record is empty both before and after), the page SHALL NOT store this flow's session over it and the other tab's state SHALL stay as it is. A change SHALL be detected both from the change notifications received during the wait and by comparing the token in the shared record before and after, so that neither a sign-in followed by a sign-out nor a write whose notification has not arrived yet is missed. When the change is already known once the password request has answered, the page SHALL NOT request `GET /api/auth/me`. In that case the page SHALL stay on the change-password page and show the success notice 密碼已更新 with 這次不會自動登入 and a 繼續 button, instead of returning to `/login` at once (where an already signed-in visitor would be redirected before seeing any notice); 繼續 SHALL go to `/login` with the notice 密碼已更新 and `from` kept, which sends a signed-in visitor on to `from` and lets a signed-out visitor sign in with the new password.
 - On 401 the page SHALL return to `/login` with the notice 操作逾時 and `from` kept.
 - When the backend explicitly refuses the change (any other 4xx, for example 400 for a wrong current password), the page SHALL stay, show 無法變更密碼 with 密碼尚未變更, and allow another attempt.
 - When the outcome is unknown (the request could not be completed, or the answer is a 5xx such as a gateway's 502 or 504 after the backend may already have saved the new password), the page SHALL show 無法確認密碼是否已變更, SHALL NOT say 密碼尚未變更, SHALL disable both fields and remove the submit button so that the old password cannot be sent again, and SHALL offer 返回登入, which returns to `/login` with `from` kept so that the visitor can confirm with the new password first.
@@ -309,7 +309,15 @@ The new password SHALL satisfy the rules of "Password rules", except that the hi
 #### Scenario: Another tab signs in while the signed-in user is being fetched
 
 - **WHEN** the change succeeds and, before `GET /api/auth/me` answers, another tab stores a session `tok-b` for employee 22
-- **THEN** the shared record still holds `tok-b` for employee 22 and this page is signed in as employee 22
+- **THEN** the shared record still holds `tok-b` for employee 22, this page is signed in as employee 22, and it stays on the change-password page showing 密碼已更新 until 繼續 is pressed
+
+##### Example: when the other tab acts
+
+| Other tab, while this page waits | Shared record afterwards | This page |
+| --- | --- | --- |
+| signs in as employee 22 before `PUT /api/auth/password` answers | `tok-b` | 密碼已更新 notice; 繼續 goes to `from` as employee 22 |
+| signs in as employee 22 before `GET /api/auth/me` answers | `tok-b` | 密碼已更新 notice; 繼續 goes to `from` as employee 22 |
+| signs in as employee 22 and signs out again | empty | 密碼已更新 notice; 繼續 goes to `/login` with 密碼已更新 and `from` kept; nobody is signed in |
 
 #### Scenario: Pending token expired before submit
 

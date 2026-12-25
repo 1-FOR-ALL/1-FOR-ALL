@@ -84,6 +84,38 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 另一位後端員工：其他分頁登入時用，憑證是 tok-b */
+const otherEmployee: EmployeeDto = { ...employee, id: '22', name: '另一位', job_grade: 'staff', department: 'it' }
+const otherSession = () =>
+  JSON.stringify({ token: 'tok-b', expiresAt: Date.now() + 600_000, user: { id: 22, name: '另一位', role: 'employee', department: 'it' } })
+const storageEvent = () => window.dispatchEvent(new StorageEvent('storage', { key: API_SESSION_KEY, storageArea: localStorage }))
+/** 其他分頁登入另一位；notify 為 false 時 storage 事件還沒送到這個頁面 */
+function otherTabSignsIn(notify = true) {
+  localStorage.setItem(API_SESSION_KEY, otherSession())
+  if (notify) storageEvent()
+}
+function otherTabSignsOut() {
+  localStorage.removeItem(API_SESSION_KEY)
+  storageEvent()
+}
+/** 只執行一次的動作：假後端的回應函式用它在「這次請求還沒回來」時模擬其他分頁的操作 */
+function once(action: () => void) {
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    action()
+  }
+}
+/** 假後端：tok-b 來問登入者時回另一位，其他照 reply */
+const meFor =
+  (before: () => void, reply: Reply = ok(employee)): Route =>
+  (call) => {
+    if (call.authorization === 'Bearer tok-b') return ok(otherEmployee)
+    before()
+    return reply
+  }
+
 /** 等假的後端回應與後續的畫面更新跑完 */
 async function settle() {
   for (let i = 0; i < 3; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
@@ -427,6 +459,54 @@ describe('First sign-in password change (backend API)', () => {
     expect(authUserId()).toBe(22)
   })
 
+  it('送出改密碼、後端還沒回應時其他分頁登入了別人：不蓋掉對方，留在原頁說明密碼已更新，按「繼續」才離開', async () => {
+    routes['PUT /api/auth/password'] = ((run) => () => (run(), { status: 204 }))(once(() => otherTabSignsIn()))
+    routes['GET /api/auth/me'] = meFor(() => {})
+    const app = await toChangePassword({ from: '/calendar' })
+    await changeTo('NewPassw0rd!')
+    expect(JSON.parse(localStorage.getItem(API_SESSION_KEY)!)).toMatchObject({ token: 'tok-b', user: { id: 22 } })
+    expect(authUserId()).toBe(22)
+    // 不會沒有提示就被帶走：使用者看得到密碼已經改好
+    expect(path(app)).toBe('/login/change-password')
+    expect(banners()[0]).toContain('密碼已更新')
+    expect(pageText()).toContain('這次不會自動登入')
+    await click(byText('繼續'))
+    await settle()
+    expect(path(app)).toBe('/calendar')
+    expect(authUserId()).toBe(22)
+  })
+
+  it('取得登入者的期間其他分頁登入了別人：同樣留在原頁說明密碼已更新', async () => {
+    routes['PUT /api/auth/password'] = { status: 204 }
+    routes['GET /api/auth/me'] = meFor(once(() => otherTabSignsIn()))
+    const app = await toChangePassword()
+    await changeTo('NewPassw0rd!')
+    expect(path(app)).toBe('/login/change-password')
+    expect(banners()[0]).toContain('密碼已更新')
+    expect(authUserId()).toBe(22)
+  })
+
+  it('等待期間其他分頁登入又登出：不把這次的人登入回來，按「繼續」回登入頁用新密碼登入', async () => {
+    routes['PUT /api/auth/password'] = { status: 204 }
+    routes['GET /api/auth/me'] = meFor(
+      once(() => {
+        otherTabSignsIn()
+        otherTabSignsOut()
+      }),
+    )
+    const app = await toChangePassword({ from: '/calendar' })
+    await changeTo('NewPassw0rd!')
+    expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
+    expect(authUserId()).toBeNull()
+    expect(path(app)).toBe('/login/change-password')
+    expect(banners()[0]).toContain('密碼已更新')
+    await click(byText('繼續'))
+    await settle()
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('密碼已更新')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+  })
+
   it('瀏覽器從往返快取還原整頁：表單失效，帶著原本的頁面回登入頁', async () => {
     const app = await toChangePassword({ from: '/calendar' })
     await type(field('新密碼 *'), 'NewPassw0rd!')
@@ -565,6 +645,23 @@ describe('Sign-in page (backend API): 取得登入者失敗', () => {
     expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
   })
 
+  it.each([
+    ['字串', '3600', false],
+    ['字串', '3600', true],
+    ['0', 0, false],
+    ['負數', -60, true],
+  ])('登入回應的有效期限是%s（%s，須先改密碼：%s）：視為格式不正確，不寫入憑證、不跳頁', async (_name, expiresIn, mustChange) => {
+    routes['POST /api/auth/login'] = ok({ ...loginData(mustChange), expires_in: expiresIn })
+    const app = await mountLogin('/login')
+    await signIn('tester@company.com', 'Passw0rd!')
+    expect(path(app)).toBe('/login')
+    expect(pageText()).toContain('伺服器回應的格式不正確')
+    expect(authUserId()).toBeNull()
+    expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
+    expect(getPendingSignIn()).toBeNull()
+    expect(callsTo('GET /api/auth/me')).toHaveLength(0)
+  })
+
   it('取得登入者時連不上：提示無法連線，維持未登入', async () => {
     routes['POST /api/auth/login'] = ok(loginData())
     routes['GET /api/auth/me'] = 'network'
@@ -605,5 +702,49 @@ describe('Forgot password (backend API)', () => {
     await type(field('公司 Email *'), 'xiaoming.wang@company.com')
     await click(byText('建立示範重設連結'))
     expect(path(app)).toBe('/forgot-password/sent')
+  })
+})
+
+describe('Sign-in page (backend API): 等待期間其他分頁改了登入狀態', () => {
+  it('取得登入者的期間其他分頁登入了別人、事件還沒送到：不蓋掉對方的憑證，事件送到後跟著以對方進入', async () => {
+    routes['POST /api/auth/login'] = ok(loginData())
+    routes['GET /api/auth/me'] = meFor(once(() => otherTabSignsIn(false)))
+    const app = await mountLogin('/login')
+    await signIn('tester@company.com', 'Passw0rd!')
+    expect(JSON.parse(localStorage.getItem(API_SESSION_KEY)!)).toMatchObject({ token: 'tok-b', user: { id: 22 } })
+    expect(authUserId()).not.toBe(21)
+    await act(async () => void storageEvent())
+    await settle()
+    expect(authUserId()).toBe(22)
+    expect(path(app)).toBe('/')
+    expect(JSON.parse(localStorage.getItem(API_SESSION_KEY)!)).toMatchObject({ token: 'tok-b' })
+  })
+
+  it('登入請求還沒回應時其他分頁登入了別人：這個頁面以對方進入，這次的登入不寫入', async () => {
+    routes['POST /api/auth/login'] = ((run) => () => (run(), ok(loginData())))(once(() => otherTabSignsIn()))
+    routes['GET /api/auth/me'] = meFor(() => {})
+    const app = await mountLogin('/login')
+    await signIn('tester@company.com', 'Passw0rd!')
+    expect(authUserId()).toBe(22)
+    expect(path(app)).toBe('/')
+    expect(JSON.parse(localStorage.getItem(API_SESSION_KEY)!)).toMatchObject({ token: 'tok-b', user: { id: 22 } })
+  })
+
+  it('等待期間其他分頁登入又登出：不登入，留在登入頁請使用者重新登入，輸入保留', async () => {
+    routes['POST /api/auth/login'] = ok(loginData())
+    routes['GET /api/auth/me'] = meFor(
+      once(() => {
+        otherTabSignsIn()
+        otherTabSignsOut()
+      }),
+    )
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Passw0rd!')
+    expect(path(app)).toBe('/login')
+    expect(authUserId()).toBeNull()
+    expect(localStorage.getItem(API_SESSION_KEY)).toBeNull()
+    expect(banners()[0]).toContain('登入狀態已在其他分頁變更')
+    expect(field('Email').value).toBe('tester@company.com')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
   })
 })

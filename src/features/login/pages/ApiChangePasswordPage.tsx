@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
-import { readApiSessionState, writeApiSession } from '../../../auth/apiSession'
+import { writeApiSession } from '../../../auth/apiSession'
 import { changeOwnPassword, fetchCurrentUser } from '../../../auth/authApi'
 import { useAuth } from '../../../auth/authContext'
 import { safeRedirectTarget } from '../../../auth/signInRedirect'
@@ -10,6 +10,7 @@ import { ApiError } from '../../../lib/api/client'
 import { PasswordRulesPanel } from '../components/PasswordRulesPanel'
 import { AuthCard, AuthScreen, CardTitle, Notice } from '../components/ui'
 import { clearPendingSignIn, getPendingSignIn, type PendingSignIn } from '../data/pendingSignIn'
+import { watchSharedSession } from '../data/sharedSessionWatch'
 import { fromOf, loginPaths, type SignInNotice, type SignInPageState } from '../paths'
 import { CURRENT_PASSWORD_RULE_LABEL, hasErrors, validateNewPassword, type NewPasswordErrors, type NewPasswordForm } from '../validation'
 
@@ -23,12 +24,6 @@ const PASSWORD_MAX_LENGTH = 128
  */
 function isOutcomeUnknown(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status === 0 || error.status >= 500
-}
-
-/** 目前的登入憑證是哪一份（token）；沒有、已到期或讀不到時為 null。用來發現等待期間其他分頁改了登入狀態 */
-function sharedSessionToken(): string | null {
-  const state = readApiSessionState()
-  return state.status === 'ok' ? state.session.token : null
 }
 
 /**
@@ -59,6 +54,11 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
   const [submitting, setSubmitting] = useState(false)
   /** 變更密碼的請求送出後斷線，或伺服器回了錯誤（5xx）：不知道後端有沒有存下新密碼，不可再用原本的密碼重送 */
   const [outcomeUnknown, setOutcomeUnknown] = useState(false)
+  /**
+   * 密碼已經改好，但等待期間其他分頁改了共用的登入狀態（登入了別人、同一位重新登入或登出）：以其他分頁為準，這次不登入。
+   * 留在這一頁說明，不直接回登入頁：其他分頁已登入時，登入頁會馬上導走，使用者看不到密碼已經改好
+   */
+  const [changedElsewhere, setChangedElsewhere] = useState(false)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -107,9 +107,12 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
     // 暫時的 token 已經到期：後端不會接受，不送出（送出後若剛好斷線，會被誤報成「無法確認是否已變更」）
     if (pending.expiresAt <= Date.now()) return backToSignIn('timeout')
     setSubmitting(true)
+    // 送出改密碼之前就開始監看共用的登入狀態：改密碼與取得登入者這兩段等待都算在內
+    const watch = watchSharedSession()
     try {
       await changeOwnPassword(pending.token, pending.currentPassword, form.next)
     } catch (error) {
+      watch.stop()
       if (!mounted.current) return
       setSubmitting(false)
       if (error instanceof ApiError && error.status === 401) backToSignIn('timeout')
@@ -125,13 +128,16 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
     }
     // 新密碼已生效：之後就算取不到登入者，也只需要用新密碼重新登入
     clearPendingSignIn(pending)
+    const doneElsewhere = () => {
+      setSubmitting(false)
+      setChangedElsewhere(true)
+    }
     try {
-      // 取得登入者之前共用的登入狀態；等待期間被其他分頁改掉（登入了別人、同一位重新登入或登出）時，
-      // 以其他分頁的為準，不用這次的憑證蓋掉
-      const sessionBefore = sharedSessionToken()
+      // 等待期間共用的登入狀態被其他分頁改掉：以其他分頁的為準，不用這次的憑證蓋掉，也不必再取登入者
+      if (watch.changed()) return doneElsewhere()
       const user = await fetchCurrentUser(pending.token)
       if (!mounted.current) return
-      if (sharedSessionToken() !== sessionBefore) return backToSignIn('passwordChanged')
+      if (watch.changed()) return doneElsewhere()
       // 等待期間登入憑證到期了：不寫入已過期的憑證，回登入頁用新密碼重新登入
       if (pending.expiresAt <= Date.now()) return backToSignIn('passwordChanged')
       writeApiSession({ token: pending.token, expiresAt: pending.expiresAt, user })
@@ -139,7 +145,30 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
       navigate(safeRedirectTarget({ from }), { replace: true })
     } catch {
       if (mounted.current) backToSignIn('passwordChanged')
+    } finally {
+      watch.stop()
     }
+  }
+
+  if (changedElsewhere) {
+    return (
+      <AuthScreen>
+        <AuthCard wide>
+          <CardTitle title="密碼已更新" subtitle={`帳號：${pending.email}`} />
+          <div className="flex flex-col gap-6">
+            <Notice
+              tone="success"
+              title="密碼已更新"
+              message="這個瀏覽器的登入狀態已在其他分頁變更，這次不會自動登入。之後請用新密碼登入。"
+            />
+            {/* 其他分頁已登入時，登入頁會直接帶到原本要去的頁面；已登出時留在登入頁，用新密碼登入 */}
+            <Button className="h-11 w-full" onClick={() => backToSignIn('passwordChanged')}>
+              繼續
+            </Button>
+          </div>
+        </AuthCard>
+      </AuthScreen>
+    )
   }
 
   return (

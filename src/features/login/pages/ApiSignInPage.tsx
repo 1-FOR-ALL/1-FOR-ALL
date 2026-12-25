@@ -10,6 +10,7 @@ import { ApiError } from '../../../lib/api/client'
 import type { User } from '../../../types'
 import { AuthCard, AuthScreen, Brand, Notice } from '../components/ui'
 import { setPendingSignIn } from '../data/pendingSignIn'
+import { watchSharedSession } from '../data/sharedSessionWatch'
 import { loginPaths, type FromState, type SignInNotice, type SignInPageState } from '../paths'
 import { emailFormatError } from '../validation'
 
@@ -42,6 +43,7 @@ function meBannerOf(error: unknown): Banner {
 /**
  * 登入（後端 API）：Email、密碼，送到 POST /api/auth/login。
  * 成功後取得登入者（GET /api/auth/me）、存下登入憑證，再以共用外框的 useAuth().signIn 登入，回到 location state 的 from。
+ * 等待後端回應的期間其他分頁改了共用的登入狀態時，以其他分頁為準，這次的登入不寫入（見 watchSharedSession）。
  * 後端要求先改密碼（must_change_password）時改到強制改密碼頁。鎖定與嘗試次數由後端決定，這裡只顯示結果。
  */
 export function ApiSignInPage() {
@@ -78,10 +80,14 @@ export function ApiSignInPage() {
     }
     setErrors({})
     setSubmitting(true)
+    // 送出登入之前就開始監看共用的登入狀態：等待期間其他分頁登入、換人或登出時以其他分頁為準，這次的登入不寫入
+    const watch = watchSharedSession()
     try {
       const data = await login(email.trim(), password)
-      const expiresAt = expiresAtOf(data)
-      // 回應沒有可用的有效期限（缺 expires_in 或不是數字）：算不出到期時間，不能存成登入憑證，也不進入改密碼流程
+      // 回應沒有可用的有效期限（缺 expires_in、不是數字——字串的 "3600" 也不算——或不是正數）：
+      // 算不出可信的到期時間，不能存成登入憑證，也不進入改密碼流程
+      const validExpiry = typeof data.expires_in === 'number' && Number.isFinite(data.expires_in) && data.expires_in > 0
+      const expiresAt = validExpiry ? expiresAtOf(data) : Number.NaN
       if (!Number.isFinite(expiresAt)) {
         if (mounted.current) setBanner({ title: '登入失敗', message: '伺服器回應的格式不正確，請稍後再試。' })
         return
@@ -107,6 +113,12 @@ export function ApiSignInPage() {
         setBanner({ title: '登入憑證已失效', message: '請重新登入。' })
         return
       }
+      // 等待期間其他分頁改了共用的登入狀態：不寫入（會蓋掉對方的登入，或把已登出的狀態又登入回去）。
+      // 對方已登入時，這個頁面收到通知後會跟著進入；已登出時留在這裡，請使用者再按一次
+      if (watch.changed()) {
+        setBanner({ title: '登入狀態已在其他分頁變更', message: '請重新登入。' })
+        return
+      }
       // 先存登入憑證再登入：signIn 只接受憑證裡的登入者
       writeApiSession({ token: data.access_token, expiresAt, user })
       signIn(user.id)
@@ -120,6 +132,7 @@ export function ApiSignInPage() {
         setErrors({ password: 'Email 或密碼錯誤，請重新輸入' })
       }
     } finally {
+      watch.stop()
       if (mounted.current) setSubmitting(false)
     }
   }
