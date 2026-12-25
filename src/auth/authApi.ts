@@ -134,8 +134,9 @@ export function forgetPendingRejection() {
 
 /**
  * 需要登入的 API 都用這個：自動帶上目前登入者的 token。
- * 登入憑證已到期，或後端回 401（token 過期、帳號被停用或鎖定）時通知登出（登入逾時），並丟出 401 的 ApiError。
- * 憑證已被清掉（其他分頁登出）時一樣丟出 401，但不算登入逾時，改請 AuthProvider 同步成一般登出。
+ * 後端回 401（token 過期、帳號被停用或鎖定）時通知登出（登入逾時），並丟出 401 的 ApiError。
+ * 登入憑證已到期或已被清掉（其他分頁登出）時一樣丟出 401，登入狀態交給 AuthProvider 的同步流程判定：
+ * 到期當成登入逾時（有分頁同步在等補讀時先等結果），被清掉則同步成一般登出。
  * 暫時讀不到登入憑證（瀏覽器拒絕讀取）時不登出，丟出狀態 0 的 ApiError，呼叫端可以稍後再試；
  * 用先前讀到的憑證送出而被拒絕（401）時先記下來，讀得到存檔後確認仍是同一份才登出（見 reportRejectedToken）。
  */
@@ -144,9 +145,9 @@ export async function authorizedRequest<T>(path: string, options: Omit<ApiReques
   if (state.status === 'unreadable') throw new ApiError(0, '暫時讀不到登入憑證，請稍後再試')
   const session = state.status === 'ok' ? state.session : null
   if (!session) {
-    // 已到期：登入逾時。確定沒有憑證了（其他分頁登出，同步的事件還沒到）：不是逾時，請 AuthProvider 依存檔同步成一般登出
-    if (state.status === 'expired') reject()
-    else requestApiSessionCheck()
+    // 已到期，或確定沒有憑證了（其他分頁登出，同步的事件還沒到）：都請 AuthProvider 的同步流程判定，不在這裡直接登出。
+    // 到期一般會當成登入逾時；只存在目前頁面的憑證到期、而其他分頁剛改了共用憑證時，要先等補讀的結果
+    requestApiSessionCheck()
     throw new ApiError(401, '登入已失效，請重新登入')
   }
   try {
