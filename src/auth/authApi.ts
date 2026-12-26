@@ -134,12 +134,13 @@ export function forgetPendingRejection() {
 
 /**
  * 這個分頁目前的登入者（null 表示未登入），由 AuthProvider 在登入、登出、分頁同步時更新。
+ * checking 表示載入時讀不到登入憑證、AuthProvider 還在補讀，還不知道這個分頁有沒有登入：這期間不送出請求。
  * undefined 表示沒有 AuthProvider（例如單獨測試這個模組），這時不核對
  */
-let pageUserId: number | null | undefined
+let pageUserId: number | null | 'checking' | undefined
 
 /** AuthProvider 用：告訴 authorizedRequest 這個分頁現在登入的是誰 */
-export function setRequestIdentity(userId: number | null | undefined) {
+export function setRequestIdentity(userId: number | null | 'checking' | undefined) {
   pageUserId = userId
 }
 
@@ -152,12 +153,14 @@ export function setRequestIdentity(userId: number | null | undefined) {
  * 後端回 401（token 過期、帳號被停用或鎖定）時通知登出（登入逾時），並丟出 401 的 ApiError。
  * 登入憑證已到期或已被清掉（其他分頁登出）時一樣丟出 401，登入狀態交給 AuthProvider 的同步流程判定：
  * 到期當成登入逾時（有分頁同步在等補讀時先等結果），被清掉則同步成一般登出。
- * 暫時讀不到登入憑證（瀏覽器拒絕讀取）時不登出，丟出狀態 0 的 ApiError，呼叫端可以稍後再試；
+ * 暫時讀不到登入憑證（瀏覽器拒絕讀取）、或載入時讀不到而 AuthProvider 還沒確認登入者時不登出，丟出狀態 0 的 ApiError，呼叫端可以稍後再試；
  * 用先前讀到的憑證送出而被拒絕（401）時先記下來，讀得到存檔後確認仍是同一份才登出（見 reportRejectedToken）。
  */
 export async function authorizedRequest<T>(path: string, options: Omit<ApiRequestOptions, 'token'> = {}): Promise<T> {
   // 這個分頁未登入：不論讀不讀得到存檔都是 401，登入狀態沒有要同步的，直接拒絕
   if (pageUserId === null) throw new ApiError(401, '尚未登入，請重新登入')
+  // 還不知道這個分頁有沒有登入（載入時讀不到登入憑證，還在補讀）：即使這時剛好讀得到存檔，也等 AuthProvider 確認登入者後再送出
+  if (pageUserId === 'checking') throw new ApiError(0, '暫時讀不到登入憑證，請稍後再試')
   const state = readApiSessionState()
   if (state.status === 'unreadable') throw new ApiError(0, '暫時讀不到登入憑證，請稍後再試')
   const session = state.status === 'ok' ? state.session : null

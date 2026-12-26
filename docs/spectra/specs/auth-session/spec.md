@@ -529,6 +529,13 @@ The tab SHALL NOT fall back to following the shared record because the marker st
 
 On every sync the page compares the sequence number of the signed-out marker in effect with the sign-out it remembers; when they differ it uses what the marker recorded instead of its own in-memory state, and it does not write a new marker over one that already says signed out.
 
+#### Scenario: Restored page cannot read the signed-out marker
+
+- **WHEN** this page shows employee 21, a newer page in the same tab signed out and left `tok-b` for employee 22 in the shared record, this page is restored from the back/forward cache (`pageshow`) while the signed-out marker cannot be read, and another tab rewrites `tok-b` with a changed name
+- **THEN** while the marker cannot be read this page does not become employee 22, does not rewrite the marker and does not remove or rewrite the shared record; once the marker can be read the page is signed out, the newer marker is unchanged, and the page follows the shared record only when the record holds a different token
+
+After every `pageshow` the page SHALL treat its in-memory sign-out state as unconfirmed until it has read the signed-out marker. While unconfirmed and the marker cannot be read, it SHALL NOT follow the shared record, SHALL NOT write a marker, and SHALL NOT carry out a removal left pending by its own earlier sign-out (a newer page in the same tab may have signed the same user in again); it SHALL keep the events received meanwhile and retry every 1 second. A sign-in or sign-out made on this page confirms the state again.
+
 #### Scenario: Page-only sign-in ends and the previous shared session is only updated
 
 - **WHEN** the shared record holds `tok` for employee 21, employee 22 signs in on this page with a session that cannot be written to the shared record, that page-only sign-in then ends, and another tab rewrites `tok` with a changed name
@@ -542,6 +549,13 @@ On every sync the page compares the sequence number of the signed-out marker in 
 | the page-only session expires | stays signed out as a timeout (`sessionEnded` is `true`), also after a reload |
 | the visitor signs out | stays signed out, also after a reload |
 | it expires, and another tab had stored `tok-2` just before (event not received yet) | follows `tok-2` when the event arrives |
+
+When the shared record could not be read at the moment of the page-only sign-in, the tab does not yet know which session was there. It SHALL keep that as "still to be checked", distinct from "there was none". If the page-only sign-in expires while this is still to be checked, the tab SHALL carry the check over to that sign-out exactly as for a manual sign-out: it records the session found in the shared record on the first read that succeeds and stays signed out as a timeout (`sessionEnded` is `true`, `from` kept) while the record still holds that session, leaving the shared record untouched.
+
+#### Scenario: Page-only sign-in made while the shared record could be neither read nor written
+
+- **WHEN** the shared record holds `tok` for employee 21, employee 22 signs in on this page while the record can be neither read nor written, the page-only session expires, and another tab rewrites `tok` with a changed name
+- **THEN** this tab stays signed out as a timeout (`sessionEnded` is `true`, `from` is the page it was on) and the shared record keeps `tok`, whether reads recovered before or after the expiry; it follows the shared record when the record holds a different token
 
 #### Scenario: Signing out while the shared record cannot be read
 
@@ -599,6 +613,7 @@ The pending sign-out is stored with the tab's signed-out marker as the employee 
 | signed out after a page-only sign-in | `tok` for employee 21 still in the shared record | not sent, 401 |
 | signed out | the shared record cannot be read | not sent, 401 (not status 0) |
 | not decided yet (the record could not be read at load and retries are still running) | the shared record cannot be read | not sent, status 0 |
+| not decided yet (same as above) | reads have recovered and the record holds `tok` for employee 21, but the shell has not confirmed the user yet | not sent, status 0; sent with `tok` once the shell shows employee 21 |
 
 #### Scenario: Another tab switches to a different user
 
