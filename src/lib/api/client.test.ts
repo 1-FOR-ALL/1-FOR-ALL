@@ -71,6 +71,21 @@ describe('apiRequest', () => {
     expect(error.message).toBe('Password change required')
     expect(error.code).toBe('PASSWORD_CHANGE_REQUIRED')
     expect(error.errors).toEqual([])
+    expect(error.data).toBeUndefined()
+  })
+
+  it('失敗的回應附了 data 時一併帶著；不是物件就略過', async () => {
+    fetchMock.mockResolvedValue(
+      json(409, { message: 'The broadcast to replace has already ended', code: 'REPLACEMENT_UNAVAILABLE', data: { has_free_slot: true } }),
+    )
+    const error = await failure(apiRequest('/api/x', { method: 'POST', body: {} }))
+    expect(error.code).toBe('REPLACEMENT_UNAVAILABLE')
+    expect(error.data).toEqual({ has_free_slot: true })
+
+    for (const data of ['text', 1, null, [1, 2]]) {
+      fetchMock.mockResolvedValue(json(409, { message: 'x', data }))
+      expect((await failure(apiRequest('/api/x'))).data).toBeUndefined()
+    }
   })
 
   it('欄位驗證失敗時帶著明細，格式不對的項目略過', async () => {
