@@ -16,7 +16,14 @@ import {
   tokenFingerprint,
   updateApiSessionUser,
 } from './apiSession'
-import { fetchCurrentUser, onRejectionPending, onSessionRejected, reportRejectedToken, settlePendingRejection } from './authApi'
+import {
+  fetchCurrentUser,
+  onRejectionPending,
+  onSessionRejected,
+  reportRejectedToken,
+  setRequestIdentity,
+  settlePendingRejection,
+} from './authApi'
 import { AuthContext } from './authContext'
 import {
   clearSignedOut,
@@ -197,7 +204,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userIdRef = useRef(userId)
   useLayoutEffect(() => {
     userIdRef.current = userId
+    // authorizedRequest 送出前核對憑證屬於這個分頁的登入者（登入、登出、分頁同步時也直接更新，不等重畫）
+    setRequestIdentity(userId)
   }, [userId])
+  useLayoutEffect(() => () => setRequestIdentity(undefined), [])
   /** signOut 正在清除存檔：這期間的憑證變動是登出造成的，不是憑證到期 */
   const signingOut = useRef(false)
   /** 這次登出是登入憑證到期或被後端拒絕（不是使用者自己登出）；再登入或自己登出後就不成立 */
@@ -270,6 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (task) settleSignOutLater.current()
     adoptedToken.current = null
     userIdRef.current = null
+    setRequestIdentity(null)
     setUserId(null)
     setOthersMaySignedIn(otherTabsMayStillBeSignedIn(null))
   }, [])
@@ -317,6 +328,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         adoptedToken.current = shared?.status === 'ok' ? shared.session.token : null
       }
       userIdRef.current = next
+      setRequestIdentity(next)
       setUserId((current) => {
         if (current === next) {
           // 只在目前頁面登入的人，被其他分頁成功存進存檔了：改成一般登入，把保護用的「已登出」換成「未登出」，
@@ -629,6 +641,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const signedInWith = isApiEnabled() ? readApiSessionState() : null
         adoptedToken.current = signedInWith?.status === 'ok' ? signedInWith.session.token : null
         userIdRef.current = id
+        setRequestIdentity(id)
         setUserId(id)
         setOthersMaySignedIn(false)
       },
