@@ -12,7 +12,7 @@ export function RequestHeading({ request, viewerId, withSubject }: { request: Ap
     <div className="flex flex-wrap items-center gap-6">
       <StatusTag request={request} viewerId={viewerId} />
       {request.number && <span className="font-mono text-[15px] text-ink-2">{request.number}</span>}
-      <span className="text-[18px] font-bold text-ink-2">
+      <span className="min-w-0 text-[18px] font-bold wrap-anywhere text-ink-2">
         {formTypeLabels[request.formType]}
         {withSubject && <span className="text-ink-2">｜{request.subject}</span>}
       </span>
@@ -22,9 +22,9 @@ export function RequestHeading({ request, viewerId, withSubject }: { request: Ap
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[120px_1fr] items-start gap-4">
+    <div className="grid grid-cols-[120px_minmax(0,1fr)] items-start gap-4">
       <dt className="pt-0.5 text-[12px] leading-6 font-bold text-ink-2">{label}</dt>
-      <dd className="text-[16px] leading-6 text-ink">{children}</dd>
+      <dd className="text-[16px] leading-6 wrap-anywhere text-ink">{children}</dd>
     </div>
   )
 }
@@ -74,7 +74,7 @@ export function DecisionBanner({ request }: { request: ApprovalRequest }) {
   return (
     <div role="status" className="flex items-start gap-3 rounded bg-warning-soft px-6 py-4 text-warning-strong">
       <TriangleAlert size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <p className="text-[16px] leading-6">
+      <p className="min-w-0 text-[16px] leading-6 wrap-anywhere">
         <strong className="mr-4">
           {title}（{userName(decision.actorId)}・{formatShortDateTime(decision.at)}）
         </strong>

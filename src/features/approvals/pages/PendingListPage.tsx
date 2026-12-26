@@ -36,22 +36,25 @@ export function PendingListPage() {
       ? {
           header: '目前關卡',
           width: '120px',
+          min: 88,
           render: (request) => <Tag label={`第 ${(request.currentStageIndex ?? 0) + 1} 關`} tone="yellow" />,
         }
       : {
           header: '狀態',
           width: '160px',
+          min: 128,
           render: (request) => <StatusTag request={request} viewerId={me} showStage />,
         }
 
   const columns: Column[] = [
     firstColumn,
-    { header: '主旨', width: 'minmax(0,2fr)', render: (request) => <SubjectCell request={request} /> },
-    { header: '申請人', width: 'minmax(0,1fr)', render: (request) => userName(request.applicantId) },
-    { header: '申請編號', width: '200px', render: (request) => <MonoCell>{request.number}</MonoCell> },
+    { header: '主旨', width: '2fr', min: 160, render: (request) => <SubjectCell request={request} /> },
+    { header: '申請人', width: '1fr', min: 96, render: (request) => userName(request.applicantId) },
+    { header: '申請編號', width: '200px', min: 128, render: (request) => <MonoCell>{request.number}</MonoCell> },
     {
       header: '送出日期',
       width: '100px',
+      min: 72,
       render: (request) => <span className="font-mono font-bold">{formatShortDate(request.submittedAt)}</span>,
     },
   ]
@@ -72,11 +75,12 @@ export function PendingListPage() {
         }}
       />
 
-      <div className="flex gap-6">
+      {/* 內容區變窄時表單類型換到搜尋框下一列 */}
+      <div className="flex flex-wrap gap-6">
         <input
           type="search"
           aria-label="搜尋"
-          className={`${inputBaseClass} h-9 min-w-0 flex-1`}
+          className={`${inputBaseClass} h-9 min-w-60 flex-1`}
           placeholder="搜尋申請編號、主旨或申請人"
           value={query}
           onChange={(event) => {
@@ -86,7 +90,7 @@ export function PendingListPage() {
         />
         <select
           aria-label="表單類型"
-          className={`${inputBaseClass} h-9 w-[260px] shrink-0`}
+          className={`${inputBaseClass} h-9 w-[260px] max-w-full shrink-0`}
           value={formType}
           onChange={(event) => {
             setFormType(event.target.value as FormType | 'all')

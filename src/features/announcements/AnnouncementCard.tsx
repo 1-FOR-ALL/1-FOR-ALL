@@ -24,10 +24,10 @@ export function AnnouncementCard({
     <button
       type="button"
       onClick={onOpen}
-      className="flex h-[150px] flex-col items-start rounded-lg border border-line bg-white px-6 py-5 text-left hover:border-ink-3 focus-visible:outline focus-visible:outline-ink"
+      className="flex min-h-[150px] min-w-0 flex-col items-start rounded-lg border border-line bg-white px-6 py-5 text-left hover:border-ink-3 focus-visible:outline focus-visible:outline-ink"
     >
       <h2 className="w-full shrink-0 truncate text-[16px] leading-6 font-bold text-ink">{displayTitle(announcement)}</h2>
-      <span className="mt-2 flex shrink-0 gap-2">
+      <span className="mt-2 flex shrink-0 flex-wrap gap-2">
         <StatusTag type="範圍">{scopeLabel(announcement)}</StatusTag>
         {showStatus &&
           (status === 'scheduled' ? <StatusTag type="等待他人">排程中</StatusTag> : <StatusTag type="已完成">已發布</StatusTag>)}

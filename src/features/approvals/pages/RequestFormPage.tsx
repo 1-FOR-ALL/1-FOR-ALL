@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { useIsActiveTab } from '../tabs/activeTab'
+import { useOpenTabs } from '../tabs/useOpenTabs'
 import { mockUsers } from '../../../mocks/users'
 import { AddStageDialog } from '../components/AddStageDialog'
 import { Dialog } from '../components/Dialog'
@@ -53,6 +54,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   // 開始編輯時的版本：其他分頁已撤銷、重送或改過這筆申請時，不會用這份表單覆蓋
   const [seenVersion, trackVersion] = useSeenVersion(request)
   const isActiveTab = useIsActiveTab()
+  const tabs = useOpenTabs({ track: false })
   const ids = { formType: useId(), subject: useId(), description: useId() }
 
   const [fields, setFields] = useState<DraftFields>(() => initialFields(request))
@@ -130,9 +132,22 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
 
   const confirmation = submitted ? withSaveWarning(submitConfirmation(submitted, isReturned, userName), submitPersisted) : null
 
-  // 不可編輯（已送出、非本人）時導向申請詳情；剛送出、正在顯示確認對話框時不導向。
+  // 離開確認對話框時不能把表單留在背景頁籤：頁籤保持掛載，重新點開會再看到已過期的對話框。
+  // 查看申請：以取代瀏覽紀錄換頁，申請詳情接手這個頁籤的位置（修改頁與詳情本來就共用頁籤）；
+  // 返回首頁：關閉這個頁籤
+  function viewSubmitted(request: ApprovalRequest) {
+    navigate(approvalPaths.request(request.id), { replace: true })
+  }
+
+  function leaveToHome() {
+    if (tabs.activeKey) tabs.close(tabs.activeKey, approvalPaths.home)
+    else navigate(approvalPaths.home)
+  }
+
+  // 不可編輯（已送出、非本人）時導向申請詳情；送出中、正在顯示確認對話框時不導向：
+  // 送出時申請會先變成簽核中，儲存完成後才顯示對話框，太早導向會看不到對話框。
   // 背景頁籤不自行導向，切回這個頁籤時才導向
-  if (request && !submitted && !isEditableBy(request, currentUser.id)) {
+  if (request && !submitting && !submitted && !isEditableBy(request, currentUser.id)) {
     return isActiveTab ? <Navigate to={approvalPaths.request(request.id)} replace /> : null
   }
 
@@ -141,8 +156,9 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
       <PageHeader title={request ? '修改申請' : '建立申請'} />
       {request && <DecisionBanner request={request} />}
 
-      <div className="grid grid-cols-[minmax(0,1fr)_368px] gap-6">
-        <div className="flex flex-col gap-6">
+      {/* 申請內容占剩下的寬度（至少 320，內容區更窄時縮到同寬）、簽核關卡設定 368；內容區放不下並排時，簽核關卡設定換到申請內容下方 */}
+      <div className="flex flex-wrap gap-6">
+        <div className="flex min-w-[min(20rem,100%)] flex-1 flex-col gap-6">
           <SectionTitle>申請內容</SectionTitle>
 
           <Field label="表單類型" htmlFor={ids.formType} required error={errors.formType}>
@@ -186,7 +202,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
           </Field>
         </div>
 
-        <div className="flex flex-col gap-6">
+        <div className="flex w-[368px] max-w-full shrink-0 flex-col gap-6">
           <SectionTitle>簽核關卡設定</SectionTitle>
           <StageList
             stages={fields.stages}
@@ -204,7 +220,8 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-3">
+      {/* 訊息和按鈕同一列放不下時，按鈕換到訊息下方 */}
+      <div className="flex flex-wrap items-center justify-end gap-3">
         {formError && (
           <p role="alert" className="mr-auto text-[15px] text-warning">
             {formError}
@@ -215,25 +232,27 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
             {notice}
           </p>
         )}
-        {isReturned ? (
-          <>
-            <Button variant="secondary" onClick={() => navigate(approvalPaths.request(request!.id))}>
-              取消
-            </Button>
-            <Button disabled={submitting} onClick={() => void run('resubmit')}>
-              重新送出
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="secondary" disabled={submitting} onClick={() => void run('saveDraft')}>
-              存草稿
-            </Button>
-            <Button disabled={submitting} onClick={() => void run('submit')}>
-              送出申請
-            </Button>
-          </>
-        )}
+        <div className="ml-auto flex flex-wrap justify-end gap-3">
+          {isReturned ? (
+            <>
+              <Button variant="secondary" onClick={() => navigate(approvalPaths.request(request!.id))}>
+                取消
+              </Button>
+              <Button disabled={submitting} onClick={() => void run('resubmit')}>
+                重新送出
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" disabled={submitting} onClick={() => void run('saveDraft')}>
+                存草稿
+              </Button>
+              <Button disabled={submitting} onClick={() => void run('submit')}>
+                送出申請
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {addingStage && (
@@ -245,10 +264,10 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
           title={confirmation.title}
           footer={
             <>
-              <Button variant="secondary" onClick={() => navigate(approvalPaths.request(submitted.id))}>
+              <Button variant="secondary" onClick={() => viewSubmitted(submitted)}>
                 查看申請
               </Button>
-              <Button onClick={() => navigate(approvalPaths.home)}>返回首頁</Button>
+              <Button onClick={leaveToHome}>返回首頁</Button>
             </>
           }
         >

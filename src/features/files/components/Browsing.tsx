@@ -16,7 +16,7 @@ export function AreaTabs({ user, value, onChange }: { user: User; value: AreaTyp
   return <ContentTabs label="檔案區" tabs={tabs} value={value} onChange={onChange} />
 }
 
-/** 搜尋列（設計稿 1、4）：關鍵字、分類（寬 200）、搜尋；按搜尋或 Enter 才套用 */
+/** 搜尋列（設計稿 1、4）：關鍵字、分類（寬 200）、搜尋；按搜尋或 Enter 才套用；內容區變窄時分類與搜尋換到下一列 */
 export function SearchBar({
   keyword,
   category,
@@ -35,7 +35,7 @@ export function SearchBar({
   return (
     <form
       role="search"
-      className="flex gap-3"
+      className="flex flex-wrap gap-3"
       onSubmit={(event) => {
         event.preventDefault()
         onSubmit()
@@ -47,7 +47,7 @@ export function SearchBar({
         placeholder="搜尋檔名或關鍵字"
         value={keyword}
         onChange={(event) => onKeywordChange(event.target.value)}
-        className="h-9 min-w-0 flex-1 rounded border border-line bg-white px-3 text-[15px] text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none"
+        className="h-9 min-w-60 flex-1 rounded border border-line bg-white px-3 text-[15px] text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none"
       />
       <Select
         aria-label="分類"

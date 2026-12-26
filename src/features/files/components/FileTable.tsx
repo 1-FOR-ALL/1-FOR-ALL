@@ -6,7 +6,10 @@ import { userName } from '../domain/users'
 
 interface Column {
   header: string
-  width: string
+  /** 設計稿欄寬（px）；省略＝檔名欄，占用剩下的寬度 */
+  width?: number
+  /** 內容區變窄時最多縮到的寬度（px） */
+  min: number
   render: (item: FileItem) => ReactNode
 }
 
@@ -42,7 +45,7 @@ export function FileTable({
   const columns: Column[] = [
     {
       header: '檔名',
-      width: 'minmax(0,1fr)',
+      min: 144,
       render: (item) => {
         if (item.kind !== 'folder') {
           return (
@@ -64,73 +67,84 @@ export function FileTable({
         )
       },
     },
-    { header: '分類', width: '144px', render: (item) => (item.kind === 'folder' ? '資料夾' : item.category) },
-    { header: '版本', width: '104px', render: (item) => <span className={mono}>{item.version || '—'}</span> },
+    { header: '分類', width: 144, min: 96, render: (item) => (item.kind === 'folder' ? '資料夾' : item.category) },
+    { header: '版本', width: 104, min: 56, render: (item) => <span className={mono}>{item.version || '—'}</span> },
   ]
-  if (showUploader) columns.push({ header: '上傳者', width: '112px', render: (item) => userName(item.uploaderId) })
+  if (showUploader) columns.push({ header: '上傳者', width: 112, min: 72, render: (item) => userName(item.uploaderId) })
   columns.push({
     header: dispatchMode ? '上傳日期' : '日期',
-    width: '144px',
+    width: 144,
+    min: 104,
     render: (item) => <span className={mono}>{formatDate(item.date)}</span>,
   })
   if (!dispatchMode) {
     columns.push({
       header: '大小',
-      width: '104px',
+      width: 104,
+      min: 72,
       render: (item) => <span className={mono}>{item.kind === 'folder' ? '—' : formatSize(item.size)}</span>,
     })
   }
-  columns.push({ header: dispatchMode ? '' : '操作', width: '56px', render: (item) => menu?.(item) })
+  columns.push({ header: dispatchMode ? '' : '操作', width: 56, min: 56, render: (item) => menu?.(item) })
 
   const selectable = dispatchMode && selected && onToggle
   const selectableRows = rows.filter((item) => item.kind !== 'folder')
   const allSelected = selectableRows.length > 0 && selectableRows.every((item) => selected?.has(item.id))
-  const template = `${selectable ? '48px ' : ''}${columns.map((column) => column.width).join(' ')}`
+  // 寬度足夠時各欄維持設計稿欄寬、檔名欄占剩下的寬度；內容區變窄時各欄縮到 min，
+  // 比所有欄的 min 合計還窄時，只在表格容器內水平捲動，不讓整頁變寬
+  const tracks = columns.map((column) =>
+    column.width === undefined ? `minmax(${column.min}px,1fr)` : `minmax(${column.min}px,${column.width}px)`,
+  )
+  const template = `${selectable ? '48px ' : ''}${tracks.join(' ')}`
+  const trackCount = columns.length + (selectable ? 1 : 0)
+  const minWidth = columns.reduce((sum, column) => sum + column.min, selectable ? 48 : 0) + (trackCount - 1) * 16 + 32
 
   return (
-    <div role="table" className="flex flex-col">
-      <div role="row" className="grid h-10 items-center gap-4 bg-paper-soft px-4" style={{ gridTemplateColumns: template }}>
-        {selectable && (
-          <span role="columnheader">
-            <input type="checkbox" aria-label="全選" checked={allSelected} onChange={onToggleAll} className="size-4 accent-ink" />
-          </span>
-        )}
-        {columns.map((column) => (
-          <span key={column.header || 'menu'} role="columnheader" className="text-[12px] leading-4 font-bold text-ink-2 last:text-center">
-            {column.header}
-          </span>
-        ))}
+    <div className="overflow-x-auto">
+      <div role="table" className="flex flex-col" style={{ minWidth }}>
+        <div role="row" className="grid h-10 items-center gap-4 bg-paper-soft px-4" style={{ gridTemplateColumns: template }}>
+          {selectable && (
+            <span role="columnheader">
+              <input type="checkbox" aria-label="全選" checked={allSelected} onChange={onToggleAll} className="size-4 accent-ink" />
+            </span>
+          )}
+          {columns.map((column) => (
+            <span key={column.header || 'menu'} role="columnheader" className="text-[12px] leading-4 font-bold text-ink-2 last:text-center">
+              {column.header}
+            </span>
+          ))}
+        </div>
+        {rows.map((item) => {
+          const isSelected = selected?.has(item.id) ?? false
+          return (
+            <div
+              key={item.id}
+              role="row"
+              className={`grid min-h-12 items-center gap-4 border-b border-line px-4 text-[15px] leading-6 text-ink ${isSelected ? 'bg-paper-soft' : ''}`}
+              style={{ gridTemplateColumns: template }}
+            >
+              {selectable && (
+                <span role="cell">
+                  {item.kind !== 'folder' && (
+                    <input
+                      type="checkbox"
+                      aria-label={`選取 ${fullName(item)}`}
+                      checked={isSelected}
+                      onChange={() => onToggle(item)}
+                      className="size-4 accent-ink"
+                    />
+                  )}
+                </span>
+              )}
+              {columns.map((column) => (
+                <span key={column.header || 'menu'} role="cell" className="min-w-0 truncate last:flex last:justify-center">
+                  {column.render(item)}
+                </span>
+              ))}
+            </div>
+          )
+        })}
       </div>
-      {rows.map((item) => {
-        const isSelected = selected?.has(item.id) ?? false
-        return (
-          <div
-            key={item.id}
-            role="row"
-            className={`grid min-h-12 items-center gap-4 border-b border-line px-4 text-[15px] leading-6 text-ink ${isSelected ? 'bg-paper-soft' : ''}`}
-            style={{ gridTemplateColumns: template }}
-          >
-            {selectable && (
-              <span role="cell">
-                {item.kind !== 'folder' && (
-                  <input
-                    type="checkbox"
-                    aria-label={`選取 ${fullName(item)}`}
-                    checked={isSelected}
-                    onChange={() => onToggle(item)}
-                    className="size-4 accent-ink"
-                  />
-                )}
-              </span>
-            )}
-            {columns.map((column) => (
-              <span key={column.header || 'menu'} role="cell" className="min-w-0 truncate last:flex last:justify-center">
-                {column.render(item)}
-              </span>
-            ))}
-          </div>
-        )
-      })}
     </div>
   )
 }
