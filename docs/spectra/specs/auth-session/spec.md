@@ -515,6 +515,34 @@ In backend mode, when another tab changes `eip.auth.session.v1` (or clears local
 
 The tab remembers the left-behind session together with its signed-out marker (per tab, kept across reloads) as a hash of the token; the token itself is not stored a second time. When the shared record cannot be read at the time of comparison, the tab stays signed out and compares again on the next retry.
 
+#### Scenario: Signed-out marker cannot be read after a reload
+
+- **WHEN** a manual sign-out on this tab left `tok-b` for employee 22 in the shared record, the tab is reloaded while its signed-out marker cannot be read, and another tab rewrites `tok-b` with a changed name
+- **THEN** this tab stays signed out and shows the sign-in page for as long as the marker cannot be read (after 1 second and after 4 seconds alike), the shared record keeps `tok-b`, and once the marker can be read the tab still stays signed out; it follows the shared record only when the record holds a different token, or when the visitor signs in on this page
+
+The tab SHALL NOT fall back to following the shared record because the marker stayed unreadable for some number of retries; it keeps retrying every 1 second.
+
+#### Scenario: Older page restored from the back/forward cache after a newer sign-out
+
+- **WHEN** this page shows employee 21, a newer page in the same tab signed out and left `tok-b` for employee 22 in the shared record, and this page is restored from the back/forward cache (`pageshow`)
+- **THEN** this page is signed out, the newer signed-out marker and what it recorded are left unchanged, and the page stays signed out when `tok-b` is later rewritten with a changed name; it follows the shared record when the record holds a different token
+
+On every sync the page compares the sequence number of the signed-out marker in effect with the sign-out it remembers; when they differ it uses what the marker recorded instead of its own in-memory state, and it does not write a new marker over one that already says signed out.
+
+#### Scenario: Page-only sign-in ends and the previous shared session is only updated
+
+- **WHEN** the shared record holds `tok` for employee 21, employee 22 signs in on this page with a session that cannot be written to the shared record, that page-only sign-in then ends, and another tab rewrites `tok` with a changed name
+- **THEN** this tab does not become employee 21; it follows the shared record only when the record holds a different token
+
+##### Example: how the page-only sign-in ends
+
+| How it ends | Result after `tok` is rewritten with a changed name |
+| --- | --- |
+| the tab is reloaded | stays signed out |
+| the page-only session expires | stays signed out as a timeout (`sessionEnded` is `true`), also after a reload |
+| the visitor signs out | stays signed out, also after a reload |
+| it expires, and another tab had stored `tok-2` just before (event not received yet) | follows `tok-2` when the event arrives |
+
 #### Scenario: Signing out while the shared record cannot be read
 
 - **WHEN** this tab shows employee 21 with token `tok`, reading the shared record throws, the user signs out, and reads recover
@@ -569,6 +597,8 @@ The pending sign-out is stored with the tab's signed-out marker as the employee 
 | employee 21 | `tok-b` for employee 22 (another tab switched user, event not received yet) | not sent, 401; within one retry this tab shows employee 22 |
 | signed out | `tok-b` for employee 22 left in the shared record at sign-out | not sent, 401, also after a reload |
 | signed out after a page-only sign-in | `tok` for employee 21 still in the shared record | not sent, 401 |
+| signed out | the shared record cannot be read | not sent, 401 (not status 0) |
+| not decided yet (the record could not be read at load and retries are still running) | the shared record cannot be read | not sent, status 0 |
 
 #### Scenario: Another tab switches to a different user
 

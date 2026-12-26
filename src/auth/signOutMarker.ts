@@ -178,9 +178,13 @@ export function clearSignedOut() {
  * 存成「已登出」則重新整理後回到登入頁。目前頁面記同一個序號：序號相同時以目前頁面為準，所以這個頁面仍是登入狀態；
  * 同分頁其他頁面之後寫進的標記序號一定比它大，會蓋過去。不可記成比實際寫入大的序號（例如 +1）：其他頁面登出時
  * 時鐘剛好相同或較早，登出的序號就會等於這個沒寫進任何地方的序號，被當成較舊的標記
+ *
+ * note：後端模式用，記下這時共用存檔裡是哪一份憑證（見 SignOutNote 的 left、pendingKeep）。重新整理後這個分頁是登出狀態，
+ * 存檔裡還是那一份時（只是被更新了姓名、角色）維持登出，不會變成存檔裡的上一位
  */
-export function markSignedInThisPageOnly() {
+export function markSignedInThisPageOnly(note?: SignOutNote) {
   const stored = nextMarker(true)
+  if (note && encodeNote(note)) stored.note = note
   store(stored)
   inPage = { signedOut: false, at: stored.at }
   inPageOnly = true

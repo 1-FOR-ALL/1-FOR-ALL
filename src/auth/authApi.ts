@@ -156,11 +156,11 @@ export function setRequestIdentity(userId: number | null | undefined) {
  * 用先前讀到的憑證送出而被拒絕（401）時先記下來，讀得到存檔後確認仍是同一份才登出（見 reportRejectedToken）。
  */
 export async function authorizedRequest<T>(path: string, options: Omit<ApiRequestOptions, 'token'> = {}): Promise<T> {
+  // 這個分頁未登入：不論讀不讀得到存檔都是 401，登入狀態沒有要同步的，直接拒絕
+  if (pageUserId === null) throw new ApiError(401, '尚未登入，請重新登入')
   const state = readApiSessionState()
   if (state.status === 'unreadable') throw new ApiError(0, '暫時讀不到登入憑證，請稍後再試')
   const session = state.status === 'ok' ? state.session : null
-  // 這個分頁未登入：登入狀態沒有要同步的，直接拒絕
-  if (pageUserId === null) throw new ApiError(401, '尚未登入，請重新登入')
   if (!session) {
     // 已到期，或確定沒有憑證了（其他分頁登出，同步的事件還沒到）：都請 AuthProvider 的同步流程判定，不在這裡直接登出。
     // 到期一般會當成登入逾時；只存在目前頁面的憑證到期、而其他分頁剛改了共用憑證時，要先等補讀的結果
