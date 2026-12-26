@@ -13,11 +13,20 @@ import {
   readSharedApiSessionState,
   requestApiSessionCheck,
   subscribeApiSession,
+  tokenFingerprint,
   updateApiSessionUser,
 } from './apiSession'
 import { fetchCurrentUser, onRejectionPending, onSessionRejected, reportRejectedToken, settlePendingRejection } from './authApi'
 import { AuthContext } from './authContext'
-import { clearSignedOut, markSignedInThisPageOnly, markSignedOut, signOutState } from './signOutMarker'
+import {
+  clearSignedOut,
+  markSignedInThisPageOnly,
+  markSignedOut,
+  signOutRecord,
+  signOutState,
+  updateSignOutNote,
+  type SignOutNote,
+} from './signOutMarker'
 
 /**
  * localStorage 裡存登入者 id 的鍵；舊的開發用切換鍵不再讀取。
@@ -141,6 +150,39 @@ function otherTabsMayStillBeSignedIn(userId: number | null): boolean {
 }
 
 /**
+ * 後端模式的手動登出裡，還沒做完的部分：
+ * - keep 為 false：共用存檔裡是 userId 這一位的憑證（或就是 token 這一份）才清除
+ * - keep 為 true：登出的是只存在這個頁面的登入，共用存檔不動，只要記下裡面留著哪一份
+ */
+interface SignOutTask {
+  token: string | null
+  userId: number | null
+  keep: boolean
+}
+
+/**
+ * 做完手動登出對共用存檔的處理。回傳 pending 表示暫時讀不到存檔，讀得到後要再呼叫一次；
+ * 否則回傳登出後留在共用存檔裡的那一份憑證的雜湊值（另一位的憑證、或清不掉的憑證），沒有留下時為 null
+ */
+function resolveSignOut(task: SignOutTask): 'pending' | { left: string | null } {
+  if (task.keep) {
+    const shared = readSharedApiSessionState()
+    if (shared.status === 'unreadable' || (shared.status === 'ok' && !shared.verified)) return 'pending'
+    return { left: shared.status === 'ok' ? tokenFingerprint(shared.session.token) : null }
+  }
+  const result = clearApiSessionOnSignOut(task.token, task.userId)
+  if (result.status === 'pending') return 'pending'
+  return { left: result.status === 'cleared' ? null : tokenFingerprint(result.token) }
+}
+
+/** 存進登出標記的備註：還沒做完的登出，或留在共用存檔裡的那一份憑證 */
+function signOutNoteOf(task: SignOutTask | null, left: string | null): SignOutNote | undefined {
+  if (task?.keep) return { pendingKeep: true }
+  if (task && task.userId !== null) return { pendingUserId: task.userId }
+  return left === null ? undefined : { left }
+}
+
+/**
  * 保存登入狀態，包在整個路由外層（src/main.tsx）。
  * 瀏覽器封鎖本機儲存時，登入與登出只在目前頁面有效，不會拋錯。
  */
@@ -169,13 +211,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const adoptedToken = useRef(initial.token)
   /** 有排定的分頁同步補讀（其他分頁改了共用的憑證，這個頁面還讀不到）：這期間只存在目前頁面的憑證到期，先等補讀的結果 */
   const pendingSharedSync = useRef(false)
-  /** 後端模式：手動登出時讀不到共用存檔，還沒確認要不要清除的那次登出（登出前採用的憑證與登入者）；讀得到後核對 */
-  const pendingSignOut = useRef<{ token: string | null; userId: number | null } | null>(null)
   /**
-   * 後端模式：手動登出時留在共用存檔裡、另一位的憑證（其他分頁在登出前就換人登入了）。
-   * 那次寫入的 storage 事件可能在登出後才送到：存檔裡還是這一份時，這個頁面維持登出；換成別的（登出之後的新登入）才跟上
+   * 後端模式：手動登出時讀不到共用存檔，還沒做完的那次登出；讀得到後核對。at 是那次登出的序號（登出標記的序號）：
+   * 核對前確認目前生效的還是那次登出。同一份內容也存在登出標記的備註裡，重新整理後接著核對
+   */
+  const pendingSignOut = useRef<(SignOutTask & { at: number }) | null>(null)
+  /**
+   * 後端模式：手動登出後留在共用存檔裡的那一份憑證（雜湊值）：另一位的（其他分頁在登出前就換人登入了）、
+   * 清不掉的、或登出的是只存在這個頁面的登入時存檔裡原有的。存檔裡還是這一份時（事件晚到、對方只更新了姓名或角色），
+   * 這個頁面維持登出；換成別的（登出之後的新登入）才跟上。同一份內容也存在登出標記的備註裡，重新整理後照樣比對
    */
   const leftAtSignOut = useRef<string | null>(null)
+  /** 載入時已是登出狀態：登出標記的備註讀回來了沒（載入時已登入、或在這個頁面登入過就不用讀） */
+  const signOutRestored = useRef(initial.userId !== null)
   /** 排定核對 pendingSignOut（由下面的 effect 提供） */
   const settleSignOutLater = useRef<() => void>(() => {})
 
@@ -184,28 +232,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     cancelRetries.current()
     setChecking(false)
     signingOut.current = true
+    /** 手動登出還沒做完的部分（暫時讀不到共用存檔） */
+    let task: SignOutTask | null = null
+    /** 手動登出後留在共用存檔裡的那一份憑證 */
+    let left: string | null = null
     try {
       if (isApiEnabled() && !isApiSessionPersisted()) {
         // 這次登入的憑證只存在目前頁面（寫不進存檔）：只結束這個頁面的登入，
-        // 存檔裡的憑證是別的分頁的（可能是另一位），不動
+        // 存檔裡的憑證是別的分頁的（可能是另一位），不動。手動登出時記下存檔裡留著哪一份：
+        // 它之後只是被更新（姓名、角色）時，這個頁面維持登出
         dropUnpersistedApiSession()
+        if (manual) task = { token: null, userId: null, keep: true }
       } else if (isApiEnabled() && manual) {
         // 手動登出：共用存檔裡是這個頁面的憑證、或同一位換發的新憑證才清除（見 clearApiSessionOnSignOut）。
-        // 是另一位的憑證時不動，並記下來：那次寫入的事件晚到時這個頁面維持登出。
+        // 是另一位的憑證、或清不掉時不動，並記下來：存檔裡還是那一份時這個頁面維持登出。
         // 暫時讀不到時先只結束這個頁面的登入，記下這次登出，讀得到後再核對
-        const signingOutOf = { token: adoptedToken.current, userId: userIdRef.current }
-        const result = clearApiSessionOnSignOut(signingOutOf.token, signingOutOf.userId)
-        leftAtSignOut.current = result.status === 'kept' ? result.token : null
-        pendingSignOut.current = result.status === 'pending' ? signingOutOf : null
-        if (result.status === 'pending') settleSignOutLater.current()
+        task = { token: adoptedToken.current, userId: userIdRef.current, keep: false }
       } else {
         clearStoredUserId()
         clearApiSession()
       }
+      if (task) {
+        const resolved = resolveSignOut(task)
+        if (resolved !== 'pending') {
+          left = resolved.left
+          task = null
+        }
+      }
     } finally {
       signingOut.current = false
     }
-    markSignedOut()
+    // 還沒做完的登出、留下的那一份憑證跟登出標記存在一起：重新整理後接著核對、照樣比對
+    const at = markSignedOut(signOutNoteOf(task, left))
+    signOutRestored.current = true
+    leftAtSignOut.current = left
+    pendingSignOut.current = task ? { ...task, at } : null
+    if (task) settleSignOutLater.current()
     adoptedToken.current = null
     userIdRef.current = null
     setUserId(null)
@@ -274,8 +336,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const settleSignOut = (): boolean => {
       const pending = pendingSignOut.current
       if (pending === null) return false
-      const result = clearApiSessionOnSignOut(pending.token, pending.userId)
-      if (result.status === 'pending') {
+      // 目前生效的已不是那次登出（同分頁的其他頁面之後登入或登出過）：作廢，不可清掉後來的登入。
+      // 讀不到登出標記時無從確認，照這個頁面記得的繼續（在這個頁面重新登入時 pendingSignOut 已被清掉）
+      const record = signOutRecord()
+      if (record !== 'unknown' && record?.at !== pending.at) {
+        pendingSignOut.current = null
+        return false
+      }
+      const resolved = resolveSignOut(pending)
+      if (resolved === 'pending') {
         signOutTimer ??= setTimeout(() => {
           signOutTimer = undefined
           settleSignOut()
@@ -283,11 +352,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return true
       }
       pendingSignOut.current = null
-      leftAtSignOut.current = result.status === 'kept' ? result.token : null
+      leftAtSignOut.current = resolved.left
+      updateSignOutNote(pending.at, signOutNoteOf(null, resolved.left))
       setOthersMaySignedIn(otherTabsMayStillBeSignedIn(null))
       return false
     }
     settleSignOutLater.current = () => void settleSignOut()
+    // 載入時已是登出狀態（重新整理、頁面還原）：把登出標記的備註讀回來，接著做完還沒核對的登出、照樣比對留下的憑證。
+    // 回傳 false 表示讀不到登出標記，稍後再試；試了幾次仍讀不到就不再等（不可讓分頁同步一直卡住）
+    let restoreFailures = 0
+    const restoreSignOut = (): boolean => {
+      if (signOutRestored.current || !isApiEnabled()) return true
+      const record = signOutRecord()
+      if (record === 'unknown') {
+        restoreFailures += 1
+        if (restoreFailures <= AUTH_INITIAL_READ_RETRIES) return false
+        signOutRestored.current = true
+        return true
+      }
+      signOutRestored.current = true
+      const note = record?.note
+      if (!record || !note) return true
+      if (note.pendingKeep) pendingSignOut.current = { token: null, userId: null, keep: true, at: record.at }
+      else if (note.pendingUserId !== undefined)
+        pendingSignOut.current = { token: null, userId: note.pendingUserId, keep: false, at: record.at }
+      else if (note.left) leftAtSignOut.current = note.left
+      return true
+    }
     /** 只存在目前頁面的憑證在等共用存檔的補讀，連續幾次讀不到 */
     let sharedReadFailures = 0
     // 讀不到時維持目前的登入者與標記（當成登出會把「已登出」存下來），並排定補讀：讀得到後照常同步，
@@ -325,6 +416,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 這個頁面用的是只存在目前頁面的憑證，而共用的存檔裡確實有有效的憑證（其他分頁剛登入）：直接改以存檔為準，
       // 不先看這個頁面那一份有沒有到期（剛好到期時會被當成登入逾時送去登入頁，漏接新的登入）
       pendingSharedSync.current = false
+      // 重新整理前的登出留下的備註還沒讀回來（讀不到登出標記）：先等它，不然會認不出登出時留下的那一份憑證
+      if (!restoreSignOut()) {
+        sawUnreadable = true
+        return retryLater('storage')
+      }
       // 這個頁面剛才的手動登出還沒核對完（當時讀不到存檔）：先核對，仍讀不到就等它，不依這次事件同步
       if (settleSignOut()) return
       const shared = isApiEnabled() && !isApiSessionPersisted() ? readSharedApiSessionState() : null
@@ -350,11 +446,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return retryLater('storage')
       }
       initialReadDone()
-      // 這個頁面登出時留在存檔裡、另一位的憑證：事件晚到而存檔還是那一份時維持登出；已換成別的就照常同步
+      // 這個頁面登出時留在存檔裡的那一份憑證：存檔還是那一份時維持登出（事件晚到，或對方只更新了姓名、角色）；
+      // 已換成別的就照常同步。這次讀不到存檔時先保留、稍後再比對
       if (leftAtSignOut.current !== null) {
         const left = readSharedApiSessionState()
-        if (left.status === 'ok' && left.session.token === leftAtSignOut.current) return
+        if (left.status === 'unreadable' || (left.status === 'ok' && !left.verified)) {
+          sawUnreadable = true
+          return retryLater('storage')
+        }
+        if (left.status === 'ok' && tokenFingerprint(left.session.token) === leftAtSignOut.current) return
         leftAtSignOut.current = null
+        const record = signOutRecord()
+        if (record !== 'unknown' && record !== null) updateSignOutNote(record.at, undefined)
       }
       // 其他分頁改得動共用紀錄：不論登入或登出，其他分頁都和存檔一致了
       setOthersMaySignedIn(false)
@@ -366,6 +469,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 頁面還原或載入：這個分頁登出過就維持未登入，只在目前頁面登入時維持目前的登入者，其他情況依存檔
     // countFailure：這次讀不到要不要算進載入時的補讀次數（掛載後馬上讀的那一次不算，之後每秒的補讀才算）
     const applyPageShow = (countFailure = true) => {
+      // 重新整理前的登出還沒核對完：讀回來接著做（讀不到登出標記時，下面的 unknown 會排定補讀）
+      if (restoreSignOut()) settleSignOut()
       const state = signOutState()
       if (state === 'thisPageOnly') return initialReadDone()
       if (state === 'unknown') return retryLater('pageshow')
@@ -422,6 +527,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 依載入當下的判定決定，不在這裡重讀存檔來判斷：讀取若在這之間恢復，重讀會以為沒事而跳過補讀，
     // 剛才那次失敗卻已讓登入者是空的、頁面停在等待
     if (initial.unknown) applyPageShow(false)
+    // 重新整理前的登出還沒核對完：不等 pageshow，掛載後馬上接著做；讀不到登出標記時排定補讀
+    else if (restoreSignOut()) settleSignOut()
+    else retryLater('pageshow')
     const onPageShow = () => applyPageShow()
     window.addEventListener('pageshow', onPageShow)
     return () => {
@@ -503,6 +611,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // 在這個頁面重新登入：先前登出留下的待核對與略過都不再成立（不可把新的登入清掉）
         pendingSignOut.current = null
         leftAtSignOut.current = null
+        signOutRestored.current = true
         // 新的登入者已存檔，才把「未登出」存下來；寫不進去時（瀏覽器拒絕寫入），存檔可能仍是上一位，
         // 重新整理不可因此以上一位的身分恢復登入。寫入成功就不再讀回確認（讀取偶爾失敗時不會誤判成沒存進去）；
         // 寫入失敗時讀回比對，存檔本來就是同一位的話照樣算已存檔

@@ -10,7 +10,7 @@ import { AUTH_INITIAL_READ_RETRIES, AUTH_READ_RETRY_MS, AUTH_STORAGE_KEY, AuthPr
 import { useAuth, type AuthContextValue } from './authContext'
 import { useCurrentUser } from './currentUserContext'
 import { RequireAuth } from './RequireAuth'
-import { forgetSignOutInPage } from './signOutMarker'
+import { clearSignOutWindowName, forgetSignOutInPage } from './signOutMarker'
 
 /*
  * 改用後端 API（設定了 VITE_API_BASE_URL）時，共用外框的登入狀態：
@@ -107,6 +107,7 @@ beforeEach(() => {
   sessionStorage.clear()
   forgetApiSessionInPage()
   forgetSignOutInPage()
+  clearSignOutWindowName()
   forgetPendingRejection()
   me = { status: 200, body: meOf() }
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
@@ -1146,4 +1147,205 @@ describe('只存在這個頁面的憑證到期時，有分頁同步在等補讀'
     expect(auth.sessionEnded).toBe(true)
     expect(storedSession()).toMatchObject({ token: 'tok-b2' })
   }, 10_000)
+})
+
+describe('登出時讀不到存檔，核對前重新整理', () => {
+  /** 登入後讀不到共用存檔時按登出，還沒核對就重新整理；回傳恢復讀取的函式 */
+  async function signOutUnreadableThenReload() {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await act(async () => auth.signOut())
+    await reload('/calendar')
+    expect(auth.userId).toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok' })
+    return restore
+  }
+
+  it('重新整理後接著核對：讀得到後把登出的那一份憑證清掉', async () => {
+    const restore = await signOutUnreadableThenReload()
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+    expect(storedSession()).toBeNull()
+    // 核對完了：再重新整理也不會重做一次（之後其他分頁以同一個帳號登入不會被清掉）
+    await reload('/calendar')
+    await fromOtherTab(API_SESSION_KEY, sessionOf(user, 'tok-later'))
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(storedSession()).toMatchObject({ token: 'tok-later' })
+    expect(auth.userId).toBe(21)
+  })
+
+  it('讀得到後存檔已是同一位換發的新憑證：一併清除', async () => {
+    const restore = await signOutUnreadableThenReload()
+    realStorage.setItem(API_SESSION_KEY, sessionOf(user, 'tok-new'))
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(storedSession()).toBeNull()
+    expect(auth.userId).toBeNull()
+  })
+
+  it('讀得到後存檔已是另一位的憑證：不刪，這個頁面維持登出；對方只更新姓名也不會登入成對方', async () => {
+    const restore = await signOutUnreadableThenReload()
+    realStorage.setItem(API_SESSION_KEY, sessionOf(userB, 'tok-b'))
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(storedSession()).toMatchObject({ token: 'tok-b' })
+    expect(auth.userId).toBeNull()
+    await reload('/calendar')
+    await fromOtherTab(API_SESSION_KEY, sessionOf({ ...userB, name: '改名了' }, 'tok-b'))
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok-b', user: { name: '改名了' } })
+  })
+
+  it('重新整理後在這個頁面重新登入：先前的核對作廢，不會把新的登入清掉', async () => {
+    const restore = await signOutUnreadableThenReload()
+    restore()
+    await act(async () => {
+      writeApiSession({ token: 'tok-again', expiresAt: Date.now() + 60_000, user })
+      auth.signIn(21)
+    })
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBe(21)
+    expect(storedSession()).toMatchObject({ token: 'tok-again' })
+    // 再重新整理：登出的備註已隨登入消失，不會又被清掉
+    await reload('/calendar')
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(home()).not.toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok-again' })
+  })
+
+  it('登出標記寫不進 sessionStorage（改記在 window.name）：重新整理後一樣接著核對', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    const realSession = window.sessionStorage
+    const blocked = new Proxy(realSession, {
+      get(target, property) {
+        if (property === 'setItem') {
+          return () => {
+            throw new DOMException('blocked', 'SecurityError')
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const spy = vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue(blocked)
+    await act(async () => auth.signOut())
+    // 備註只有員工 ID，沒有 token
+    expect(window.name).toMatch(/^eip\.auth\.signedOut\.v1=1:\d+:p21$/)
+    await reload('/calendar')
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBeNull()
+    expect(storedSession()).toBeNull()
+    expect(window.name).toMatch(/^eip\.auth\.signedOut\.v1=1:\d+$/)
+    spy.mockRestore()
+  })
+})
+
+describe('登出後留在共用存檔裡的憑證只是被更新（姓名、角色）', () => {
+  /** 其他分頁向後端確認後更新同一份憑證的登入者資料：token 不變 */
+  const renamedByOtherTab = (who: User, token: string) => fromOtherTab(API_SESSION_KEY, sessionOf({ ...who, name: '改名了' }, token))
+
+  it('留下的是另一位的憑證：重新整理後對方更新姓名，這個頁面維持登出；真的新登入才跟上', async () => {
+    signedIn()
+    await mount('/calendar')
+    // 其他分頁換成 B 登入，事件還沒送到就按登出
+    localStorage.setItem(API_SESSION_KEY, sessionOf(userB, 'tok-b'))
+    await act(async () => auth.signOut())
+    expect(storedSession()).toMatchObject({ token: 'tok-b' })
+    // 存下來的是雜湊值，不是 token
+    expect(sessionStorage.getItem('eip.auth.signedOut.v1')).toMatch(/^1:\d+:l[0-9a-f]+$/)
+    expect(sessionStorage.getItem('eip.auth.signedOut.v1')).not.toContain('tok-b')
+    await reload('/calendar')
+    expect(auth.userId).toBeNull()
+    await renamedByOtherTab(userB, 'tok-b')
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+    expect(storedSession()).toMatchObject({ token: 'tok-b', user: { id: 22 } })
+    // 登出之後的新登入：照常跟上
+    await fromOtherTab(API_SESSION_KEY, sessionOf(userB, 'tok-b2'))
+    expect(auth.userId).toBe(22)
+    expect(sessionStorage.getItem('eip.auth.signedOut.v1')).toMatch(/^0:\d+$/)
+  })
+
+  it('比對時讀不到存檔：先維持登出，讀得到後再比對', async () => {
+    signedIn()
+    await mount('/calendar')
+    localStorage.setItem(API_SESSION_KEY, sessionOf(userB, 'tok-b'))
+    await act(async () => auth.signOut())
+    await reload('/calendar')
+    const restore = breakStorage('getItem', API_SESSION_KEY)
+    await act(async () => {
+      realStorage.setItem(API_SESSION_KEY, sessionOf({ ...userB, name: '改名了' }, 'tok-b'))
+      // storageArea 用這個頁面看到的 localStorage（讀取被擋的那一個）：AuthProvider 會確認事件來自 localStorage
+      const event = new StorageEvent('storage', { key: API_SESSION_KEY })
+      Object.defineProperty(event, 'storageArea', { value: window.localStorage })
+      window.dispatchEvent(event)
+    })
+    expect(auth.userId).toBeNull()
+    restore()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+    // 登出之後的新登入：照常跟上
+    await fromOtherTab(API_SESSION_KEY, sessionOf(userB, 'tok-b2'))
+    expect(auth.userId).toBe(22)
+  })
+
+  it('憑證清不掉也改寫不了：之後它被更新，這個頁面維持登出（重新整理後也是）', async () => {
+    signedIn()
+    await mount('/calendar')
+    const blocked = new Proxy(realStorage, {
+      get(target, property) {
+        if (property === 'removeItem' || property === 'setItem') {
+          return (name: string, ...rest: string[]) => {
+            if (name === API_SESSION_KEY) throw new DOMException('blocked', 'SecurityError')
+            return (target[property] as (...args: string[]) => unknown).call(target, name, ...rest)
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const spy = vi.spyOn(window, 'localStorage', 'get').mockReturnValue(blocked)
+    await act(async () => auth.signOut())
+    spy.mockRestore()
+    expect(storedSession()).toMatchObject({ token: 'tok' })
+    expect(auth.otherTabsMayStillBeSignedIn).toBe(true)
+    await renamedByOtherTab(user, 'tok')
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+    await reload('/calendar')
+    await renamedByOtherTab(user, 'tok')
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+  })
+
+  it('登出的是只存在這個頁面的登入：共用存檔裡原有的憑證被更新，這個頁面維持登出（重新整理後也是）', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = breakStorage('setItem', API_SESSION_KEY)
+    await act(async () => {
+      writeApiSession({ token: 'tok-b', expiresAt: Date.now() + 60_000, user: userB })
+      auth.signIn(22)
+    })
+    await wait(0)
+    restore()
+    await act(async () => auth.signOut())
+    expect(storedSession()).toMatchObject({ token: 'tok', user: { id: 21 } })
+    await renamedByOtherTab(user, 'tok')
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+    await reload('/calendar')
+    await renamedByOtherTab(user, 'tok')
+    expect(auth.userId).toBeNull()
+    // 登出之後的新登入：照常跟上
+    await fromOtherTab(API_SESSION_KEY, sessionOf(user, 'tok-2'))
+    expect(auth.userId).toBe(21)
+  })
 })

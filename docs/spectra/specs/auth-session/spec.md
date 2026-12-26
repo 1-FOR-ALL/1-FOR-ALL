@@ -499,6 +499,22 @@ In backend mode, when another tab changes `eip.auth.session.v1` (or clears local
 - **WHEN** this tab shows employee 21, another tab has stored `tok-new` for employee 22, the user signs out here before the `storage` event arrives, and the event then arrives
 - **THEN** this tab stays signed out, also after a reload, and the shared record still holds `tok-new`; when another tab later stores `tok-newer`, this tab follows it
 
+#### Scenario: Left-behind session is only updated after sign-out
+
+- **WHEN** a manual sign-out on this tab left a session in the shared record, the tab is reloaded, and another tab rewrites that same session with a changed name or role (same token)
+- **THEN** this tab stays signed out and the shared record keeps the rewritten session; when another tab later stores a session with a different token, this tab follows it
+
+##### Example: which sessions count as left behind
+
+| Sign-out on this tab | Session left in the shared record |
+| --- | --- |
+| the shared record already held `tok-b` for employee 22 | `tok-b` |
+| the shared record held this tab's `tok`, and both removing it and overwriting it with an empty value were refused | `tok` |
+| this tab used a page-only session and the shared record held `tok` for employee 21 | `tok` |
+| the shared record could not be read, and held `tok-b` for employee 22 once reads recovered | `tok-b` |
+
+The tab remembers the left-behind session together with its signed-out marker (per tab, kept across reloads) as a hash of the token; the token itself is not stored a second time. When the shared record cannot be read at the time of comparison, the tab stays signed out and compares again on the next retry.
+
 #### Scenario: Signing out while the shared record cannot be read
 
 - **WHEN** this tab shows employee 21 with token `tok`, reading the shared record throws, the user signs out, and reads recover
@@ -512,6 +528,22 @@ In backend mode, when another tab changes `eip.auth.session.v1` (or clears local
 | another tab rewrites `tok` with a changed name | `tok` is removed; this tab stays signed out |
 | the record holds `tok-b` for employee 22 | kept; this tab stays signed out |
 | the user signed in again on this page with `tok-again` | `tok-again` is kept; this tab is signed in |
+
+#### Scenario: Reload before a pending sign-out is settled
+
+- **WHEN** this tab shows employee 21 with token `tok`, reading the shared record throws, the user signs out, the tab is reloaded while reads still throw, and reads then recover
+- **THEN** the reloaded tab is signed out, and within one retry the shared record no longer holds `tok`
+
+##### Example: what the reloaded tab does after reads recover
+
+| Shared record after reads recover | Result |
+| --- | --- |
+| `tok` | removed |
+| `tok-new` for employee 21 | removed |
+| `tok-b` for employee 22 | kept; this tab stays signed out, also when `tok-b` is later rewritten with a changed name |
+| the user signed in again on this page with `tok-again` before the retry | `tok-again` is kept; this tab is signed in, also after another reload |
+
+The pending sign-out is stored with the tab's signed-out marker as the employee id only (in `sessionStorage`, or in `window.name` when `sessionStorage` refuses the write), and is discarded when a newer sign-in or sign-out marker replaces it.
 
 #### Scenario: Page-only session expires while a follow-up read is pending
 
