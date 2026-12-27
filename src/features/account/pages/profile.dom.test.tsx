@@ -59,9 +59,14 @@ describe('Profile page shows personal information', () => {
   it('View profile', async () => {
     app = await mountAccount('/account/profile', 9)
     const text = mainText()
-    for (const value of ['王小明', 'EMP-000009', '業務部', '業務專員', 'xiaoming.wang@company.com', '0912-345-678', '2021 / 03 / 01']) {
+    for (const value of ['王小明', 'EMP-000009', '業務部', '業務專員', 'xiaoming.wang@company.com', '0912-345-678']) {
       expect(text).toContain(value)
     }
+  })
+
+  it('does not show a hire date', async () => {
+    app = await mountAccount('/account/profile', 9)
+    expect(mainText()).not.toContain('到職日')
   })
 
   it('Edit button', async () => {
@@ -72,98 +77,106 @@ describe('Profile page shows personal information', () => {
 })
 
 describe('Edit page fields', () => {
-  it('shows read-only HR fields and prefilled contact fields', async () => {
+  it('shows Email with the read-only HR fields and a prefilled phone field', async () => {
     app = await mountAccount('/account/profile/edit', 9)
     expect(mainText()).toContain('以下資料由人資部門維護，如需修改請聯絡人資')
-    expect(mainText()).toContain('格式：name@company.com')
-    expect(field('Email *').value).toBe('xiaoming.wang@company.com')
-    expect(field('電話 *').value).toBe('0912-345-678')
+    expect(mainText()).toContain('xiaoming.wang@company.com')
+    expect(() => field('Email *')).toThrow()
+    expect(() => field('Email')).toThrow()
+    expect(field('電話').value).toBe('0912-345-678')
+    expect(mainText()).toContain('選填，只能包含數字、空白與 - +')
   })
 
   it('Cancel editing', async () => {
     app = await mountAccount('/account/profile/edit', 9)
-    await type(field('電話 *'), '0987654321')
+    await type(field('電話'), '0987654321')
     await click(byText('取消'))
     expect(path()).toBe('/account/profile')
     expect(mainText()).toContain('0912-345-678')
   })
 })
 
-describe('Email and phone validation', () => {
-  it('Two invalid fields', async () => {
+describe('Phone validation', () => {
+  it('Invalid phone', async () => {
     app = await mountAccount('/account/profile/edit', 9)
-    await type(field('Email *'), 'xiaoming.wang@company')
-    await type(field('電話 *'), '0912-34')
+    await type(field('電話'), '0912-34x')
     await click(byText('儲存'))
-    expect(mainText()).toContain('Email 格式不正確，例：name@company.com')
-    expect(mainText()).toContain('請輸入 10 碼手機號碼，例：0912345678')
-    expect(mainText()).toContain('有 2 個欄位格式不符')
-    expect(field('Email *').getAttribute('aria-invalid')).toBe('true')
+    expect(mainText()).toContain('電話只能包含數字、空白與 - +')
+    expect(mainText()).toContain('有 1 個欄位格式不符')
+    expect(field('電話').getAttribute('aria-invalid')).toBe('true')
     expect(dialog()).toBeNull()
     expect(app.store.get(9).phone).toBe('0912-345-678')
   })
 
-  it("editing a field clears that field's error", async () => {
+  it('editing the field clears its error', async () => {
     app = await mountAccount('/account/profile/edit', 9)
-    await type(field('Email *'), 'bad')
-    await type(field('電話 *'), '1')
+    await type(field('電話'), 'x')
     await click(byText('儲存'))
-    await type(field('電話 *'), '0912345678')
-    expect(mainText()).not.toContain('請輸入 10 碼手機號碼')
-    expect(mainText()).toContain('有 1 個欄位格式不符')
+    await type(field('電話'), '0912345678')
+    expect(mainText()).not.toContain('電話只能包含數字')
+    expect(mainText()).not.toContain('個欄位格式不符')
   })
 })
 
 describe('Saving profile changes', () => {
   it('Save contact data', async () => {
     app = await mountAccount('/account/profile/edit', 9)
-    await type(field('電話 *'), '0987654321')
+    await type(field('電話'), '02-1234 5678')
     await click(byText('儲存'))
     expect(dialog()?.textContent).toContain('資料已更新')
     expect(dialog()?.textContent).toContain('您的個人資訊已成功儲存。')
     await click(byText('返回個人資訊頁', dialog()!))
     expect(path()).toBe('/account/profile')
-    expect(mainText()).toContain('0987-654-321')
+    expect(mainText()).toContain('02-1234 5678')
+  })
+
+  it('an empty phone is saved and shown as —', async () => {
+    app = await mountAccount('/account/profile/edit', 9)
+    await type(field('電話'), '   ')
+    await click(byText('儲存'))
+    expect(app.store.get(9).phone).toBe('')
+    await click(byText('返回個人資訊頁', dialog()!))
+    expect(mainText()).toContain('電話—')
   })
 
   it('Data is per user', async () => {
     app = await mountAccount('/account/profile/edit', 9)
-    await type(field('Email *'), 'wang.new@company.com')
+    await type(field('電話'), '0987654321')
     await click(byText('儲存'))
     await app.setUser(10)
-    expect(app.store.get(9).email).toBe('wang.new@company.com')
-    expect(app.store.get(10).email).toBe('kuanyu.lin@company.com')
+    expect(app.store.get(9).phone).toBe('0987654321')
+    expect(app.store.get(10).phone).toBe('0911-000-010')
   })
 
-  it('saving only Email keeps the phone another tab just saved', async () => {
+  it('saving the phone keeps the avatar another tab just saved', async () => {
     const storage = memoryStorage()
     app = await mountAccount('/account/profile/edit', 9, { storage })
-    // 另一個分頁（共用同一份儲存）先更新了電話；這個分頁的表單還是舊電話
-    createAccountStore(storage).update(9, { phone: '0987-654-321' })
-    await type(field('Email *'), 'wang.new@company.com')
+    // 另一個分頁（共用同一份儲存）先存了頭像；這個分頁的頭像沒有動
+    createAccountStore(storage).update(9, { avatar: 'data:image/jpeg;base64,OTHER' })
+    await type(field('電話'), '0987654321')
     await click(byText('儲存'))
     const saved = createAccountStore(storage).get(9)
-    expect(saved.email).toBe('wang.new@company.com')
-    expect(saved.phone).toBe('0987-654-321')
+    expect(saved.phone).toBe('0987654321')
+    expect(saved.avatar).toBe('data:image/jpeg;base64,OTHER')
   })
 
   it('a failed write shows a banner and keeps the input', async () => {
     app = await mountAccount('/account/profile/edit', 9, { storage: memoryStorage(true) })
-    await type(field('電話 *'), '0987654321')
+    await type(field('電話'), '0987654321')
     await click(byText('儲存'))
     expect(dialog()).toBeNull()
     expect(banner().join()).toContain('無法儲存，瀏覽器儲存空間不足')
-    expect(field('電話 *').value).toBe('0987654321')
+    expect(field('電話').value).toBe('0987654321')
   })
 
   it('blocked browser storage shows a banner instead of 資料已更新 and keeps the input', async () => {
     app = await mountAccount('/account/profile/edit', 9, { storage: null })
-    await type(field('Email *'), 'wang.new@company.com')
+    await type(field('電話'), '0987654321')
     await click(byText('儲存'))
     expect(dialog()).toBeNull()
     expect(banner().join()).toContain('無法儲存，瀏覽器已封鎖本機儲存')
-    expect(field('Email *').value).toBe('wang.new@company.com')
-    expect(app.store.get(9).email).toBe('xiaoming.wang@company.com')
+    expect(field('電話').value).toBe('0987654321')
+    expect(app.store.get(9).phone).toBe('0912-345-678')
   })
 })
 

@@ -2,24 +2,18 @@
 
 ## Purpose
 
-Defines how a user views their personal information, updates the Email and phone they maintain themselves, and uploads, crops or removes their avatar, while HR-maintained fields stay read-only.
+Defines how a user views their personal information, updates the phone they maintain themselves, and uploads, crops or removes their avatar, while HR-maintained fields and the Email (the sign-in account, changed only in the 人員帳號 admin console) stay read-only.
 
 ## Requirements
 
 ### Requirement: Profile page shows personal information
 
-The profile page at `/account/profile` SHALL show the page title 個人資訊, a header with avatar, name, the department and job title subtitle and an 編輯資料 button, and a 基本資料 section listing 姓名, 員工編號, 部門, 職稱, Email, 電話 and 到職日. Name and department SHALL come from the shared user data; employee number, job title, hire date and the initial Email and phone SHALL come from the account module mock for that user id. Email, phone and avatar SHALL show the saved value from localStorage key `eip.account.v1` when the user has saved one. The hire date SHALL be shown as `YYYY / MM / DD`. A missing department SHALL be shown as `—`.
+The profile page at `/account/profile` SHALL show the page title 個人資訊, a header with avatar, name, the department and job title subtitle and an 編輯資料 button, and a 基本資料 section listing 姓名, 員工編號, 部門, 職稱, Email and 電話. The page SHALL NOT show a hire date. Name and department SHALL come from the shared user data; employee number, job title and the initial Email and phone SHALL come from the account module mock for that user id. Phone and avatar SHALL show the saved value from localStorage key `eip.account.v1` when the user has saved one. A missing department, job title, Email or phone SHALL be shown as `—`.
 
 #### Scenario: View profile
 
 - **WHEN** 王小明 opens `/account/profile` without any saved changes
-- **THEN** the page lists his name, employee number, 業務部, job title, mock Email, mock phone and hire date
-
-##### Example: hire date format
-
-- **GIVEN** the mock hire date `2021-03-01`
-- **WHEN** the profile page is shown
-- **THEN** 到職日 shows `2021 / 03 / 01`
+- **THEN** the page lists his name, employee number, 業務部, job title, mock Email and mock phone, and no 到職日 row
 
 #### Scenario: Edit button
 
@@ -72,7 +66,7 @@ tests:
 ---
 ### Requirement: Edit page fields
 
-The edit page at `/account/profile/edit` SHALL show the page title 編輯資料, the avatar area, the note 以下資料由人資部門維護，如需修改請聯絡人資 above read-only 姓名, 員工編號, 部門 and 職稱, and editable required fields Email and 電話 prefilled with the current values. Under the fields it SHALL show the hints 格式：name@company.com and 格式：10 碼數字，例：0912345678. 取消 SHALL discard all unsaved changes, including a selected or removed avatar, and navigate to `/account/profile`.
+The edit page at `/account/profile/edit` SHALL show the page title 編輯資料, the avatar area, the note 以下資料由人資部門維護，如需修改請聯絡人資 above read-only 姓名, 員工編號, 部門, 職稱 and Email, and an editable optional field 電話 prefilled with the current value. Email SHALL NOT be editable here, because it is the sign-in account and only the 人員帳號 admin console may change it. Under the phone field it SHALL show the hint 選填，只能包含數字、空白與 - +. 取消 SHALL discard all unsaved changes, including a selected or removed avatar, and navigate to `/account/profile`.
 
 #### Scenario: Cancel editing
 
@@ -123,28 +117,25 @@ tests:
 -->
 
 ---
-### Requirement: Email and phone validation
+### Requirement: Phone validation
 
-On 儲存 the system SHALL validate both fields before saving anything. Email SHALL be non-empty and match `local@domain.tld` (no spaces, one `@`, at least one dot in the domain part). Phone SHALL, after removing spaces and hyphens, be exactly 10 digits starting with `09`. Each invalid field SHALL get a red border and its own message below it, replacing the hint; a summary banner SHALL show 有 N 個欄位格式不符 with 請依欄位下方提示修正後再按「儲存」. Nothing SHALL be saved while any field is invalid. A field's error SHALL clear when the user edits that field.
+On 儲存 the system SHALL validate the phone before saving anything, using the same rule as the 人員帳號 admin console. The phone SHALL be trimmed; an empty phone SHALL be valid. A non-empty phone SHALL contain only digits, spaces, `-` and `+`. An invalid phone SHALL get a red border and the message 電話只能包含數字、空白與 - + below it, replacing the hint; a summary banner SHALL show 有 1 個欄位格式不符 with 請依欄位下方提示修正後再按「儲存」. Nothing SHALL be saved while the phone is invalid. The error SHALL clear when the user edits the field.
 
-#### Scenario: Two invalid fields
+#### Scenario: Invalid phone
 
-- **WHEN** the user enters Email `xiaoming.wang@company` and phone `0912-34` and clicks 儲存
-- **THEN** Email shows Email 格式不正確，例：name@company.com, phone shows 請輸入 10 碼手機號碼，例：0912345678, and the banner shows 有 2 個欄位格式不符
+- **WHEN** the user enters phone `0912-34x` and clicks 儲存
+- **THEN** the phone shows 電話只能包含數字、空白與 - +, the banner shows 有 1 個欄位格式不符, and nothing is saved
 
 ##### Example: validation table
 
 | Field | Input | Result |
 | ----- | ----- | ------ |
-| Email | `` | 請輸入 Email |
-| Email | `name@company.com` | valid |
-| Email | `name@company` | Email 格式不正確，例：name@company.com |
-| Email | `a b@company.com` | Email 格式不正確，例：name@company.com |
-| Phone | `` | 請輸入電話 |
-| Phone | `0912345678` | valid, saved as `0912-345-678` |
-| Phone | `0912-345-678` | valid, saved as `0912-345-678` |
-| Phone | `0212345678` | 請輸入 10 碼手機號碼，例：0912345678 |
-| Phone | `091234567` | 請輸入 10 碼手機號碼，例：0912345678 |
+| Phone | `` | valid, saved as empty and shown as `—` |
+| Phone | ` 0912345678 ` | valid, saved as `0912345678` |
+| Phone | `02-1234 5678` | valid, saved as `02-1234 5678` |
+| Phone | `+886 912-345-678` | valid, saved as `+886 912-345-678` |
+| Phone | `0912a45678` | 電話只能包含數字、空白與 - + |
+| Phone | `02-1234-5678#123` | 電話只能包含數字、空白與 - + |
 
 
 <!-- @trace
@@ -192,17 +183,17 @@ tests:
 ---
 ### Requirement: Saving profile changes
 
-When both fields are valid, 儲存 SHALL store Email (trimmed), phone (formatted as `09XX-XXX-XXX`) and the avatar change for the current user in localStorage `eip.account.v1`, then open a result dialog. If the avatar changed in this edit, the dialog SHALL be titled 頭像已更新 with the text 新頭像已套用至個人資訊與帳號資訊。; otherwise it SHALL be titled 資料已更新 with the text 您的個人資訊已成功儲存。. Both dialogs SHALL have a 返回個人資訊頁 button that navigates to `/account/profile`, where the saved values are shown. Saved data SHALL persist across reloads and SHALL be kept separately per user id.
+When the phone is valid, 儲存 SHALL store the phone (trimmed) and the avatar change for the current user in localStorage `eip.account.v1`, then open a result dialog. If the avatar changed in this edit, the dialog SHALL be titled 頭像已更新 with the text 新頭像已套用至個人資訊與帳號資訊。; otherwise it SHALL be titled 資料已更新 with the text 您的個人資訊已成功儲存。. Both dialogs SHALL have a 返回個人資訊頁 button that navigates to `/account/profile`, where the saved values are shown. Saved data SHALL persist across reloads and SHALL be kept separately per user id.
 
 #### Scenario: Save contact data
 
 - **WHEN** the user enters phone `0987654321` and clicks 儲存
-- **THEN** the 資料已更新 dialog appears, and after 返回個人資訊頁 the profile page shows 電話 `0987-654-321`
+- **THEN** the 資料已更新 dialog appears, and after 返回個人資訊頁 the profile page shows 電話 `0987654321`
 
 #### Scenario: Data is per user
 
-- **WHEN** 王小明 saves a new Email and the current user is switched to 林冠宇
-- **THEN** 林冠宇's profile shows his own mock Email
+- **WHEN** 王小明 saves a new phone and the current user is switched to 林冠宇
+- **THEN** 林冠宇's profile shows his own mock phone
 
 
 <!-- @trace
