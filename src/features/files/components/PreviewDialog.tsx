@@ -7,7 +7,7 @@ import { docPages } from '../domain/docs'
 import { formatDate, formatSize, fullName } from '../domain/format'
 import type { FileItem } from '../domain/types'
 import { userName } from '../domain/users'
-import { loadBlob } from '../store/blobStore'
+import { loadFileContent } from '../store/download'
 
 /** 讀取上傳的圖片或 PDF，回傳物件網址；關閉時釋放 */
 function useObjectUrl(item: FileItem, enabled: boolean): { url: string | null; failed: boolean } {
@@ -16,7 +16,7 @@ function useObjectUrl(item: FileItem, enabled: boolean): { url: string | null; f
     if (!enabled || !item.blobKey) return
     let url: string | null = null
     let cancelled = false
-    void loadBlob(item.blobKey).then((loaded) => {
+    void loadFileContent(item.blobKey).then((loaded) => {
       if (cancelled) return
       if (!loaded.ok) return setState({ url: null, failed: true })
       url = URL.createObjectURL(loaded.value)
