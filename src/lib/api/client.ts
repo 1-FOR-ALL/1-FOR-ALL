@@ -25,18 +25,21 @@ export interface ApiFieldError {
 /**
  * API 呼叫失敗。status 是 HTTP 狀態碼；連不上、逾時或回應不是預期的格式時為 0。
  * code 是後端給程式判斷用的代碼（例如 PASSWORD_CHANGE_REQUIRED、ACCOUNT_LOCKED），errors 是欄位驗證失敗的明細。
+ * data 是後端隨錯誤附上的資料（回應裡的 data，物件才保留），例如廣播的取代對象已下線時的 { has_free_slot }；沒有時為 undefined。
  */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string | undefined
   readonly errors: ApiFieldError[]
+  readonly data: Record<string, unknown> | undefined
 
-  constructor(status: number, message: string, code?: string, errors: ApiFieldError[] = []) {
+  constructor(status: number, message: string, code?: string, errors: ApiFieldError[] = [], data?: Record<string, unknown>) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.errors = errors
+    this.data = data
   }
 }
 
@@ -116,6 +119,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       typeof body.message === 'string' ? body.message : `HTTP ${response.status}`,
       typeof body.code === 'string' ? body.code : undefined,
       fieldErrorsOf(body.errors),
+      isRecord(body.data) ? body.data : undefined,
     )
   }
   if (response.status === 204) return undefined as T
