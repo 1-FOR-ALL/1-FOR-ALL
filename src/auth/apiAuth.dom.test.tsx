@@ -10,6 +10,7 @@ import { AUTH_INITIAL_READ_RETRIES, AUTH_READ_RETRY_MS, AUTH_STORAGE_KEY, AuthPr
 import { useAuth, type AuthContextValue } from './authContext'
 import { useCurrentUser } from './currentUserContext'
 import { RequireAuth } from './RequireAuth'
+import { forgetSignInRedirects, safeRedirectTarget } from './signInRedirect'
 import { clearSignOutWindowName, forgetSignOutInPage } from './signOutMarker'
 
 /*
@@ -56,8 +57,11 @@ function Home() {
 /** 登入頁顯示過幾次：用來確認過程中沒有先被送去登入頁再回來 */
 let loginShown = 0
 
+/** 和真正的登入頁一樣：原本要去的頁面經過 safeRedirectTarget（已作廢的不採用），登入狀態變動時重畫 */
 function Login() {
-  const from = (useLocation().state as { from?: string } | null)?.from
+  useAuth()
+  const state = useLocation().state as { from?: string } | null
+  const from = state?.from !== undefined && safeRedirectTarget(state) === state.from ? state.from : undefined
   useEffect(() => {
     loginShown += 1
   }, [])
@@ -109,6 +113,7 @@ beforeEach(() => {
   forgetSignOutInPage()
   clearSignOutWindowName()
   forgetPendingRejection()
+  forgetSignInRedirects()
   me = { status: 200, body: meOf() }
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -1810,12 +1815,16 @@ describe('往返快取還原後還沒對過登出標記，這個頁面的憑證�
         restoreMarker = () => {}
         await advance(AUTH_READ_RETRY_MS + 120)
         expect(auth.userId).toBeNull()
+        // 是較新的手動登出，不是登入逾時：不保留這個頁面原本的網址
+        expect(auth.sessionEnded).toBe(false)
+        expect(login()?.textContent).toBe('')
         // 對方只更新姓名（同一份 token 與到期時間）
         const b = JSON.parse(realStorage.getItem(API_SESSION_KEY)!) as { user: User }
         await fromOtherTab(API_SESSION_KEY, JSON.stringify({ ...b, user: { ...b.user, name: '改名了' } }))
         await advance(0)
         expect(auth.userId).toBeNull()
-        expect(login()).not.toBeNull()
+        expect(auth.sessionEnded).toBe(false)
+        expect(login()?.textContent).toBe('')
         expect(realSession.getItem(MARKER_KEY)).toBe(newer)
         expect(storedSession()).toMatchObject({ token: 'tok-b', user: { id: 22, name: '改名了' } })
         // 真正的新憑證：照常跟上
@@ -1903,5 +1912,207 @@ describe('往返快取還原後還沒對過登出標記，這個頁面的憑證�
     expect(auth.userId).toBe(21)
     expect(auth.sessionEnded).toBe(false)
     expect(storedSession()).toMatchObject({ token: 'tok-again' })
+  })
+})
+
+describe('複查 2995b07 的意見', () => {
+  const MARKER_KEY = 'eip.auth.signedOut.v1'
+  const pageShow = () => act(async () => void window.dispatchEvent(new Event('pageshow')))
+  const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+  /** 共用存檔的憑證刪不掉也改寫不了；回傳還原的函式 */
+  function blockClear() {
+    const blocked = new Proxy(realStorage, {
+      get(target, property) {
+        if (property === 'removeItem' || property === 'setItem') {
+          return (name: string, ...rest: string[]) => {
+            if (name === API_SESSION_KEY) throw new DOMException('blocked', 'SecurityError')
+            return (target[property] as (...args: string[]) => unknown).call(target, name, ...rest)
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const spy = vi.spyOn(window, 'localStorage', 'get').mockReturnValue(blocked)
+    return () => spy.mockRestore()
+  }
+  /** A 只在這個頁面登入（憑證寫不進共用存檔），停在 path */
+  async function signInAsAInPageOnly(path: string, expiresIn: number) {
+    const restoreWrite = breakStorage('setItem', API_SESSION_KEY)
+    await act(async () => {
+      writeApiSession({ token: 'tok', expiresAt: Date.now() + expiresIn, user })
+      auth.signIn(21)
+      await router.navigate(path)
+    })
+    return restoreWrite
+  }
+
+  it('andy P3：補讀確認是較新的手動登出後，登入頁不保留上一位的返回網址', async () => {
+    await mount('/login')
+    vi.useFakeTimers()
+    let restoreMarker = () => {}
+    try {
+      const restoreWrite = await signInAsAInPageOnly('/calendar?view=week#today', 10_000)
+      await advance(0)
+      restoreWrite()
+      expect(home()).not.toBeNull()
+      realStorage.setItem(API_SESSION_KEY, sessionOf(userB, 'tok-b'))
+      const newer = `1:${Date.now() + 2000}:l${tokenFingerprint('tok-b')}`
+      realSession.setItem(MARKER_KEY, newer)
+      restoreMarker = breakMarkerRead()
+      await pageShow()
+      await advance(10_100)
+      expect(auth.userId).toBeNull()
+      expect(login()?.textContent).toBe('/calendar?view=week#today')
+      restoreMarker()
+      restoreMarker = () => {}
+      await advance(AUTH_READ_RETRY_MS + 120)
+      expect(auth.userId).toBeNull()
+      expect(auth.sessionEnded).toBe(false)
+      expect(login()?.textContent).toBe('')
+    } finally {
+      restoreMarker()
+      vi.useRealTimers()
+    }
+  })
+
+  it('ke 1：後端回 401、憑證清不掉：那一份之後只被更新（姓名）時維持登出', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restore = blockClear()
+    await act(async () => {
+      await authorizedRequest('/api/employees').catch(() => {})
+    })
+    expect(auth.userId).toBeNull()
+    expect(auth.sessionEnded).toBe(true)
+    expect(storedSession()).toMatchObject({ token: 'tok' })
+    restore()
+    await fromOtherTab(API_SESSION_KEY, sessionOf({ ...user, name: '改名了' }, 'tok'))
+    await wait(0)
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+  })
+
+  it('ke 2：頁面還原後還沒對過登出標記：不顯示需登入的頁面、不送出 API', async () => {
+    await mount('/login')
+    const restoreWrite = await signInAsAInPageOnly('/calendar', 60_000)
+    await wait(0)
+    restoreWrite()
+    expect(home()).not.toBeNull()
+    // 同分頁較新的頁面已登出；按上一頁還原這個舊頁面時，登出標記暫時讀不到
+    realSession.setItem(MARKER_KEY, `1:${Date.now() + 2000}`)
+    const restoreMarker = breakMarkerRead()
+    await pageShow()
+    const fetched = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetched)
+    await act(async () => {
+      await authorizedRequest('/api/employees').catch(() => {})
+    })
+    expect(fetched).not.toHaveBeenCalled()
+    expect(home()).toBeNull()
+    restoreMarker()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBeNull()
+    expect(login()).not.toBeNull()
+  })
+
+  it('ke 3：還沒對過登出標記時，同一位換發的新憑證也不拿來送出請求；讀得到後照常跟上', async () => {
+    signedIn()
+    await mount('/calendar')
+    const restoreMarker = breakMarkerRead()
+    await pageShow()
+    // 其他分頁以同一位重新登入（tok-2）；這個頁面還沒對過登出標記，沒有跟上（採用的仍是 tok）
+    await fromOtherTab(API_SESSION_KEY, sessionOf(user, 'tok-2'))
+    const sent: (string | undefined)[] = []
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      sent.push((init?.headers as Record<string, string> | undefined)?.Authorization)
+      return new Response(JSON.stringify(meOf()), { status: 200 })
+    })
+    await act(async () => {
+      await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 0 })
+    })
+    expect(sent).toEqual([])
+    expect(home()).toBeNull()
+    expect(login()).toBeNull()
+    restoreMarker()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBe(21)
+    expect(auth.checking).toBe(false)
+    expect(home()).not.toBeNull()
+    await act(async () => {
+      await authorizedRequest('/api/employees')
+    })
+    expect(sent).toContain('Bearer tok-2')
+  })
+
+  it('一直讀不到登出標記（共用存檔的登入）：補讀幾次後先顯示登入頁，共用存檔與標記不動；讀得到後同一位直接恢復、回到原本的頁面', async () => {
+    signedIn()
+    await mount('/calendar?view=week#today')
+    vi.useFakeTimers()
+    let restoreMarker = () => {}
+    try {
+      restoreMarker = breakMarkerRead()
+      await pageShow()
+      expect(auth.checking).toBe(true)
+      expect(home()).toBeNull()
+      expect(login()).toBeNull()
+      await advance(AUTH_READ_RETRY_MS * AUTH_INITIAL_READ_RETRIES + 100)
+      expect(auth.userId).toBeNull()
+      expect(auth.checking).toBe(false)
+      expect(auth.sessionEnded).toBe(true)
+      expect(login()?.textContent).toBe('/calendar?view=week#today')
+      expect(storedSession()).toMatchObject({ token: 'tok' })
+      expect(realSession.getItem(MARKER_KEY)).toBeNull()
+      restoreMarker()
+      restoreMarker = () => {}
+      await advance(AUTH_READ_RETRY_MS + 120)
+      expect(auth.userId).toBe(21)
+      expect(auth.sessionEnded).toBe(false)
+      expect(login()?.textContent).toBe('/calendar?view=week#today')
+      expect(storedSession()).toMatchObject({ token: 'tok' })
+    } finally {
+      restoreMarker()
+      vi.useRealTimers()
+    }
+  })
+
+  it('一直讀不到登出標記，讀得到後發現較新的頁面已換人登入：跟上新的登入者，不帶上一位原本的頁面', async () => {
+    signedIn()
+    await mount('/calendar?view=week#today')
+    vi.useFakeTimers()
+    let restoreMarker = () => {}
+    try {
+      // 同分頁較新的頁面換成 B 登入（「未登出」的標記）；再按上一頁還原這個舊頁面
+      realStorage.setItem(API_SESSION_KEY, sessionOf(userB, 'tok-b'))
+      realSession.setItem(MARKER_KEY, `0:${Date.now() + 2000}`)
+      restoreMarker = breakMarkerRead()
+      await pageShow()
+      await advance(AUTH_READ_RETRY_MS * AUTH_INITIAL_READ_RETRIES + 100)
+      expect(auth.userId).toBeNull()
+      expect(login()?.textContent).toBe('/calendar?view=week#today')
+      restoreMarker()
+      restoreMarker = () => {}
+      await advance(AUTH_READ_RETRY_MS + 120)
+      expect(auth.userId).toBe(22)
+      expect(auth.sessionEnded).toBe(false)
+      expect(login()?.textContent).toBe('')
+      expect(storedSession()).toMatchObject({ token: 'tok-b' })
+    } finally {
+      restoreMarker()
+      vi.useRealTimers()
+    }
+  })
+
+  it('確定是登入逾時（沒有較新的登出）：完整保留原本的頁面', async () => {
+    signedIn({ expiresIn: 400 })
+    await mount('/calendar?view=week#today')
+    const restoreMarker = breakMarkerRead()
+    await pageShow()
+    await wait(600)
+    restoreMarker()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBeNull()
+    expect(auth.sessionEnded).toBe(true)
+    expect(login()?.textContent).toBe('/calendar?view=week#today')
   })
 })

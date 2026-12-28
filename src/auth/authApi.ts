@@ -74,13 +74,16 @@ export function changeOwnPassword(token: string, currentPassword: string, newPas
   })
 }
 
-const rejectedListeners = new Set<() => void>()
-const reject = () => {
-  for (const listener of [...rejectedListeners]) listener()
+const rejectedListeners = new Set<(token: string) => void>()
+const reject = (token: string) => {
+  for (const listener of [...rejectedListeners]) listener(token)
 }
 
-/** 後端不再接受目前的登入憑證（401）時通知；AuthProvider 用來登出。回傳取消訂閱的函式 */
-export function onSessionRejected(listener: () => void): () => void {
+/**
+ * 後端不再接受目前的登入憑證（401）時通知，帶上被拒絕的那一份 token；AuthProvider 用來登出。回傳取消訂閱的函式。
+ * token 不一定是 AuthProvider 記下的那一份：同一位在其他分頁換發的新憑證可以直接使用，被拒絕的可能是新的那一份
+ */
+export function onSessionRejected(listener: (token: string) => void): () => void {
   rejectedListeners.add(listener)
   return () => void rejectedListeners.delete(listener)
 }
@@ -104,7 +107,7 @@ export function onRejectionPending(listener: () => void): () => void {
 export function reportRejectedToken(token: string) {
   const state = readApiSessionState()
   if (state.status === 'ok' && state.verified) {
-    if (state.session.token === token) reject()
+    if (state.session.token === token) reject(token)
     return
   }
   if (state.status === 'unreadable' || (state.status === 'ok' && state.session.token === token)) {
@@ -123,7 +126,7 @@ export function settlePendingRejection(): 'none' | 'pending' | 'settled' {
   if (state.status === 'unreadable' || (state.status === 'ok' && !state.verified)) return 'pending'
   const token = pendingRejectedToken
   pendingRejectedToken = null
-  if (state.status === 'ok' && state.session.token === token) reject()
+  if (state.status === 'ok' && state.session.token === token) reject(token)
   return 'settled'
 }
 
@@ -134,7 +137,8 @@ export function forgetPendingRejection() {
 
 /**
  * 這個分頁目前的登入者（null 表示未登入），由 AuthProvider 在登入、登出、分頁同步時更新。
- * checking 表示載入時讀不到登入憑證、AuthProvider 還在補讀，還不知道這個分頁有沒有登入：這期間不送出請求。
+ * checking 表示載入時讀不到登入憑證、AuthProvider 還在補讀，還不知道這個分頁有沒有登入；
+ * 或頁面還原後還沒對過登出標記，還不知道還原前的登入者算不算數：這期間不送出請求。
  * undefined 表示沒有 AuthProvider（例如單獨測試這個模組），這時不核對
  */
 let pageUserId: number | null | 'checking' | undefined
@@ -159,7 +163,8 @@ export function setRequestIdentity(userId: number | null | 'checking' | undefine
 export async function authorizedRequest<T>(path: string, options: Omit<ApiRequestOptions, 'token'> = {}): Promise<T> {
   // 這個分頁未登入：不論讀不讀得到存檔都是 401，登入狀態沒有要同步的，直接拒絕
   if (pageUserId === null) throw new ApiError(401, '尚未登入，請重新登入')
-  // 還不知道這個分頁有沒有登入（載入時讀不到登入憑證，還在補讀）：即使這時剛好讀得到存檔，也等 AuthProvider 確認登入者後再送出
+  // 還不知道這個分頁有沒有登入（載入時讀不到登入憑證，還在補讀；或頁面還原後還沒對過登出標記）：
+  // 即使這時剛好讀得到存檔，也等 AuthProvider 確認登入者後再送出
   if (pageUserId === 'checking') throw new ApiError(0, '暫時讀不到登入憑證，請稍後再試')
   const state = readApiSessionState()
   if (state.status === 'unreadable') throw new ApiError(0, '暫時讀不到登入憑證，請稍後再試')
