@@ -5,9 +5,9 @@ import {
   NEW_PASSWORD_RULE_ERROR,
   PHONE_FORMAT_ERROR,
   avatarFileError,
-  normalizePhone,
   unmetRules,
   validateEmail,
+  validatePhone,
   validatePasswordForm,
 } from './validation'
 
@@ -24,16 +24,18 @@ describe('Email and phone validation', () => {
     expect(validateEmail('  name@company.com ')).toEqual({ ok: true, value: 'name@company.com' })
   })
 
-  it.each([
-    ['', '請輸入電話'],
-    ['0212345678', PHONE_FORMAT_ERROR],
-    ['091234567', PHONE_FORMAT_ERROR],
-  ])('phone %j → %s', (input, error) => {
-    expect(normalizePhone(input)).toEqual({ ok: false, error })
+  it.each(['0912a45678', '02-1234-5678#123', '（02）12345678'])('phone %j is rejected', (input) => {
+    expect(validatePhone(input)).toEqual({ ok: false, error: PHONE_FORMAT_ERROR })
   })
 
-  it.each(['0912345678', '0912-345-678', '0912 345 678'])('phone %j is saved as 0912-345-678', (input) => {
-    expect(normalizePhone(input)).toEqual({ ok: true, value: '0912-345-678' })
+  it.each([
+    ['', ''],
+    ['  ', ''],
+    [' 0912345678 ', '0912345678'],
+    ['02-1234 5678', '02-1234 5678'],
+    ['+886 912-345-678', '+886 912-345-678'],
+  ])('phone %j is valid and saved as %j', (input, value) => {
+    expect(validatePhone(input)).toEqual({ ok: true, value })
   })
 })
 

@@ -12,7 +12,6 @@ describe('account data store', () => {
       jobTitle: '業務專員',
       email: 'xiaoming.wang@company.com',
       phone: '0912-345-678',
-      hireDate: '2021-03-01',
       avatar: null,
     })
     // 密碼資料由登入模組管理（eip.login.v1），帳號資料不再包含

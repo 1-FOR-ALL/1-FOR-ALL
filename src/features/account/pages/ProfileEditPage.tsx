@@ -11,22 +11,21 @@ import { useAccount } from '../data/useAccount'
 import { departmentText } from '../profileText'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
-import { avatarFileError, formatMegabytes, normalizePhone, validateEmail, type FieldResult } from '../validation'
+import { avatarFileError, formatMegabytes, validatePhone } from '../validation'
 
 /** 頭像在這次編輯中的狀態：沒動、已移除、選了新圖（按儲存才生效） */
 type PendingAvatar = { kind: 'unchanged' } | { kind: 'removed' } | { kind: 'selected'; dataUrl: string; fileName: string; size: number }
 
 interface FieldErrors {
-  email?: string
   phone?: string
 }
 
 type SavedDialog = 'avatar' | 'data' | null
 
-/** 開啟時的值用同樣規則整理後再比較（例如電話補上連字號），格式不合時直接用原值 */
-const normalized = (result: FieldResult<string>, raw: string) => (result.ok ? result.value : raw)
-
-/** 編輯資料：人資維護的四欄唯讀；Email、電話可改；頭像上傳、裁切、移除 */
+/**
+ * 編輯資料：姓名、員工編號、部門、職稱、Email 唯讀（Email 是登入帳號，只能由人員帳號後臺修改）；
+ * 電話選填可改；頭像上傳、裁切、移除
+ */
 export function ProfileEditPage() {
   const navigate = useNavigate()
   const active = useIsActiveTab()
@@ -34,10 +33,9 @@ export function ProfileEditPage() {
   const { account, update } = useAccount(currentUser.id)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const [email, setEmail] = useState(account.email)
   const [phone, setPhone] = useState(account.phone)
-  // 開啟（或上次儲存）時的值：儲存時只送出和它不同的欄位，避免用表單上的舊值蓋掉其他分頁剛存的修改
-  const [baseline, setBaseline] = useState({ email: account.email, phone: account.phone })
+  // 開啟（或上次儲存）時的電話：沒改就不送出，避免用表單上的舊值蓋掉其他分頁剛存的修改
+  const [baselinePhone, setBaselinePhone] = useState(account.phone)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [pending, setPending] = useState<PendingAvatar>({ kind: 'unchanged' })
   const [fileError, setFileError] = useState<string | null>(null)
@@ -63,18 +61,12 @@ export function ProfileEditPage() {
   }
 
   const save = () => {
-    const emailResult = validateEmail(email)
-    const phoneResult = normalizePhone(phone)
-    const nextErrors: FieldErrors = {
-      email: emailResult.ok ? undefined : emailResult.error,
-      phone: phoneResult.ok ? undefined : phoneResult.error,
-    }
-    setErrors(nextErrors)
-    if (!emailResult.ok || !phoneResult.ok) return
+    const phoneResult = validatePhone(phone)
+    setErrors({ phone: phoneResult.ok ? undefined : phoneResult.error })
+    if (!phoneResult.ok) return
 
     const patch: StoredAccount = {}
-    if (emailResult.value !== normalized(validateEmail(baseline.email), baseline.email)) patch.email = emailResult.value
-    if (phoneResult.value !== normalized(normalizePhone(baseline.phone), baseline.phone)) patch.phone = phoneResult.value
+    if (phoneResult.value !== baselinePhone.trim()) patch.phone = phoneResult.value
     if (pending.kind === 'selected') patch.avatar = pending.dataUrl
     if (pending.kind === 'removed') patch.avatar = null
     try {
@@ -87,9 +79,8 @@ export function ProfileEditPage() {
       throw error
     }
     setSaveError(null)
-    setEmail(emailResult.value)
     setPhone(phoneResult.value)
-    setBaseline({ email: emailResult.value, phone: phoneResult.value })
+    setBaselinePhone(phoneResult.value)
     setSaved(pending.kind === 'unchanged' ? 'data' : 'avatar')
   }
 
@@ -138,30 +129,25 @@ export function ProfileEditPage() {
                 ['職稱', account.jobTitle || '—'],
               ] as const
             ).map(([label, value]) => (
-              <div key={label} className="flex flex-col gap-1">
+              <div key={label} className="flex min-w-0 flex-col gap-1">
                 <dt className="text-[12px] leading-4 font-bold text-ink-2">{label}</dt>
-                <dd className="text-[15px] leading-6">{value}</dd>
+                <dd className="text-[15px] leading-6 wrap-anywhere">{value}</dd>
               </div>
             ))}
+            {/* Email 較長，獨占一列，不擠在四欄的其中一欄 */}
+            <div className="col-span-4 flex min-w-0 flex-col gap-1">
+              <dt className="text-[12px] leading-4 font-bold text-ink-2">Email</dt>
+              <dd className="text-[15px] leading-6 wrap-anywhere">{account.email || '—'}</dd>
+            </div>
           </dl>
         </div>
 
         <div className="grid grid-cols-2 gap-6 border-t border-line pt-6">
           <TextField
-            label="Email *"
-            value={email}
-            error={errors.email}
-            hint="格式：name@company.com"
-            onChange={(event) => {
-              setEmail(event.target.value)
-              setErrors((current) => ({ ...current, email: undefined }))
-            }}
-          />
-          <TextField
-            label="電話 *"
+            label="電話"
             value={phone}
             error={errors.phone}
-            hint="格式：10 碼數字，例：0912345678"
+            hint="選填，只能包含數字、空白與 - +"
             onChange={(event) => {
               setPhone(event.target.value)
               setErrors((current) => ({ ...current, phone: undefined }))
