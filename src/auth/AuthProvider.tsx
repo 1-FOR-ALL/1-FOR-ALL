@@ -542,6 +542,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           followSharedAfterTimeout(ended)
         }
       }
+      // 目前生效的是「已登出」，這個頁面卻還留著登入者（從往返快取還原的舊頁面，同分頁較新的頁面已登出）：
+      // 先結束這個頁面的登入（登入者、只存在本頁的憑證、API 身分），再解除還原後的等待；不然等待一解除，
+      // 下一次補讀之前舊頁面又會顯示、可以送出 API。不寫登出標記、不動共用存檔（以較新的那次登出為準）
+      if (record !== null && userIdRef.current !== null) {
+        adoptedToken.current = null
+        userIdRef.current = null
+        setRequestIdentity(null)
+        setUserId(null)
+        signingOut.current = true
+        try {
+          dropUnpersistedApiSession()
+        } finally {
+          signingOut.current = false
+        }
+      }
       confirmRestored()
       if (record === null) {
         // 目前不是已登出：這個頁面先前記下的登出已被之後的登入取代
@@ -700,6 +715,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initialReadDone()
       setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
       sync(next)
+      // 這個頁面原本用的是只存在目前頁面的憑證，卻走到這裡（不是 thisPageOnly）：那次登入已被同分頁較新頁面的登入或登出取代。
+      // 既然改以存檔為準，就丟掉那一份（和 applyStorage 一樣），之後用存檔裡的憑證；同一位重新登入時登入者沒變，
+      // 不丟的話會繼續用舊憑證送出請求、在舊憑證到期時被登出。到期計時會跟著重排
+      if (isApiEnabled()) dropUnpersistedApiSession()
       readable()
     }
     recheckSignOutLater.current = () => retryLater('pageshow')
