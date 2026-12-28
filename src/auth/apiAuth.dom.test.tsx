@@ -1916,27 +1916,28 @@ describe('往返快取還原後還沒對過登出標記，這個頁面的憑證�
   })
 })
 
+/** 共用存檔的憑證刪不掉也改寫不了；回傳還原的函式 */
+function blockClear() {
+  const blocked = new Proxy(realStorage, {
+    get(target, property) {
+      if (property === 'removeItem' || property === 'setItem') {
+        return (name: string, ...rest: string[]) => {
+          if (name === API_SESSION_KEY) throw new DOMException('blocked', 'SecurityError')
+          return (target[property] as (...args: string[]) => unknown).call(target, name, ...rest)
+        }
+      }
+      const value = Reflect.get(target, property)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const spy = vi.spyOn(window, 'localStorage', 'get').mockReturnValue(blocked)
+  return () => spy.mockRestore()
+}
+
 describe('複查 2995b07 的意見', () => {
   const MARKER_KEY = 'eip.auth.signedOut.v1'
   const pageShow = () => act(async () => void window.dispatchEvent(new Event('pageshow')))
   const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
-  /** 共用存檔的憑證刪不掉也改寫不了；回傳還原的函式 */
-  function blockClear() {
-    const blocked = new Proxy(realStorage, {
-      get(target, property) {
-        if (property === 'removeItem' || property === 'setItem') {
-          return (name: string, ...rest: string[]) => {
-            if (name === API_SESSION_KEY) throw new DOMException('blocked', 'SecurityError')
-            return (target[property] as (...args: string[]) => unknown).call(target, name, ...rest)
-          }
-        }
-        const value = Reflect.get(target, property)
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    })
-    const spy = vi.spyOn(window, 'localStorage', 'get').mockReturnValue(blocked)
-    return () => spy.mockRestore()
-  }
   /** A 只在這個頁面登入（憑證寫不進共用存檔），停在 path */
   async function signInAsAInPageOnly(path: string, expiresIn: number) {
     const restoreWrite = breakStorage('setItem', API_SESSION_KEY)
@@ -2347,4 +2348,118 @@ describe('複查 cfac619 的意見', () => {
     expect(auth.userId).toBe(21)
     expect(safeRedirectTarget(state)).toBe('/calendar?view=week#today')
   })
+})
+
+describe('複查 3a07280 的意見：只存在這個頁面的登入被較新頁面換人登入取代，還原時共用憑證暫時讀不到', () => {
+  const MARKER_KEY = 'eip.auth.signedOut.v1'
+  const pageShow = () => act(async () => void window.dispatchEvent(new Event('pageshow')))
+
+  it.each([
+    { name: '清不掉（留在共用存檔與這個頁面的快取）、本頁憑證已到期', stuck: true, expired: true },
+    { name: '清不掉（留在共用存檔與這個頁面的快取）、本頁憑證仍有效', stuck: true, expired: false },
+    { name: '成功清除、本頁憑證已到期', stuck: false, expired: true },
+    { name: '成功清除、本頁憑證仍有效', stuck: false, expired: false },
+  ])('先前登出時 A 的憑證$name：補讀前不顯示頁面、不送出 API，補讀後改成 B', async ({ stuck, expired }) => {
+    // A 以共用憑證 tok-first 登入後登出
+    signedIn({ token: 'tok-first', expiresIn: 300_000 })
+    await mount('/calendar')
+    const restoreClear = stuck ? blockClear() : () => {}
+    await act(async () => auth.signOut())
+    restoreClear()
+    expect(login()).not.toBeNull()
+    expect(auth.userId).toBeNull()
+    if (stuck) expect(storedSession()).toMatchObject({ token: 'tok-first' })
+    else expect(storedSession()).toBeNull()
+    // A 再登入一次，這次的憑證只存在這個頁面
+    const restoreWrite = breakStorage('setItem', API_SESSION_KEY)
+    await act(async () => {
+      writeApiSession({ token: 'tok', expiresAt: Date.now() + 60_000, user })
+      auth.signIn(21)
+      await router.navigate('/calendar')
+    })
+    await wait(0)
+    restoreWrite()
+    expect(home()?.textContent).toContain('21｜')
+    // 頁面在往返快取裡的期間：同分頁較新的頁面換成 B 登入（「未登出」的標記）
+    const now = Date.now() + (expired ? 120_000 : 0)
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    realStorage.setItem(API_SESSION_KEY, JSON.stringify({ token: 'tok-b', expiresAt: now + 60_000, user: userB }))
+    realSession.setItem(MARKER_KEY, `0:${now + 5000}`)
+    // 還原時登出標記讀得到，共用憑證暫時讀不到
+    const restoreRead = breakStorage('getItem', API_SESSION_KEY)
+    const sent: (string | undefined)[] = []
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      sent.push((init?.headers as Record<string, string> | undefined)?.Authorization)
+      return new Response(JSON.stringify(meOfB), { status: 200 })
+    })
+    await pageShow()
+    // 恢復讀取、下一次補讀之前
+    expect(home()).toBeNull()
+    await act(async () => {
+      await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 0 })
+    })
+    expect(sent).toEqual([])
+    restoreRead()
+    expect(home()).toBeNull()
+    await act(async () => {
+      await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 0 })
+    })
+    expect(sent).toEqual([])
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBe(22)
+    expect(auth.sessionEnded).toBe(false)
+    expect(home()?.textContent).toContain('22｜')
+    sent.length = 0
+    await act(async () => {
+      await authorizedRequest('/api/employees')
+    })
+    expect(sent).toEqual(['Bearer tok-b'])
+    expect(storedSession()).toMatchObject({ token: 'tok-b', user: { id: 22 } })
+    expect(realSession.getItem(MARKER_KEY)).toMatch(/^0:\d+$/)
+  })
+
+  /** A 以共用憑證 tok-first 登入（留在這個頁面的快取）；同分頁較新的頁面換成 B 登入；還原時共用憑證讀不到。回傳恢復讀取的函式 */
+  async function restoreWhileSharedUnreadable() {
+    signedIn({ token: 'tok-first', expiresIn: 300_000 })
+    await mount('/calendar?view=week#today')
+    realStorage.setItem(API_SESSION_KEY, sessionOf(userB, 'tok-b'))
+    realSession.setItem(MARKER_KEY, `0:${Date.now() + 5000}`)
+    const restoreRead = breakStorage('getItem', API_SESSION_KEY)
+    await pageShow()
+    expect(auth.checking).toBe(true)
+    expect(home()).toBeNull()
+    return restoreRead
+  }
+
+  it('共用存檔的登入也一樣；等待期間先收到 storage 事件：讀不到時繼續等，讀得到就直接改成 B', async () => {
+    const restoreRead = await restoreWhileSharedUnreadable()
+    await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: API_SESSION_KEY, storageArea: realStorage })))
+    expect(auth.checking).toBe(true)
+    expect(home()).toBeNull()
+    await act(async () => {
+      await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 0 })
+    })
+    restoreRead()
+    await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: API_SESSION_KEY, storageArea: realStorage })))
+    await wait(0)
+    expect(auth.userId).toBe(22)
+    expect(auth.checking).toBe(false)
+    expect(home()?.textContent).toContain('22｜')
+  })
+
+  it('共用憑證一直讀不到：補讀幾次後先顯示登入頁，共用存檔與標記不動；讀得到後改成 B，不帶 A 原本的頁面', async () => {
+    const restoreRead = await restoreWhileSharedUnreadable()
+    await wait(AUTH_READ_RETRY_MS * AUTH_INITIAL_READ_RETRIES + 200)
+    expect(auth.userId).toBeNull()
+    expect(auth.checking).toBe(false)
+    expect(login()?.textContent).toBe('/calendar?view=week#today')
+    expect(storedSession()).toMatchObject({ token: 'tok-b' })
+    expect(realSession.getItem(MARKER_KEY)).toMatch(/^0:\d+$/)
+    restoreRead()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBe(22)
+    expect(auth.sessionEnded).toBe(false)
+    expect(login()?.textContent).toBe('')
+    expect(storedSession()).toMatchObject({ token: 'tok-b' })
+  }, 10_000)
 })

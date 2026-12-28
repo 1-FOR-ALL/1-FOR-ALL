@@ -269,10 +269,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * 換人登入，舊頁面記憶體裡的登出狀態不能再用；登出標記讀不到的期間不依共用存檔同步、不核對舊頁面還沒做完的登出
    */
   const signOutRestored = useRef(initial.userId !== null)
-  /** 這個頁面的登出狀態確認了（對過登出標記，或在這個頁面登入、登出）：結束還原後的等待 */
-  const confirmRestored = useCallback(() => {
+  /**
+   * 後端模式：頁面還原後登出標記對過了（目前是登入狀態），但共用的登入憑證這次讀不到，還沒核對現在登入的是誰：
+   * 同分頁較新的頁面可能已經換人登入，這個頁面手上只有還原前的登入者和先前讀到的憑證。
+   * 「已讀到登出標記」和「已核對目前登入者」是兩回事：核對完之前繼續還原後的等待（不顯示需登入的頁面、不送出 API）
+   */
+  const awaitingShared = useRef(false)
+  /**
+   * 這個頁面的登出狀態確認了（對過登出標記，或在這個頁面登入、登出）。
+   * 還在等共用憑證核對登入者（awaitingShared）時不結束還原後的等待；settled 為 true 表示登入者也定了
+   * （依確實讀到的存檔同步、在這個頁面登入或登出、結束了這個頁面的登入）
+   */
+  const confirmRestored = useCallback((settled = false) => {
     signOutRestored.current = true
-    setRestoring(false)
+    if (settled) awaitingShared.current = false
+    if (!awaitingShared.current) setRestoring(false)
   }, [])
   /**
    * pendingSignOut、leftAtSignOut 是依哪一次登出（登出標記的序號）記下的；null 表示沒有。
@@ -314,6 +325,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           userId: userIdRef.current,
         }
         beginUnconfirmedRedirect()
+        awaitingShared.current = false
         setRestoring(false)
         setChecking(false)
         signingOut.current = true
@@ -375,7 +387,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       // 還沒做完的登出、留下的那一份憑證跟登出標記存在一起：重新整理後接著核對、照樣比對
       const at = markSignedOut(signOutNoteOf(task, left))
-      confirmRestored()
+      confirmRestored(true)
       knownSignOutAt.current = at
       sharedAtPageOnlySignIn.current = null
       pageOnlyKeepPending.current = false
@@ -438,6 +450,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         adoptedToken.current = shared?.status === 'ok' ? shared.session.token : null
       }
       userIdRef.current = next
+      // 登入者依確實讀到的存檔（或已確認的登出）定下來了：結束還原後的等待
+      awaitingShared.current = false
+      setRestoring(false)
       setRequestIdentity(next)
       setUserId((current) => {
         if (current === next) {
@@ -548,6 +563,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (record !== null && userIdRef.current !== null) {
         adoptedToken.current = null
         userIdRef.current = null
+        awaitingShared.current = false
         setRequestIdentity(null)
         setUserId(null)
         signingOut.current = true
@@ -667,9 +683,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // countFailure：這次讀不到要不要算進載入時的補讀次數（掛載後馬上讀的那一次不算，之後每秒的補讀才算）
     /** 頁面還原後，連續幾次讀不到登出標記 */
     let restoreFailures = 0
-    // 等不到登出標記：先結束這個頁面的登入、顯示登入頁。只存在這個頁面的憑證比照登入逾時（那一份丟掉後無從恢復）；
-    // 共用存檔裡的憑證不動、不寫登出標記，讀得到後沒有較新的登出就照常跟共用存檔
+    // 等不到登出標記（或對過標記後等不到共用憑證）：先結束這個頁面的登入、顯示登入頁。只存在這個頁面的憑證比照登入逾時
+    // （那一份丟掉後無從恢復）；共用存檔裡的憑證不動、不寫登出標記，讀得到後沒有較新的登出就照常跟共用存檔
     const giveUpRestore = () => {
+      awaitingShared.current = false
       if (!isApiSessionPersisted()) return endSession()
       unconfirmedTimeout.current = {
         pageOnly: false,
@@ -719,6 +736,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (stored === UNREADABLE) {
           sawUnreadable = true
           if (countFailure) initialReadFailed()
+          // 登出標記對過了，共用憑證卻讀不到：還不知道現在登入的是誰（較新的頁面可能已換人登入），這個頁面手上只有還原前的
+          // 登入者和先前讀到的憑證。核對完之前不顯示需登入的頁面、不送出 API（不等重畫，直接更新 API 身分）；
+          // 補讀幾次仍讀不到就先結束這個頁面的登入，不讓頁面一直空等
+          if (isApiEnabled() && userIdRef.current !== null) {
+            awaitingShared.current = true
+            setRequestIdentity('checking')
+            setRestoring(true)
+            restoreFailures += 1
+            if (restoreFailures > AUTH_INITIAL_READ_RETRIES) giveUpRestore()
+          }
           return retryLater('pageshow')
         }
         next = stored
@@ -865,7 +892,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const unconfirmed = unconfirmedTimeout.current
         settleUnconfirmedRedirect(unconfirmed !== null && unconfirmed.userId !== null && unconfirmed.userId === id)
         unconfirmedTimeout.current = null
-        confirmRestored()
+        confirmRestored(true)
         knownSignOutAt.current = null
         sharedAtPageOnlySignIn.current = null
         pageOnlyKeepPending.current = false

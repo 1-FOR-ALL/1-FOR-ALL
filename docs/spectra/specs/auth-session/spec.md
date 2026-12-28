@@ -574,6 +574,13 @@ Whenever a restored page follows the shared record, it SHALL discard its page-on
 
 The same holds when the newer page signed in a different employee: the page follows the shared record as that employee and is not sent to the sign-in page.
 
+#### Scenario: Marker read after a restore but the shared record cannot be read
+
+- **WHEN** employee 21 is signed in on this page (with a page-only session, expired or not, or with a session from the shared record that this page still holds from an earlier read), a newer page in the same tab signed employee 22 in with `tok-b`, and this page is restored (`pageshow`) while the signed-out marker can be read but the shared record cannot
+- **THEN** until the shared record has been read, `checking` is `true`, the guard shows no protected page and `authorizedRequest` rejects with status 0 without sending a request (also when a `storage` event arrives meanwhile); once the record can be read the page is signed in as employee 22, the next request sends `tok-b`, and the shared record and the newer marker are unchanged
+
+Reading the signed-out marker and verifying who is signed in are separate steps. After a `pageshow`, when the marker says signed in but the shared record cannot be read (or only a previously read copy is available), the page SHALL keep withholding protected pages and authorized requests until it has read the record and synchronised the user, the request identity and the expiry timer, or until it is signed out. If the record still cannot be read after 3 retries, the page SHALL end its own sign-in and show the sign-in page as in the next scenario, without removing or rewriting the shared record and without writing a marker.
+
 #### Scenario: Marker stays unreadable after a restore
 
 - **WHEN** employee 21 is signed in with `tok` in the shared record on `/calendar?view=week#today`, the page is restored (`pageshow`) and the signed-out marker cannot be read for more than 3 retries
