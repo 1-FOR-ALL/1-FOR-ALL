@@ -438,7 +438,7 @@
 }
 :where(.calendar-page) .is-week .timeline-week-heading,
 :where(.calendar-page) .is-week .timeline-body,
-:where(.calendar-page) .timeline-short-events {
+:where(.calendar-page) .is-week .timeline-short-events {
   min-width: 856px;
 }
 :where(.calendar-page) .timeline-week-heading,

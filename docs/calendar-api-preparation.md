@@ -23,7 +23,7 @@
 
 - 全天行程以 `allDay`、`date`、`endDate` 表示日期範圍。為相容目前的 UI 型別，新增或編輯後的全天行程將 `time` 與 `endTime` 設為空字串。
 - 既有 Mock 若仍有全天時間值，顯示及日期展開仍以全天語意處理，不顯示舊工時。
-- 文字以 Unicode 字元（code point）計數，超限阻止送出，修正後可以重送。正式串接時須核對後端長度計算及全天時間欄位的契約。
+- 文字先去除前後空白，再以 JavaScript 字串 `.length`（UTF-16 code unit）驗證，與後端 Zod 的長度計算一致；超限阻止送出，修正後可以重送。Emoji 可能占兩個或更多 code unit。正式串接時全天時間與空會議連結應轉為 `null`。
 - 本次權限檢查僅為前端 Mock；正式串接仍須由後端驗證存取與管理權限。
 
 ## 驗證結果
@@ -52,3 +52,27 @@ Windows 環境使用預設 Vite config loader 時遇到原生套件載入錯誤�
 ## 後續工作
 
 C08–C23 為第二階段，將另外處理正式 API、部門與員工資料、查詢與 CRUD、權限、通知、匯出、時區與錯誤處理。本 PR 不宣稱正式 API 已串接或後端權限已驗證。
+
+## PR #125 審查修正（2026-12-28）
+
+- 草稿建立時固定全天預設日期及定時起訖日期；未來檢視使用所選日期，今天或過去檢視使用開啟時的當日，不受後續行事曆導覽影響。
+- 分開追蹤開始、結束日期的選擇，保留手選日期及開始日帶動的結束日；切換模式時如起訖日期交錯，結束日不得早於開始日。編輯既有行程時保留原日期。
+- 將全天列的 856px 最小寬度限制縮小為週檢視，日檢視沿用時間軸可用寬度。
+- 依團隊 Prettier 設定格式化本次修改的 TypeScript/TSX 檔案。
+
+新增 6 項回歸測試：審查留言的三個日期案例、手選開始日連動、既有行程日期保留、全天列最小寬度選擇器僅匹配週檢視。修正前已重現三個日期案例的失敗，修正後皆通過；行事曆及首頁行程資料 Vitest 26/26 通過，另有 1 項 Node.js CSS 選擇器測試通過（共 27 項）。
+
+組員在先前版本合入 dev（`5ce1f28`）後回報全專案 1502 項測試、Lint、Build 及 Chrome 基本操作皆通過；此結果屬於組員測試的先前版本。本次本機全站首輪因 Windows 隔離暫存路徑發生載入錯誤；改用工作區暫存路徑及 native config loader 後，113 個測試檔、1506/1506 項測試全部通過（Happy DOM 有 iframe 警告，未造成測試失敗）。Chrome 實際窄視窗操作尚未完成，CSS 修正已透過選擇器回歸測試驗證。字數上限已與後端原始碼核對，並修正 UTF-16 長度計算及空白處理。
+
+## 後端契約核對
+
+後端 `F2E05_projectData` 的 `main` 已確認版本 `6b6fb89`：
+
+- [eventSchema（第 26–40 行）](https://github.com/1-FOR-ALL/F2E05_projectData/blob/6b6fb89c78f54eb3c662d83083dedec13675e0c1/src/routes/calendar.ts#L26-L40)：說明 2000、地點 200、會議連結 2000，連結僅接受 HTTP/HTTPS；說明及地點驗證前 trim。
+- [新增（第 329–333 行）](https://github.com/1-FOR-ALL/F2E05_projectData/blob/6b6fb89c78f54eb3c662d83083dedec13675e0c1/src/routes/calendar.ts#L329-L333)及[編輯（第 361–365 行）](https://github.com/1-FOR-ALL/F2E05_projectData/blob/6b6fb89c78f54eb3c662d83083dedec13675e0c1/src/routes/calendar.ts#L361-L365)均呼叫 `eventSchema.parse(req.body)`。
+- [全天欄位轉換](https://github.com/1-FOR-ALL/F2E05_projectData/blob/6b6fb89c78f54eb3c662d83083dedec13675e0c1/src/routes/calendar.ts#L52-L81)與[管理員不可將他人行程改成個人行程](https://github.com/1-FOR-ALL/F2E05_projectData/blob/6b6fb89c78f54eb3c662d83083dedec13675e0c1/src/routes/calendar.ts#L372-L380)也有原始碼依據。
+- [Zod 驗證失敗回傳 HTTP 400](https://github.com/1-FOR-ALL/F2E05_projectData/blob/6b6fb89c78f54eb3c662d83083dedec13675e0c1/src/middleware/errorHandler.ts#L61-L71)。
+
+已強化字數邊界測試，覆蓋 Emoji 超限及前後空白；此處為原始碼與 Mock 前端驗證的比對，尚未呼叫正式 API。
+
+本次最終驗證：全站 Vitest 1506/1506、行事曆與首頁資料 Vitest 26/26、Node CSS 測試 1/1、Build（native config loader）、Lint、Prettier（本機 VS Code 擴充套件版本，針對本次四個程式／測試檔案）及 Git diff --check 皆通過。未修改共用設定或進行正式 API 串接。

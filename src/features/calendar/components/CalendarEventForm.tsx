@@ -34,13 +34,14 @@ const ORDINALS = ['一', '二', '三', '四', '五']
 function getInitialTimes(initialDate: string) {
   const now = new Date()
   const today = getDateKey(now)
-  if (initialDate > today) return { date: initialDate, endDate: initialDate, time: '09:00', endTime: '09:30' }
+  if (initialDate > today) return { date: initialDate, endDate: initialDate, time: '09:00', endTime: '09:30', allDayDate: initialDate }
   const halfHour = 30 * 60_000
   const start = new Date((Math.floor(now.getTime() / halfHour) + 1) * halfHour)
   const end = new Date(start.getTime() + halfHour)
   return {
     date: getDateKey(start),
     endDate: getDateKey(end),
+    allDayDate: today,
     time: start.toTimeString().slice(0, 5),
     endTime: end.toTimeString().slice(0, 5),
   }
@@ -67,6 +68,7 @@ export function CalendarEventForm({
       ? {
           ...editingEvent,
           endDate: editingEvent.endDate ?? editingEvent.date,
+          allDayDate: editingEvent.date,
           time: editingEvent.allDay ? '09:00' : editingEvent.time,
           endTime: editingEvent.allDay ? '09:30' : editingEvent.endTime,
         }
@@ -74,7 +76,8 @@ export function CalendarEventForm({
   )
   const [date, setDate] = useState(initial.date)
   const [endDate, setEndDate] = useState(initial.endDate)
-  const datesTouched = useRef(false)
+  const startDateTouched = useRef(false)
+  const endDateTouched = useRef(false)
   const [allDay, setAllDay] = useState(editingEvent?.allDay ?? false)
   const repeat = editingEvent?.repeat
   const [frequency, setFrequency] = useState(repeat ? (repeat.custom || repeat.interval > 1 ? 'custom' : repeat.frequency) : 'none')
@@ -91,9 +94,25 @@ export function CalendarEventForm({
 
   // 移動開始日期時，自動帶動原為同日或已落在開始前的結束日期。
   function changeDate(value: string) {
-    datesTouched.current = true
-    if (value && (endDate === date || endDate < value)) setEndDate(value)
+    startDateTouched.current = true
+    if (value && (endDate === date || endDate < value)) {
+      // 以手選開始日期帶動的結束日，也是使用者的日期選擇。
+      endDateTouched.current = true
+      setEndDate(value)
+    }
     setDate(value)
+  }
+
+  // 使用開啟草稿時的預設日期，不受行事曆檢視切換影響。
+  function toggleAllDay() {
+    if (!editingEvent) {
+      const nextDate = startDateTouched.current ? date : allDay ? initial.date : initial.allDayDate
+      const nextEndDate = endDateTouched.current ? endDate : allDay ? initial.endDate : initial.allDayDate
+      setDate(nextDate)
+      setEndDate(nextDate && nextEndDate && nextEndDate < nextDate ? nextDate : nextEndDate)
+    }
+    setAllDay(!allDay)
+    setErrors({})
   }
 
   // 收合右欄選人區後，將焦點移回開啟按鈕。
@@ -109,9 +128,9 @@ export function CalendarEventForm({
     const form = event.currentTarget
     const data = new FormData(form)
     const title = String(data.get('title') ?? '').trim()
-    const description = String(data.get('description') ?? '')
-    const location = String(data.get('location') ?? '')
-    const meetingLink = String(data.get('meetingLink') ?? '')
+    const description = String(data.get('description') ?? '').trim()
+    const location = String(data.get('location') ?? '').trim()
+    const meetingLink = String(data.get('meetingLink') ?? '').trim()
     const date = String(data.get('date') ?? '')
     const endDate = String(data.get('endDate') ?? '')
     const time = allDay ? '' : String(data.get('time') ?? '')
@@ -123,9 +142,9 @@ export function CalendarEventForm({
     if (!title) nextErrors.title = '行程標題為必填'
     for (const field of Object.keys(EVENT_FIELD_LIMITS) as (keyof typeof EVENT_FIELD_LIMITS)[]) {
       const value = { description, location, meetingLink }[field]
-      if (Array.from(value).length > EVENT_FIELD_LIMITS[field]) nextErrors[field] = `最多可輸入 ${EVENT_FIELD_LIMITS[field]} 字`
+      if (value.length > EVENT_FIELD_LIMITS[field]) nextErrors[field] = `最多可輸入 ${EVENT_FIELD_LIMITS[field]} 字`
     }
-    if (!nextErrors.meetingLink && meetingLink.trim() && (!/^https?:\/\//i.test(meetingLink.trim()) || !URL.canParse(meetingLink.trim()))) {
+    if (!nextErrors.meetingLink && meetingLink && (!/^https?:\/\//i.test(meetingLink) || !URL.canParse(meetingLink))) {
       nextErrors.meetingLink = '請輸入有效的 HTTP 或 HTTPS 會議連結'
     }
     if (!date) nextErrors.date = '請選擇開始日期'
@@ -164,9 +183,9 @@ export function CalendarEventForm({
               interval,
               custom: frequency === 'custom',
             },
-      description: description.trim(),
-      location: location.trim() || undefined,
-      meetingLink: meetingLink.trim() || undefined,
+      description,
+      location: location || undefined,
+      meetingLink: meetingLink || undefined,
       department: scope === 'department' ? (selectedDepartments[0] ?? department) : undefined,
       participants: scope === 'department' ? participants : undefined,
     })
@@ -268,7 +287,7 @@ export function CalendarEventForm({
                 min={date || today}
                 value={endDate}
                 onInput={(event) => {
-                  datesTouched.current = true
+                  endDateTouched.current = true
                   setEndDate(event.currentTarget.value)
                 }}
                 aria-invalid={Boolean(errors.endDate)}
@@ -319,18 +338,7 @@ export function CalendarEventForm({
               )}
             </label>
             <div className="event-form-extra">
-              <button
-                type="button"
-                aria-pressed={allDay}
-                onClick={() => {
-                  if (!editingEvent && !datesTouched.current && initialDate === today) {
-                    setDate(allDay ? initial.date : today)
-                    setEndDate(allDay ? initial.endDate : today)
-                  }
-                  setAllDay(!allDay)
-                  setErrors({})
-                }}
-              >
+              <button type="button" aria-pressed={allDay} onClick={toggleAllDay}>
                 {ALL_DAY_LABEL}
               </button>
               <select aria-label="重複設定" value={frequency} onChange={(event) => setFrequency(event.target.value)}>

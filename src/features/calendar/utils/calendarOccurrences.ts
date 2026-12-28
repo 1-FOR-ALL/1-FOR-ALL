@@ -56,7 +56,11 @@ export function getCalendarOccurrences(events: CalendarEvent[], from: string, to
     }
   }
   for (const [date, daily] of Object.entries(grouped)) {
-    daily.sort((a, b) => Number(Boolean(b.allDay)) - Number(Boolean(a.allDay)) || getEventDayTimes(a, date).start.localeCompare(getEventDayTimes(b, date).start))
+    daily.sort(
+      (a, b) =>
+        Number(Boolean(b.allDay)) - Number(Boolean(a.allDay)) ||
+        getEventDayTimes(a, date).start.localeCompare(getEventDayTimes(b, date).start),
+    )
   }
   return grouped
 }

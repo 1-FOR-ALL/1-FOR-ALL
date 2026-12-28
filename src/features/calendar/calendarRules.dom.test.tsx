@@ -14,8 +14,15 @@ import { calendarReducer, initializeCalendar } from './calendarState'
 const day = '2026-12-28'
 const [admin, owner] = mockUsers
 const event: CalendarEvent = {
-  id: 'all-day', title: '全天活動', scope: 'company', creatorId: owner.id,
-  date: day, endDate: '2026-12-29', time: '09:00', endTime: '17:00', allDay: true,
+  id: 'all-day',
+  title: '全天活動',
+  scope: 'company',
+  creatorId: owner.id,
+  date: day,
+  endDate: '2026-12-29',
+  time: '09:00',
+  endTime: '17:00',
+  allDay: true,
 }
 
 describe('calendar form and all-day regressions', () => {
@@ -25,8 +32,18 @@ describe('calendar form and all-day regressions', () => {
   const field = (name: string) => container.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`)!
   const button = (label: string) => [...container.querySelectorAll('button')].find((item) => item.textContent?.trim() === label)!
   const submit = () => act(() => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  const renderForm = (editingEvent?: CalendarEvent, disablePersonal = false) =>
-    act(() => root.render(<CalendarEventForm initialDate={day} editingEvent={editingEvent} disablePersonal={disablePersonal} onSave={onSave} onCancel={() => {}} />))
+  const renderForm = (editingEvent?: CalendarEvent, disablePersonal = false, initialDate = day) =>
+    act(() =>
+      root.render(
+        <CalendarEventForm
+          initialDate={initialDate}
+          editingEvent={editingEvent}
+          disablePersonal={disablePersonal}
+          onSave={onSave}
+          onCancel={() => {}}
+        />,
+      ),
+    )
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -66,6 +83,78 @@ describe('calendar form and all-day regressions', () => {
     expect(field('time').value).toBe('00:00')
   })
 
+  it('keeps a future draft date even when the calendar navigates to today', async () => {
+    await renderForm(undefined, false, '2027-01-04')
+    field('title').value = '保留未來草稿'
+    await renderForm()
+    await act(() => button('全天').click())
+    expect(field('title').value).toBe('保留未來草稿')
+    expect(field('date').value).toBe('2027-01-04')
+    expect(field('endDate').value).toBe('2027-01-04')
+    await submit()
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2027-01-04', endDate: '2027-01-04', allDay: true, time: '', endTime: '' }),
+    )
+  })
+
+  it('keeps a manually selected end date while restoring the all-day start date', async () => {
+    await renderForm()
+    field('title').value = '保留結束日期'
+    await act(() => {
+      field('endDate').value = '2026-12-30'
+      field('endDate').dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(() => button('全天').click())
+    expect(field('date').value).toBe(day)
+    expect(field('endDate').value).toBe('2026-12-30')
+    await submit()
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ date: day, endDate: '2026-12-30', allDay: true, time: '', endTime: '' }))
+    await act(() => button('全天').click())
+    expect(field('date').value).toBe('2026-12-29')
+    expect(field('endDate').value).toBe('2026-12-30')
+  })
+
+  it('defaults an all-day draft opened from a past calendar date to today', async () => {
+    await renderForm(undefined, false, '2026-12-27')
+    field('title').value = '從昨日新增全天'
+    await act(() => button('全天').click())
+    expect(field('date').value).toBe(day)
+    expect(field('endDate').value).toBe(day)
+    await submit()
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ date: day, endDate: day, allDay: true, time: '', endTime: '' }))
+  })
+
+  it('keeps dates moved by a manually selected start date across toggles', async () => {
+    await renderForm()
+    field('title').value = '手選開始日期'
+    await act(() => {
+      field('date').value = '2027-01-02'
+      field('date').dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(() => button('全天').click())
+    expect(field('date').value).toBe('2027-01-02')
+    expect(field('endDate').value).toBe('2027-01-02')
+    await submit()
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2027-01-02', endDate: '2027-01-02', allDay: true, time: '', endTime: '' }),
+    )
+    await act(() => button('全天').click())
+    expect(field('date').value).toBe('2027-01-02')
+    expect(field('endDate').value).toBe('2027-01-02')
+  })
+
+  it('preserves existing event dates while toggling between timed and all-day', async () => {
+    await renderForm(event)
+    await act(() => button('全天').click())
+    expect(field('date').value).toBe(event.date)
+    expect(field('endDate').value).toBe(event.endDate)
+    await act(() => button('全天').click())
+    await submit()
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ date: event.date, endDate: event.endDate, allDay: true, time: '', endTime: '' }),
+    )
+  })
+
   it('rejects oversized fields and accepts exact limits including Unicode characters', async () => {
     await renderForm()
     field('title').value = '字數驗證'
@@ -79,11 +168,18 @@ describe('calendar form and all-day regressions', () => {
       expect(field(name).getAttribute('aria-invalid')).toBe('true')
       expect(document.getElementById(field(name).getAttribute('aria-describedby')!)?.textContent).toContain('最多可輸入')
     }
-    field('description').value = '🌱'.repeat(2000)
-    field('location').value = '地'.repeat(200)
+    field('description').value = '🌱'.repeat(1001)
+    field('location').value = '🌱'.repeat(101)
+    await submit()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(field('description').getAttribute('aria-invalid')).toBe('true')
+    expect(field('location').getAttribute('aria-invalid')).toBe('true')
+    field('description').value = '  ' + '🌱'.repeat(1000) + '  '
+    field('location').value = '  ' + '地'.repeat(200) + '  '
     field('meetingLink').value = prefix + 'a'.repeat(2000 - prefix.length)
     await submit()
     expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ description: '🌱'.repeat(1000), location: '地'.repeat(200) }))
   })
 
   it('rejects non-HTTP meeting links', async () => {
@@ -109,7 +205,19 @@ describe('calendar form and all-day regressions', () => {
     expect(grouped[day].map(({ id }) => id)).toEqual(['all-day', 'timed'])
     expect(getEventDayTimes(event, day)).toEqual({ start: '00:00', end: '24:00' })
     const open = vi.fn()
-    await act(() => root.render(<CalendarTimeline dates={[new Date(day + 'T00:00')]} eventsByDate={grouped} todayKey={day} onOpenDay={() => {}} onOpenEvent={open} unreadEventIds={new Set()} returnFocusKey={null} />))
+    await act(() =>
+      root.render(
+        <CalendarTimeline
+          dates={[new Date(day + 'T00:00')]}
+          eventsByDate={grouped}
+          todayKey={day}
+          onOpenDay={() => {}}
+          onOpenEvent={open}
+          unreadEventIds={new Set()}
+          returnFocusKey={null}
+        />,
+      ),
+    )
     const allDayButton = container.querySelector<HTMLButtonElement>('[aria-label="全天活動 全天"]')!
     expect(allDayButton.closest('[aria-label="全天行程"]')).not.toBeNull()
     expect(container.querySelector('.timeline-body')?.textContent).not.toContain('全天活動')
@@ -123,7 +231,9 @@ describe('calendar form and all-day regressions', () => {
   })
 
   it('shows all-day in the PDF preview rather than legacy hours', async () => {
-    await act(() => root.render(<CalendarExport initialStart={day} initialEnd="2026-12-29" events={[event]} scopeLabel="全部" onCancel={() => {}} />))
+    await act(() =>
+      root.render(<CalendarExport initialStart={day} initialEnd="2026-12-29" events={[event]} scopeLabel="全部" onCancel={() => {}} />),
+    )
     await submit()
     const rows = [...container.querySelectorAll('.calendar-export-list tbody tr')]
     expect(rows).toHaveLength(2)
