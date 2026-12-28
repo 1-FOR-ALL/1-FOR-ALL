@@ -39,10 +39,10 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     // 這個分頁登出後再到需登入頁面（例如按上一頁）：那是上一位登入者的頁面，不記成原本要去的頁面
     // 登入憑證到期或被後端拒絕而登出的不算：同一位重新登入後回到原本的頁面
     if (wasSignedOutHere() && !sessionEnded) return <Navigate to="/login" replace />
-    const state: SignInRedirectState = { from: location.pathname + location.search + location.hash }
-    // 登入逾時還沒確認（頁面還原後還沒對過登出標記）：帶上識別值，之後確認其實是較新的登出時 from 會作廢
+    const path = location.pathname + location.search + location.hash
+    // 登入逾時還沒確認（頁面還原後還沒對過登出標記）：識別值和路徑放在一起，之後確認其實是較新的登出時這個 from 不再採用
     const pendingTimeout = unconfirmedRedirectId()
-    if (pendingTimeout !== undefined) state.pendingTimeout = pendingTimeout
+    const state: SignInRedirectState = { from: pendingTimeout === undefined ? path : { path, pendingTimeout } }
     return <Navigate to="/login" replace state={state} />
   }
   // 頁面還原（例如從往返快取）後還沒對過登出標記：同分頁較新的頁面可能已經登出或換人登入，確認前先不顯示頁面

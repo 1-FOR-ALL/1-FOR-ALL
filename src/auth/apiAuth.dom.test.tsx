@@ -60,8 +60,9 @@ let loginShown = 0
 /** 和真正的登入頁一樣：原本要去的頁面經過 safeRedirectTarget（已作廢的不採用），登入狀態變動時重畫 */
 function Login() {
   useAuth()
-  const state = useLocation().state as { from?: string } | null
-  const from = state?.from !== undefined && safeRedirectTarget(state) === state.from ? state.from : undefined
+  const state = useLocation().state as { from?: string | { path: string } } | null
+  const path = typeof state?.from === 'object' ? state.from.path : state?.from
+  const from = path !== undefined && safeRedirectTarget(state) === path ? path : undefined
   useEffect(() => {
     loginShown += 1
   }, [])
@@ -2198,8 +2199,8 @@ describe('複查 cfac619 的意見', () => {
       restoreMarker = () => {}
       await advance(AUTH_READ_RETRY_MS + 120)
       expect(login()?.textContent).toBe('')
-      const state = router.state.location.state as { from?: string }
-      expect(state.from).toBe('/calendar?view=week#today')
+      const state = router.state.location.state as { from?: unknown }
+      expect(state.from).toMatchObject({ path: '/calendar?view=week#today' })
       // 重新整理：記在頁面裡的識別值都沒了，瀏覽器保留的路由狀態還在
       forgetSignInRedirects()
       expect(safeRedirectTarget(state)).toBe('/')
@@ -2207,5 +2208,54 @@ describe('複查 cfac619 的意見', () => {
       restoreMarker()
       vi.useRealTimers()
     }
+  })
+
+  // 登入模組換頁時只原樣轉交 from：忘記密碼 →「返回登入」是 { from }，強制改密碼是 { ticket, from }，最後以 { from } 判斷導向
+  const forwarded = () => {
+    const from = (router.state.location.state as { from?: unknown } | null)?.from
+    return [{ from }, { ticket: 't', from }]
+  }
+
+  it('andy P3：確認是較新的登出後，只轉交 from 的換頁（忘記密碼、強制改密碼）也不帶回上一位的網址；補讀完成前就轉交的也一樣', async () => {
+    await mount('/login')
+    await signInAsAInPageOnly('/calendar?view=week#today', 10_000)
+    vi.useFakeTimers()
+    let restoreMarker = () => {}
+    try {
+      realStorage.setItem(API_SESSION_KEY, sessionOf(userB, 'tok-b'))
+      realSession.setItem(MARKER_KEY, `1:${Date.now() + 2000}:l${tokenFingerprint('tok-b')}`)
+      restoreMarker = breakMarkerRead()
+      await pageShow()
+      await advance(10_100)
+      // 補讀完成前先換頁：這時還在等確認，轉交出去的 from 暫時照常
+      const early = forwarded()
+      for (const state of early) expect(safeRedirectTarget(state)).toBe('/calendar?view=week#today')
+      restoreMarker()
+      restoreMarker = () => {}
+      await advance(AUTH_READ_RETRY_MS + 120)
+      expect(auth.userId).toBeNull()
+      expect(auth.sessionEnded).toBe(false)
+      expect(safeRedirectTarget(router.state.location.state)).toBe('/')
+      for (const state of [...early, ...forwarded()]) expect(safeRedirectTarget(state)).toBe('/')
+      // 重新整理後也一樣
+      forgetSignInRedirects()
+      for (const state of [...early, ...forwarded()]) expect(safeRedirectTarget(state)).toBe('/')
+    } finally {
+      restoreMarker()
+      vi.useRealTimers()
+    }
+  })
+
+  it('確定是登入逾時：轉交出去的 from 也完整保留原本的頁面', async () => {
+    signedIn({ expiresIn: 400 })
+    await mount('/calendar?view=week#today')
+    const restoreMarker = breakMarkerRead()
+    await pageShow()
+    await wait(600)
+    restoreMarker()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.sessionEnded).toBe(true)
+    expect(login()?.textContent).toBe('/calendar?view=week#today')
+    for (const state of forwarded()) expect(safeRedirectTarget(state)).toBe('/calendar?view=week#today')
   })
 })
