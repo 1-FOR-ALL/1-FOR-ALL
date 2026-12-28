@@ -2,8 +2,8 @@
 import { useId, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import {
   EVENT_SCOPE_LABELS,
-  WORKDAY_HOURS,
-  WORKDAY_LABEL,
+  ALL_DAY_LABEL,
+  EVENT_FIELD_LIMITS,
   type CalendarEvent,
   type CalendarEventDraft,
   type CalendarRepeat,
@@ -25,7 +25,9 @@ function openDateTimePicker({ currentTarget }: MouseEvent<HTMLInputElement>) {
     if (!(error instanceof DOMException)) throw error
   }
 }
-type FieldErrors = Partial<Record<'title' | 'date' | 'endDate' | 'time' | 'endTime' | 'repeatInterval' | 'meetingLink', string>>
+type FieldErrors = Partial<
+  Record<'title' | 'date' | 'endDate' | 'time' | 'endTime' | 'repeatInterval' | 'description' | 'location' | 'meetingLink', string>
+>
 const ORDINALS = ['一', '二', '三', '四', '五']
 
 // 當日期是今天，預填下一個半小時及其結束時間。
@@ -50,19 +52,29 @@ export function CalendarEventForm({
   editingEvent,
   onSave,
   onCancel,
+  disablePersonal = false,
 }: {
   initialDate: string
   editingEvent?: CalendarEvent
+  disablePersonal?: boolean
   onSave: (event: CalendarEventDraft) => void
   onCancel: () => void
 }) {
   const fieldId = useId()
   const today = getDateKey(new Date())
   const [initial] = useState(() =>
-    editingEvent ? { ...editingEvent, endDate: editingEvent.endDate ?? editingEvent.date } : getInitialTimes(initialDate),
+    editingEvent
+      ? {
+          ...editingEvent,
+          endDate: editingEvent.endDate ?? editingEvent.date,
+          time: editingEvent.allDay ? '09:00' : editingEvent.time,
+          endTime: editingEvent.allDay ? '09:30' : editingEvent.endTime,
+        }
+      : getInitialTimes(initialDate),
   )
   const [date, setDate] = useState(initial.date)
   const [endDate, setEndDate] = useState(initial.endDate)
+  const datesTouched = useRef(false)
   const [allDay, setAllDay] = useState(editingEvent?.allDay ?? false)
   const repeat = editingEvent?.repeat
   const [frequency, setFrequency] = useState(repeat ? (repeat.custom || repeat.interval > 1 ? 'custom' : repeat.frequency) : 'none')
@@ -79,6 +91,7 @@ export function CalendarEventForm({
 
   // 移動開始日期時，自動帶動原為同日或已落在開始前的結束日期。
   function changeDate(value: string) {
+    datesTouched.current = true
     if (value && (endDate === date || endDate < value)) setEndDate(value)
     setDate(value)
   }
@@ -92,35 +105,39 @@ export function CalendarEventForm({
   // 保留輸入內容，讓使用者修正後在同一頁重送。
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pickingParticipants) return
+    if (pickingParticipants || (disablePersonal && scope === 'personal')) return
     const form = event.currentTarget
     const data = new FormData(form)
     const title = String(data.get('title') ?? '').trim()
-    const location = String(data.get('location') ?? '').trim()
-    const meetingLink = String(data.get('meetingLink') ?? '').trim()
+    const description = String(data.get('description') ?? '')
+    const location = String(data.get('location') ?? '')
+    const meetingLink = String(data.get('meetingLink') ?? '')
     const date = String(data.get('date') ?? '')
     const endDate = String(data.get('endDate') ?? '')
-    const time = allDay ? WORKDAY_HOURS.start : String(data.get('time') ?? '')
-    const endTime = allDay ? WORKDAY_HOURS.end : String(data.get('endTime') ?? '')
+    const time = allDay ? '' : String(data.get('time') ?? '')
+    const endTime = allDay ? '' : String(data.get('endTime') ?? '')
     const now = new Date()
     const originalStartDate = editingEvent?.date === date
     const interval = frequency === 'custom' ? Number(data.get('repeatInterval')) : 1
     const nextErrors: FieldErrors = {}
     if (!title) nextErrors.title = '行程標題為必填'
-    if (meetingLink && (!/^https?:\/\//i.test(meetingLink) || !URL.canParse(meetingLink))) {
+    for (const field of Object.keys(EVENT_FIELD_LIMITS) as (keyof typeof EVENT_FIELD_LIMITS)[]) {
+      const value = { description, location, meetingLink }[field]
+      if (Array.from(value).length > EVENT_FIELD_LIMITS[field]) nextErrors[field] = `最多可輸入 ${EVENT_FIELD_LIMITS[field]} 字`
+    }
+    if (!nextErrors.meetingLink && meetingLink.trim() && (!/^https?:\/\//i.test(meetingLink.trim()) || !URL.canParse(meetingLink.trim()))) {
       nextErrors.meetingLink = '請輸入有效的 HTTP 或 HTTPS 會議連結'
     }
     if (!date) nextErrors.date = '請選擇開始日期'
     else if (!originalStartDate && date < getDateKey(now)) nextErrors.date = '開始日期不可早於今天'
     if (!endDate) nextErrors.endDate = '請選擇結束日期'
     else if (date && endDate < date) nextErrors.endDate = '結束日期不可早於開始日期'
-    if (!time) nextErrors.time = '請選擇開始時間'
-    else if (!originalStartDate && date && new Date(`${date}T${time}`) <= now) {
-      if (allDay && !nextErrors.date) nextErrors.date = '今天的上班時段已開始，請選擇之後的日期'
-      else if (!allDay) nextErrors.time = '開始時間須晚於現在'
+    if (!allDay) {
+      if (!time) nextErrors.time = '請選擇開始時間'
+      else if (!originalStartDate && date && new Date(`${date}T${time}`) <= now) nextErrors.time = '開始時間須晚於現在'
+      if (!endTime) nextErrors.endTime = '請選擇結束時間'
+      else if (date === endDate && time && endTime <= time) nextErrors.endTime = '結束時間須晚於開始時間'
     }
-    if (!endTime) nextErrors.endTime = '請選擇結束時間'
-    else if (date === endDate && time && endTime <= time) nextErrors.endTime = '結束時間須晚於開始時間'
     if (!Number.isInteger(interval) || interval < 1 || interval > 99) nextErrors.repeatInterval = '請輸入 1 到 99 的整數'
     setErrors(nextErrors)
 
@@ -147,9 +164,9 @@ export function CalendarEventForm({
               interval,
               custom: frequency === 'custom',
             },
-      description: String(data.get('description') ?? '').trim(),
-      location: location || undefined,
-      meetingLink: meetingLink || undefined,
+      description: description.trim(),
+      location: location.trim() || undefined,
+      meetingLink: meetingLink.trim() || undefined,
       department: scope === 'department' ? (selectedDepartments[0] ?? department) : undefined,
       participants: scope === 'department' ? participants : undefined,
     })
@@ -179,15 +196,36 @@ export function CalendarEventForm({
               )}
             </label>
             <label>
-              行程說明
-              <textarea name="description" rows={2} defaultValue={editingEvent?.description} />
+              行程說明（最多 2000 字）
+              <textarea
+                name="description"
+                rows={2}
+                defaultValue={editingEvent?.description}
+                aria-invalid={Boolean(errors.description)}
+                aria-describedby={errors.description ? `${fieldId}-description-error` : undefined}
+              />
+              {errors.description && (
+                <span id={`${fieldId}-description-error`} role="alert">
+                  {errors.description}
+                </span>
+              )}
             </label>
             <label>
-              地點
-              <input name="location" defaultValue={editingEvent?.location} />
+              地點（最多 200 字）
+              <input
+                name="location"
+                defaultValue={editingEvent?.location}
+                aria-invalid={Boolean(errors.location)}
+                aria-describedby={errors.location ? `${fieldId}-location-error` : undefined}
+              />
+              {errors.location && (
+                <span id={`${fieldId}-location-error`} role="alert">
+                  {errors.location}
+                </span>
+              )}
             </label>
             <label>
-              會議連結
+              會議連結（最多 2000 字）
               <input
                 name="meetingLink"
                 type="url"
@@ -229,7 +267,10 @@ export function CalendarEventForm({
                 required
                 min={date || today}
                 value={endDate}
-                onInput={(event) => setEndDate(event.currentTarget.value)}
+                onInput={(event) => {
+                  datesTouched.current = true
+                  setEndDate(event.currentTarget.value)
+                }}
                 aria-invalid={Boolean(errors.endDate)}
                 aria-describedby={errors.endDate ? `${fieldId}-event-end-date-error` : undefined}
               />
@@ -239,9 +280,8 @@ export function CalendarEventForm({
                 </span>
               )}
             </label>
-            <label>
-              開始時間{!allDay && ' *'}
-              {allDay && <input type="time" value={WORKDAY_HOURS.start} readOnly />}
+            <label hidden={allDay}>
+              開始時間 *
               <input
                 name="time"
                 type="time"
@@ -259,9 +299,8 @@ export function CalendarEventForm({
                 </span>
               )}
             </label>
-            <label>
-              結束時間{!allDay && ' *'}
-              {allDay && <input type="time" value={WORKDAY_HOURS.end} readOnly />}
+            <label hidden={allDay}>
+              結束時間 *
               <input
                 name="endTime"
                 type="time"
@@ -284,11 +323,15 @@ export function CalendarEventForm({
                 type="button"
                 aria-pressed={allDay}
                 onClick={() => {
+                  if (!editingEvent && !datesTouched.current && initialDate === today) {
+                    setDate(allDay ? initial.date : today)
+                    setEndDate(allDay ? initial.endDate : today)
+                  }
                   setAllDay(!allDay)
                   setErrors({})
                 }}
               >
-                {WORKDAY_LABEL}（{WORKDAY_HOURS.start}–{WORKDAY_HOURS.end}）
+                {ALL_DAY_LABEL}
               </button>
               <select aria-label="重複設定" value={frequency} onChange={(event) => setFrequency(event.target.value)}>
                 <option value="none">不重複</option>
@@ -337,6 +380,7 @@ export function CalendarEventForm({
                     type="button"
                     key={option}
                     aria-pressed={scope === option}
+                    disabled={disablePersonal && option === 'personal'}
                     onClick={() => {
                       setScope(option)
                       if (option !== scope) setPickingParticipants(option === 'department')
@@ -346,6 +390,7 @@ export function CalendarEventForm({
                   </button>
                 ))}
               </div>
+              {disablePersonal && <p className="demo-note">管理他人行程時，不可變更為個人行程。</p>}
             </fieldset>
             {scope === 'department' &&
               (pickingParticipants ? (

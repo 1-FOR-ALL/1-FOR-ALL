@@ -373,7 +373,8 @@
   white-space: nowrap;
 }
 
-:where(.calendar-page) .event-card time {
+:where(.calendar-page) .event-card time,
+:where(.calendar-page) .event-card-all-day {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
@@ -735,7 +736,7 @@
   align-content: start;
   padding-inline-end: 32px;
 }
-:where(.calendar-page) .calendar-event-form label:not(:has(> input[type='checkbox'])) {
+:where(.calendar-page) .calendar-event-form label:not([hidden]):not(:has(> input[type='checkbox'])) {
   display: grid;
   gap: 6px;
   min-width: 0;
