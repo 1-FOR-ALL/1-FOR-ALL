@@ -280,6 +280,85 @@ async function openUnreadTimeline(container?: HTMLDivElement) {
 }
 
 describe('通訊管理問題回歸', () => {
+  it.each([chatPath, `/messages/chat/${notesRoomId(employeeId)}`])('訊息超過 5000 字時禁止送出，修正後可傳送：%s', async (path) => {
+    seedDirectRoom()
+    await mount(path)
+    const activeId = path === chatPath ? roomId : notesRoomId(employeeId)
+    const originalCount = getRoom(saved, activeId)!.messages.length
+    const boundary = '字'.repeat(4999) + '🙂'
+    await typeDraft(boundary + '字')
+    expect(composer().value).toBe(boundary + '字')
+    expect(composer().getAttribute('aria-invalid')).toBe('true')
+    expect(document.body.textContent).toContain('訊息最多 5000 字')
+    expect(document.body.textContent).toContain('5001 / 5000')
+    expect(submitButton().disabled).toBe(true)
+    await act(async () => {
+      submitButton().click()
+      composer().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      composer().form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(getRoom(saved, activeId)?.messages).toHaveLength(originalCount)
+    await typeDraft(boundary)
+    expect(submitButton().disabled).toBe(false)
+    expect(composer().getAttribute('aria-invalid')).toBeNull()
+    await act(async () => submitButton().click())
+    expect(getRoom(saved, activeId)?.messages.at(-1)?.text).toBe(boundary)
+    expect(composer().value).toBe('')
+  })
+
+  it('附件視窗也禁止傳送超長文字，保留草稿並允許修正後重試', async () => {
+    seedDirectRoom()
+    await mount(chatPath)
+    await typeDraft('字'.repeat(5001))
+    await selectAttachment(fixtureFile)
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('訊息最多 5000 字')
+    expect(buttonNamed('傳送附件').disabled).toBe(true)
+    await act(async () => buttonNamed('傳送附件').click())
+    expect(getRoom(saved, roomId)?.messages).toHaveLength(3)
+    await act(async () => buttonNamed('取消').click())
+    expect(composer().value).toHaveLength(5001)
+    await typeDraft('字'.repeat(5000))
+    await act(async () => submitButton().click())
+    await act(async () => {
+      buttonNamed('傳送附件').click()
+      await vi.waitFor(() => expect(getRoom(saved, roomId)?.messages.at(-1)?.attachment).toBe(fixtureFile))
+    })
+    expect(getRoom(saved, roomId)?.messages.at(-1)?.text).toHaveLength(5000)
+  })
+
+  it('群組名稱超過 20 字時禁止建立，修正為 20 字後可以建立', async () => {
+    await mount()
+    await act(async () => buttonNamed('建立群組').click())
+    const dialog = document.querySelector('[role="dialog"]')!
+    const input = dialog.querySelector<HTMLInputElement>('input[placeholder="輸入群組名稱"]')!
+    const createButton = buttonNamed('建立群組', dialog)
+    const originalCount = saved.length
+    const boundary = '群'.repeat(19) + '🙂'
+    async function typeName(value: string) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    await act(async () => buttonNamed('全選目前結果', dialog).click())
+    await typeName(boundary + '組')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(dialog.textContent).toContain('群組名稱最多 20 字')
+    expect(dialog.textContent).toContain('21 / 20')
+    expect(createButton.disabled).toBe(true)
+    await act(async () => {
+      createButton.click()
+      input.form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(saved).toHaveLength(originalCount)
+    await typeName(boundary)
+    expect(input.getAttribute('aria-invalid')).toBeNull()
+    expect(createButton.disabled).toBe(false)
+    await act(async () => createButton.click())
+    expect(saved).toHaveLength(originalCount + 1)
+    expect(saved.at(-1)?.title).toBe(boundary)
+  })
+
   it('選取搜尋結果會定位並聚焦訊息，按 Escape 關閉搜尋則還原焦點', async () => {
     seedDirectRoom()
     saved = saved.map((room) =>

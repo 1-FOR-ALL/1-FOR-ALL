@@ -6,6 +6,7 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { TextArea } from '../../components/ui/TextArea'
 import { AttachmentDialog, AttachmentPreview, ImagePreview } from './AttachmentDialog'
 import { messageDay, messageTime } from './messageDates'
+import { characterCount, messageLengthError, messageMaxLength } from './messageLimits'
 import { PersonAvatar } from './PersonAvatar'
 import { PinnedMessages } from './PinnedMessages'
 import { RoomMenu } from './RoomControls'
@@ -70,6 +71,7 @@ export function ConversationPanel({
   const timelineVisible = canMarkRead && !attachmentOpen && !preview
   const pins = pinnedMessageIds(room)
   const lastMessageId = room.messages.at(-1)?.id
+  const draftError = messageLengthError(draft)
 
   useLayoutEffect(() => {
     const log = timeline.current
@@ -130,6 +132,7 @@ export function ConversationPanel({
   }
 
   async function sendAndReveal(attachment?: File) {
+    if (draftError) return false
     if (!(await onSend(attachment))) return false
     nearBottom.current = true
     const log = timeline.current
@@ -139,7 +142,7 @@ export function ConversationPanel({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving) return
+    if (saving || draftError) return
     if (attachment) {
       openAttachment()
     } else if (draft.trim()) {
@@ -292,13 +295,19 @@ export function ConversationPanel({
           aria-label={room.kind === 'notes' ? '記事內容' : '訊息內容'}
           aria-describedby={keyboardHint}
           placeholder="輸入訊息…"
-          className="min-w-0 [&>div:last-child]:hidden [&>textarea]:h-20 [&>textarea]:min-h-16"
+          className="min-w-0 [&>textarea]:h-20 [&>textarea]:min-h-16"
           value={draft}
+          error={draftError}
+          counter={`${characterCount(draft)} / ${messageMaxLength}`}
           readOnly={saving}
           onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={handleMessageKey}
         />
-        <Button type="submit" className="w-fit justify-self-end sm:self-start" disabled={saving || (!draft.trim() && !attachment)}>
+        <Button
+          type="submit"
+          className="w-fit justify-self-end sm:self-start"
+          disabled={saving || !!draftError || (!draft.trim() && !attachment)}
+        >
           {attachment ? '確認附件並傳送' : '傳送訊息'}
         </Button>
         <p id={keyboardHint} className="text-xs text-ink-2 @md:col-start-2">
@@ -309,6 +318,7 @@ export function ConversationPanel({
         <AttachmentDialog
           file={attachment}
           hasText={Boolean(draft.trim())}
+          messageError={draftError}
           onFileChange={onAttachmentChange}
           onClose={() => setDialog(undefined)}
           onDiscard={() => {
