@@ -18,6 +18,18 @@ export const PASSWORD_RULES: PasswordRule[] = [
   { id: 'history', label: '不可與前 3 次密碼相同', shortLabel: '不可與前 3 次密碼相同' },
 ]
 
+/**
+ * 改用後端 API 時「不可重複」那條規則的文字：後端只比對目前的密碼，沒有前 3 次的紀錄。
+ * 傳給 PasswordRulesPanel 與 validateNewPassword 的 historyLabel；判斷方式不變（history 只放目前密碼）。
+ */
+export const CURRENT_PASSWORD_RULE_LABEL = '不可與目前密碼相同'
+
+/** 規則的顯示文字；historyLabel 有給時取代「不可與前 3 次密碼相同」 */
+export function passwordRuleList(historyLabel?: string): PasswordRule[] {
+  if (historyLabel === undefined) return PASSWORD_RULES
+  return PASSWORD_RULES.map((rule) => (rule.id === 'history' ? { ...rule, label: historyLabel, shortLabel: historyLabel } : rule))
+}
+
 /** 每條規則是否符合；history 為最近 3 次密碼（含目前密碼） */
 export function passwordRules(password: string, history: string[]): Record<PasswordRuleId, boolean> {
   return {
@@ -30,9 +42,9 @@ export function passwordRules(password: string, history: string[]): Record<Passw
   }
 }
 
-export function unmetRules(password: string, history: string[]): PasswordRule[] {
+export function unmetRules(password: string, history: string[], historyLabel?: string): PasswordRule[] {
   const result = passwordRules(password, history)
-  return PASSWORD_RULES.filter((rule) => !result[rule.id])
+  return passwordRuleList(historyLabel).filter((rule) => !result[rule.id])
 }
 
 export interface NewPasswordForm {
@@ -54,12 +66,12 @@ export interface NewPasswordErrors {
 
 export const RULES_FIELD_ERROR = '新密碼未符合密碼規則，請參考下方說明'
 
-export function validateNewPassword(form: NewPasswordForm, history: string[]): NewPasswordErrors {
+export function validateNewPassword(form: NewPasswordForm, history: string[], historyLabel?: string): NewPasswordErrors {
   const errors: NewPasswordErrors = {}
   if (form.next === '') {
     errors.next = '請輸入新密碼'
   } else {
-    const unmet = unmetRules(form.next, history)
+    const unmet = unmetRules(form.next, history, historyLabel)
     if (unmet.length > 0) {
       errors.next = RULES_FIELD_ERROR
       errors.banner = { title: '新密碼不符合規則', message: `尚未符合：${unmet.map((rule) => rule.shortLabel).join('、')}` }
