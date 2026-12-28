@@ -25,12 +25,11 @@ import { formatDate } from '../dates'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
 import {
-  CURRENT_PASSWORD_RULE_LABEL,
   NEW_PASSWORD_RULE_ERROR,
   OLD_PASSWORD_BANNER,
   OLD_PASSWORD_ERROR,
   hasErrors,
-  passwordRuleList,
+  PASSWORD_RULES,
   passwordRules,
   validatePasswordForm,
   type PasswordForm,
@@ -49,7 +48,6 @@ interface FormViewProps {
   errors: PasswordFormErrors
   /** 每條規則的狀態（新密碼尚未輸入時為 neutral） */
   ruleStates: Record<string, 'neutral' | 'met' | 'unmet'>
-  historyLabel?: string
   /** 欄位下方、按鈕上方的提示列 */
   banners: ReactNode
   /** 送出中或結果不明時，欄位與送出鈕不可操作 */
@@ -61,18 +59,7 @@ interface FormViewProps {
 }
 
 /** 三個欄位、密碼規則與按鈕；示範模式與後端模式共用 */
-function PasswordFormView({
-  form,
-  errors,
-  ruleStates,
-  historyLabel,
-  banners,
-  locked,
-  submitLabel,
-  onEdit,
-  onSubmit,
-  onCancel,
-}: FormViewProps) {
+function PasswordFormView({ form, errors, ruleStates, banners, locked, submitLabel, onEdit, onSubmit, onCancel }: FormViewProps) {
   return (
     <Card className="flex flex-col gap-6">
       {/* 欄位與密碼規則並排；內容區放不下時密碼規則換到欄位下方 */}
@@ -110,7 +97,7 @@ function PasswordFormView({
         <div className="w-[360px] max-w-full shrink-0 rounded-lg bg-paper-soft p-6">
           <h2 className="text-[16px] leading-6 font-bold">密碼規則</h2>
           <ul className="mt-3 flex flex-col gap-3 text-[15px] leading-6" aria-label="密碼規則">
-            {passwordRuleList(historyLabel).map((rule) => {
+            {PASSWORD_RULES.map((rule) => {
               const state = ruleStates[rule.id]
               return (
                 <li
@@ -190,7 +177,7 @@ function DemoPasswordChangePage() {
   }
 
   const submit = () => {
-    // 讀不到密碼資料時，舊密碼與前 3 次密碼都沒有可靠的資料可比對，不送出
+    // 讀不到密碼資料時，舊密碼與目前密碼都沒有可靠的資料可比對，不送出
     if (unreadable) {
       setSaveError(null)
       setReadFailed(true)
@@ -203,7 +190,7 @@ function DemoPasswordChangePage() {
     }
     let result: ReturnType<typeof login.changePassword>
     try {
-      // 舊密碼與前 3 次密碼由登入模組以最新的資料再檢查一次（其他分頁可能剛改過密碼）
+      // 舊密碼與「不可與目前密碼相同」由登入模組以最新的資料再檢查一次（其他分頁可能剛改過密碼）
       result = login.changePassword(currentUser.id, form.current, form.next, new Date())
     } catch (error) {
       if (error instanceof LoginStorageError) {
@@ -239,7 +226,7 @@ function DemoPasswordChangePage() {
 
   const ruleStates = Object.fromEntries(
     Object.entries(rules).map(([id, met]) => {
-      // 讀不到密碼紀錄時，「不可與前 3 次密碼相同」沒有可靠的資料可判斷，先顯示中性；恢復後用實際的紀錄重新判斷。
+      // 讀不到密碼紀錄時，「不可與目前密碼相同」沒有可靠的資料可判斷，先顯示中性；恢復後用實際的紀錄重新判斷。
       // 只看目前輸入的規則（長度、字元種類）照常更新
       const unknown = id === 'history' && unreadable && !success
       return [id, form.next === '' || unknown ? 'neutral' : met ? 'met' : 'unmet'] as const
@@ -274,7 +261,7 @@ function DemoPasswordChangePage() {
 
 /**
  * 後端模式的變更密碼：送到 PUT /api/auth/password，成功後維持登入。
- * 後端只要求新密碼不可與目前密碼相同（以輸入的舊密碼判斷），沒有到期規則，成功後不顯示下次須變更日期。
+ * 「不可與目前密碼相同」以輸入的舊密碼判斷（送出前讀不到後端的密碼）；後端沒有到期規則，成功後不顯示下次須變更日期。
  * 送出後連不上或伺服器錯誤時，先向後端查上次變更時間：有變就是已改好，沒變就是確定沒改、可以再送一次；
  * 查不到時說明結果不明，不讓使用者用同一組舊密碼重送（新密碼若已生效，重送會被算成輸錯舊密碼）。
  */
@@ -311,7 +298,7 @@ function ApiPasswordChangePage() {
   const submit = async () => {
     if (submitting || outcomeUnknown) return
     setSaveError(null)
-    const formErrors = validatePasswordForm(form, history, CURRENT_PASSWORD_RULE_LABEL)
+    const formErrors = validatePasswordForm(form, history)
     if (!formErrors.next && form.next.length > API_PASSWORD_MAX_LENGTH) formErrors.next = `密碼最多 ${API_PASSWORD_MAX_LENGTH} 個字元`
     if (!formErrors.current && form.current.length > API_PASSWORD_MAX_LENGTH) formErrors.current = OLD_PASSWORD_ERROR
     if (hasErrors(formErrors)) {
@@ -378,7 +365,6 @@ function ApiPasswordChangePage() {
         form={form}
         errors={errors}
         ruleStates={ruleStates}
-        historyLabel={CURRENT_PASSWORD_RULE_LABEL}
         banners={saveError && <ErrorBanner title={saveError.title} message={saveError.message} />}
         locked={submitting || outcomeUnknown || success}
         submitLabel={submitting ? '送出中…' : undefined}
