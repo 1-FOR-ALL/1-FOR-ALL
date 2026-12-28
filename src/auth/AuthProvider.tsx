@@ -860,8 +860,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // 在這個頁面重新登入：先前登出留下的待核對與略過都不再成立（不可把新的登入清掉）
         pendingSignOut.current = null
         leftAtSignOut.current = null
+        // 還沒確認的登入逾時期間記下的原本頁面：原本那一位自己重新登入才照常；換人登入（或認不出原本是誰）時
+        // 那是上一位的頁面，不採用
+        const unconfirmed = unconfirmedTimeout.current
+        settleUnconfirmedRedirect(unconfirmed !== null && unconfirmed.userId !== null && unconfirmed.userId === id)
         unconfirmedTimeout.current = null
-        settleUnconfirmedRedirect(true)
         confirmRestored()
         knownSignOutAt.current = null
         sharedAtPageOnlySignIn.current = null

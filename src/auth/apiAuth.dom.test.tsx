@@ -2259,30 +2259,92 @@ describe('複查 cfac619 的意見', () => {
     for (const state of forwarded()) expect(safeRedirectTarget(state)).toBe('/calendar?view=week#today')
   })
 
-  it('只存在這個頁面的憑證在還原前就到期，同分頁較新的頁面已用同帳號登入：不當成登入逾時，改用共用存檔的新憑證', async () => {
+  it.each([
+    // 測試用的後端只認得 tok-b 是 B（其他 token 的 /api/auth/me 都回 A）
+    ['同帳號', user, 'tok-new'],
+    ['另一位', userB, 'tok-b'],
+  ])(
+    '只存在這個頁面的憑證在還原前就到期，同分頁較新的頁面已用%s登入：不當成登入逾時，改用共用存檔的新憑證',
+    async (_label, next, token) => {
+      await mount('/login')
+      await signInAsAInPageOnly('/calendar', 60_000)
+      // 頁面在往返快取裡的期間：舊憑證到期，同分頁較新的頁面以同一位登入成功（新憑證、「未登出」的標記）
+      const later = Date.now() + 120_000
+      vi.spyOn(Date, 'now').mockReturnValue(later)
+      realStorage.setItem(API_SESSION_KEY, JSON.stringify({ token, expiresAt: later + 60_000, user: next }))
+      const newer = `0:${later}`
+      realSession.setItem(MARKER_KEY, newer)
+      await pageShow()
+      await wait(0)
+      expect(auth.userId).toBe(next.id)
+      expect(auth.sessionEnded).toBe(false)
+      expect(home()?.textContent).toContain(`${next.id}｜`)
+      expect(login()).toBeNull()
+      expect(realSession.getItem(MARKER_KEY)).toMatch(/^0:\d+$/)
+      expect(storedSession()).toMatchObject({ token, user: { id: next.id } })
+      const sent: (string | undefined)[] = []
+      vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+        sent.push((init?.headers as Record<string, string> | undefined)?.Authorization)
+        return new Response(JSON.stringify(meOf()), { status: 200 })
+      })
+      await act(async () => {
+        await authorizedRequest('/api/employees')
+      })
+      expect(sent).toEqual([`Bearer ${token}`])
+    },
+  )
+
+  it.each([false, true])('補讀登出標記前，另一位在這個頁面登入（標記已恢復可讀：%s）：不帶上一位原本的頁面', async (readable) => {
     await mount('/login')
-    await signInAsAInPageOnly('/calendar', 60_000)
-    // 頁面在往返快取裡的期間：舊憑證到期，同分頁較新的頁面以同一位登入成功（新憑證、「未登出」的標記）
-    const later = Date.now() + 120_000
-    vi.spyOn(Date, 'now').mockReturnValue(later)
-    realStorage.setItem(API_SESSION_KEY, JSON.stringify({ token: 'tok-new', expiresAt: later + 60_000, user }))
-    const newer = `0:${later}`
-    realSession.setItem(MARKER_KEY, newer)
+    await signInAsAInPageOnly('/calendar?view=week#today', 60_000)
+    vi.useFakeTimers()
+    let restoreMarker = () => {}
+    try {
+      // 同分頁較新的頁面已手動登出；還原這個舊頁面時登出標記讀不到，補讀 3 次後先顯示登入頁
+      realSession.setItem(MARKER_KEY, `1:${Date.now() + 2000}`)
+      restoreMarker = breakMarkerRead()
+      await pageShow()
+      await advance(AUTH_READ_RETRY_MS * AUTH_INITIAL_READ_RETRIES + 100)
+      expect(auth.userId).toBeNull()
+      const state = router.state.location.state
+      expect(safeRedirectTarget(state)).toBe('/calendar?view=week#today')
+      if (readable) {
+        restoreMarker()
+        restoreMarker = () => {}
+      }
+      // 下一次補讀之前，B 在這個頁面登入
+      await act(async () => {
+        writeApiSession({ token: 'tok-b', expiresAt: Date.now() + 60_000, user: userB })
+        auth.signIn(22)
+      })
+      expect(auth.userId).toBe(22)
+      expect(safeRedirectTarget(state)).toBe('/')
+      await advance(AUTH_READ_RETRY_MS + 120)
+      expect(auth.userId).toBe(22)
+      expect(safeRedirectTarget(state)).toBe('/')
+    } finally {
+      restoreMarker()
+      vi.useRealTimers()
+    }
+  })
+
+  it('還沒確認的登入逾時，同一位在這個頁面重新登入：回到完整的原本頁面', async () => {
+    signedIn({ expiresIn: 400 })
+    await mount('/calendar?view=week#today')
+    const restoreMarker = breakMarkerRead()
     await pageShow()
-    expect(auth.userId).toBe(21)
-    expect(auth.sessionEnded).toBe(false)
-    expect(home()).not.toBeNull()
-    expect(login()).toBeNull()
-    expect(realSession.getItem(MARKER_KEY)).toBe(newer)
-    expect(storedSession()).toMatchObject({ token: 'tok-new' })
-    const sent: (string | undefined)[] = []
-    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
-      sent.push((init?.headers as Record<string, string> | undefined)?.Authorization)
-      return new Response(JSON.stringify(meOf()), { status: 200 })
-    })
+    await wait(600)
+    expect(auth.userId).toBeNull()
+    const state = router.state.location.state
     await act(async () => {
-      await authorizedRequest('/api/employees')
+      writeApiSession({ token: 'tok-again', expiresAt: Date.now() + 60_000, user })
+      auth.signIn(21)
     })
-    expect(sent).toEqual(['Bearer tok-new'])
+    expect(auth.userId).toBe(21)
+    expect(safeRedirectTarget(state)).toBe('/calendar?view=week#today')
+    restoreMarker()
+    await wait(AUTH_READ_RETRY_MS + 200)
+    expect(auth.userId).toBe(21)
+    expect(safeRedirectTarget(state)).toBe('/calendar?view=week#today')
   })
 })

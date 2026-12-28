@@ -35,8 +35,8 @@ export function beginUnconfirmedRedirect() {
 
 /**
  * AuthProvider 用：還沒確認的登入逾時有結果了。
- * keep 為 true（確定是登入逾時、共用存檔裡還是同一位，或在這個頁面重新登入）：已記下的 from 照常採用；
- * 為 false（其實是較新的登出或換人登入）：不再採用，登入後回首頁
+ * keep 為 true（確定是登入逾時、共用存檔裡還是同一位，或原本那一位在這個頁面重新登入）：已記下的 from 照常採用；
+ * 為 false（其實是較新的登出或換人登入，包含另一位在這個頁面登入）：不再採用，登入後回首頁
  */
 export function settleUnconfirmedRedirect(keep: boolean) {
   if (pendingTimeoutId !== null && keep) keptTimeouts.add(pendingTimeoutId)
