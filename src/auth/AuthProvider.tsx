@@ -700,6 +700,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         return retryLater('pageshow')
       }
+      // 這個頁面手上還有只存在本頁的憑證，卻不是 thisPageOnly：那次登入已被同分頁較新頁面的登入或登出取代，之後以存檔為準。
+      // 先丟掉那一份再往下判斷：不然它若已到期（例如頁面在往返快取裡放到過期），下面會把它當成登入逾時，
+      // 寫下登出標記蓋掉較新的登入。丟掉時不觸發重新檢查（這裡接著就依存檔同步）
+      if (isApiEnabled() && !isApiSessionPersisted()) {
+        signingOut.current = true
+        try {
+          dropUnpersistedApiSession()
+        } finally {
+          signingOut.current = false
+        }
+      }
       // 還原的頁面仍是登入狀態、憑證卻已到期：當成登入逾時（記住原本的頁面），不是一般登出
       if (state === 'signedIn' && checkApiSession() === 'ended') return
       let next: number | null = null
@@ -715,10 +726,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initialReadDone()
       setOthersMaySignedIn(otherTabsMayStillBeSignedIn(next))
       sync(next)
-      // 這個頁面原本用的是只存在目前頁面的憑證，卻走到這裡（不是 thisPageOnly）：那次登入已被同分頁較新頁面的登入或登出取代。
-      // 既然改以存檔為準，就丟掉那一份（和 applyStorage 一樣），之後用存檔裡的憑證；同一位重新登入時登入者沒變，
-      // 不丟的話會繼續用舊憑證送出請求、在舊憑證到期時被登出。到期計時會跟著重排
-      if (isApiEnabled()) dropUnpersistedApiSession()
       readable()
     }
     recheckSignOutLater.current = () => retryLater('pageshow')

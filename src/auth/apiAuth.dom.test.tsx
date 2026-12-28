@@ -2258,4 +2258,31 @@ describe('複查 cfac619 的意見', () => {
     expect(login()?.textContent).toBe('/calendar?view=week#today')
     for (const state of forwarded()) expect(safeRedirectTarget(state)).toBe('/calendar?view=week#today')
   })
+
+  it('只存在這個頁面的憑證在還原前就到期，同分頁較新的頁面已用同帳號登入：不當成登入逾時，改用共用存檔的新憑證', async () => {
+    await mount('/login')
+    await signInAsAInPageOnly('/calendar', 60_000)
+    // 頁面在往返快取裡的期間：舊憑證到期，同分頁較新的頁面以同一位登入成功（新憑證、「未登出」的標記）
+    const later = Date.now() + 120_000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    realStorage.setItem(API_SESSION_KEY, JSON.stringify({ token: 'tok-new', expiresAt: later + 60_000, user }))
+    const newer = `0:${later}`
+    realSession.setItem(MARKER_KEY, newer)
+    await pageShow()
+    expect(auth.userId).toBe(21)
+    expect(auth.sessionEnded).toBe(false)
+    expect(home()).not.toBeNull()
+    expect(login()).toBeNull()
+    expect(realSession.getItem(MARKER_KEY)).toBe(newer)
+    expect(storedSession()).toMatchObject({ token: 'tok-new' })
+    const sent: (string | undefined)[] = []
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      sent.push((init?.headers as Record<string, string> | undefined)?.Authorization)
+      return new Response(JSON.stringify(meOf()), { status: 200 })
+    })
+    await act(async () => {
+      await authorizedRequest('/api/employees')
+    })
+    expect(sent).toEqual(['Bearer tok-new'])
+  })
 })

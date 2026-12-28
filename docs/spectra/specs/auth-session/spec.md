@@ -565,7 +565,12 @@ When the page confirms that the marker in effect is a sign-out while it still ho
 - **WHEN** employee 21 is signed in on this page with a page-only session `tok`, a newer page in the same tab signed the same employee in with `tok-new` stored in the shared record, and this page is restored (`pageshow`)
 - **THEN** the page stays signed in as employee 21, `authorizedRequest` sends `tok-new`, and the page is not signed out when `tok` passes its `expiresAt`
 
-Whenever a restored page follows the shared record, it SHALL discard its page-only session and use the session in the shared record from then on.
+Whenever a restored page follows the shared record, it SHALL discard its page-only session and use the session in the shared record from then on. It SHALL discard it before checking whether the session has expired: a page-only session that was already replaced by a newer page's sign-in or sign-out SHALL NOT be treated as a timeout.
+
+#### Scenario: Replaced page-only session had already expired when the page is restored
+
+- **WHEN** employee 21 is signed in on this page with a page-only session `tok`, a newer page in the same tab signed the same employee in with `tok-new`, `tok` passes its `expiresAt` while the page sits in the back/forward cache, and the page is then restored (`pageshow`)
+- **THEN** the page stays signed in as employee 21 on the page it was on, `sessionEnded` is `false`, the newer signed-in marker and `tok-new` are unchanged, and `authorizedRequest` sends `tok-new`
 
 #### Scenario: Marker stays unreadable after a restore
 
