@@ -748,3 +748,112 @@ describe('Sign-in page (backend API): 等待期間其他分頁改了登入狀態
     expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
   })
 })
+
+describe('複查 ea42411 的意見（ke）', () => {
+  const realStorage = window.localStorage
+  /** 讓 localStorage 對登入憑證那個鍵的指定操作拋錯，其他照常；回傳還原的函式 */
+  function breakStorage(methods: ('getItem' | 'setItem')[]) {
+    const broken = new Proxy(realStorage, {
+      get(target, property) {
+        if (typeof property === 'string' && (methods as string[]).includes(property)) {
+          return (name: string, ...rest: string[]) => {
+            if (name === API_SESSION_KEY) throw new DOMException('blocked', 'SecurityError')
+            return (target[property as 'getItem' | 'setItem'] as (...args: string[]) => unknown).call(target, name, ...rest)
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const spy = vi.spyOn(window, 'localStorage', 'get').mockReturnValue(broken)
+    return () => spy.mockRestore()
+  }
+  const stored = () => JSON.parse(realStorage.getItem(API_SESSION_KEY) ?? 'null') as { token: string } | null
+  async function changeTo(next: string) {
+    await type(field('新密碼 *'), next)
+    await type(field('確認新密碼 *'), next)
+    await click(byText('變更密碼並登入'))
+    await settle()
+  }
+
+  it('1a：停在改密碼頁時其他分頁登入了別人：改完密碼不蓋掉對方，說明密碼已更新', async () => {
+    routes['POST /api/auth/login'] = ok(loginData(true))
+    routes['PUT /api/auth/password'] = { status: 204 }
+    routes['GET /api/auth/me'] = meFor(() => {})
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Init1234!')
+    expect(path(app)).toBe('/login/change-password')
+    // 還沒送出新密碼，其他分頁以另一位登入
+    await act(async () => otherTabSignsIn())
+    await settle()
+    await changeTo('NewPassw0rd!')
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(1)
+    expect(stored()).toMatchObject({ token: 'tok-b' })
+    expect(authUserId()).toBe(22)
+    expect(path(app)).toBe('/login/change-password')
+    expect(banners()[0]).toContain('密碼已更新')
+    expect(pageText()).toContain('這次不會自動登入')
+  })
+
+  it('1b：登入請求還沒回應時其他分頁登入又登出、後端要求先改密碼：不進改密碼流程，留在登入頁', async () => {
+    routes['POST /api/auth/login'] = ((run) => () => (run(), ok(loginData(true))))(
+      once(() => {
+        otherTabSignsIn()
+        otherTabSignsOut()
+      }),
+    )
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Init1234!')
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('登入狀態已在其他分頁變更')
+    expect(getPendingSignIn()).toBeNull()
+    expect(field('Email').value).toBe('tester@company.com')
+  })
+
+  it('2：共用的登入憑證暫時讀不到（寫得進去）：無法確認有沒有人登入，不寫入、不蓋掉其他分頁的登入', async () => {
+    routes['POST /api/auth/login'] = ok(loginData())
+    const app = await mountLogin('/login')
+    const restore = breakStorage(['getItem'])
+    // 讀不到的期間其他分頁登入了另一位，事件還沒送到這個頁面
+    realStorage.setItem(API_SESSION_KEY, otherSession())
+    await signIn('tester@company.com', 'Passw0rd!')
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 700)))
+    expect(stored()).toMatchObject({ token: 'tok-b' })
+    expect(authUserId()).not.toBe(21)
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('暫時無法確認登入狀態')
+    expect(field('Email').value).toBe('tester@company.com')
+    restore()
+  })
+
+  it('2：本機儲存整個被封鎖（讀寫都不行）：照常登入，只在這個頁面有效', async () => {
+    routes['POST /api/auth/login'] = ok(loginData())
+    const app = await mountLogin('/login')
+    const spy = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    await signIn('tester@company.com', 'Passw0rd!')
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 700)))
+    expect(authUserId()).toBe(21)
+    expect(path(app)).toBe('/')
+    spy.mockRestore()
+    expect(stored()).toBeNull()
+  })
+
+  it('3：密碼已改好、取不到登入者，同時其他分頁登入了別人：留在原頁說明密碼已更新，不直接被帶走', async () => {
+    routes['POST /api/auth/login'] = ok(loginData(true))
+    routes['PUT /api/auth/password'] = { status: 204 }
+    routes['GET /api/auth/me'] = meFor(
+      once(() => otherTabSignsIn()),
+      'network',
+    )
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Init1234!')
+    await changeTo('NewPassw0rd!')
+    expect(stored()).toMatchObject({ token: 'tok-b' })
+    expect(authUserId()).toBe(22)
+    expect(path(app)).toBe('/login/change-password')
+    expect(banners()[0]).toContain('密碼已更新')
+    expect(pageText()).toContain('這次不會自動登入')
+  })
+})

@@ -7,6 +7,7 @@ import { safeRedirectTarget } from '../../../auth/signInRedirect'
 import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { ApiError } from '../../../lib/api/client'
+import type { User } from '../../../types'
 import { PasswordRulesPanel } from '../components/PasswordRulesPanel'
 import { AuthCard, AuthScreen, CardTitle, Notice } from '../components/ui'
 import { clearPendingSignIn, getPendingSignIn, type PendingSignIn } from '../data/pendingSignIn'
@@ -66,6 +67,13 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
       mounted.current = false
     }
   }, [])
+  // 共用登入狀態的監看：沿用登入頁從送出登入那一刻開始的那一份（沒有時從這一頁顯示開始），一路到改完密碼。
+  // 只在送出後才開始的話，停在這一頁的期間其他分頁登入了別人，改完密碼會把對方蓋掉
+  const [watch] = useState(() => pending.watch ?? watchSharedSession())
+  useEffect(() => {
+    watch.resume()
+    return () => watch.stop()
+  }, [watch])
   // 後端只要求新密碼不可與目前密碼相同：規則以目前密碼判斷，文字也改成「不可與目前密碼相同」
   const history = [pending.currentPassword]
 
@@ -107,12 +115,9 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
     // 暫時的 token 已經到期：後端不會接受，不送出（送出後若剛好斷線，會被誤報成「無法確認是否已變更」）
     if (pending.expiresAt <= Date.now()) return backToSignIn('timeout')
     setSubmitting(true)
-    // 送出改密碼之前就開始監看共用的登入狀態：改密碼與取得登入者這兩段等待都算在內
-    const watch = watchSharedSession()
     try {
       await changeOwnPassword(pending.token, pending.currentPassword, form.next)
     } catch (error) {
-      watch.stop()
       if (!mounted.current) return
       setSubmitting(false)
       if (error instanceof ApiError && error.status === 401) backToSignIn('timeout')
@@ -133,11 +138,22 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
       setChangedElsewhere(true)
     }
     try {
-      // 等待期間共用的登入狀態被其他分頁改掉：以其他分頁的為準，不用這次的憑證蓋掉，也不必再取登入者
+      // 共用的登入狀態被其他分頁改掉（從送出登入、停在這一頁到現在）：以其他分頁的為準，不用這次的憑證蓋掉，也不必再取登入者
       if (watch.changed()) return doneElsewhere()
-      const user = await fetchCurrentUser(pending.token)
+      let user: User
+      try {
+        user = await fetchCurrentUser(pending.token)
+      } catch {
+        // 取不到登入者：一樣先看其他分頁有沒有改過登入狀態。改過的話登入頁會馬上導走，要留在這一頁說明密碼已經改好
+        if (!mounted.current) return
+        return watch.changed() ? doneElsewhere() : backToSignIn('passwordChanged')
+      }
       if (!mounted.current) return
-      if (watch.changed()) return doneElsewhere()
+      const verdict = await watch.verdict()
+      if (!mounted.current) return
+      if (verdict === 'changed') return doneElsewhere()
+      // 共用的登入憑證讀不到、無法確認有沒有其他分頁的登入：不寫入，回登入頁用新密碼重新登入
+      if (verdict === 'uncertain') return backToSignIn('passwordChanged')
       // 等待期間登入憑證到期了：不寫入已過期的憑證，回登入頁用新密碼重新登入
       if (pending.expiresAt <= Date.now()) return backToSignIn('passwordChanged')
       writeApiSession({ token: pending.token, expiresAt: pending.expiresAt, user })
@@ -145,8 +161,6 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
       navigate(safeRedirectTarget({ from }), { replace: true })
     } catch {
       if (mounted.current) backToSignIn('passwordChanged')
-    } finally {
-      watch.stop()
     }
   }
 
