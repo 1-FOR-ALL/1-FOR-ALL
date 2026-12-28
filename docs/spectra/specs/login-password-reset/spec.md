@@ -259,3 +259,45 @@ tests:
   - src/features/login/pages/reset.dom.test.tsx
   - src/features/login/validation.test.ts
 -->
+
+---
+### Requirement: Backend mode replaces self-service reset with a contact notice
+
+In backend mode the backend offers no self-service password reset, and the demo reset flow only knows the demo accounts in the browser. Every page of the reset flow (`/forgot-password`, `/forgot-password/sent`, `/forgot-password/mail`, and `/reset-password`) SHALL therefore show a single page titled 忘記密碼 with the notice 請聯絡管理員協助重設密碼 and a 返回登入 button, whether the visitor arrives from the sign-in page's 忘記密碼？ button or opens the URL directly. The page SHALL NOT show the reset form, SHALL NOT look up demo accounts, and SHALL NOT create a reset link. 返回登入 SHALL navigate to `/login` carrying the `from` the visitor arrived with. In demo mode the reset flow SHALL stay as described by the other requirements of this specification.
+
+#### Scenario: Forgot password from the backend sign-in page
+
+- **WHEN** the visitor on the backend sign-in page with `from` = `/calendar` presses 忘記密碼？
+- **THEN** the location is `/forgot-password`, the page shows 請聯絡管理員協助重設密碼, there is no Email field, and 返回登入 leads to `/login` with `from` = `/calendar`
+
+#### Scenario: Reset URLs opened directly in backend mode
+
+- **WHEN** the visitor opens one of the reset-flow URLs directly in backend mode
+- **THEN** the page shows 請聯絡管理員協助重設密碼
+
+##### Example: reset-flow URLs
+
+| URL | Shown in backend mode |
+| --- | --- |
+| `/forgot-password` | contact notice |
+| `/forgot-password/sent` | contact notice |
+| `/forgot-password/mail` | contact notice |
+| `/reset-password?token=abc` | contact notice |
+
+#### Scenario: Demo mode keeps the reset flow
+
+- **WHEN** `VITE_API_BASE_URL` is not set and the visitor requests a reset link for a demo account
+- **THEN** the demo flow creates the link as described by "Request a reset link"
+
+
+<!-- @trace
+source: api-auth (PR #73)
+updated: 2026-12-22
+code:
+  - src/features/login/pages/SignInRoutes.tsx
+  - src/features/login/pages/ApiForgotPasswordPage.tsx
+  - src/features/login/routes.tsx
+  - README.md
+tests:
+  - src/features/login/pages/apiSignIn.dom.test.tsx
+-->

@@ -4,11 +4,10 @@ import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Avatar, Card, Page } from '../components/ui'
 import { useAccount } from '../data/useAccount'
-import { formatDate } from '../dates'
 import { departmentText, subtitleOf } from '../profileText'
 import { accountPaths } from '../routes'
 
-/** 個人資訊：頁首摘要與「基本資料」七個欄位 */
+/** 個人資訊：頁首摘要與「基本資料」六個欄位 */
 export function ProfilePage() {
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
@@ -21,7 +20,6 @@ export function ProfilePage() {
     ['職稱', account.jobTitle || '—'],
     ['Email', account.email ? <EmailText email={account.email} /> : '—'],
     ['電話', account.phone || '—'],
-    ['到職日', formatDate(account.hireDate)],
   ]
 
   return (

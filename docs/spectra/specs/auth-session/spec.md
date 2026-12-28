@@ -439,6 +439,13 @@ In backend mode the shell SHALL end the session when the session it has actually
 - **WHEN** a request made through `authorizedRequest` with the current token receives 401
 - **THEN** the page is signed out as an ended session and the request rejects with an `ApiError` of status 401
 
+#### Scenario: Rejected session cannot be removed from the shared record
+
+- **WHEN** a request with the current token `tok` receives 401, the browser refuses both to remove the shared record and to overwrite it, and another tab later rewrites `tok` with a changed name
+- **THEN** the page stays signed out as an ended session and does not sign in again with `tok`; it follows the shared record only when the record holds a different token
+
+A session that ended on its own and could not be removed from the shared record SHALL be recorded with the signed-out marker in the same way as a session left behind by a manual sign-out.
+
 #### Scenario: Backend rejects an old token
 
 - **WHEN** a request sent with token `tok` receives 401 after the shared record has been replaced with token `tok-2`
@@ -529,6 +536,77 @@ The tab SHALL NOT fall back to following the shared record because the marker st
 
 On every sync the page compares the sequence number of the signed-out marker in effect with the sign-out it remembers; when they differ it uses what the marker recorded instead of its own in-memory state, and it does not write a new marker over one that already says signed out.
 
+#### Scenario: Restored page cannot read the signed-out marker
+
+- **WHEN** this page shows employee 21, a newer page in the same tab signed out and left `tok-b` for employee 22 in the shared record, this page is restored from the back/forward cache (`pageshow`) while the signed-out marker cannot be read, and another tab rewrites `tok-b` with a changed name
+- **THEN** while the marker cannot be read this page does not become employee 22, does not rewrite the marker and does not remove or rewrite the shared record; once the marker can be read the page is signed out, the newer marker is unchanged, and the page follows the shared record only when the record holds a different token
+
+After every `pageshow` the page SHALL treat its in-memory sign-out state as unconfirmed until it has read the signed-out marker. While unconfirmed and the marker cannot be read, it SHALL NOT follow the shared record, SHALL NOT write a marker, and SHALL NOT carry out a removal left pending by its own earlier sign-out (a newer page in the same tab may have signed the same user in again); it SHALL keep the events received meanwhile and retry every 1 second. A sign-in or sign-out made on this page confirms the state again.
+
+#### Scenario: Restored page is still signed in while the signed-out marker cannot be read
+
+- **WHEN** employee 21 is signed in on this page, the page is restored from the back/forward cache (`pageshow`) while the signed-out marker cannot be read
+- **THEN** `checking` is `true`, the guard shows neither the protected page nor the sign-in page, and `authorizedRequest` rejects with status 0 without sending a request (also when another tab has meanwhile stored a renewed session for the same employee); once the marker can be read the page is shown again, or the page is signed out when the marker says so
+
+While the sign-out state is unconfirmed and the page still holds the signed-in user from before the restore, the page SHALL NOT show protected pages and SHALL NOT send authorized requests. If the marker still cannot be read after 3 retries (1 second apart), the page SHALL end its own sign-in and show the sign-in page, keeping `from`, so the visitor is not left on a blank page:
+
+- a page-only session is ended as a timeout (as in the next scenario);
+- for a session in the shared record, the record SHALL NOT be removed or rewritten and no marker SHALL be written; once the marker can be read and there is no newer manual sign-out, the page follows the shared record, so the same employee is signed in again without re-entering credentials.
+
+#### Scenario: Marker becomes readable just before an update to the left-behind session
+
+- **WHEN** employee 21 is signed in on this page with a page-only session, a newer page in the same tab signed out and left `tok-b` for employee 22, the page is restored while the marker cannot be read, the marker becomes readable, and before the next retry another tab rewrites `tok-b` with a changed name
+- **THEN** the page is signed out at once: it shows the sign-in page, `authorizedRequest` rejects with 401 without sending a request, and the newer marker is unchanged
+
+When the page confirms that the marker in effect is a sign-out while it still holds a signed-in user from before the restore, it SHALL end that sign-in (the user, a page-only session and the request identity) before it stops withholding protected pages, without writing a marker or touching the shared record.
+
+#### Scenario: Page-only sign-in replaced by a newer sign-in of the same employee
+
+- **WHEN** employee 21 is signed in on this page with a page-only session `tok`, a newer page in the same tab signed the same employee in with `tok-new` stored in the shared record, and this page is restored (`pageshow`)
+- **THEN** the page stays signed in as employee 21, `authorizedRequest` sends `tok-new`, and the page is not signed out when `tok` passes its `expiresAt`
+
+Whenever a restored page follows the shared record, it SHALL discard its page-only session and use the session in the shared record from then on. It SHALL discard it before checking whether the session has expired: a page-only session that was already replaced by a newer page's sign-in or sign-out SHALL NOT be treated as a timeout.
+
+#### Scenario: Replaced page-only session had already expired when the page is restored
+
+- **WHEN** employee 21 is signed in on this page with a page-only session `tok`, a newer page in the same tab signed the same employee in with `tok-new`, `tok` passes its `expiresAt` while the page sits in the back/forward cache, and the page is then restored (`pageshow`)
+- **THEN** the page stays signed in as employee 21 on the page it was on, `sessionEnded` is `false`, the newer signed-in marker and `tok-new` are unchanged, and `authorizedRequest` sends `tok-new`
+
+The same holds when the newer page signed in a different employee: the page follows the shared record as that employee and is not sent to the sign-in page.
+
+#### Scenario: Marker read after a restore but the shared record cannot be read
+
+- **WHEN** employee 21 is signed in on this page (with a page-only session, expired or not, or with a session from the shared record that this page still holds from an earlier read), a newer page in the same tab signed employee 22 in with `tok-b`, and this page is restored (`pageshow`) while the signed-out marker can be read but the shared record cannot
+- **THEN** until the shared record has been read, `checking` is `true`, the guard shows no protected page and `authorizedRequest` rejects with status 0 without sending a request (also when a `storage` event arrives meanwhile); once the record can be read the page is signed in as employee 22, the next request sends `tok-b`, and the shared record and the newer marker are unchanged
+
+Reading the signed-out marker and verifying who is signed in are separate steps. After a `pageshow`, when the marker says signed in but the shared record cannot be read (or only a previously read copy is available), the page SHALL keep withholding protected pages and authorized requests until it has read the record and synchronised the user, the request identity and the expiry timer, or until it is signed out. If the record still cannot be read after 3 retries, the page SHALL end its own sign-in and show the sign-in page as in the next scenario, without removing or rewriting the shared record and without writing a marker.
+
+#### Scenario: Marker stays unreadable after a restore
+
+- **WHEN** employee 21 is signed in with `tok` in the shared record on `/calendar?view=week#today`, the page is restored (`pageshow`) and the signed-out marker cannot be read for more than 3 retries
+- **THEN** the page shows the sign-in page with `sessionEnded` `true` and `from` `/calendar?view=week#today`, the shared record still holds `tok` and no marker is written; once the marker can be read the page is signed in as employee 21 again with the same `from`. If a newer page had signed employee 22 in instead, the page follows the shared record as employee 22 and `from` is no longer used
+
+#### Scenario: Session ends while the restored page has not read the signed-out marker
+
+- **WHEN** employee 21 is signed in on this page with a page-only session, a newer page in the same tab signed out and left `tok-b` for employee 22 in the shared record, this page is restored from the back/forward cache (`pageshow`) while the signed-out marker cannot be read, and the page-only session then passes its `expiresAt`
+- **THEN** the page is signed out at once and shows the sign-in page, `authorizedRequest` rejects with 401 without sending a request, the newer signed-out marker is left unchanged character for character and the shared record keeps `tok-b`; once the marker can be read the page stays signed out when `tok-b` is rewritten with a changed name, and follows the shared record only when the record holds a different token
+
+While the sign-out state is unconfirmed, a session that ends on its own (expiry noticed by the timer, by a re-check or by `authorizedRequest`, or a 401 from the backend) SHALL only end this page's sign-in: the page SHALL stop using the session and show the sign-in page, and SHALL NOT write a signed-out marker, SHALL NOT remove or rewrite the shared record, and SHALL NOT treat its sign-out state as confirmed. Once the marker can be read:
+
+| Marker in effect | Result |
+| --- | --- |
+| a newer manual sign-out | that sign-out and what it recorded are kept; the page is signed out as an ordinary sign-out (`sessionEnded` is `false`) |
+| still this page's own sign-in | the timeout is completed: the marker is written (with the session that was in the shared record at the page-only sign-in, if any), and for a shared session the record is removed if it still holds the ended token |
+| a newer sign-in by another page | nothing is written; the page follows the shared record |
+
+The `from` recorded when the page was sent to the sign-in page during this unconfirmed period SHALL be kept only when the timeout is completed, when the shared record the page then follows belongs to the same employee, or when that same employee signs in on this page. When a different employee signs in on this page before the marker could be read, the `from` SHALL NOT be used. When the marker in effect turns out to be a newer manual sign-out, or the shared record belongs to someone else, that `from` belongs to the previous user: `safeRedirectTarget` SHALL return `/` for it. For this purpose the `from` recorded during the unconfirmed period is an object `{ path, pendingTimeout }` that holds the path together with an identifier of the unconfirmed timeout, instead of a plain string. The sign-in pages hand `from` on unchanged when they move between each other (forgot password, forced password change, back to sign-in), so the identifier travels with it and `safeRedirectTarget` gives the same answer for a handed-on `from`.
+
+A `from` that carries `pendingTimeout` SHALL be used only while this page remembers that identifier as still unconfirmed or as confirmed to be kept. That memory lives in the page only: after a reload (the router state survives, the page memory does not) `safeRedirectTarget` SHALL return `/` for such a `from`, so a `from` that was dropped cannot come back. Identifiers SHALL NOT repeat across reloads. A `from` without `pendingTimeout` (an ordinary timeout) is unaffected.
+
+When the session ended because the backend rejected a token, the token recorded for the comparison above SHALL be the one that was rejected, which may be a session the same employee renewed in another tab rather than the one this page last adopted.
+
+A sign-in or sign-out made on this page before the marker can be read SHALL cancel the unfinished timeout.
+
 #### Scenario: Page-only sign-in ends and the previous shared session is only updated
 
 - **WHEN** the shared record holds `tok` for employee 21, employee 22 signs in on this page with a session that cannot be written to the shared record, that page-only sign-in then ends, and another tab rewrites `tok` with a changed name
@@ -542,6 +620,13 @@ On every sync the page compares the sequence number of the signed-out marker in 
 | the page-only session expires | stays signed out as a timeout (`sessionEnded` is `true`), also after a reload |
 | the visitor signs out | stays signed out, also after a reload |
 | it expires, and another tab had stored `tok-2` just before (event not received yet) | follows `tok-2` when the event arrives |
+
+When the shared record could not be read at the moment of the page-only sign-in, the tab does not yet know which session was there. It SHALL keep that as "still to be checked", distinct from "there was none". If the page-only sign-in expires while this is still to be checked, the tab SHALL carry the check over to that sign-out exactly as for a manual sign-out: it records the session found in the shared record on the first read that succeeds and stays signed out as a timeout (`sessionEnded` is `true`, `from` kept) while the record still holds that session, leaving the shared record untouched.
+
+#### Scenario: Page-only sign-in made while the shared record could be neither read nor written
+
+- **WHEN** the shared record holds `tok` for employee 21, employee 22 signs in on this page while the record can be neither read nor written, the page-only session expires, and another tab rewrites `tok` with a changed name
+- **THEN** this tab stays signed out as a timeout (`sessionEnded` is `true`, `from` is the page it was on) and the shared record keeps `tok`, whether reads recovered before or after the expiry; it follows the shared record when the record holds a different token
 
 #### Scenario: Signing out while the shared record cannot be read
 
@@ -599,6 +684,7 @@ The pending sign-out is stored with the tab's signed-out marker as the employee 
 | signed out after a page-only sign-in | `tok` for employee 21 still in the shared record | not sent, 401 |
 | signed out | the shared record cannot be read | not sent, 401 (not status 0) |
 | not decided yet (the record could not be read at load and retries are still running) | the shared record cannot be read | not sent, status 0 |
+| not decided yet (same as above) | reads have recovered and the record holds `tok` for employee 21, but the shell has not confirmed the user yet | not sent, status 0; sent with `tok` once the shell shows employee 21 |
 
 #### Scenario: Another tab switches to a different user
 

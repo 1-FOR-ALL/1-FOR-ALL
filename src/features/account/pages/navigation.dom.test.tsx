@@ -143,13 +143,13 @@ describe('Closing a section tab', () => {
 
   it('Close discards unsaved input', async () => {
     app = await mountAccount('/account/profile/edit', 9)
-    await type(field('Email *'), 'typed@company.com')
+    await type(field('電話'), '0900-000-000')
     await click(closeTabButton('個人資訊'))
     expect(path()).toBe('/account')
     await click(byText('個人資訊查看與編輯個人資料'))
-    expect(mainText()).toContain('xiaoming.wang@company.com')
+    expect(mainText()).toContain('0912-345-678')
     await click(byText('編輯資料'))
-    expect(field('Email *').value).toBe('xiaoming.wang@company.com')
+    expect(field('電話').value).toBe('0912-345-678')
   })
 })
 
@@ -158,11 +158,11 @@ describe('Unsaved input survives tab switching', () => {
     app = await mountAccount('/account/profile/edit', 9)
     await go(app.router, '/account/security')
     await selectTab('個人資訊')
-    await type(field('Email *'), 'new@company.com')
+    await type(field('電話'), '0900-000-000')
     await selectTab('密碼與隱私')
     expect(mainText()).toContain('登入紀錄')
     await selectTab('個人資訊')
-    expect(field('Email *').value).toBe('new@company.com')
+    expect(field('電話').value).toBe('0900-000-000')
   })
 })
 
@@ -203,10 +203,10 @@ describe('Account data follows the current user', () => {
 
   it('switching user discards unsaved input', async () => {
     app = await mountAccount('/account/profile/edit', 9)
-    await type(field('Email *'), 'typed@company.com')
+    await type(field('電話'), '0900-000-000')
     await app.setUser(10)
     await click(byText('編輯資料'))
-    expect(field('Email *').value).toBe('kuanyu.lin@company.com')
+    expect(field('電話').value).toBe('0911-000-010')
   })
 
   // spectra-scenario: account-navigation / Switch user on a section sub-page

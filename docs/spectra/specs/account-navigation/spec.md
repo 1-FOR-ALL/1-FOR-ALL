@@ -213,8 +213,8 @@ Clicking the close button of a section tab SHALL remove the tab and discard any 
 
 #### Scenario: Close discards unsaved input
 
-- **WHEN** the user types a new Email on `/account/profile/edit` without saving, closes the 個人資訊 tab, and opens the 個人資訊 card again
-- **THEN** the profile page shows the saved Email, not the typed one
+- **WHEN** the user types a new phone on `/account/profile/edit` without saving, closes the 個人資訊 tab, and opens the 個人資訊 card again
+- **THEN** the profile page shows the saved phone, not the typed one
 
 
 <!-- @trace
@@ -265,8 +265,8 @@ Switching between tabs inside the account area SHALL keep each open tab's page m
 
 #### Scenario: Switch away and back while editing
 
-- **WHEN** the user types `new@company.com` in the Email field on `/account/profile/edit`, selects the 密碼與隱私 tab, then selects the 個人資訊 tab
-- **THEN** the Email field still contains `new@company.com`
+- **WHEN** the user types `0900-000-000` in the phone field on `/account/profile/edit`, selects the 密碼與隱私 tab, then selects the 個人資訊 tab
+- **THEN** the phone field still contains `0900-000-000`
 
 
 <!-- @trace

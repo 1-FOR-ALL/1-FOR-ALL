@@ -11,6 +11,7 @@ import {
   createFolder,
   deleteItem,
   dispatchFiles,
+  keepExisting,
   renameItem,
   saveDocumentEdit,
 } from './actions'
@@ -258,6 +259,11 @@ describe('Dispatch after a source was deleted', () => {
     const before = getFileStore().getSnapshot().length
     expect(await dispatchFiles(['demo-u9-1', 'demo-u9-2'], [10], 9)).toEqual({ ok: false, error: MISSING_SOURCE })
     expect(getFileStore().getSnapshot()).toHaveLength(before)
+  })
+
+  it('keeps only the selected files that still exist', async () => {
+    expect((await deleteItem('demo-u9-2', owner)).ok).toBe(true)
+    expect(keepExisting(['demo-u9-1', 'demo-u9-2', 'missing'])).toEqual(['demo-u9-1'])
   })
 })
 
