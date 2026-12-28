@@ -856,4 +856,71 @@ describe('複查 ea42411 的意見（ke）', () => {
     expect(banners()[0]).toContain('密碼已更新')
     expect(pageText()).toContain('這次不會自動登入')
   })
+
+  const longer = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 700)))
+
+  it('開始時讀不到共用憑證、回應前恢復，其他分頁已登入別人、後端要求先改密碼：不進改密碼流程', async () => {
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    const restore = breakStorage(['getItem'])
+    // 讀不到的期間其他分頁登入了另一位，事件還沒送到；登入回應回來前恢復讀取
+    realStorage.setItem(API_SESSION_KEY, otherSession())
+    routes['POST /api/auth/login'] = ((run) => () => (run(), ok(loginData(true))))(once(() => restore()))
+    await signIn('tester@company.com', 'Init1234!')
+    await longer()
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('登入狀態已在其他分頁變更')
+    expect(getPendingSignIn()).toBeNull()
+    expect(stored()).toMatchObject({ token: 'tok-b' })
+  })
+
+  it('後端要求先改密碼、共用憑證一直讀不到（寫得進去）：無法確認，不進改密碼流程', async () => {
+    routes['POST /api/auth/login'] = ok(loginData(true))
+    const app = await mountLogin('/login')
+    const restore = breakStorage(['getItem'])
+    await signIn('tester@company.com', 'Init1234!')
+    await longer()
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('暫時無法確認登入狀態')
+    expect(getPendingSignIn()).toBeNull()
+    restore()
+  })
+
+  it('監看開始時讀不到共用憑證；密碼已改好、取不到登入者，其他分頁已登入別人（事件還沒送到）：留在原頁說明密碼已更新', async () => {
+    routes['PUT /api/auth/password'] = { status: 204 }
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    const restore = breakStorage(['getItem'])
+    // 送出登入時讀不到（還沒有人登入）；登入回應回來前恢復讀取，照常進改密碼頁
+    routes['POST /api/auth/login'] = ((run) => () => (run(), ok(loginData(true))))(once(() => restore()))
+    await signIn('tester@company.com', 'Init1234!')
+    await longer()
+    expect(path(app)).toBe('/login/change-password')
+    // 取得登入者的回應回來前，其他分頁登入了另一位，事件還沒送到；這次取登入者失敗
+    routes['GET /api/auth/me'] = meFor(
+      once(() => otherTabSignsIn(false)),
+      'network',
+    )
+    await changeTo('NewPassw0rd!')
+    await longer()
+    expect(stored()).toMatchObject({ token: 'tok-b' })
+    expect(path(app)).toBe('/login/change-password')
+    expect(banners()[0]).toContain('密碼已更新')
+    expect(pageText()).toContain('這次不會自動登入')
+  })
+
+  it('改密碼成功、取到登入者後共用憑證一直讀不到（寫得進去）：不寫入，回登入頁說明密碼已更新', async () => {
+    routes['POST /api/auth/login'] = ok(loginData(true))
+    routes['PUT /api/auth/password'] = { status: 204 }
+    const app = await mountLogin('/login', { state: { from: '/calendar' } })
+    await signIn('tester@company.com', 'Init1234!')
+    expect(path(app)).toBe('/login/change-password')
+    const restore = breakStorage(['getItem'])
+    await changeTo('NewPassw0rd!')
+    await longer()
+    expect(stored()).toBeNull()
+    expect(authUserId()).toBeNull()
+    expect(path(app)).toBe('/login')
+    expect(banners()[0]).toContain('密碼已更新')
+    expect(app.router.state.location.state).toMatchObject({ from: '/calendar' })
+    restore()
+  })
 })

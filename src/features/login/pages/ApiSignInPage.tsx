@@ -22,6 +22,7 @@ const NOTICES: Record<SignInNotice, Banner> = {
 }
 
 const CHANGED_ELSEWHERE: Banner = { title: '登入狀態已在其他分頁變更', message: '請重新登入。' }
+const UNCERTAIN: Banner = { title: '暫時無法確認登入狀態', message: '瀏覽器暫時讀不到這個網站的登入資料，請稍後再試。' }
 
 /** 後端回應 → 提示列；wrongPassword 時另外在密碼欄位下方顯示錯誤並清空密碼 */
 function bannerOf(error: unknown): Banner & { wrongPassword?: true } {
@@ -86,6 +87,18 @@ export function ApiSignInPage() {
     const watch = watchSharedSession()
     /** 監看交給強制改密碼頁沿用：這裡不結束 */
     let handedOver = false
+    // 寫入登入憑證、或進入強制改密碼流程前的共用判斷（兩條路用同一套）：
+    // 等待期間其他分頁改了共用的登入狀態：不繼續（會蓋掉對方的登入，或把已登出的狀態又登入回去）。
+    // 對方已登入時，這個頁面收到通知後會跟著進入；已登出時留在這裡，請使用者再按一次。
+    // 共用的登入憑證讀不到時會先補讀幾次；仍無法確認有沒有其他分頁的登入也不繼續。
+    // 回傳 false 表示不繼續（已顯示提示，或這一頁已經離開）
+    const canProceed = async (): Promise<boolean> => {
+      const verdict = await watch.verdict()
+      if (!mounted.current) return false
+      if (verdict === 'changed') setBanner(CHANGED_ELSEWHERE)
+      else if (verdict === 'uncertain') setBanner(UNCERTAIN)
+      return verdict === 'unchanged'
+    }
     try {
       const data = await login(email.trim(), password)
       // 回應沒有可用的有效期限（缺 expires_in、不是數字——字串的 "3600" 也不算——或不是正數）：
@@ -97,12 +110,8 @@ export function ApiSignInPage() {
         return
       }
       if (data.must_change_password) {
-        if (!mounted.current) return
-        // 等待登入回應的期間其他分頁改了共用的登入狀態：和一般登入一樣以其他分頁為準，不進改密碼流程
-        if (watch.changed()) {
-          setBanner(CHANGED_ELSEWHERE)
-          return
-        }
+        // 等待登入回應的期間其他分頁改了共用的登入狀態、或無法確認：和一般登入用同一套判斷，不進改密碼流程
+        if (!(await canProceed())) return
         // 監看一路沿用到改完密碼：停在改密碼頁的期間其他分頁登入，改完後也不可蓋掉對方
         handedOver = true
         setPendingSignIn({ email: email.trim().toLowerCase(), currentPassword: password, token: data.access_token, expiresAt, watch })
@@ -119,19 +128,7 @@ export function ApiSignInPage() {
         return
       }
       if (!mounted.current) return
-      // 等待期間其他分頁改了共用的登入狀態：不寫入（會蓋掉對方的登入，或把已登出的狀態又登入回去）。
-      // 對方已登入時，這個頁面收到通知後會跟著進入；已登出時留在這裡，請使用者再按一次。
-      // 共用的登入憑證讀不到時會先補讀幾次；仍無法確認有沒有其他分頁的登入就不寫入
-      const verdict = await watch.verdict()
-      if (!mounted.current) return
-      if (verdict === 'changed') {
-        setBanner(CHANGED_ELSEWHERE)
-        return
-      }
-      if (verdict === 'uncertain') {
-        setBanner({ title: '暫時無法確認登入狀態', message: '瀏覽器暫時讀不到這個網站的登入資料，請稍後再試。' })
-        return
-      }
+      if (!(await canProceed())) return
       // 等待期間登入憑證到期了：不寫入已過期的憑證（共用外框不會接受），留在登入頁，原本要去的頁面保留
       if (expiresAt <= Date.now()) {
         setBanner({ title: '登入憑證已失效', message: '請重新登入。' })
