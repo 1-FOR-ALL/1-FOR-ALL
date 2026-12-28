@@ -76,6 +76,15 @@ export async function fetchHistory(q: string, signal?: AbortSignal): Promise<Bro
 
 const CANCELLED: Cancelled = { ok: false, reason: 'cancelled' }
 const failed = (message: string): Failed => ({ ok: false, reason: 'failed', message })
+/** 請求可能已經送到後端，無法確認有沒有完成：提醒先查看目前的廣播，避免重複送出 */
+const uncertain = (cause: string): Failed => ({
+  ok: false,
+  reason: 'failed',
+  uncertain: true,
+  message: `${cause}，無法確認是否已經完成，請先查看目前的廣播，再決定要不要重試`,
+})
+/** 狀態 0 之中確定還沒送出請求的情況（訊息來自共用的 API 層） */
+const NOT_SENT = ['登入憑證', '尚未設定後端網址']
 const invalid = (errors: BroadcastFormErrors) => ({ ok: false as const, reason: 'invalid' as const, errors })
 
 const SERVER_ERROR = '伺服器發生錯誤，請稍後再試'
@@ -107,8 +116,9 @@ function writeFailure(
 ): Cancelled | Failed | ReturnType<typeof invalid> {
   if (isAbort(error, signal)) return CANCELLED
   if (!(error instanceof ApiError)) return failed(SERVER_ERROR)
-  // 連不上、逾時、暫時讀不到登入憑證：ApiError 的訊息已經是中文
-  if (error.status === 0) return failed(error.message)
+  // 狀態 0 的訊息已經是中文。暫時讀不到登入憑證時請求還沒送出；
+  // 連線中斷、逾時、回應看不懂時後端可能已經完成，認不出來的情況也當成無法確認
+  if (error.status === 0) return NOT_SENT.some((text) => error.message.includes(text)) ? failed(error.message) : uncertain(error.message)
   // 登出與導向登入頁由共用登入狀態處理，這裡只負責提示
   if (error.status === 401) return failed('登入已失效，請重新登入')
   if (error.status === 403) return failed('沒有權限執行這個操作')
@@ -159,7 +169,7 @@ export async function createBroadcast(values: BroadcastFormValues, replaceId?: s
   try {
     const created = toBroadcast(await authorizedRequest<unknown>(BASE, { method: 'POST', body, signal }))
     // 已經寫入但回應看不懂：不當成發布成功（沒有內容可以顯示），資料層接著重新讀取就會看到實際結果
-    return created ? { ok: true, created } : failed(BAD_FORMAT)
+    return created ? { ok: true, created } : uncertain(BAD_FORMAT)
   } catch (error) {
     if (error instanceof ApiError && error.status === 409 && !isAbort(error, signal)) {
       if (error.code === 'LIMIT_REACHED') return { ok: false, reason: 'limit_reached' }

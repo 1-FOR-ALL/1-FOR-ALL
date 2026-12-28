@@ -268,6 +268,26 @@ describe('定時重新讀取', () => {
     expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['later'])
     expect(app.container.textContent).toContain('廣播 1／1')
   })
+
+  // spectra-scenario: broadcast-bar / 瀏覽中過期
+  it('2 則播放中、其中 1 則到了結束時間：下一次 tick 廣播列的計數從 2 則變成 1 則', async () => {
+    fetchLive.mockResolvedValueOnce([item('ending', { endIn: 0.3 }), item('staying')])
+    const app = await mountBroadcasts(EMPLOYEE)
+    expect(app.container.textContent).toContain('廣播 1／2')
+    fetchLive.mockReturnValue(new Promise(() => {}))
+    await advance(TICK_MS)
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['staying'])
+    expect(app.container.textContent).toContain('廣播 1／1')
+    expect(app.container.textContent).not.toContain('廣播 1／2')
+  })
+
+  // spectra-scenario: broadcast-bar / 電腦時間比後端慢
+  it('後端說已經播放中、這台電腦的時間卻還沒到開始時間：照樣顯示在廣播列', async () => {
+    fetchLive.mockResolvedValue([item('7', { message: '年終聚餐', startIn: 2, status: 'live' })])
+    const app = await mountBroadcasts(EMPLOYEE)
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['7'])
+    expect(app.container.textContent).toContain('年終聚餐')
+  })
 })
 
 describe('寫入', () => {
@@ -429,6 +449,86 @@ describe('歷史廣播的搜尋', () => {
     slow.resolve([ended('1'), ended('2')])
     await settle()
     expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['3'])
+  })
+
+  // spectra-scenario: broadcast-api / 搜尋結果回來之前不顯示上一個搜尋字的結果
+  it('換了搜尋字、結果還沒回來：historySearch 是 searching；回來後是 ready', async () => {
+    const { app } = await onHistory([ended('1')])
+    expect(app.ctx().historySearch).toBe('ready')
+    const slow = deferred<Broadcast[]>()
+    fetchHistory.mockReturnValueOnce(slow.promise)
+    await search(app, '年終')
+    // 還在等停止輸入的 300 毫秒：清單已經不是這個字的結果
+    expect(app.ctx().historySearch).toBe('searching')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historySearch).toBe('searching')
+    slow.resolve([ended('3')])
+    await settle()
+    expect(app.ctx().historySearch).toBe('ready')
+    expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['3'])
+  })
+
+  it('只在前後多打空白：搜尋字沒變，不算搜尋中', async () => {
+    const { app } = await onHistory([ended('1')])
+    await search(app, '  ')
+    expect(app.ctx().historySearch).toBe('ready')
+  })
+
+  // spectra-scenario: broadcast-api / 搜尋失敗後重試
+  it('新搜尋字的讀取失敗：historySearch 是 error；reload 回到 searching，讀到後是 ready', async () => {
+    const { app } = await onHistory([ended('1')])
+    fetchHistory.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    await search(app, '年終')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historySearch).toBe('error')
+    expect(app.ctx().loadState.history).toBe('ready')
+
+    const retry = deferred<Broadcast[]>()
+    fetchHistory.mockReturnValueOnce(retry.promise)
+    await act(async () => app.ctx().reload('history'))
+    expect(app.ctx().historySearch).toBe('searching')
+    retry.resolve([ended('3')])
+    await settle()
+    expect(app.ctx().historySearch).toBe('ready')
+    expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['3'])
+  })
+
+  it('搜尋失敗後把搜尋字改回清單原本的字：清單就是它的結果，回到 ready', async () => {
+    const { app } = await onHistory([ended('1')])
+    fetchHistory.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    await search(app, '年終')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historySearch).toBe('error')
+    await search(app, '')
+    expect(app.ctx().historySearch).toBe('ready')
+  })
+
+  // spectra-scenario: broadcast-api / 定時讀取失敗時保留畫面
+  it('同一個搜尋字的定時重新讀取失敗：清單仍是這個字的結果，不算搜尋失敗', async () => {
+    const { app } = await onHistory([ended('1')])
+    fetchHistory.mockResolvedValueOnce([ended('3')])
+    await search(app, '年終')
+    await advance(SEARCH_DELAY_MS)
+    fetchHistory.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    await advance(TICK_MS)
+    expect(app.ctx().historySearch).toBe('ready')
+    expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['3'])
+  })
+
+  it('登入者換人：前一位的搜尋字（包含還沒送出的）不帶給下一位', async () => {
+    const { app } = await onHistory([ended('1')])
+    await search(app, '年終')
+    await advance(SEARCH_DELAY_MS)
+    expect(fetchHistory).toHaveBeenLastCalledWith('年終')
+    await search(app, '年終聚餐')
+    await app.setUser(MANAGER)
+    await settle()
+    expect(app.ctx().historyQuery).toBe('')
+    expect(fetchHistory).toHaveBeenLastCalledWith('')
+    const calls = fetchHistory.mock.calls.length
+    await advance(SEARCH_DELAY_MS)
+    expect(fetchHistory).toHaveBeenCalledTimes(calls)
+    expect(app.ctx().historySearch).toBe('ready')
   })
 
   it('歷史清單依下線時間由新到舊；離開頁面後清空的搜尋字，下次進來直接用', async () => {

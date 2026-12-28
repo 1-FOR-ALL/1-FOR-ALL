@@ -135,6 +135,7 @@ export function LocalBroadcastsProvider({ children }: { children: ReactNode }) {
       hasHistory: history.length > 0,
       historyQuery,
       setHistoryQuery,
+      historySearch: 'ready',
       getBroadcast: (id) => broadcasts.find((item) => item.id === id),
       loadState: READY,
       watch: noWatch,

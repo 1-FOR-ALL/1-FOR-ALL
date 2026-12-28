@@ -7,8 +7,11 @@ export type Cancelled = { ok: false; reason: 'cancelled' }
 /**
  * 無法完成：連不上後端、暫時讀不到登入憑證、沒有權限、伺服器錯誤。message 是要顯示的文字。
  * 只有後端模式會出現；表單內容保留，可以直接再送一次。
+ *
+ * uncertain：請求可能已經送到後端（連線中斷、逾時、回應看不懂），無法確認有沒有完成。
+ * message 已經包含「請先查看目前的廣播」的說明；畫面不得再說「沒有變動」。
  */
-export type Failed = { ok: false; reason: 'failed'; message: string }
+export type Failed = { ok: false; reason: 'failed'; message: string; uncertain?: true }
 
 /** 發布（建立或重新發布）的結果 */
 export type PublishOutcome =
@@ -43,6 +46,11 @@ export type WatchScope = 'manage' | 'history'
 export type ListScope = 'live' | WatchScope
 /** 清單的讀取狀態：還沒讀到、已讀到、從未讀到而且讀取失敗 */
 export type LoadState = 'loading' | 'ready' | 'error'
+/**
+ * 歷史清單和搜尋框的關係：ready 表示清單就是搜尋框這個字的結果；
+ * searching 表示還在等這個字的結果（清單是上一個字的，不能當成結果顯示）；error 表示這個字的搜尋失敗。
+ */
+export type HistorySearchState = 'ready' | 'searching' | 'error'
 
 /**
  * 頁面與元件取得廣播資料、寫入廣播的唯一介面。資料層有兩種（見 BroadcastsProvider）：
@@ -64,6 +72,8 @@ export interface BroadcastsContextValue {
   /** 歷史廣播搜尋框裡的文字 */
   historyQuery: string
   setHistoryQuery: (query: string) => void
+  /** historyBroadcasts 是不是 historyQuery 的結果；示範模式一律是 ready */
+  historySearch: HistorySearchState
   getBroadcast: (id: string) => Broadcast | undefined
   /** 各清單的讀取狀態；示範模式一律是 ready */
   loadState: Record<ListScope, LoadState>

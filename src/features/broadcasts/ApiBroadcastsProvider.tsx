@@ -21,11 +21,15 @@ interface State {
   hasHistory: boolean
   /** 搜尋框裡的文字（還沒送給後端的也算） */
   historyQuery: string
+  /** 目前的歷史清單是用哪個搜尋字讀到的（去掉前後空白）；還沒讀到時是 null */
+  historyListQuery: string | null
+  /** 搜尋框這個字的搜尋失敗了（清單還是上一個字的結果） */
+  historySearchFailed: boolean
 }
 
 type Action =
   | { type: 'loaded'; scope: ListScope; rows: Broadcast[]; query: string; at: Date }
-  | { type: 'failed'; scope: ListScope }
+  | { type: 'failed'; scope: ListScope; query: string }
   /** 這份清單不再使用，或要從頭讀起：清掉資料，回到讀取中 */
   | { type: 'cleared'; scope: ListScope }
   /** 讀取失敗後重試：還沒有資料時回到讀取中 */
@@ -40,6 +44,8 @@ const initialState = (at: Date): State => ({
   load: { live: 'loading', manage: 'loading', history: 'loading' },
   hasHistory: false,
   historyQuery: '',
+  historyListQuery: null,
+  historySearchFailed: false,
 })
 
 function reducer(state: State, action: Action): State {
@@ -55,11 +61,18 @@ function reducer(state: State, action: Action): State {
         lists: { ...state.lists, [scope]: rows },
         load: { ...state.load, [scope]: 'ready' },
         hasHistory,
+        ...(scope === 'history' ? { historyListQuery: query, historySearchFailed: false } : null),
       }
     }
     case 'failed':
-      // 讀到過資料就繼續顯示，不顯示錯誤；從未讀到才是讀取失敗
-      if (state.lists[action.scope] !== null || state.load[action.scope] === 'error') return state
+      if (state.lists[action.scope] !== null) {
+        // 讀到過資料就繼續顯示，不顯示錯誤（定時重新讀取失敗）。
+        // 例外：歷史清單是另一個搜尋字的結果，這次失敗的是新搜尋字——畫面上的不是它的結果，要說明搜尋失敗
+        if (action.scope !== 'history' || action.query === state.historyListQuery || state.historySearchFailed) return state
+        return { ...state, historySearchFailed: true }
+      }
+      // 從未讀到才是讀取失敗
+      if (state.load[action.scope] === 'error') return state
       return { ...state, load: { ...state.load, [action.scope]: 'error' } }
     case 'cleared':
       if (state.lists[action.scope] === null && state.load[action.scope] === 'loading') return state
@@ -67,8 +80,10 @@ function reducer(state: State, action: Action): State {
         ...state,
         lists: { ...state.lists, [action.scope]: null },
         load: { ...state.load, [action.scope]: 'loading' },
+        ...(action.scope === 'history' ? { historyListQuery: null, historySearchFailed: false } : null),
       }
     case 'retrying':
+      if (action.scope === 'history' && state.historySearchFailed) return { ...state, historySearchFailed: false }
       if (state.load[action.scope] !== 'error') return state
       return { ...state, load: { ...state.load, [action.scope]: 'loading' } }
     case 'reset':
@@ -76,7 +91,8 @@ function reducer(state: State, action: Action): State {
     case 'tick':
       return { ...state, now: action.at }
     case 'query':
-      return action.text === state.historyQuery ? state : { ...state, historyQuery: action.text }
+      // 搜尋字換了：上一個字的失敗不再相關，新的字重新開始等結果
+      return action.text === state.historyQuery ? state : { ...state, historyQuery: action.text, historySearchFailed: false }
   }
 }
 
@@ -113,7 +129,7 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
       applied.current[scope] = seq
       dispatch({ type: 'loaded', scope, rows, query: q, at: new Date() })
     } catch {
-      if (!stale()) dispatch({ type: 'failed', scope })
+      if (!stale()) dispatch({ type: 'failed', scope, query: q })
     }
   }, [])
 
@@ -142,6 +158,10 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
       return
     }
     for (const scope of ['live', 'manage', 'history'] as const) discardPending(scope)
+    // 前一位的搜尋字連同還沒送出的搜尋一起清掉：畫面的搜尋框會回到空白，送給後端的也要一致
+    if (searchTimer.current) clearTimeout(searchTimer.current)
+    searchTimer.current = null
+    query.current = ''
     dispatch({ type: 'reset', at: new Date() })
     loadAll()
   }, [currentUser.id, load, loadAll, discardPending])
@@ -221,6 +241,13 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<BroadcastsContextValue>(() => {
     const { now, lists } = state
+    // 清單是不是搜尋框這個字的結果（還沒讀到清單時由 loadState 表示，不算搜尋中）
+    const historySearch =
+      state.historyListQuery === null || state.historyQuery.trim() === state.historyListQuery
+        ? 'ready'
+        : state.historySearchFailed
+          ? 'error'
+          : 'searching'
     const find = (id: string) =>
       lists.manage?.find((item) => item.id === id) ??
       lists.live?.find((item) => item.id === id) ??
@@ -234,6 +261,7 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
       hasHistory: state.hasHistory,
       historyQuery: state.historyQuery,
       setHistoryQuery,
+      historySearch,
       getBroadcast: find,
       loadState: state.load,
       watch,

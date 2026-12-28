@@ -19,7 +19,7 @@ const fixedLabels = { main: '廣播管理', new: '建立廣播', history: '歷�
 export function BroadcastsLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { getBroadcast, now, watch } = useBroadcasts()
+  const { getBroadcast, now, watch, loadState } = useBroadcasts()
   // 廣播管理的頁面都會用到管理清單（頁籤標題、編輯頁、取代視窗）：在模組內期間持續讀取
   useEffect(() => watch('manage'), [watch])
   const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
@@ -86,9 +86,11 @@ export function BroadcastsLayout() {
       const broadcast = getBroadcast(id.slice('edit:'.length))
       return broadcast ? tabsLib.editTabLabel(broadcast.message) : '編輯廣播'
     }
-    // 已下線或不存在的廣播不再顯示編輯頁籤（例如在管理頁結束了正在編輯的廣播）
+    // 已下線或不存在的廣播不再顯示編輯頁籤（例如在管理頁結束了正在編輯的廣播）；
+    // 管理清單還沒讀到（後端模式剛進來、或讀取失敗）時不能斷定不存在，頁籤先保留
+    const listLoaded = loadState.manage === 'ready'
     const stillEditable = (id: tabsLib.TabId) => {
-      if (!id.startsWith('edit:') || id === current) return true
+      if (!id.startsWith('edit:') || id === current || !listLoaded) return true
       const broadcast = getBroadcast(id.slice('edit:'.length))
       return !!broadcast && !broadcast.ended_at && Date.parse(broadcast.end_at) > now.getTime()
     }
@@ -100,7 +102,7 @@ export function BroadcastsLayout() {
       onSelect: () => navigate(tabsLib.tabPath(id)),
       onClose: id === 'main' ? undefined : () => requestClose(id),
     }))
-  }, [state.tabs, current, getBroadcast, now, navigate, requestClose])
+  }, [state.tabs, current, getBroadcast, now, loadState.manage, navigate, requestClose])
 
   useTopBarTabs(topBarTabs)
 

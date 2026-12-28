@@ -14,7 +14,10 @@ export interface Broadcast {
   link_url: string | null
   start_at: string
   end_at: string
-  /** 寫入時同步更新；畫面一律以 getBroadcastStatus 依時間計算的結果為準 */
+  /**
+   * 寫入時同步更新（後端模式是後端讀取當下的狀態）；畫面一律以 getBroadcastStatus 的結果為準，
+   * 它依時間計算，只有這裡已經是 live 時直接視為已開始
+   */
   status: BroadcastStatus
   ended_at: string | null
   end_reason: EndReason | null

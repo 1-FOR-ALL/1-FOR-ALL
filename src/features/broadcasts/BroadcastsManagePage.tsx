@@ -79,7 +79,7 @@ export function BroadcastsManagePage() {
   /** 結束後的結果視窗：done 為這次結束成功；already 為確認時廣播已下線 */
   const [ended, setEnded] = useState<'done' | 'already' | null>(null)
   /** 無法結束（連不上後端、沒有權限等）時顯示的原因；廣播維持原狀 */
-  const [endFailure, setEndFailure] = useState<string | null>(null)
+  const [endFailure, setEndFailure] = useState<{ message: string; uncertain: boolean } | null>(null)
 
   const historyButton = (
     <Button variant="secondary" onClick={() => openTab('history')}>
@@ -160,7 +160,7 @@ export function BroadcastsManagePage() {
                   setEnding(null)
                   const result = await endBroadcast(ending.id)
                   if (result.ok) setEnded('done')
-                  else if (result.reason === 'failed') setEndFailure(result.message)
+                  else if (result.reason === 'failed') setEndFailure({ message: result.message, uncertain: result.uncertain === true })
                   else setEnded('already')
                 }}
               >
@@ -191,7 +191,10 @@ export function BroadcastsManagePage() {
           onClose={() => setEndFailure(null)}
           actions={<Button onClick={() => setEndFailure(null)}>確定</Button>}
         >
-          <p className="text-[15px] leading-6">{endFailure}。這則廣播沒有變動，可以再試一次。</p>
+          {/* 無法確認有沒有完成時（連線中斷、逾時），訊息已經說明要先查看清單，不能說「沒有變動」 */}
+          <p className="text-[15px] leading-6">
+            {endFailure.message}。{!endFailure.uncertain && '這則廣播沒有變動，可以再試一次。'}
+          </p>
         </Dialog>
       )}
     </section>

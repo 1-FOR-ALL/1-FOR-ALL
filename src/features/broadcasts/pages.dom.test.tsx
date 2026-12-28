@@ -3,7 +3,8 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../lib/api/client'
 import * as api from './api'
-import { SEARCH_DELAY_MS } from './ApiBroadcastsProvider'
+import { SEARCH_DELAY_MS, TICK_MS } from './ApiBroadcastsProvider'
+import type { UpdateOutcome } from './broadcastsContext'
 import { toLocalInputValue } from './format'
 import {
   broadcast,
@@ -44,7 +45,14 @@ const NOW = new Date('2026-12-26T10:00:00+08:00')
 const MANAGER = userOf(8)
 const ADMIN = userOf(1)
 const OFFLINE = new ApiError(0, '無法連線到伺服器')
-const UNREACHABLE = { ok: false as const, reason: 'failed' as const, message: '無法連線到伺服器' }
+/** 連線中斷：請求可能已經送到後端，api.ts 會標成無法確認（見 api.test.ts） */
+const UNREACHABLE = {
+  ok: false as const,
+  reason: 'failed' as const,
+  uncertain: true as const,
+  message: '無法連線到伺服器，無法確認是否已經完成，請先查看目前的廣播，再決定要不要重試',
+}
+const FORBIDDEN = { ok: false as const, reason: 'failed' as const, message: '沒有權限執行這個操作' }
 
 const item = (id: string, overrides: Parameters<typeof broadcast>[2] = {}) => broadcast(id, NOW, overrides)
 const ended = (id: string, overrides: Partial<Broadcast> = {}) =>
@@ -167,6 +175,29 @@ describe('編輯廣播', () => {
     expect(field('廣播文字 *').value).toBe('尾牙報名開始')
   })
 
+  // spectra-scenario: broadcast-api / 清單讀到之前保留編輯頁籤
+  it('回到廣播管理時清單還沒讀到、或讀取失敗：別的編輯頁籤先保留；讀到後確定不存在才收掉', async () => {
+    // 先開過編輯頁籤（頁籤存在 sessionStorage），再重新載入停在廣播管理
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    const pending = deferred<Broadcast[]>()
+    fetchManage.mockReturnValue(pending.promise)
+    const app = await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    expect(pageText()).toContain('載入中…')
+    expect(app.tabs()?.map((tab) => tab.id)).toEqual(['main', 'edit:7'])
+
+    pending.reject(OFFLINE)
+    await settle()
+    expect(pageText()).toContain('無法載入廣播，請稍後再試')
+    expect(app.tabs()?.map((tab) => tab.id)).toEqual(['main', 'edit:7'])
+
+    fetchManage.mockResolvedValue([item('8')])
+    await click(buttonNamed('重試'))
+    expect(app.tabs()?.map((tab) => tab.id)).toEqual(['main'])
+  })
+
   async function editing() {
     fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
     const app = await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
@@ -189,6 +220,27 @@ describe('編輯廣播', () => {
     expect(patchBroadcast).toHaveBeenCalledTimes(2)
     expect(pageText()).toContain('✓ 廣播已更新')
     expect(pageText()).not.toContain('無法連線到伺服器')
+  })
+
+  // spectra-scenario: broadcast-api / 儲存途中廣播已被結束
+  it('儲存還沒回來時，重新讀取的清單已經沒有這則：表單保留、請求不取消，等後端回報已下線才說明', async () => {
+    const app = await editing()
+    const saving = deferred<UpdateOutcome>()
+    patchBroadcast.mockReturnValueOnce(saving.promise)
+    await click(buttonNamed('儲存變更'))
+    // 別人剛結束這則廣播：下一次定時讀取的管理清單裡沒有它
+    fetchManage.mockResolvedValue([])
+    await advance(TICK_MS)
+    expect(path(app)).toBe('/broadcasts/7/edit')
+    expect(field('廣播文字 *').value).toBe('尾牙報名延長')
+    expect(patchBroadcast.mock.calls[0][3]?.aborted).toBe(false)
+
+    saving.resolve({ ok: false, reason: 'not_editable' })
+    await settle()
+    expect(pageText()).toContain('這則廣播已經下線')
+    expect(pageText()).toContain('這次的變更沒有儲存')
+    await click(buttonNamed('確定'))
+    expect(path(app)).toBe('/broadcasts')
   })
 
   // spectra-scenario: broadcast-api / 後端回報的欄位與狀態錯誤 / 回應與提示
@@ -229,6 +281,16 @@ describe('建立廣播', () => {
     expect(createBroadcast).toHaveBeenCalledTimes(2)
     expect(pageText()).toContain('✓ 廣播已上線')
     expect(pageText()).not.toContain('無法連線到伺服器')
+  })
+
+  // spectra-scenario: broadcast-bar / 電腦時間比後端慢
+  it('立即上線、但這台電腦的時間比後端慢：成功視窗是「已上線」，不是「已排程」', async () => {
+    await filled()
+    // 後端用它的時間當開始時間，比這台電腦的現在晚 2 分鐘；後端回報的狀態是播放中
+    createBroadcast.mockResolvedValueOnce({ ok: true, created: item('9', { message: '年終聚餐報名', startIn: 2, status: 'live' }) })
+    await click(buttonNamed('發布廣播'))
+    expect(pageText()).toContain('✓ 廣播已上線')
+    expect(pageText()).not.toContain('廣播已排程')
   })
 
   async function replacing() {
@@ -322,14 +384,24 @@ describe('提前結束', () => {
     await click(buttonNamed('結束廣播'))
   }
 
-  it('連不上後端：結果視窗說明無法結束，廣播維持原狀', async () => {
+  // spectra-scenario: broadcast-api / 無法確認是否完成
+  it('連不上後端：結果視窗說明無法確認、請先查看目前的廣播，不說「沒有變動」', async () => {
     await ending()
     endBroadcastById.mockResolvedValueOnce(UNREACHABLE)
     await click(buttonNamed('確認結束'))
     expect(endBroadcastById).toHaveBeenCalledWith('7')
     expect(pageText()).toContain('無法結束廣播')
-    expect(pageText()).toContain('無法連線到伺服器')
+    expect(pageText()).toContain('無法連線到伺服器，無法確認是否已經完成，請先查看目前的廣播')
+    expect(pageText()).not.toContain('沒有變動')
     expect(pageText()).not.toContain('✓ 廣播已結束')
+  })
+
+  it('後端明確拒絕（沒有權限）：結果視窗說明這則廣播沒有變動', async () => {
+    await ending()
+    endBroadcastById.mockResolvedValueOnce(FORBIDDEN)
+    await click(buttonNamed('確認結束'))
+    expect(pageText()).toContain('無法結束廣播')
+    expect(pageText()).toContain('沒有權限執行這個操作。這則廣播沒有變動，可以再試一次。')
   })
 
   // spectra-scenario: broadcast-api / 後端回報的欄位與狀態錯誤 / 回應與提示
@@ -404,6 +476,38 @@ describe('歷史廣播', () => {
     expect(pageText()).toContain('共 0 筆')
     expect(pageText()).not.toContain('還沒有歷史廣播')
     expect(searchBox()).not.toBeNull()
+  })
+
+  // spectra-scenario: broadcast-api / 搜尋結果回來之前不顯示上一個搜尋字的結果
+  // spectra-scenario: broadcast-api / 搜尋失敗後重試
+  it('換了搜尋字：結果回來前顯示「搜尋中…」而不是上一個字的列表；失敗時顯示錯誤，按「重試」後列出結果', async () => {
+    fetchHistory.mockResolvedValue(Array.from({ length: 20 }, (_, index) => ended(String(index + 1))))
+    await mountBroadcasts(ADMIN, '/broadcasts/history')
+    await settle()
+    expect(pageText()).toContain('共 20 筆')
+
+    const slow = deferred<Broadcast[]>()
+    fetchHistory.mockReturnValueOnce(slow.promise)
+    await typeInto(searchBox()!, '尾牙')
+    await advance(SEARCH_DELAY_MS)
+    expect(pageText()).toContain('搜尋中…')
+    expect(pageText()).not.toContain('共 20 筆')
+    expect(rows()).toHaveLength(0)
+    expect(searchBox()?.value).toBe('尾牙')
+
+    slow.reject(OFFLINE)
+    await settle()
+    expect(pageText()).toContain('搜尋失敗，請稍後再試')
+    expect(pageText()).not.toContain('搜尋中…')
+    expect(rows()).toHaveLength(0)
+    expect(searchBox()?.value).toBe('尾牙')
+
+    fetchHistory.mockResolvedValue([ended('30', { message: '尾牙抽獎名單' })])
+    await click(buttonNamed('重試'))
+    expect(fetchHistory).toHaveBeenLastCalledWith('尾牙')
+    expect(pageText()).toContain('共 1 筆')
+    expect(pageText()).toContain('尾牙抽獎名單')
+    expect(pageText()).not.toContain('搜尋失敗')
   })
 
   it('離開歷史廣播再回來：搜尋字清空，從全部開始', async () => {

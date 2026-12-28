@@ -107,12 +107,16 @@ export function EditBroadcastPage() {
   const { getBroadcast, now, loadState, reload } = useBroadcasts()
   const { closeTab } = useBroadcastTabs()
   const tabId: TabId = `edit:${id}`
-  const broadcast = getBroadcast(id)
-  const editable = broadcast && getBroadcastStatus(broadcast, now) !== 'ended'
+  const found = getBroadcast(id)
+  /** 最後一次讀到的這則廣播：儲存途中它從清單消失（後端的管理清單不含已下線的廣播）時，表單繼續用這一份 */
+  const [held, setHeld] = useState(found)
+  if (found && found !== held) setHeld(found)
+  const [saving, setSaving] = useState(false)
+  const broadcast = found ?? (saving && held?.id === id ? held : undefined)
+  const editable = found && getBroadcastStatus(found, now) !== 'ended'
   /** 按儲存時廣播已下線：先說明變更沒有儲存，按確定才關閉頁籤 */
   const [unavailableId, setUnavailableId] = useState<string | null>(null)
   const unavailable = unavailableId === id
-  const [saving, setSaving] = useState(false)
 
   // 管理清單還沒讀到（後端模式剛進來、或讀取失敗）時不能斷定廣播不存在，不關閉頁籤
   const loaded = loadState.manage === 'ready'
@@ -135,7 +139,7 @@ export function EditBroadcastPage() {
       </section>
     )
   }
-  // 寫入中即使廣播剛變成已下線也先保留表單，等結果出來再決定（否則表單卸載會取消這次寫入）
+  // 寫入中即使廣播剛變成已下線、或已經不在清單裡，也先保留表單，等結果出來再決定（否則表單卸載會取消這次寫入）
   if (!broadcast || (!editable && !saving)) return null
   // 以 id 為 key：在兩個編輯頁籤之間切換時重新帶入各自的內容
   return <EditForm key={id} broadcast={broadcast} tabId={tabId} onSaving={setSaving} onUnavailable={() => setUnavailableId(id)} />

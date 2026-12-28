@@ -56,6 +56,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** 無法確認有沒有完成時接在原因後面的說明 */
+const UNCERTAIN = '，無法確認是否已經完成，請先查看目前的廣播，再決定要不要重試'
+
 describe('讀取', () => {
   // spectra-scenario: broadcast-api / 顯示後端的員工姓名
   it('後端的資料轉成 Broadcast：id 是字串、created_by 轉成數字、保留 created_by_name', async () => {
@@ -133,9 +136,15 @@ describe('發布', () => {
     expect(await createBroadcast(form(), '3')).toEqual({ ok: false, reason: 'replacement_unavailable', slotAvailable })
   })
 
-  it('回應看不懂時不當成發布成功', async () => {
+  // spectra-scenario: broadcast-api / 無法確認是否完成
+  it('回應看不懂時不當成發布成功，也不說沒有完成：提醒先查看目前的廣播', async () => {
     request.mockResolvedValue({ unexpected: true })
-    expect(await createBroadcast(form())).toEqual({ ok: false, reason: 'failed', message: '伺服器回應的格式不正確' })
+    expect(await createBroadcast(form())).toEqual({
+      ok: false,
+      reason: 'failed',
+      uncertain: true,
+      message: `伺服器回應的格式不正確${UNCERTAIN}`,
+    })
   })
 })
 
@@ -195,9 +204,9 @@ describe('後端回報的欄位與狀態錯誤', () => {
 describe('無法完成', () => {
   // spectra-scenario: broadcast-api / 連不上後端 / 其他無法完成的情況
   it.each([
-    [new ApiError(0, '無法連線到伺服器'), '無法連線到伺服器'],
-    [new ApiError(0, '伺服器沒有回應'), '伺服器沒有回應'],
+    // 請求還沒送出：確定沒有完成
     [new ApiError(0, '暫時讀不到登入憑證，請稍後再試'), '暫時讀不到登入憑證，請稍後再試'],
+    [new ApiError(0, '尚未設定後端網址（VITE_API_BASE_URL）'), '尚未設定後端網址（VITE_API_BASE_URL）'],
     [rejected(403), '沒有權限執行這個操作'],
     [rejected(401), '登入已失效，請重新登入'],
     [rejected(500), '伺服器發生錯誤，請稍後再試'],
@@ -205,6 +214,24 @@ describe('無法完成', () => {
   ])('%o → 「%s」', async (error, message) => {
     request.mockRejectedValue(error)
     const expected = { ok: false, reason: 'failed', message }
+    expect(await createBroadcast(form())).toEqual(expected)
+    expect(await patchBroadcast('7', form(), form({ message: '舊的文字' }))).toEqual(expected)
+    expect(await endBroadcastById('7')).toEqual(expected)
+  })
+})
+
+describe('無法確認是否完成', () => {
+  // spectra-scenario: broadcast-api / 無法確認是否完成
+  // spectra-scenario: broadcast-api / 連不上後端
+  it.each([
+    [new ApiError(0, '無法連線到伺服器'), '無法連線到伺服器'],
+    [new ApiError(0, '伺服器沒有回應'), '伺服器沒有回應'],
+    [new ApiError(0, '伺服器回應的格式不正確'), '伺服器回應的格式不正確'],
+    // 認不出來的狀態 0：寧可提醒先查看，也不說沒有完成
+    [new ApiError(0, '其他沒看過的情況'), '其他沒看過的情況'],
+  ])('%o：請求可能已經送到後端，結果標成 uncertain 並提醒先查看目前的廣播', async (error, cause) => {
+    request.mockRejectedValue(error)
+    const expected = { ok: false, reason: 'failed', uncertain: true, message: `${cause}${UNCERTAIN}` }
     expect(await createBroadcast(form())).toEqual(expected)
     expect(await patchBroadcast('7', form(), form({ message: '舊的文字' }))).toEqual(expected)
     expect(await endBroadcastById('7')).toEqual(expected)
