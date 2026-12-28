@@ -2,7 +2,12 @@ import { availability } from '../domain/availability'
 import { buildDocx, DOCX_MIME } from '../domain/docx'
 import { fullName } from '../domain/format'
 import type { FileItem } from '../domain/types'
-import { loadBlob } from './blobStore'
+import { loadBlob, type BlobResult } from './blobStore'
+
+/** 讀取上傳檔案的內容（預覽用）；之後改用後端時換成下載檔案內容的 API */
+export function loadFileContent(blobKey: string): Promise<BlobResult<Blob>> {
+  return loadBlob(blobKey)
+}
 
 export type DownloadFormat = 'original' | 'word'
 
