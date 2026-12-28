@@ -119,6 +119,8 @@ describe('authorizedRequest', () => {
     fetchMock.mockResolvedValue(json(401, { message: 'Invalid or expired access token' }))
     await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 401 })
     expect(rejected).toHaveBeenCalledTimes(1)
+    // 帶上被拒絕的那一份 token
+    expect(rejected).toHaveBeenCalledWith('tok')
   })
 
   it('權限不足（403）不登出', async () => {

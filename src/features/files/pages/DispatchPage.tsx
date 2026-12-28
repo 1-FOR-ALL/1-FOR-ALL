@@ -26,8 +26,7 @@ import {
 import { dispatchDeniedLines, dispatchSummary } from '../domain/messages'
 import { can } from '../domain/permissions'
 import type { FileItem } from '../domain/types'
-import { dispatchFiles, MISSING_SOURCE } from '../store/actions'
-import { getFileStore } from '../store/fileStore'
+import { dispatchFiles, keepExisting, MISSING_SOURCE } from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { useSubmitting } from '../components/useSubmitting'
 import { filePaths, homeHref, locationSearch, parseLocation, resolveArea, visibleLocation, type FilesLocation } from '../routes'
@@ -116,12 +115,7 @@ export function DispatchPage() {
       if (result.ok) return setDialog({ type: 'done', count: selected.length, recipients, notify })
       if (result.error === MISSING_SOURCE) {
         // 來源在選好之後被刪除（例如其他分頁）：從勾選中拿掉已不存在的檔案，請使用者重新確認
-        const existing = new Set(
-          getFileStore()
-            .getSnapshot()
-            .map((item) => item.id),
-        )
-        setSelected((list) => list.filter((id) => existing.has(id)))
+        setSelected((list) => keepExisting(list))
         return setDialog({ type: 'failed', title: '無法派發', message: result.error })
       }
       setDialog({ type: 'failed', title: '儲存失敗', message: result.error })

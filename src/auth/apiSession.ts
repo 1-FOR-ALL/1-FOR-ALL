@@ -204,12 +204,30 @@ export function clearApiSession() {
 }
 
 /**
+ * 憑證的雜湊值（cyrb53，十六進位）：只用來比對「是不是同一份憑證」，推不回 token。
+ * 登出後要記住留在共用存檔裡的是哪一份時用它，不把 token 另外存一份
+ */
+export function tokenFingerprint(token: string): string {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < token.length; i += 1) {
+    const code = token.charCodeAt(i)
+    h1 = Math.imul(h1 ^ code, 2654435761)
+    h2 = Math.imul(h2 ^ code, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16)
+}
+
+/**
  * 手動登出的結果：
  * - cleared：共用存檔裡的憑證已清除（或本來就沒有可用的）
  * - kept：存檔裡是另一位的憑證（其他分頁換人登入，這個頁面還沒收到通知），不動；token 是留下的那一份
+ * - stuck：該清除卻清不掉（瀏覽器拒絕刪除，也拒絕改寫成空值），憑證還留在存檔裡；token 是留下的那一份
  * - pending：暫時讀不到存檔，不知道裡面是哪一份，先不動；讀得到後要再呼叫一次
  */
-export type ApiSignOutResult = { status: 'cleared' } | { status: 'kept'; token: string } | { status: 'pending' }
+export type ApiSignOutResult = { status: 'cleared' } | { status: 'kept' | 'stuck'; token: string } | { status: 'pending' }
 
 /**
  * 手動登出用：清除共用存檔裡屬於這次登出的憑證。token、userId 是這個頁面登出前採用的憑證與登入者。
@@ -218,12 +236,16 @@ export type ApiSignOutResult = { status: 'cleared' } | { status: 'kept'; token: 
  * - 存檔裡是另一位的憑證 → 不是這個頁面的登入，不動
  * - 沒有可用的憑證（沒有或格式不對）→ 照常清除
  * - 暫時讀不到 → 不動，回傳 pending
+ * 清除後再讀一次確認：憑證還在（清不掉）時回傳 stuck，呼叫端要記下這一份，之後不可因為它被更新就登入回去
  */
 export function clearApiSessionOnSignOut(token: string | null, userId: number | null): ApiSignOutResult {
   const { session, unreadable } = readStored()
   if (unreadable) return { status: 'pending' }
   if (session && session.token !== token && session.user.id !== userId) return { status: 'kept', token: session.token }
   clearApiSession()
+  const after = readStored()
+  if (after.unreadable) return { status: 'pending' }
+  if (after.session) return { status: 'stuck', token: after.session.token }
   return { status: 'cleared' }
 }
 

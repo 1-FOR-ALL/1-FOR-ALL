@@ -5,7 +5,7 @@ import type { User } from '../../../types'
 import type { FileArea, FileItem } from '../domain/types'
 import { deleteItem } from '../store/actions'
 import type { DownloadFormat } from '../store/download'
-import { getFileStore } from '../store/fileStore'
+import { useFileItems } from '../store/hooks'
 import { DeleteDialog, MessageDialog } from './MessageDialogs'
 import { NewFolderDialog } from './NewFolderDialog'
 import { PreviewDialog } from './PreviewDialog'
@@ -48,6 +48,7 @@ export function FileDialogs({
   onPrint: (item: FileItem) => void
 }) {
   const [, run] = useSubmitting()
+  const items = useFileItems()
   if (!dialog) return null
   const close = () => setDialog(null)
   const saveFailed = (message: string) => setDialog({ type: 'message', title: '儲存失敗', lines: [message] })
@@ -81,7 +82,7 @@ export function FileDialogs({
       )
     case 'delete': {
       const item = dialog.item
-      const childCount = item.kind === 'folder' ? descendantsOf(getFileStore().getSnapshot(), item.id).length : 0
+      const childCount = item.kind === 'folder' ? descendantsOf(items, item.id).length : 0
       return (
         <DeleteDialog
           item={item}
