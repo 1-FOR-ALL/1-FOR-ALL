@@ -1,32 +1,45 @@
 import { Inbox, Search } from 'lucide-react'
-import { useState } from 'react'
-import { useCurrentUser } from '../../auth/currentUserContext'
+import { useEffect, useState } from 'react'
 import { Pagination } from '../../components/ui/Pagination'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { useBroadcasts } from './broadcastsContext'
-import { creatorName, formatDateTime } from './format'
-import { filterHistory, HISTORY_PAGE_SIZE, scopeHistory, shortUrl } from './history'
+import { broadcastCreatorName, formatDateTime } from './format'
+import { HISTORY_PAGE_SIZE, shortUrl } from './history'
+import { LoadStatus } from './LoadStatus'
 import { RepublishDialog } from './RepublishDialog'
 import { endReasonLabels, type Broadcast } from './types'
 
 /** 內容區變窄時廣播文字欄先從 340 縮到 170；再放不下就由表格外層橫向捲動，不撐寬整頁 */
 const columns = 'grid grid-cols-[minmax(170px,340px)_80px_120px_136px_136px_72px_minmax(88px,1fr)] items-center gap-6 px-4'
 
-/** 歷史廣播（畫板 6）：管理員看全部、主管只看自己建立的；點任一列開啟重新發布（畫板 6-1） */
+/**
+ * 歷史廣播（畫板 6）：管理員看全部、主管只看自己建立的；點任一列開啟重新發布（畫板 6-1）。
+ * 可見範圍與搜尋由資料層處理（示範模式在瀏覽器篩選，後端模式交給後端），這裡只負責分頁。
+ */
 export function BroadcastHistoryPage() {
-  const { historyBroadcasts } = useBroadcasts()
-  const { currentUser } = useCurrentUser()
-  const [query, setQuery] = useState('')
+  const { historyBroadcasts, hasHistory, historyQuery, setHistoryQuery, loadState, watch, reload } = useBroadcasts()
   const [page, setPage] = useState(1)
   const [republishing, setRepublishing] = useState<Broadcast | null>(null)
 
-  const visible = scopeHistory(historyBroadcasts, currentUser)
-  const filtered = filterHistory(visible, query)
+  // 在這一頁期間讀取歷史清單；離開時清空搜尋字，下次進來從全部開始
+  useEffect(() => watch('history'), [watch])
+  useEffect(() => () => setHistoryQuery(''), [setHistoryQuery])
+
+  const filtered = historyBroadcasts
   const pageCount = Math.max(1, Math.ceil(filtered.length / HISTORY_PAGE_SIZE))
   const current = Math.min(page, pageCount)
   const rows = filtered.slice((current - 1) * HISTORY_PAGE_SIZE, current * HISTORY_PAGE_SIZE)
 
-  if (visible.length === 0) {
+  if (loadState.history !== 'ready') {
+    return (
+      <section className="flex flex-col px-8 py-8">
+        <h1 className="sr-only">歷史廣播</h1>
+        <LoadStatus state={loadState.history} onRetry={() => reload('history')} />
+      </section>
+    )
+  }
+
+  if (!hasHistory) {
     return (
       <section className="flex flex-col px-8 py-8">
         <h1 className="sr-only">歷史廣播</h1>
@@ -51,9 +64,9 @@ export function BroadcastHistoryPage() {
             type="search"
             aria-label="搜尋廣播文字或建立者"
             placeholder="搜尋廣播文字或建立者"
-            value={query}
+            value={historyQuery}
             onChange={(event) => {
-              setQuery(event.target.value)
+              setHistoryQuery(event.target.value)
               setPage(1)
             }}
             className="min-w-0 flex-1 bg-transparent text-[15px] leading-6 text-ink outline-none placeholder:text-ink-3"
@@ -95,7 +108,7 @@ export function BroadcastHistoryPage() {
                 {formatDateTime(broadcast.ended_at ?? broadcast.end_at)}
               </span>
               <span role="cell" className="truncate">
-                {creatorName(broadcast.created_by)}
+                {broadcastCreatorName(broadcast)}
               </span>
               <span role="cell">
                 <StatusTag type="暫停取消">{endReasonLabels[broadcast.end_reason ?? 'expired']}</StatusTag>

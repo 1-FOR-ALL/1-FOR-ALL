@@ -3,7 +3,7 @@ import { Dialog } from '../../components/ui/Dialog'
 import { FieldError } from '../../components/ui/FieldError'
 import { BroadcastFormFields } from './BroadcastFormFields'
 import { useBroadcasts } from './broadcastsContext'
-import { creatorName, formatDateTime } from './format'
+import { broadcastCreatorName, formatDateTime } from './format'
 import { PublishSuccessDialog, ReplaceDialog } from './PublishDialogs'
 import { endReasonLabels, type Broadcast } from './types'
 import { useBroadcastForm } from './useBroadcastForm'
@@ -55,7 +55,7 @@ export function RepublishDialog({ original, onClose }: { original: Broadcast; on
           <span className="font-mono">
             {formatDateTime(original.start_at)} – {formatDateTime(original.ended_at ?? original.end_at)}
           </span>
-          ｜建立者 {creatorName(original.created_by)}｜下線原因 {endReasonLabels[original.end_reason ?? 'expired']}
+          ｜建立者 {broadcastCreatorName(original)}｜下線原因 {endReasonLabels[original.end_reason ?? 'expired']}
         </p>
         <BroadcastFormFields values={form.values} errors={form.errors} setField={form.setField} now={now} variant="dialog" />
         {flow.formNotice && <FieldError>{flow.formNotice}</FieldError>}

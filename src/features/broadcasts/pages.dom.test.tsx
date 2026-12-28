@@ -1,0 +1,426 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../lib/api/client'
+import * as api from './api'
+import { SEARCH_DELAY_MS } from './ApiBroadcastsProvider'
+import { toLocalInputValue } from './format'
+import {
+  broadcast,
+  buttonNamed,
+  click,
+  deferred,
+  mountBroadcasts,
+  pageText,
+  settle,
+  typeInto,
+  unmountBroadcasts,
+  userOf,
+  type Mounted,
+} from './test/mountBroadcasts'
+import type { Broadcast } from './types'
+import { REPLACEMENT_UNAVAILABLE_NOTICE, SLOT_AVAILABLE_NOTICE } from './usePublishFlow'
+
+/*
+ * 後端模式下的頁面行為：讀取中與讀取失敗的畫面、後端拒絕或連不上時的提示、建立者姓名、歷史搜尋。
+ * 後端的回應由 ./api 的假函式提供（各種回應怎麼轉成結果在 api.test.ts 驗證）。
+ */
+
+vi.mock('./api', () => ({
+  fetchLive: vi.fn(),
+  fetchManage: vi.fn(),
+  fetchHistory: vi.fn(),
+  createBroadcast: vi.fn(),
+  patchBroadcast: vi.fn(),
+  endBroadcastById: vi.fn(),
+}))
+const fetchManage = vi.mocked(api.fetchManage)
+const fetchHistory = vi.mocked(api.fetchHistory)
+const createBroadcast = vi.mocked(api.createBroadcast)
+const patchBroadcast = vi.mocked(api.patchBroadcast)
+const endBroadcastById = vi.mocked(api.endBroadcastById)
+
+const NOW = new Date('2026-12-26T10:00:00+08:00')
+const MANAGER = userOf(8)
+const ADMIN = userOf(1)
+const OFFLINE = new ApiError(0, '無法連線到伺服器')
+const UNREACHABLE = { ok: false as const, reason: 'failed' as const, message: '無法連線到伺服器' }
+
+const item = (id: string, overrides: Parameters<typeof broadcast>[2] = {}) => broadcast(id, NOW, overrides)
+const ended = (id: string, overrides: Partial<Broadcast> = {}) =>
+  item(id, {
+    status: 'ended',
+    startIn: -600,
+    endIn: -60,
+    ended_at: new Date(NOW.getTime() - 3_600_000).toISOString(),
+    end_reason: 'expired',
+    ...overrides,
+  })
+const TOMORROW = toLocalInputValue(new Date(NOW.getTime() + 86_400_000))
+
+/** 以欄位標題找輸入框 */
+function field(label: string): HTMLInputElement {
+  const found = [...document.body.querySelectorAll('label')].find((element) => element.textContent?.trim() === label)
+  const input = found?.htmlFor ? document.getElementById(found.htmlFor) : null
+  if (!(input instanceof HTMLInputElement)) throw new Error(`找不到欄位「${label}」`)
+  return input
+}
+
+const path = (app: Mounted) => app.router?.state.location.pathname
+
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
+beforeEach(() => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  vi.setSystemTime(NOW)
+  localStorage.clear()
+  sessionStorage.clear()
+  vi.mocked(api.fetchLive).mockResolvedValue([])
+  fetchManage.mockResolvedValue([])
+  fetchHistory.mockResolvedValue([])
+})
+
+afterEach(() => {
+  unmountBroadcasts()
+  vi.clearAllMocks()
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+describe('廣播管理：讀取中與讀取失敗', () => {
+  it('第一次讀到之前顯示「載入中…」，讀到後列出後端的廣播與建立者姓名', async () => {
+    const pending = deferred<Broadcast[]>()
+    fetchManage.mockReturnValue(pending.promise)
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('目前沒有廣播')
+    // 從廣播頁面進站：管理清單只讀一次
+    expect(fetchManage).toHaveBeenCalledTimes(1)
+
+    pending.resolve([item('7', { message: '尾牙報名開始', created_by: 21, created_by_name: '林雅婷' })])
+    await settle()
+    expect(pageText()).not.toContain('載入中…')
+    expect(pageText()).toContain('目前廣播（1/3）')
+    expect(pageText()).toContain('尾牙報名開始')
+    // spectra-scenario: broadcast-api / 顯示後端的員工姓名
+    expect(pageText()).toContain('林雅婷')
+  })
+
+  // spectra-scenario: broadcast-api / 管理頁讀取失敗後重試
+  it('連不上後端時顯示錯誤與「重試」；連線恢復後按「重試」列出廣播', async () => {
+    fetchManage.mockRejectedValue(OFFLINE)
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    expect(pageText()).toContain('無法載入廣播，請稍後再試')
+    expect(pageText()).not.toContain('目前沒有廣播')
+
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    await click(buttonNamed('重試'))
+    expect(pageText()).not.toContain('無法載入廣播')
+    expect(pageText()).toContain('尾牙報名開始')
+  })
+
+  it('後端沒有任何有效廣播時顯示「目前沒有廣播」', async () => {
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    expect(pageText()).toContain('目前沒有廣播')
+  })
+})
+
+describe('編輯廣播', () => {
+  // spectra-scenario: broadcast-api / 直接開啟編輯頁網址
+  it('直接開啟編輯頁網址：清單讀到之前頁籤保持開啟，讀到後顯示這則廣播的表單', async () => {
+    const pending = deferred<Broadcast[]>()
+    fetchManage.mockReturnValue(pending.promise)
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    expect(path(app)).toBe('/broadcasts/7/edit')
+    expect(pageText()).toContain('載入中…')
+    expect(app.tabs()?.map((tab) => tab.id)).toEqual(['main', 'edit:7'])
+
+    pending.resolve([item('7', { message: '尾牙報名開始' })])
+    await settle()
+    expect(path(app)).toBe('/broadcasts/7/edit')
+    expect(field('廣播文字 *').value).toBe('尾牙報名開始')
+  })
+
+  it('清單讀到後沒有這則廣播：關閉頁籤回到廣播管理', async () => {
+    fetchManage.mockResolvedValue([item('8')])
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    expect(path(app)).toBe('/broadcasts')
+  })
+
+  it('讀取失敗：顯示錯誤與「重試」，不關閉頁籤', async () => {
+    fetchManage.mockRejectedValue(OFFLINE)
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    expect(path(app)).toBe('/broadcasts/7/edit')
+    expect(pageText()).toContain('無法載入廣播，請稍後再試')
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    await click(buttonNamed('重試'))
+    expect(field('廣播文字 *').value).toBe('尾牙報名開始')
+  })
+
+  async function editing() {
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    await typeInto(field('廣播文字 *'), '尾牙報名延長')
+    return app
+  }
+
+  it('連不上後端：提示顯示在表單，欄位內容保留，再按一次會重新送出', async () => {
+    const app = await editing()
+    patchBroadcast.mockResolvedValueOnce(UNREACHABLE)
+    await click(buttonNamed('儲存變更'))
+    expect(pageText()).toContain('無法連線到伺服器')
+    expect(pageText()).not.toContain('廣播已更新')
+    expect(field('廣播文字 *').value).toBe('尾牙報名延長')
+    expect(path(app)).toBe('/broadcasts/7/edit')
+
+    patchBroadcast.mockResolvedValueOnce({ ok: true })
+    await click(buttonNamed('儲存變更'))
+    expect(patchBroadcast).toHaveBeenCalledTimes(2)
+    expect(pageText()).toContain('✓ 廣播已更新')
+    expect(pageText()).not.toContain('無法連線到伺服器')
+  })
+
+  // spectra-scenario: broadcast-api / 後端回報的欄位與狀態錯誤 / 回應與提示
+  it('後端回報欄位錯誤：顯示在對應欄位；回報已下線：說明這則廣播已經下線', async () => {
+    await editing()
+    patchBroadcast.mockResolvedValueOnce({ ok: false, reason: 'invalid', errors: { end_at: '結束時間需晚於現在' } })
+    await click(buttonNamed('儲存變更'))
+    expect(pageText()).toContain('結束時間需晚於現在')
+    expect(field('廣播文字 *').value).toBe('尾牙報名延長')
+
+    patchBroadcast.mockResolvedValueOnce({ ok: false, reason: 'not_editable' })
+    await click(buttonNamed('儲存變更'))
+    expect(pageText()).toContain('這則廣播已經下線')
+  })
+})
+
+describe('建立廣播', () => {
+  async function filled() {
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/new')
+    await settle()
+    await typeInto(field('廣播文字 *'), '年終聚餐報名')
+    await typeInto(field('結束時間 *'), TOMORROW)
+    return app
+  }
+
+  // spectra-scenario: broadcast-api / 連不上後端
+  it('連不上後端：表單顯示提示，欄位內容保留，再按一次發布會重新送出', async () => {
+    await filled()
+    createBroadcast.mockResolvedValueOnce(UNREACHABLE)
+    await click(buttonNamed('發布廣播'))
+    expect(pageText()).toContain('無法連線到伺服器')
+    expect(pageText()).not.toContain('廣播已上線')
+    expect(field('廣播文字 *').value).toBe('年終聚餐報名')
+    expect(field('結束時間 *').value).toBe(TOMORROW)
+
+    createBroadcast.mockResolvedValueOnce({ ok: true, created: item('9', { message: '年終聚餐報名' }) })
+    await click(buttonNamed('發布廣播'))
+    expect(createBroadcast).toHaveBeenCalledTimes(2)
+    expect(pageText()).toContain('✓ 廣播已上線')
+    expect(pageText()).not.toContain('無法連線到伺服器')
+  })
+
+  async function replacing() {
+    fetchManage.mockResolvedValue([item('1'), item('2'), item('3')])
+    const app = await filled()
+    createBroadcast.mockResolvedValueOnce({ ok: false, reason: 'limit_reached' })
+    await click(buttonNamed('發布廣播'))
+    return app
+  }
+  const pick = async (index: number) => click(document.body.querySelectorAll<HTMLInputElement>('input[name="replace"]')[index])
+
+  // spectra-scenario: broadcast-api / 名額已滿
+  it('後端回報名額已滿：開啟取代視窗，列出有效廣播與建立者，表單內容保留', async () => {
+    await replacing()
+    expect(pageText()).toContain('已達 3 則上限，要取代哪一則？')
+    expect(document.body.querySelectorAll('input[name="replace"]')).toHaveLength(3)
+    expect(pageText()).toContain('建立者 林雅婷')
+    expect(field('廣播文字 *').value).toBe('年終聚餐報名')
+
+    createBroadcast.mockResolvedValueOnce({ ok: true, created: item('9') })
+    await pick(1)
+    await click(buttonNamed('確認取代'))
+    expect(createBroadcast.mock.calls[1][1]).toBe('2')
+    expect(pageText()).toContain('✓ 廣播已上線')
+  })
+
+  // spectra-scenario: broadcast-api / 取代對象已下線 / 依 has_free_slot 顯示的提示
+  it('取代對象已下線而且沒有空位：取代視窗保持開啟，提示重新選擇', async () => {
+    await replacing()
+    createBroadcast.mockResolvedValueOnce({ ok: false, reason: 'replacement_unavailable', slotAvailable: false })
+    await pick(0)
+    await click(buttonNamed('確認取代'))
+    expect(pageText()).toContain('已達 3 則上限，要取代哪一則？')
+    expect(pageText()).toContain(REPLACEMENT_UNAVAILABLE_NOTICE)
+  })
+
+  // spectra-scenario: broadcast-api / 取代對象已下線 / 依 has_free_slot 顯示的提示
+  it('取代對象已下線但已有空位：取代視窗關閉，表單提示直接再按一次發布', async () => {
+    await replacing()
+    createBroadcast.mockResolvedValueOnce({ ok: false, reason: 'replacement_unavailable', slotAvailable: true })
+    await pick(0)
+    await click(buttonNamed('確認取代'))
+    expect(pageText()).not.toContain('已達 3 則上限，要取代哪一則？')
+    expect(pageText()).toContain(SLOT_AVAILABLE_NOTICE)
+  })
+
+  it('確認取代時連不上後端：提示顯示在取代視窗，可以直接再按一次', async () => {
+    await replacing()
+    createBroadcast.mockResolvedValueOnce(UNREACHABLE)
+    await pick(0)
+    await click(buttonNamed('確認取代'))
+    expect(pageText()).toContain('已達 3 則上限，要取代哪一則？')
+    expect(pageText()).toContain('無法連線到伺服器')
+
+    createBroadcast.mockResolvedValueOnce({ ok: true, created: item('9') })
+    await click(buttonNamed('確認取代'))
+    expect(pageText()).toContain('✓ 廣播已上線')
+  })
+
+  // spectra-scenario: broadcast-api / 發布途中關閉頁籤
+  it('發布途中關閉頁籤並放棄變更：請求被取消，沒有成功視窗也沒有錯誤提示', async () => {
+    const app = await filled()
+    const pending = deferred<Awaited<ReturnType<typeof api.createBroadcast>>>()
+    createBroadcast.mockReturnValueOnce(pending.promise)
+    await click(buttonNamed('發布廣播'))
+    const signal = createBroadcast.mock.calls[0][2]
+    expect(signal?.aborted).toBe(false)
+
+    await act(async () =>
+      app
+        .tabs()
+        ?.find((tab) => tab.id === 'new')
+        ?.onClose?.(),
+    )
+    await click(buttonNamed('放棄變更'))
+    expect(signal?.aborted).toBe(true)
+    expect(path(app)).toBe('/broadcasts')
+
+    pending.resolve({ ok: false, reason: 'cancelled' })
+    await settle()
+    expect(pageText()).not.toContain('廣播已上線')
+    expect(pageText()).not.toContain('無法連線到伺服器')
+  })
+})
+
+describe('提前結束', () => {
+  async function ending() {
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    await click(buttonNamed('結束廣播'))
+  }
+
+  it('連不上後端：結果視窗說明無法結束，廣播維持原狀', async () => {
+    await ending()
+    endBroadcastById.mockResolvedValueOnce(UNREACHABLE)
+    await click(buttonNamed('確認結束'))
+    expect(endBroadcastById).toHaveBeenCalledWith('7')
+    expect(pageText()).toContain('無法結束廣播')
+    expect(pageText()).toContain('無法連線到伺服器')
+    expect(pageText()).not.toContain('✓ 廣播已結束')
+  })
+
+  // spectra-scenario: broadcast-api / 後端回報的欄位與狀態錯誤 / 回應與提示
+  it('後端回報已下線：結果視窗說明這則廣播已經下線', async () => {
+    await ending()
+    endBroadcastById.mockResolvedValueOnce({ ok: false, reason: 'already_ended' })
+    await click(buttonNamed('確認結束'))
+    expect(pageText()).toContain('這則廣播已經下線')
+  })
+
+  it('成功：顯示已結束，清單重新讀取後不再列出', async () => {
+    await ending()
+    endBroadcastById.mockResolvedValueOnce({ ok: true })
+    fetchManage.mockResolvedValue([])
+    await click(buttonNamed('確認結束'))
+    expect(pageText()).toContain('✓ 廣播已結束')
+    expect(pageText()).toContain('目前沒有廣播')
+  })
+})
+
+describe('歷史廣播', () => {
+  const rows = () => document.body.querySelectorAll('button[role="row"]')
+  const searchBox = () => document.body.querySelector<HTMLInputElement>('input[type="search"]')
+
+  it('讀到之前顯示「載入中…」；讀取失敗顯示錯誤與「重試」', async () => {
+    const pending = deferred<Broadcast[]>()
+    fetchHistory.mockReturnValueOnce(pending.promise)
+    await mountBroadcasts(ADMIN, '/broadcasts/history')
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('還沒有歷史廣播')
+    pending.reject(OFFLINE)
+    await settle()
+    expect(pageText()).toContain('無法載入廣播，請稍後再試')
+
+    fetchHistory.mockResolvedValue([ended('1', { message: '停電通知' })])
+    await click(buttonNamed('重試'))
+    expect(pageText()).toContain('停電通知')
+  })
+
+  it('後端沒有任何歷史廣播：顯示「還沒有歷史廣播」', async () => {
+    await mountBroadcasts(ADMIN, '/broadcasts/history')
+    await settle()
+    expect(pageText()).toContain('還沒有歷史廣播')
+    expect(searchBox()).toBeNull()
+  })
+
+  it('每頁 15 筆，顯示後端回傳的建立者姓名；點一列開啟重新發布，視窗裡也是後端的姓名', async () => {
+    fetchHistory.mockResolvedValue(Array.from({ length: 20 }, (_, index) => ended(String(index + 1), { created_by_name: '林雅婷' })))
+    await mountBroadcasts(ADMIN, '/broadcasts/history')
+    await settle()
+    expect(pageText()).toContain('共 20 筆')
+    expect(rows()).toHaveLength(15)
+    expect(rows()[0].textContent).toContain('林雅婷')
+
+    await click(rows()[0] as HTMLElement)
+    expect(pageText()).toContain('重新發布廣播')
+    expect(pageText()).toContain('建立者 林雅婷')
+  })
+
+  // spectra-scenario: broadcast-api / 搜尋沒有結果
+  it('搜尋沒有結果：顯示查無結果的提示，搜尋框仍在，不顯示「還沒有歷史廣播」', async () => {
+    fetchHistory.mockResolvedValue(Array.from({ length: 20 }, (_, index) => ended(String(index + 1))))
+    await mountBroadcasts(ADMIN, '/broadcasts/history')
+    await settle()
+
+    fetchHistory.mockResolvedValue([])
+    await typeInto(searchBox()!, '不存在的字')
+    expect(searchBox()?.value).toBe('不存在的字')
+    await advance(SEARCH_DELAY_MS)
+    expect(fetchHistory).toHaveBeenLastCalledWith('不存在的字')
+    expect(pageText()).toContain('找不到符合的廣播')
+    expect(pageText()).toContain('共 0 筆')
+    expect(pageText()).not.toContain('還沒有歷史廣播')
+    expect(searchBox()).not.toBeNull()
+  })
+
+  it('離開歷史廣播再回來：搜尋字清空，從全部開始', async () => {
+    fetchHistory.mockResolvedValue([ended('1')])
+    const app = await mountBroadcasts(ADMIN, '/broadcasts/history')
+    await settle()
+    await typeInto(searchBox()!, '年終')
+    await advance(SEARCH_DELAY_MS)
+    await act(async () => {
+      await app.router?.navigate('/broadcasts')
+    })
+    await settle()
+    await act(async () => {
+      await app.router?.navigate('/broadcasts/history')
+    })
+    await settle()
+    expect(searchBox()?.value).toBe('')
+    expect(fetchHistory).toHaveBeenLastCalledWith('')
+  })
+})

@@ -1,0 +1,451 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../lib/api/client'
+import * as api from './api'
+import { SEARCH_DELAY_MS, TICK_MS } from './ApiBroadcastsProvider'
+import { broadcast, deferred, mountBroadcasts, settle, unmountBroadcasts, userOf } from './test/mountBroadcasts'
+import type { Broadcast } from './types'
+import type { BroadcastFormValues } from './validation'
+
+vi.mock('./api', () => ({
+  fetchLive: vi.fn(),
+  fetchManage: vi.fn(),
+  fetchHistory: vi.fn(),
+  createBroadcast: vi.fn(),
+  patchBroadcast: vi.fn(),
+  endBroadcastById: vi.fn(),
+}))
+const fetchLive = vi.mocked(api.fetchLive)
+const fetchManage = vi.mocked(api.fetchManage)
+const fetchHistory = vi.mocked(api.fetchHistory)
+const createBroadcast = vi.mocked(api.createBroadcast)
+
+const NOW = new Date('2026-12-26T10:00:00+08:00')
+const MANAGER = userOf(8)
+const EMPLOYEE = userOf(9)
+const ADMIN = userOf(1)
+
+const item = (id: string, overrides: Parameters<typeof broadcast>[2] = {}) => broadcast(id, NOW, overrides)
+const ended = (id: string, overrides: Partial<Broadcast> = {}) =>
+  item(id, {
+    status: 'ended',
+    startIn: -600,
+    endIn: -60,
+    ended_at: new Date(NOW.getTime() - 3_600_000).toISOString(),
+    end_reason: 'expired',
+    ...overrides,
+  })
+
+const FORM: BroadcastFormValues = {
+  message: '年終聚餐',
+  button_text: '',
+  link_url: '',
+  start_mode: 'now',
+  start_at: '',
+  end_at: '2026-12-27T10:00',
+}
+
+/** 時間往前推，並讓這段時間內的計時器與 React 更新跑完 */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
+let visibility: DocumentVisibilityState = 'visible'
+async function setVisibility(next: DocumentVisibilityState) {
+  visibility = next
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await settle()
+}
+
+beforeEach(() => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  vi.setSystemTime(NOW)
+  visibility = 'visible'
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+  localStorage.clear()
+  fetchLive.mockResolvedValue([])
+  fetchManage.mockResolvedValue([])
+  fetchHistory.mockResolvedValue([])
+})
+
+afterEach(() => {
+  unmountBroadcasts()
+  vi.clearAllMocks()
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  Reflect.deleteProperty(document, 'visibilityState')
+})
+
+describe('讀取哪些清單', () => {
+  // spectra-scenario: broadcast-api / 一般員工不讀取管理與歷史清單
+  it('登入後只讀播放中的清單；沒有頁面使用時不讀管理與歷史', async () => {
+    fetchLive.mockResolvedValue([item('1'), item('2')])
+    const app = await mountBroadcasts(EMPLOYEE)
+    await advance(TICK_MS * 3)
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['1', '2'])
+    expect(fetchLive).toHaveBeenCalledTimes(4)
+    expect(fetchManage).not.toHaveBeenCalled()
+    expect(fetchHistory).not.toHaveBeenCalled()
+  })
+
+  it('watch 期間才讀取並跟著輪詢；取消後停止讀取並清掉清單', async () => {
+    fetchManage.mockResolvedValue([item('1'), item('2', { startIn: 30, status: 'scheduled' })])
+    const app = await mountBroadcasts(MANAGER)
+    expect(app.ctx().loadState.manage).toBe('loading')
+
+    let release!: () => void
+    await act(async () => {
+      release = app.ctx().watch('manage')
+    })
+    await settle()
+    expect(fetchManage).toHaveBeenCalledTimes(1)
+    expect(app.ctx().loadState.manage).toBe('ready')
+    expect(app.ctx().activeBroadcasts.map((b) => b.id)).toEqual(['1', '2'])
+    expect(app.ctx().getBroadcast('2')?.message).toBe('廣播 2')
+
+    await advance(TICK_MS)
+    expect(fetchManage).toHaveBeenCalledTimes(2)
+
+    await act(async () => release())
+    expect(app.ctx().activeBroadcasts).toEqual([])
+    expect(app.ctx().loadState.manage).toBe('loading')
+    await advance(TICK_MS * 2)
+    expect(fetchManage).toHaveBeenCalledTimes(2)
+  })
+
+  it('兩個頁面同時使用同一份清單：都取消之後才停止', async () => {
+    const app = await mountBroadcasts(MANAGER)
+    let first!: () => void
+    let second!: () => void
+    await act(async () => {
+      first = app.ctx().watch('manage')
+      second = app.ctx().watch('manage')
+    })
+    await settle()
+    expect(fetchManage).toHaveBeenCalledTimes(1)
+    await act(async () => first())
+    await advance(TICK_MS)
+    expect(fetchManage).toHaveBeenCalledTimes(2)
+    await act(async () => second())
+    await advance(TICK_MS)
+    expect(fetchManage).toHaveBeenCalledTimes(2)
+  })
+
+  it('登入者換人：清掉前一位的清單重新讀取，前一位還沒回來的回應不採用', async () => {
+    fetchLive.mockResolvedValueOnce([item('1')])
+    const app = await mountBroadcasts(MANAGER)
+    expect(app.ctx().liveBroadcasts).toHaveLength(1)
+
+    const slow = deferred<Broadcast[]>()
+    fetchLive.mockReturnValueOnce(slow.promise)
+    await advance(TICK_MS)
+    const next = deferred<Broadcast[]>()
+    fetchLive.mockReturnValueOnce(next.promise)
+    await app.setUser(EMPLOYEE)
+    expect(app.ctx().liveBroadcasts).toEqual([])
+    expect(app.ctx().loadState.live).toBe('loading')
+
+    next.resolve([item('5')])
+    await settle()
+    slow.resolve([item('1'), item('2')])
+    await settle()
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['5'])
+  })
+})
+
+describe('定時重新讀取', () => {
+  // spectra-scenario: broadcast-api / 另一位使用者看得到剛發布的廣播
+  // spectra-scenario: broadcast-bar / 其他使用者提前結束廣播
+  it('每 30 秒重新讀取：別人發布的廣播出現、別人結束的廣播消失', async () => {
+    const app = await mountBroadcasts(EMPLOYEE)
+    expect(app.container.querySelector('[data-app-banner]')).toBeNull()
+
+    fetchLive.mockResolvedValue([item('1', { message: '停電通知' })])
+    await advance(TICK_MS)
+    expect(app.container.querySelector('[data-app-banner]')?.textContent).toContain('停電通知')
+    expect(app.container.textContent).toContain('廣播 1／1')
+
+    fetchLive.mockResolvedValue([])
+    await advance(TICK_MS)
+    expect(app.container.querySelector('[data-app-banner]')).toBeNull()
+  })
+
+  // spectra-scenario: broadcast-api / 背景分頁暫停讀取
+  it('分頁在背景時不讀取，回到前景立即讀一次', async () => {
+    await mountBroadcasts(EMPLOYEE)
+    expect(fetchLive).toHaveBeenCalledTimes(1)
+    await setVisibility('hidden')
+    await advance(120_000)
+    expect(fetchLive).toHaveBeenCalledTimes(1)
+    await setVisibility('visible')
+    expect(fetchLive).toHaveBeenCalledTimes(2)
+  })
+
+  // spectra-scenario: broadcast-api / 定時讀取失敗時保留畫面
+  it('讀到過資料之後讀取失敗：繼續顯示原本的廣播，不算讀取失敗', async () => {
+    fetchLive.mockResolvedValue([item('1'), item('2')])
+    const app = await mountBroadcasts(EMPLOYEE)
+    fetchLive.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    await advance(TICK_MS)
+    expect(app.ctx().liveBroadcasts).toHaveLength(2)
+    expect(app.ctx().loadState.live).toBe('ready')
+    expect(app.container.textContent).toContain('廣播 1／2')
+  })
+
+  it('從未讀到就失敗：讀取失敗、廣播列不顯示；之後讀到就恢復', async () => {
+    fetchLive.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    const app = await mountBroadcasts(EMPLOYEE)
+    expect(app.ctx().loadState.live).toBe('error')
+    expect(app.container.querySelector('[data-app-banner]')).toBeNull()
+    fetchLive.mockResolvedValue([item('1')])
+    await advance(TICK_MS)
+    expect(app.ctx().loadState.live).toBe('ready')
+    expect(app.ctx().liveBroadcasts).toHaveLength(1)
+  })
+
+  it('reload：讀取失敗後重試，回到讀取中，讀到後列出資料', async () => {
+    fetchManage.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    expect(app.ctx().loadState.manage).toBe('error')
+
+    const retry = deferred<Broadcast[]>()
+    fetchManage.mockReturnValue(retry.promise)
+    await act(async () => app.ctx().reload('manage'))
+    expect(app.ctx().loadState.manage).toBe('loading')
+    retry.resolve([item('1')])
+    await settle()
+    expect(app.ctx().loadState.manage).toBe('ready')
+    expect(app.ctx().activeBroadcasts).toHaveLength(1)
+  })
+
+  it('較早發出的讀取比較晚發出的晚回來：丟棄較早的結果', async () => {
+    const first = deferred<Broadcast[]>()
+    const second = deferred<Broadcast[]>()
+    fetchLive.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const app = await mountBroadcasts(EMPLOYEE)
+    await advance(TICK_MS)
+    expect(fetchLive).toHaveBeenCalledTimes(2)
+
+    second.resolve([item('new')])
+    await settle()
+    first.resolve([item('old')])
+    await settle()
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['new'])
+  })
+
+  it('較早發出的讀取先回來：先採用，較晚的回來後再換成新的', async () => {
+    const first = deferred<Broadcast[]>()
+    const second = deferred<Broadcast[]>()
+    fetchLive.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const app = await mountBroadcasts(EMPLOYEE)
+    await advance(TICK_MS)
+    first.resolve([item('old')])
+    await settle()
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['old'])
+    second.resolve([item('new')])
+    await settle()
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['new'])
+  })
+
+  // spectra-scenario: broadcast-bar / 瀏覽中過期
+  it('兩次讀取之間用使用者電腦的時間判斷：到了結束時間的廣播在下一次 tick 消失，排程的到時間出現', async () => {
+    fetchLive.mockResolvedValueOnce([item('ending', { endIn: 0.3 }), item('later', { startIn: 0.4, status: 'scheduled' })])
+    const app = await mountBroadcasts(EMPLOYEE)
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['ending'])
+    // 之後的讀取都還沒回來：畫面的變化只來自時間
+    fetchLive.mockReturnValue(new Promise(() => {}))
+    await advance(TICK_MS)
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['later'])
+    expect(app.container.textContent).toContain('廣播 1／1')
+  })
+})
+
+describe('寫入', () => {
+  // spectra-scenario: broadcast-api / 發布後管理頁立即更新
+  it('寫入完成後立即重新讀取播放中與使用中的清單，不等下一次定時讀取', async () => {
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    const created = item('9', { message: '年終聚餐' })
+    createBroadcast.mockResolvedValue({ ok: true, created })
+    fetchLive.mockResolvedValue([created])
+    fetchManage.mockResolvedValue([created])
+
+    let result: Awaited<ReturnType<typeof createBroadcast>> | undefined
+    await act(async () => {
+      result = await app.ctx().publishBroadcast(FORM, { mode: 'create' })
+    })
+    await settle()
+    expect(result).toEqual({ ok: true, created })
+    expect(createBroadcast).toHaveBeenCalledWith(FORM, undefined, undefined)
+    expect(fetchLive).toHaveBeenCalledTimes(2)
+    expect(fetchManage).toHaveBeenCalledTimes(2)
+    expect(fetchHistory).not.toHaveBeenCalled()
+    expect(app.ctx().activeBroadcasts.map((b) => b.id)).toEqual(['9'])
+    expect(app.container.textContent).toContain('年終聚餐')
+  })
+
+  it('寫入前發出、寫入後才回來的讀取是舊資料：不採用', async () => {
+    const app = await mountBroadcasts(MANAGER)
+    const stale = deferred<Broadcast[]>()
+    fetchLive.mockReturnValueOnce(stale.promise)
+    await advance(TICK_MS)
+
+    const created = item('9')
+    createBroadcast.mockResolvedValue({ ok: true, created })
+    const fresh = deferred<Broadcast[]>()
+    fetchLive.mockReturnValueOnce(fresh.promise)
+    await act(async () => {
+      await app.ctx().publishBroadcast(FORM, { mode: 'create' })
+    })
+    stale.resolve([])
+    await settle()
+    fresh.resolve([created])
+    await settle()
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['9'])
+  })
+
+  it('編輯：欄位空白時先在前端提示，不發出請求；通過後交給後端', async () => {
+    const patch = vi.mocked(api.patchBroadcast)
+    patch.mockResolvedValue({ ok: true })
+    fetchManage.mockResolvedValue([item('1')])
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    const base: BroadcastFormValues = { ...FORM, start_mode: 'scheduled', start_at: '2026-12-26T09:00' }
+
+    expect(await app.ctx().updateBroadcast('1', { ...base, message: ' ' }, base)).toEqual({
+      ok: false,
+      reason: 'invalid',
+      errors: { message: '請輸入廣播文字' },
+    })
+    expect(patch).not.toHaveBeenCalled()
+
+    const controller = new AbortController()
+    await act(async () => {
+      expect(await app.ctx().updateBroadcast('1', { ...base, message: '改過的文字' }, base, controller.signal)).toEqual({ ok: true })
+    })
+    expect(patch).toHaveBeenCalledWith('1', { ...base, message: '改過的文字' }, base, controller.signal)
+    expect(fetchManage).toHaveBeenCalledTimes(2)
+  })
+
+  it('提前結束：把後端的結果交給頁面，並重新讀取', async () => {
+    vi.mocked(api.endBroadcastById).mockResolvedValue({ ok: false, reason: 'already_ended' })
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      expect(await app.ctx().endBroadcast('1')).toEqual({ ok: false, reason: 'already_ended' })
+    })
+    expect(fetchLive).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('歷史廣播的搜尋', () => {
+  async function onHistory(rows: Broadcast[]) {
+    fetchHistory.mockResolvedValue(rows)
+    const app = await mountBroadcasts(ADMIN)
+    let release!: () => void
+    await act(async () => {
+      release = app.ctx().watch('history')
+    })
+    await settle()
+    return { app, release }
+  }
+  const search = async (app: Awaited<ReturnType<typeof mountBroadcasts>>, text: string) => {
+    await act(async () => app.ctx().setHistoryQuery(text))
+  }
+
+  // spectra-scenario: broadcast-api / 搜尋建立者姓名
+  it('停止輸入 300 毫秒後，把去掉前後空白的搜尋字交給後端', async () => {
+    const { app } = await onHistory([ended('1'), ended('2')])
+    expect(fetchHistory).toHaveBeenLastCalledWith('')
+    expect(app.ctx().historyBroadcasts).toHaveLength(2)
+
+    fetchHistory.mockResolvedValue([ended('2')])
+    await search(app, ' 雅婷 ')
+    expect(app.ctx().historyQuery).toBe(' 雅婷 ')
+    await advance(SEARCH_DELAY_MS - 1)
+    expect(fetchHistory).toHaveBeenCalledTimes(1)
+    await advance(1)
+    expect(fetchHistory).toHaveBeenCalledTimes(2)
+    expect(fetchHistory).toHaveBeenLastCalledWith('雅婷')
+    expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['2'])
+  })
+
+  // spectra-scenario: broadcast-api / 連續輸入只讀取一次
+  it('300 毫秒內連續輸入：只以最後的搜尋字讀取一次', async () => {
+    const { app } = await onHistory([ended('1')])
+    await search(app, '年')
+    await advance(100)
+    await search(app, '年終')
+    await advance(SEARCH_DELAY_MS)
+    expect(fetchHistory).toHaveBeenCalledTimes(2)
+    expect(fetchHistory).toHaveBeenLastCalledWith('年終')
+  })
+
+  it('只多了空白、搜尋字其實沒變：不重新讀取', async () => {
+    const { app } = await onHistory([ended('1')])
+    await search(app, '   ')
+    await advance(SEARCH_DELAY_MS)
+    expect(fetchHistory).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: broadcast-api / 搜尋沒有結果
+  it('有歷史廣播但搜尋沒有結果：hasHistory 仍為 true；本來就沒有歷史廣播時為 false', async () => {
+    const { app } = await onHistory([ended('1'), ended('2')])
+    expect(app.ctx().hasHistory).toBe(true)
+    fetchHistory.mockResolvedValue([])
+    await search(app, '不存在的字')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historyBroadcasts).toEqual([])
+    expect(app.ctx().hasHistory).toBe(true)
+
+    const empty = await onHistory([])
+    expect(empty.app.ctx().hasHistory).toBe(false)
+  })
+
+  it('搜尋字換了之後，前一個搜尋字的結果才回來：不採用', async () => {
+    const { app } = await onHistory([ended('1')])
+    const slow = deferred<Broadcast[]>()
+    fetchHistory.mockReturnValueOnce(slow.promise)
+    await search(app, '年')
+    await advance(SEARCH_DELAY_MS)
+    fetchHistory.mockResolvedValue([ended('3')])
+    await search(app, '年終')
+    await advance(SEARCH_DELAY_MS)
+    slow.resolve([ended('1'), ended('2')])
+    await settle()
+    expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['3'])
+  })
+
+  it('歷史清單依下線時間由新到舊；離開頁面後清空的搜尋字，下次進來直接用', async () => {
+    const older = ended('old', { ended_at: new Date(NOW.getTime() - 7_200_000).toISOString() })
+    const { app, release } = await onHistory([older, ended('new')])
+    expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['new', 'old'])
+
+    await search(app, '年終')
+    await advance(SEARCH_DELAY_MS)
+    await act(async () => {
+      release()
+      app.ctx().setHistoryQuery('')
+    })
+    await act(async () => {
+      app.ctx().watch('history')
+    })
+    await settle()
+    expect(fetchHistory).toHaveBeenLastCalledWith('')
+  })
+})

@@ -1,0 +1,269 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react'
+import { useCurrentUser } from '../../auth/currentUserContext'
+import * as api from './api'
+import { BroadcastsContext, type BroadcastsContextValue, type ListScope, type LoadState, type WatchScope } from './broadcastsContext'
+import { getBroadcastStatus } from './status'
+import * as store from './store'
+import type { Broadcast } from './types'
+import { validateBroadcastForm } from './validation'
+
+/** 重新讀取與到期檢查的間隔（和示範模式的到期檢查相同） */
+export const TICK_MS = 30_000
+/** 歷史搜尋：停止輸入這麼久之後才向後端搜尋 */
+export const SEARCH_DELAY_MS = 300
+
+interface State {
+  now: Date
+  /** 後端回傳的清單；null 表示還沒讀到 */
+  lists: Record<ListScope, Broadcast[] | null>
+  load: Record<ListScope, LoadState>
+  /** 不帶搜尋字時有沒有任何歷史廣播 */
+  hasHistory: boolean
+  /** 搜尋框裡的文字（還沒送給後端的也算） */
+  historyQuery: string
+}
+
+type Action =
+  | { type: 'loaded'; scope: ListScope; rows: Broadcast[]; query: string; at: Date }
+  | { type: 'failed'; scope: ListScope }
+  /** 這份清單不再使用，或要從頭讀起：清掉資料，回到讀取中 */
+  | { type: 'cleared'; scope: ListScope }
+  /** 讀取失敗後重試：還沒有資料時回到讀取中 */
+  | { type: 'retrying'; scope: ListScope }
+  | { type: 'reset'; at: Date }
+  | { type: 'tick'; at: Date }
+  | { type: 'query'; text: string }
+
+const initialState = (at: Date): State => ({
+  now: at,
+  lists: { live: null, manage: null, history: null },
+  load: { live: 'loading', manage: 'loading', history: 'loading' },
+  hasHistory: false,
+  historyQuery: '',
+})
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'loaded': {
+      const { scope, rows, query } = action
+      // 沒有搜尋字的結果才能斷定「完全沒有歷史廣播」；有搜尋字時只能從「有結果」推得「有歷史廣播」
+      const hasHistory = scope !== 'history' ? state.hasHistory : query === '' ? rows.length > 0 : state.hasHistory || rows.length > 0
+      return {
+        ...state,
+        // 一併更新現在時間：剛發布或剛結束的廣播才會立即反映，不必等下一次 tick
+        now: action.at,
+        lists: { ...state.lists, [scope]: rows },
+        load: { ...state.load, [scope]: 'ready' },
+        hasHistory,
+      }
+    }
+    case 'failed':
+      // 讀到過資料就繼續顯示，不顯示錯誤；從未讀到才是讀取失敗
+      if (state.lists[action.scope] !== null || state.load[action.scope] === 'error') return state
+      return { ...state, load: { ...state.load, [action.scope]: 'error' } }
+    case 'cleared':
+      if (state.lists[action.scope] === null && state.load[action.scope] === 'loading') return state
+      return {
+        ...state,
+        lists: { ...state.lists, [action.scope]: null },
+        load: { ...state.load, [action.scope]: 'loading' },
+      }
+    case 'retrying':
+      if (state.load[action.scope] !== 'error') return state
+      return { ...state, load: { ...state.load, [action.scope]: 'loading' } }
+    case 'reset':
+      return initialState(action.at)
+    case 'tick':
+      return { ...state, now: action.at }
+    case 'query':
+      return action.text === state.historyQuery ? state : { ...state, historyQuery: action.text }
+  }
+}
+
+const zero = (): Record<ListScope, number> => ({ live: 0, manage: 0, history: 0 })
+
+/**
+ * 後端模式的廣播資料層（設定了後端網址時）：
+ * - 播放中的清單登入後就讀；管理與歷史清單只在頁面 watch 期間讀（一般員工沒有權限讀，主管不在廣播管理時也不必讀）。
+ * - 每 30 秒重新讀取一次，分頁在背景時暫停、回到前景立即補讀；自己寫入之後立即重新讀取。
+ * - 兩次讀取之間，用使用者電腦的時間（now）篩選清單，所以到了開始或結束時間的廣播 30 秒內就會出現或消失。
+ */
+export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
+  const { currentUser } = useCurrentUser()
+  const [state, dispatch] = useReducer(reducer, undefined, () => initialState(new Date()))
+
+  /** 各清單已發出的讀取次數；每次讀取拿一個遞增的序號 */
+  const issued = useRef(zero())
+  /** 各清單已採用的最新序號：序號不大於它的回應都丟棄（較早發出卻較晚回來，或發出之後清單已被清掉、已有新的寫入） */
+  const applied = useRef(zero())
+  /** 各清單有幾個頁面正在使用 */
+  const watchers = useRef({ manage: 0, history: 0 })
+  /** 已送給後端的搜尋字（去掉前後空白） */
+  const query = useRef('')
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const load = useCallback(async (scope: ListScope) => {
+    const seq = ++issued.current[scope]
+    const q = scope === 'history' ? query.current : ''
+    // 發出之後搜尋字換了：這份結果不是現在要的
+    const stale = () => seq <= applied.current[scope] || (scope === 'history' && q !== query.current)
+    try {
+      const rows = await (scope === 'live' ? api.fetchLive() : scope === 'manage' ? api.fetchManage() : api.fetchHistory(q))
+      if (stale()) return
+      applied.current[scope] = seq
+      dispatch({ type: 'loaded', scope, rows, query: q, at: new Date() })
+    } catch {
+      if (!stale()) dispatch({ type: 'failed', scope })
+    }
+  }, [])
+
+  /** 讀取播放中的清單，以及頁面正在使用的清單 */
+  const loadAll = useCallback(() => {
+    void load('live')
+    if (watchers.current.manage > 0) void load('manage')
+    if (watchers.current.history > 0) void load('history')
+  }, [load])
+
+  /** 丟棄還沒回來的讀取（它們是寫入前、或前一位登入者的資料） */
+  const discardPending = useCallback((scope: ListScope) => {
+    applied.current[scope] = issued.current[scope]
+  }, [])
+
+  // 登入後讀取播放中的清單；登入者換人時清掉前一位的清單，連同頁面正在使用的清單重新讀取
+  const owner = useRef<number | null>(null)
+  useEffect(() => {
+    const previous = owner.current
+    owner.current = currentUser.id
+    // 同一位登入者（開發模式的 StrictMode 會把 effect 多跑一次）：不必重來
+    if (previous === currentUser.id) return
+    if (previous === null) {
+      // 第一次掛載：頁面的 watch（子元件的 effect 先執行）已經各自讀取，這裡只補播放中的清單
+      void load('live')
+      return
+    }
+    for (const scope of ['live', 'manage', 'history'] as const) discardPending(scope)
+    dispatch({ type: 'reset', at: new Date() })
+    loadAll()
+  }, [currentUser.id, load, loadAll, discardPending])
+
+  // 定時重新讀取；分頁在背景時暫停，回到前景立即補讀一次
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return
+      dispatch({ type: 'tick', at: new Date() })
+      loadAll()
+    }
+    const timer = setInterval(refresh, TICK_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [loadAll])
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current)
+    },
+    [],
+  )
+
+  const watch = useCallback(
+    (scope: WatchScope) => {
+      watchers.current[scope] += 1
+      if (watchers.current[scope] === 1) void load(scope)
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        watchers.current[scope] -= 1
+        if (watchers.current[scope] > 0) return
+        // 沒有頁面在用了：停止讀取並清掉，下次進來從頭讀，不顯示可能已經過時的清單
+        discardPending(scope)
+        dispatch({ type: 'cleared', scope })
+      }
+    },
+    [load, discardPending],
+  )
+
+  const reload = useCallback(
+    (scope: ListScope) => {
+      // 從未讀到（讀取失敗後按「重試」）時回到讀取中；已有資料則維持畫面，讀到後換成新的
+      dispatch({ type: 'retrying', scope })
+      void load(scope)
+    },
+    [load],
+  )
+
+  const setHistoryQuery = useCallback(
+    (text: string) => {
+      dispatch({ type: 'query', text })
+      if (searchTimer.current) clearTimeout(searchTimer.current)
+      const apply = () => {
+        searchTimer.current = null
+        const next = text.trim()
+        if (next === query.current) return
+        query.current = next
+        if (watchers.current.history > 0) void load('history')
+      }
+      // 歷史廣播頁已經離開（頁面卸載時清空搜尋字）：不必等，下次進來直接用新的搜尋字
+      if (watchers.current.history === 0) apply()
+      else searchTimer.current = setTimeout(apply, SEARCH_DELAY_MS)
+    },
+    [load],
+  )
+
+  /** 寫入之後立即重新讀取；寫入前發出、還沒回來的讀取是舊資料，一律丟棄 */
+  const refreshAfterWrite = useCallback(() => {
+    for (const scope of ['live', 'manage', 'history'] as const) discardPending(scope)
+    loadAll()
+  }, [discardPending, loadAll])
+
+  const value = useMemo<BroadcastsContextValue>(() => {
+    const { now, lists } = state
+    const find = (id: string) =>
+      lists.manage?.find((item) => item.id === id) ??
+      lists.live?.find((item) => item.id === id) ??
+      lists.history?.find((item) => item.id === id)
+    return {
+      now,
+      activeBroadcasts: store.selectActive(lists.manage ?? [], now),
+      liveBroadcasts: store.selectLive(lists.live ?? [], now),
+      // 可見範圍（管理員看全部、主管只看自己建立的）與搜尋都由後端決定
+      historyBroadcasts: store.selectHistory(lists.history ?? [], now),
+      hasHistory: state.hasHistory,
+      historyQuery: state.historyQuery,
+      setHistoryQuery,
+      getBroadcast: find,
+      loadState: state.load,
+      watch,
+      reload,
+      // 名額、取代對象與時間都由後端在寫入當下判斷；頁面送出前已用 validateBroadcastForm 檢查過欄位
+      publishBroadcast: async (values, { replaceId, signal }) => {
+        const result = await api.createBroadcast(values, replaceId, signal)
+        refreshAfterWrite()
+        return result
+      },
+      updateBroadcast: async (id, values, base, signal) => {
+        // 編輯頁送出前不自己檢查欄位（示範模式由資料層在寫入當下檢查）：這裡先用畫面上的資料檢查一次，
+        // 空白或格式錯誤可以立即提示；通過後仍以後端的判斷為準
+        const original = find(id)
+        if (original) {
+          const originalIsLive = getBroadcastStatus(original, new Date()) === 'live'
+          const errors = validateBroadcastForm(values, { now: new Date(), mode: 'edit', original, originalIsLive })
+          if (Object.keys(errors).length > 0) return { ok: false, reason: 'invalid', errors }
+        }
+        const result = await api.patchBroadcast(id, values, base, signal)
+        refreshAfterWrite()
+        return result
+      },
+      endBroadcast: async (id) => {
+        const result = await api.endBroadcastById(id)
+        refreshAfterWrite()
+        return result
+      },
+    }
+  }, [state, watch, reload, setHistoryQuery, refreshAfterWrite])
+
+  return <BroadcastsContext.Provider value={value}>{children}</BroadcastsContext.Provider>
+}

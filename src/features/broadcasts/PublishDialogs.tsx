@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { FieldError } from '../../components/ui/FieldError'
-import { creatorName, formatDateTime } from './format'
+import { broadcastCreatorName, formatDateTime } from './format'
 import { getBroadcastStatus } from './status'
 import { MAX_ACTIVE_BROADCASTS, statusLabels, type Broadcast } from './types'
 import { REPLACEMENT_UNAVAILABLE_NOTICE } from './usePublishFlow'
@@ -68,7 +68,7 @@ export function ReplaceDialog({
                 </span>
                 <span className="text-[13px] leading-5 text-ink-2">
                   {statusLabels[getBroadcastStatus(broadcast, now)]}｜原定結束{' '}
-                  <span className="font-mono">{formatDateTime(broadcast.end_at)}</span>｜建立者 {creatorName(broadcast.created_by)}
+                  <span className="font-mono">{formatDateTime(broadcast.end_at)}</span>｜建立者 {broadcastCreatorName(broadcast)}
                 </span>
               </span>
             </label>

@@ -1,13 +1,54 @@
 import { createContext, useContext } from 'react'
-import type { EndResult, PublishResult, UpdateResult } from './store'
 import type { Broadcast } from './types'
-import type { BroadcastFormValues } from './validation'
+import type { BroadcastFormErrors, BroadcastFormValues } from './validation'
+
+/** 寫入還沒完成時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消 */
+export type Cancelled = { ok: false; reason: 'cancelled' }
+/**
+ * 無法完成：連不上後端、暫時讀不到登入憑證、沒有權限、伺服器錯誤。message 是要顯示的文字。
+ * 只有後端模式會出現；表單內容保留，可以直接再送一次。
+ */
+export type Failed = { ok: false; reason: 'failed'; message: string }
+
+/** 發布（建立或重新發布）的結果 */
+export type PublishOutcome =
+  | { ok: true; created: Broadcast }
+  /** 已有 3 則有效廣播，需選一則取代 */
+  | { ok: false; reason: 'limit_reached' }
+  /** 選中的取代對象已下線或被取代。slotAvailable 為 true 時已有空位，回表單直接發布；否則請重新選擇 */
+  | { ok: false; reason: 'replacement_unavailable'; slotAvailable: boolean }
+  /** 欄位不符規則（例如等待寫入期間結束時間已過） */
+  | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors }
+  | Cancelled
+  | Failed
+
+/** 修改的結果 */
+export type UpdateOutcome =
+  | { ok: true }
+  /** 廣播已下線（到期、提前結束、被取代）或不存在，不能再修改 */
+  | { ok: false; reason: 'not_editable' }
+  | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors }
+  | Cancelled
+  | Failed
+
+/** 提前結束的結果 */
+export type EndOutcome =
+  | { ok: true }
+  /** 廣播已下線或不存在；原本的下線時間與原因不變 */
+  | { ok: false; reason: 'already_ended' }
+  | Failed
+
+/** 要用到才讀取的清單：管理（播放中＋排程中）、歷史（已下線） */
+export type WatchScope = 'manage' | 'history'
+export type ListScope = 'live' | WatchScope
+/** 清單的讀取狀態：還沒讀到、已讀到、從未讀到而且讀取失敗 */
+export type LoadState = 'loading' | 'ready' | 'error'
 
 /**
- * 寫入的操作都是非同步：跨分頁排隊完成「讀取 → 套用 → 寫回」後才回傳結果（之後串 API 也是非同步）。
- */
-/**
- * signal：寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），abort 後這次寫入不會執行，回傳 cancelled。
+ * 頁面與元件取得廣播資料、寫入廣播的唯一介面。資料層有兩種（見 BroadcastsProvider）：
+ * 示範模式存在瀏覽器，後端模式呼叫 /api/broadcasts。寫入都是非同步，結果用上面的 Outcome 表示。
+ *
+ * signal：寫入還沒完成時使用者已離開表單（放棄變更、關閉頁籤），abort 後回傳 cancelled。
  */
 export interface BroadcastsContextValue {
   /** 目前時間，每 30 秒更新一次；畫面判斷狀態都用這個值 */
@@ -16,24 +57,37 @@ export interface BroadcastsContextValue {
   activeBroadcasts: Broadcast[]
   /** 播放中，依開始時間排序（廣播列用） */
   liveBroadcasts: Broadcast[]
-  /** 已下線，依下線時間由新到舊 */
+  /** 已下線、這位使用者看得到、而且符合 historyQuery 的廣播，依下線時間由新到舊 */
   historyBroadcasts: Broadcast[]
+  /** 不看搜尋字時，這位使用者有沒有任何歷史廣播（分辨「還沒有歷史廣播」與「查無結果」） */
+  hasHistory: boolean
+  /** 歷史廣播搜尋框裡的文字 */
+  historyQuery: string
+  setHistoryQuery: (query: string) => void
   getBroadcast: (id: string) => Broadcast | undefined
+  /** 各清單的讀取狀態；示範模式一律是 ready */
+  loadState: Record<ListScope, LoadState>
   /**
-   * 發布（建立或重新發布）：在寫入當下用最新清單檢查 3 則上限與取代對象。
+   * 頁面掛載期間宣告要用管理或歷史清單，回傳取消的函式。後端模式只讀取有人宣告的清單；示範模式不做任何事。
+   */
+  watch: (scope: WatchScope) => () => void
+  /** 重新讀取一份清單（讀取失敗後的「重試」）；示範模式不做任何事 */
+  reload: (scope: ListScope) => void
+  /**
+   * 發布（建立或重新發布）：3 則上限與取代對象在寫入當下判斷。
    * 不帶 replaceId 為一般發布；帶 replaceId 為確認取代。成功才回傳新廣播。
    */
   publishBroadcast: (
     values: BroadcastFormValues,
     options: { mode: 'create' | 'republish'; replaceId?: string; signal?: AbortSignal },
-  ) => Promise<PublishResult>
+  ) => Promise<PublishOutcome>
   /**
-   * 修改：在寫入當下用最新清單確認廣播仍可編輯，並用實際存入的開始時間檢查欄位。
+   * 修改：在寫入當下確認廣播仍可編輯。
    * base 是表單根據的原始值，只套用表單實際改過的欄位。
    */
-  updateBroadcast: (id: string, values: BroadcastFormValues, base: BroadcastFormValues, signal?: AbortSignal) => Promise<UpdateResult>
-  /** 提前結束：在寫入當下用最新清單確認廣播仍有效，已下線時保留原下線紀錄 */
-  endBroadcast: (id: string) => Promise<EndResult>
+  updateBroadcast: (id: string, values: BroadcastFormValues, base: BroadcastFormValues, signal?: AbortSignal) => Promise<UpdateOutcome>
+  /** 提前結束：在寫入當下確認廣播仍有效，已下線時保留原下線紀錄 */
+  endBroadcast: (id: string) => Promise<EndOutcome>
 }
 
 export const BroadcastsContext = createContext<BroadcastsContextValue | null>(null)

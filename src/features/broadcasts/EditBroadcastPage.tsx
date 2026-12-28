@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
+import { FieldError } from '../../components/ui/FieldError'
 import { BroadcastFormFields } from './BroadcastFormFields'
 import { useBroadcastTabs } from './broadcastTabsContext'
 import { useBroadcasts } from './broadcastsContext'
 import { toFormValues } from './formValues'
+import { LoadStatus } from './LoadStatus'
 import { PageHeader } from './PageHeader'
 import { getBroadcastStatus } from './status'
 import type { TabId } from './tabs'
@@ -37,6 +39,8 @@ function EditForm({
     onRebase: (values, dirty, base) => rebaseDraft(tabId, values, dirty, base),
   })
   const [saved, setSaved] = useState(false)
+  /** 無法完成（連不上後端、沒有權限等）時顯示在表單的提示；表單內容保留，可以直接再按一次 */
+  const [notice, setNotice] = useState<string | null>(null)
 
   /** 寫入進行中：避免連按兩次 */
   const busy = useRef(false)
@@ -47,6 +51,7 @@ function EditForm({
   const submit = async () => {
     if (busy.current) return
     busy.current = true
+    setNotice(null)
     onSaving(true)
     // 欄位檢查交給 Provider 在寫入當下做：畫面最多 30 秒才更新，這段時間廣播可能已開始播放或已下線，
     // 要用最新狀態決定開始時間是否鎖定；其他分頁存過同一則時，也只套用這份表單實際改過的欄位
@@ -61,6 +66,7 @@ function EditForm({
     else if (result.reason === 'cancelled') {
       // 已離開表單，不做任何事
     } else if (result.reason === 'invalid') form.showErrors(result.errors)
+    else if (result.reason === 'failed') setNotice(result.message)
     else onUnavailable()
     onSaving(false)
   }
@@ -75,7 +81,12 @@ function EditForm({
         now={now}
         lockedStart={isLive ? broadcast.start_at : undefined}
       />
-      <div className="mt-6 flex justify-end gap-2">
+      <div className="mt-6 flex items-center justify-end gap-2">
+        {notice && (
+          <div className="mr-auto">
+            <FieldError>{notice}</FieldError>
+          </div>
+        )}
         <Button variant="secondary" onClick={() => requestClose(tabId)}>
           取消
         </Button>
@@ -93,7 +104,7 @@ function EditForm({
 /** 編輯廣播（畫板 3、3-1、3-2）；廣播不存在或已下線時關閉頁籤回到廣播管理 */
 export function EditBroadcastPage() {
   const { id = '' } = useParams()
-  const { getBroadcast, now } = useBroadcasts()
+  const { getBroadcast, now, loadState, reload } = useBroadcasts()
   const { closeTab } = useBroadcastTabs()
   const tabId: TabId = `edit:${id}`
   const broadcast = getBroadcast(id)
@@ -103,15 +114,25 @@ export function EditBroadcastPage() {
   const unavailable = unavailableId === id
   const [saving, setSaving] = useState(false)
 
+  // 管理清單還沒讀到（後端模式剛進來、或讀取失敗）時不能斷定廣播不存在，不關閉頁籤
+  const loaded = loadState.manage === 'ready'
   useEffect(() => {
-    if (!editable && !unavailable && !saving) closeTab(tabId)
-  }, [editable, unavailable, saving, closeTab, tabId])
+    if (loaded && !editable && !unavailable && !saving) closeTab(tabId)
+  }, [loaded, editable, unavailable, saving, closeTab, tabId])
 
   if (unavailable) {
     return (
       <Dialog title="這則廣播已經下線" onClose={() => closeTab(tabId)} actions={<Button onClick={() => closeTab(tabId)}>確定</Button>}>
         <p className="text-[15px] leading-6">已下線的廣播不能再修改，這次的變更沒有儲存。需要再播一次的話，可以到歷史廣播重新發布。</p>
       </Dialog>
+    )
+  }
+  if (loadState.manage !== 'ready') {
+    return (
+      <section className="flex flex-col gap-6 px-8 py-8">
+        <PageHeader title="編輯廣播" />
+        <LoadStatus state={loadState.manage} onRetry={() => reload('manage')} />
+      </section>
     )
   }
   // 寫入中即使廣播剛變成已下線也先保留表單，等結果出來再決定（否則表單卸載會取消這次寫入）

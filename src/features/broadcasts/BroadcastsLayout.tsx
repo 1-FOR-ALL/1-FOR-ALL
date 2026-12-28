@@ -19,7 +19,9 @@ const fixedLabels = { main: '廣播管理', new: '建立廣播', history: '歷�
 export function BroadcastsLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { getBroadcast, now } = useBroadcasts()
+  const { getBroadcast, now, watch } = useBroadcasts()
+  // 廣播管理的頁面都會用到管理清單（頁籤標題、編輯頁、取代視窗）：在模組內期間持續讀取
+  useEffect(() => watch('manage'), [watch])
   const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
   const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
   const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
