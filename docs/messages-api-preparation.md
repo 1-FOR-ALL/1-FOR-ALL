@@ -19,10 +19,12 @@
 | `DirectoryDialog.tsx` | 自訂群組名稱的字數、錯誤與建立驗證 |
 | `MessagesPage.tsx` | 建立群組及儲存訊息前再次驗證 |
 | `AttachmentDialog.tsx` | 若文字草稿超限則禁止附件連同文字送出，仍可取消或移除附件 |
-| `messagesPersistence.dom.test.tsx` | 新增 4 個 DOM 回歸測試 |
+| `messagesPersistence.dom.test.tsx` | 4 個 DOM 回歸測試，涵蓋去除頭尾空白後的邊界、Enter、附件及群組建立 |
+| `messageLimits.test.ts` | 3 個單元測試，涵蓋空白、Unicode 字元及長度上限 |
 
 - 允許輸入超過上限以提供明確錯誤提示，不靜默截斷草稿；修正後可重新送出。
-- 以 Unicode code point 計算字數（單一補充平面字元如 🙂 計為 1），包含輸入中的空白；既有送出時 trim 行為維持不變。
+- 先以 `trim()` 去除頭尾空白及換行，再以 Unicode code point 計算實際送出的內容（單一補充平面字元如 🙂 計為 1）；內部空白保留且計入字數。不改動輸入中的原始草稿。
+- 訊息欄位固定顯示字數（包括 `0 / 5000`），讓使用者事先知道上限並避免輸入時版面突然增加一行。超限計數紅色提示涉及共用 `TextArea`，另開共用元件 PR 後再接入，不包含於本 PR。
 - 使用現有 TextArea、TextField、FieldError、Button 等共用元件，未新增套件。
 - 空白訊息仍不可單獨送出，純附件仍可送出；現有附件大小及影片限制未變更。
 
@@ -33,6 +35,7 @@
 3. 使用超限草稿加入附件，確認附件視窗顯示字數錯誤且禁止傳送；取消後草稿應仍保留，修正字數再傳送。
 4. 建立群組並選擇成員，輸入 20 字及 21 字名稱。確認前者可建立，後者有錯誤提示且不得建立。
 5. 確認使用繁體中文及 emoji 時，字數計數符合上述規則；修正至合法長度時錯誤消失。
+6. 在 5000 字訊息或 20 字群組名稱前後加上空白／換行，確認顯示仍為上限且可送出；在內容中間增加空白使字數超限時仍須阻止送出。
 
 ## 4. 測試結果（功能 Commit 306689a）
 
@@ -48,8 +51,23 @@
 
 標準 Vite 預設設定載入出現 Windows EPERM／依賴載入錯誤，因此驗證使用原生設定載入模式，沒有修改 Vite 設定或安裝套件。
 
+### 組員補驗（原版本，非本次修正後測試）
+
+- [zxc56123tw 審查留言](https://github.com/1-FOR-ALL/1-FOR-ALL/pull/127#pullrequestreview-6528146684)：以 `dev`（`5ce1f28`）補驗全專案 Vitest 1,498 項、Lint、Build，皆通過；Chrome 1440／768／390 寬度實測字數邊界、送出限制及草稿保留，未發現整頁水平溢出與 Console 錯誤。
+- [andy81810031-glitch 審查留言](https://github.com/1-FOR-ALL/1-FOR-ALL/pull/127#pullrequestreview-6530632236)：TypeScript 及通訊管理 36 項測試通過。
+
+### 審查修正後重新驗證（R01）
+
+| 測試 | 結果 |
+| --- | --- |
+| 通訊管理 Vitest（`npm run test -- src/features/messages --configLoader native`） | 3 個測試檔、39 項通過 |
+| TypeScript 與 Vite（`npm run build -- --configLoader native`） | 通過；仍有大型 chunk 警告 |
+| ESLint（`npm run lint`） | 通過 |
+| 全專案 Vitest（`npm run test -- --configLoader native --maxWorkers 4`） | 本機多個模組測試未能載入（0 test），已停止；此次全專案未驗證通過 |
+| 瀏覽器手動視覺驗收 | 此次修正後尚未重新驗收 |
+
 ## 5. 後續事項
 
 - M04–M25 正式 API 串接尚未開始。
-- 串接時需確認後端以相同字數計算方式驗證 Unicode／空白，並處理後端的欄位驗證錯誤；前端限制不能代替伺服器驗證。
-- 瀏覽器手動驗收與全專案測試需於正常測試環境補驗。
+- 後端 `F2E05_projectData` 的 `src/lib/fields.ts`（`requiredText(20)`）已先 trim 並採 Unicode code point 計數；`src/routes/messages.ts` 的 `sendSchema` 則使用 `z.string().trim().max(5000).default("")`，可能按 UTF-16 code unit 限制而與前端有差異。建議後端組員改用 trim 後的 Unicode 長度驗證，例如 `z.string().trim().refine(s => [...s].length <= 5000).default("")`，保留純附件、空訊息拒絕與原有 API 錯誤格式；正式串接前須驗證含 emoji 的 5000／5001 字邊界。尚未變更後端程式或實際呼叫後端 API。
+- 審查修正後的瀏覽器手動驗收及整合測試仍需補驗；前端限制不能代替伺服器驗證。

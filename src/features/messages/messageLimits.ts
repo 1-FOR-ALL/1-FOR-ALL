@@ -1,9 +1,9 @@
 export const messageMaxLength = 5000
 export const groupNameMaxLength = 20
 
-// Count Unicode code points so supplementary characters (such as emoji) count once.
+// 與送出時的 trim 一致，只計算實際儲存的 Unicode code points。
 export function characterCount(value: string) {
-  return Array.from(value).length
+  return Array.from(value.trim()).length
 }
 
 export function messageLengthError(value: string) {
