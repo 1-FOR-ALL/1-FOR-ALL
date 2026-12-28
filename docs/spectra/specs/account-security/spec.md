@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the password and privacy page: the password status with its three-month expiry, the recent login records, and changing the password with live rule checks, all backed by front-end mock data until a backend exists.
+Defines the password and privacy page: the password status with its three-month expiry, the recent login records, and changing the password with live rule checks, backed by front-end mock data, or by the backend API when `VITE_API_BASE_URL` is set.
 
 ## Requirements
 
@@ -309,3 +309,30 @@ code:
   - .spectra.yaml
   - .spectra/snapshots/2026-12-14-login-auth-integration/specs/login-signin/spec.md
 -->
+
+---
+
+### Requirement: Backend mode password status and change
+
+When `VITE_API_BASE_URL` is set, the password status and the change password page SHALL use the backend instead of the login module's mock data in localStorage `eip.login.v1`. The backend has no three-month expiry rule (1-FOR-ALL/F2E05_projectData#1), so backend mode SHALL NOT show a due date or the line 密碼每 3 個月須變更.
+
+- The last change time SHALL come from `password_changed_at` of `GET /api/auth/me`, shown in local time as 上次變更時間：`YYYY / MM / DD HH:mm`; `null` SHALL show 上次變更時間：尚未變更過密碼, and a missing or malformed field SHALL show 上次變更時間：—. While loading the page shows 正在讀取密碼資料…; when the request fails it shows 目前無法取得密碼資料，請稍後再試 with a 重新讀取 button. The time SHALL be fetched again after a password change in this tab and whenever the tab becomes active again.
+- The change password page SHALL send `PUT /api/auth/password` with `current_password` and `new_password` using the current sign-in token, and keep the user signed in on success. The history rule SHALL read 不可與目前密碼相同 and be judged against the typed old password; the new password SHALL be at most 128 characters.
+- A 400 response without field errors SHALL show 舊密碼錯誤，請重新輸入 with a banner that repeated wrong old passwords temporarily lock the account. A 400 response with field errors SHALL show 新密碼未符合密碼規則.
+- When the request fails without a clear answer (connection lost, timeout or 5xx), the page SHALL fetch the last change time again: a changed time counts as success; an unchanged time shows 密碼尚未變更，請稍後再送出一次。 and allows sending again; when the time cannot be fetched the page shows 無法確認密碼是否已變更 and disables the fields and the submit button until the user leaves the page.
+- The success dialog SHALL read 新密碼已生效，下次登入請使用新密碼。 without a due date.
+
+#### Scenario: Backend status
+
+- **WHEN** `GET /api/auth/me` returns `password_changed_at` `2026-12-01T02:00:00.000Z` and the user opens `/account/security`
+- **THEN** the page shows 上次變更時間 in local time and no due date
+
+#### Scenario: Backend change
+
+- **WHEN** the user submits a valid change and `PUT /api/auth/password` returns 204
+- **THEN** the success dialog opens without a due date, localStorage `eip.login.v1` is untouched, and after 確定 the status page shows the new last change time
+
+#### Scenario: Result unknown but saved
+
+- **WHEN** the connection is lost after sending the change and `GET /api/auth/me` now returns a different `password_changed_at`
+- **THEN** the success dialog opens

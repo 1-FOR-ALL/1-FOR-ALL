@@ -2,21 +2,69 @@ import { useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { StatusTag } from '../../../components/ui/StatusTag'
+import { isApiEnabled } from '../../../lib/api/client'
 import { Card, Page } from '../components/ui'
 import { loginRecordsOf, recentLoginRecords } from '../data/accountMock'
+import { API_PASSWORD_UNAVAILABLE, useApiPasswordStatus } from '../data/useApiPasswordStatus'
 import { PASSWORD_UNREADABLE, usePasswordStatus } from '../data/usePasswordStatus'
 import { formatCompactDateTime, formatDate, formatDateTime, passwordDueDate } from '../dates'
 import { accountPaths } from '../routes'
+import { useIsActiveTab } from '../tabs/activeTab'
 
 // 寬螢幕維持原本欄寬（280／320／240），內容區變窄時各欄縮到最小寬度；
 // 比各欄最小寬度合計（min-w-148，592px）還窄時，只在表格容器內水平捲動
 const columns = 'grid grid-cols-[minmax(152px,280px)_minmax(168px,320px)_minmax(128px,240px)_minmax(64px,1fr)] items-center gap-4 px-4'
 
+/** 示範模式：密碼資料由登入模組管理（localStorage `eip.login.v1`），密碼每 3 個月須變更 */
+function DemoPasswordStatus({ userId }: { userId: number }) {
+  const { changedAt, unreadable } = usePasswordStatus(userId)
+  if (unreadable) {
+    return (
+      <p className="mt-1 text-[15px] leading-6" role="status">
+        {PASSWORD_UNREADABLE}
+      </p>
+    )
+  }
+  return (
+    <>
+      <p className="mt-1 text-[15px] leading-6">上次變更時間：{formatDateTime(changedAt)}</p>
+      <p className="mt-1 text-[13px] leading-5 text-ink-2">密碼每 3 個月須變更・下次到期日：{formatDate(passwordDueDate(changedAt))}</p>
+    </>
+  )
+}
+
+/** 後端模式：上次變更時間來自後端；後端沒有密碼到期規則，不顯示到期日 */
+function ApiPasswordStatusText() {
+  const { state, reload } = useApiPasswordStatus(useIsActiveTab())
+  if (state.status === 'loading') {
+    return (
+      <p className="mt-1 text-[15px] leading-6" role="status">
+        正在讀取密碼資料…
+      </p>
+    )
+  }
+  if (state.status === 'error') {
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-2" role="status">
+        <p className="text-[15px] leading-6">{API_PASSWORD_UNAVAILABLE}</p>
+        <Button variant="text" onClick={reload}>
+          重新讀取
+        </Button>
+      </div>
+    )
+  }
+  const { changedAt } = state
+  return (
+    <p className="mt-1 text-[15px] leading-6">
+      上次變更時間：{changedAt === null ? '尚未變更過密碼' : changedAt === undefined ? '—' : formatDateTime(changedAt)}
+    </p>
+  )
+}
+
 /** 密碼與隱私：密碼狀態與最近 7 筆登入紀錄（示範資料，不記錄實際登入） */
 export function SecurityPage() {
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
-  const { changedAt, unreadable } = usePasswordStatus(currentUser.id)
   const records = recentLoginRecords(loginRecordsOf(currentUser.id))
 
   return (
@@ -24,18 +72,7 @@ export function SecurityPage() {
       <Card className="flex items-center gap-6">
         <div className="min-w-0 flex-1">
           <h2 className="text-[16px] leading-6 font-bold">密碼</h2>
-          {unreadable ? (
-            <p className="mt-1 text-[15px] leading-6" role="status">
-              {PASSWORD_UNREADABLE}
-            </p>
-          ) : (
-            <>
-              <p className="mt-1 text-[15px] leading-6">上次變更時間：{formatDateTime(changedAt)}</p>
-              <p className="mt-1 text-[13px] leading-5 text-ink-2">
-                密碼每 3 個月須變更・下次到期日：{formatDate(passwordDueDate(changedAt))}
-              </p>
-            </>
-          )}
+          {isApiEnabled() ? <ApiPasswordStatusText /> : <DemoPasswordStatus userId={currentUser.id} />}
         </div>
         <Button className="h-11 px-4" onClick={() => navigate(accountPaths.password)}>
           變更密碼

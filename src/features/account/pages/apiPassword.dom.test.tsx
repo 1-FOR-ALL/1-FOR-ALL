@@ -1,0 +1,265 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { forgetApiSessionInPage, writeApiSession } from '../../../auth/apiSession'
+import { LOGIN_STORAGE_KEY } from '../../login/data/loginService'
+import { byText, click, dialog, field, go, mainText, memoryStorage, mountAccount, type, type Mounted } from '../test/mountApp'
+
+/*
+ * 後端模式（設定了 VITE_API_BASE_URL）的「密碼與隱私」與「變更密碼」：
+ * 上次變更時間來自 GET /api/auth/me 的 password_changed_at，變更密碼送到 PUT /api/auth/password；不顯示到期日。
+ * fetch 換成假的後端：依「方法 路徑」回應，並記下每次請求。
+ */
+
+type Reply = { status: number; body?: unknown } | 'network'
+interface Call {
+  route: string
+  body: unknown
+  authorization: string | undefined
+}
+
+let routes: Record<string, Reply | ((call: Call) => Reply)>
+let calls: Call[]
+let app: Mounted
+
+const me = (passwordChangedAt: string | null | undefined): Reply => ({
+  status: 200,
+  body: {
+    message: 'ok',
+    data: {
+      id: '9',
+      name: '王小明',
+      job_grade: 'staff',
+      department: 'sales',
+      ...(passwordChangedAt === undefined ? {} : { password_changed_at: passwordChangedAt }),
+    },
+  },
+})
+const callsTo = (route: string) => calls.filter((call) => call.route === route)
+const path = () => app.router.state.location.pathname
+const banners = () =>
+  [...document.querySelectorAll('main [role="alert"]')].map((element) => element.textContent?.replace(/\s+/g, ' ').trim()).join(' | ')
+const ruleStates = () =>
+  Object.fromEntries(
+    [...document.querySelectorAll<HTMLElement>('main [data-rule]')].map((element) => [element.dataset.rule, element.dataset.state]),
+  )
+/** 等待假後端的回應與之後的畫面更新 */
+const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+
+/** 後端的時間（UTC）換成這台電腦的本地時間，格式同畫面：2026 / 12 / 28 14:35 */
+function localText(iso: string) {
+  const date = new Date(iso)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()} / ${pad(date.getMonth() + 1)} / ${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+async function open(url: string) {
+  app = await mountAccount(url, 9, { storage: memoryStorage() })
+  await settle()
+}
+
+async function fill(current: string, next: string, confirm = next) {
+  await type(field('舊密碼 *'), current)
+  await type(field('新密碼 *'), next)
+  await type(field('確認新密碼 *'), confirm)
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  forgetApiSessionInPage()
+  routes = { 'GET /api/auth/me': me('2026-12-01T02:00:00.000Z') }
+  calls = []
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const route = `${init.method ?? 'GET'} ${url.replace('https://api.test', '')}`
+    const headers = init.headers as Record<string, string> | undefined
+    const call: Call = {
+      route,
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+      authorization: headers?.Authorization,
+    }
+    calls.push(call)
+    const configured = routes[route]
+    if (!configured) throw new Error(`測試沒有設定 ${route} 的回應`)
+    const reply = typeof configured === 'function' ? configured(call) : configured
+    if (reply === 'network') throw new TypeError('Failed to fetch')
+    return new Response(reply.status === 204 ? null : JSON.stringify(reply.body), { status: reply.status })
+  })
+  writeApiSession({
+    token: 'tok-9',
+    expiresAt: Date.now() + 600_000,
+    user: { id: 9, name: '王小明', role: 'employee', department: 'sales' },
+  })
+})
+
+afterEach(() => {
+  app?.unmount()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+describe('Password status (backend)', () => {
+  it('shows the last change time from the backend without a due date', async () => {
+    await open('/account/security')
+    expect(callsTo('GET /api/auth/me')[0].authorization).toBe('Bearer tok-9')
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-01T02:00:00.000Z')}`)
+    expect(mainText()).not.toContain('到期')
+    expect(mainText()).not.toContain('每 3 個月')
+  })
+
+  it('never changed', async () => {
+    routes['GET /api/auth/me'] = me(null)
+    await open('/account/security')
+    expect(mainText()).toContain('上次變更時間：尚未變更過密碼')
+  })
+
+  it('backend without the field', async () => {
+    routes['GET /api/auth/me'] = me(undefined)
+    await open('/account/security')
+    expect(mainText()).toContain('上次變更時間：—')
+  })
+
+  it('cannot reach the backend, then retries', async () => {
+    routes['GET /api/auth/me'] = 'network'
+    await open('/account/security')
+    expect(mainText()).toContain('目前無法取得密碼資料，請稍後再試')
+    routes['GET /api/auth/me'] = me(null)
+    await click(byText('重新讀取'))
+    await settle()
+    expect(mainText()).toContain('上次變更時間：尚未變更過密碼')
+  })
+
+  it('does not use the demo password data', async () => {
+    localStorage.setItem(LOGIN_STORAGE_KEY, 'not json')
+    await open('/account/security')
+    expect(mainText()).not.toContain('讀不到密碼資料')
+  })
+})
+
+describe('Change password (backend)', () => {
+  it('rule says not the same as the current password, judged by the typed old password', async () => {
+    await open('/account/security/password')
+    expect(mainText()).toContain('不可與目前密碼相同')
+    expect(mainText()).not.toContain('前 3 次')
+    await fill('Passw0rd!', 'Passw0rd!')
+    expect(ruleStates().history).toBe('unmet')
+    await type(field('新密碼 *'), 'Abcdef1!')
+    expect(ruleStates().history).toBe('met')
+    await type(field('確認新密碼 *'), 'Passw0rd!')
+    await type(field('新密碼 *'), 'Passw0rd!')
+    await click(byText('送出'))
+    expect(banners()).toContain('尚未符合：不可與目前密碼相同')
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(0)
+  })
+
+  it('changes the password and refreshes the status page', async () => {
+    let changedAt = '2026-12-01T02:00:00.000Z'
+    routes['GET /api/auth/me'] = () => me(changedAt)
+    routes['PUT /api/auth/password'] = () => {
+      changedAt = '2026-12-28T06:35:00.000Z'
+      return { status: 204 }
+    }
+    await open('/account/security')
+    await click(byText('變更密碼'))
+    await settle()
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await settle()
+    expect(callsTo('PUT /api/auth/password')).toEqual([
+      {
+        route: 'PUT /api/auth/password',
+        body: { current_password: 'Passw0rd!', new_password: 'Abcdef1!' },
+        authorization: 'Bearer tok-9',
+      },
+    ])
+    expect(dialog()?.textContent).toContain('新密碼已生效，下次登入請使用新密碼。')
+    expect(dialog()?.textContent).not.toContain('下次須變更日期')
+    // 示範資料沒有被改
+    expect(localStorage.getItem(LOGIN_STORAGE_KEY)).toBeNull()
+    await click(byText('確定', dialog()!))
+    await settle()
+    expect(path()).toBe('/account/security')
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-28T06:35:00.000Z')}`)
+    expect(app.signOutCalls()).toBe(0)
+  })
+
+  it('wrong old password', async () => {
+    routes['PUT /api/auth/password'] = { status: 400, body: { message: 'Current password is incorrect' } }
+    await open('/account/security/password')
+    await fill('Wrong0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await settle()
+    expect(mainText()).toContain('舊密碼錯誤，請重新輸入')
+    expect(banners()).toContain('連續輸錯多次，帳號會暫時鎖定')
+    expect(dialog()).toBeNull()
+  })
+
+  it('validation error from the backend', async () => {
+    routes['PUT /api/auth/password'] = {
+      status: 400,
+      body: { message: 'Validation failed', errors: [{ field: 'new_password', message: 'Too small' }] },
+    }
+    await open('/account/security/password')
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await settle()
+    expect(mainText()).toContain('新密碼未符合密碼規則')
+    expect(banners()).toContain('新密碼不符合規則')
+  })
+
+  it('new password longer than the backend accepts', async () => {
+    await open('/account/security/password')
+    const long = 'Abcdef1!' + 'x'.repeat(121)
+    await fill('Passw0rd!', long)
+    await click(byText('送出'))
+    expect(mainText()).toContain('密碼最多 128 個字元')
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(0)
+  })
+
+  it('connection lost but the backend saved the new password', async () => {
+    let changedAt: string | null = null
+    routes['GET /api/auth/me'] = () => me(changedAt)
+    routes['PUT /api/auth/password'] = () => {
+      changedAt = '2026-12-28T06:35:00.000Z'
+      return 'network'
+    }
+    await open('/account/security/password')
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await settle()
+    expect(dialog()?.textContent).toContain('新密碼已生效')
+  })
+
+  it('connection lost and the password did not change: can send again', async () => {
+    routes['PUT /api/auth/password'] = { status: 502, body: { message: 'Bad gateway' } }
+    await open('/account/security/password')
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await settle()
+    expect(banners()).toContain('密碼尚未變更，請稍後再送出一次。')
+    routes['PUT /api/auth/password'] = { status: 204 }
+    await click(byText('送出'))
+    await settle()
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(2)
+    expect(dialog()?.textContent).toContain('新密碼已生效')
+  })
+
+  it('connection lost and the result cannot be checked: does not send again', async () => {
+    await open('/account/security/password')
+    routes['PUT /api/auth/password'] = 'network'
+    routes['GET /api/auth/me'] = 'network'
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await settle()
+    expect(banners()).toContain('無法確認密碼是否已變更')
+    expect(byText('送出').hasAttribute('disabled')).toBe(true)
+    expect(field('舊密碼 *').disabled).toBe(true)
+    // 取消回到密碼與隱私，再進來是乾淨的表單
+    await click(byText('取消'))
+    await go(app.router, '/account/security/password')
+    await settle()
+    expect(field('舊密碼 *').value).toBe('')
+    expect(byText('送出').hasAttribute('disabled')).toBe(false)
+  })
+})
