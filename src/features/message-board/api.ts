@@ -2,7 +2,8 @@ import type { FeatureNotification } from '../../app/featureModules'
 import { authorizedRequest } from '../../auth/authApi'
 import { ApiError } from '../../lib/api/client'
 import { departmentLabels, type Department } from '../../types'
-import type { BoardScope, Member, Person, PostDetail, PostStatus, PostSummary, ReplyView } from './types'
+import type { WriteResult } from './messageBoardContext'
+import type { BoardScope, Member, Person, PostDetail, PostFormValues, PostStatus, PostSummary, ReplyView } from './types'
 
 /**
  * 後端 /api/message-board 與 /api/notifications 的呼叫（後端模式的資料層 ApiMessageBoardProvider 使用）。
@@ -204,4 +205,144 @@ export async function fetchMentionNotifications(signal?: AbortSignal): Promise<F
     const inReply = isRecord(item.data) && item.data.reply_id !== null && item.data.reply_id !== undefined
     return [{ id: `mention:${id}`, title: `${actor} 在${inReply ? '回覆' : '留言'}中提及了你`, detail: item.title, time: item.created_at }]
   })
+}
+
+// ---- 寫入 ----
+
+type Failure = Extract<WriteResult<never>, { ok: false }>
+const DONE: WriteResult = { ok: true, value: undefined }
+const failed = (message: string, field?: keyof PostFormValues): Failure => ({
+  ok: false,
+  uncertain: false,
+  message,
+  ...(field && { field }),
+})
+/** 請求可能已經送到後端，無法確認有沒有完成：提醒先查看目前的留言，避免重複送出 */
+const uncertain = (cause: string): Failure => ({
+  ok: false,
+  uncertain: true,
+  message: `${cause}，無法確認是否已經完成，請先查看目前的留言，再決定要不要重試`,
+})
+
+/** 狀態 0 之中確定還沒送出請求的情況（訊息來自共用的 API 層） */
+const NOT_SENT = ['登入憑證', '尚未設定後端網址']
+const SERVER_ERROR = '伺服器發生錯誤，請稍後再試'
+const GONE = '這則留言或回覆已不存在，或你已經看不到'
+const STATE_CHANGED = '這則留言或回覆的狀態已經改變，請查看更新後的內容'
+
+/** 後端以代碼說明拒絕原因時顯示的文字（後端的訊息是英文，不直接顯示） */
+const CODE_MESSAGES: Record<string, string> = {
+  BOARD_NOT_ACCESSIBLE: '你不能在這個留言板發文，這則留言沒有發布',
+  NOT_AUTHOR: '沒有權限，這次的修改沒有儲存',
+  ARCHIVE_INSTEAD: '主管在自己部門的留言請改用封存',
+  POST_NOT_NORMAL: '這則留言已被封存或刪除，無法完成這個操作',
+  NOT_ARCHIVED: STATE_CHANGED,
+  ALREADY_DELETED: STATE_CHANGED,
+  NOT_DELETED: STATE_CHANGED,
+}
+
+/** 400（內容不符規定）時的文字依寫入的對象決定：留言表單指出欄位，回覆只有一個輸入框 */
+type Subject = 'post' | 'reply' | 'other'
+
+/** 後端的失敗回應轉成寫入結果 */
+function writeFailure(error: unknown, subject: Subject): Failure {
+  if (!(error instanceof ApiError)) return failed(SERVER_ERROR)
+  // 狀態 0 的訊息已經是中文。暫時讀不到登入憑證時請求還沒送出；
+  // 連線中斷、逾時、回應看不懂時後端可能已經完成，認不出來的情況也當成無法確認
+  if (error.status === 0) return NOT_SENT.some((text) => error.message.includes(text)) ? failed(error.message) : uncertain(error.message)
+  // 登出與導向登入頁由共用登入狀態處理，這裡只負責提示
+  if (error.status === 401) return failed('登入已失效，請重新登入')
+  if (error.status === 400) {
+    if (subject === 'reply') return failed('回覆內容不符規定')
+    if (subject === 'post') {
+      if (error.errors.some((item) => item.field === 'title')) return failed('標題不符規定', 'title')
+      if (error.errors.some((item) => item.field === 'body')) return failed('內文不符規定', 'body')
+      return failed('留言內容不符規定')
+    }
+    // 其他操作沒有內容可以不符規定，400 只會是網址裡的 id 不是後端認得的格式
+    return failed(GONE)
+  }
+  const byCode = error.code ? CODE_MESSAGES[error.code] : undefined
+  if (byCode) return failed(byCode)
+  if (error.status === 403) return failed('沒有權限執行這個操作')
+  if (error.status === 404) return failed(GONE)
+  if (error.status === 409) return failed(STATE_CHANGED)
+  return failed(SERVER_ERROR)
+}
+
+const postPath = (postId: string) => `${BASE}/posts/${encodeURIComponent(postId)}`
+const replyPath = (postId: string, replyId: string) => `${postPath(postId)}/replies/${encodeURIComponent(replyId)}`
+
+/** 送出不需要看回應內容的寫入 */
+async function send(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', subject: Subject, body?: unknown): Promise<WriteResult> {
+  try {
+    await authorizedRequest<unknown>(path, body === undefined ? { method } : { method, body })
+    return DONE
+  } catch (error) {
+    return writeFailure(error, subject)
+  }
+}
+
+/** 發布留言（標題與內文去掉頭尾空白後送出）；成功時帶回後端建立的留言 */
+export async function createPost(values: PostFormValues, scope: BoardScope): Promise<WriteResult<PostSummary>> {
+  try {
+    const raw = await authorizedRequest<unknown>(`${BASE}/posts`, {
+      method: 'POST',
+      body: { scope, title: values.title.trim(), body: values.body.trim() },
+    })
+    const post = toSummary(raw)
+    // 後端已經回覆成功但內容看不懂：留言可能已經發布，不能說沒有發布
+    return post ? { ok: true, value: post } : uncertain(BAD_FORMAT)
+  } catch (error) {
+    return writeFailure(error, 'post')
+  }
+}
+
+/** 編輯留言：只送出和原始值不同的欄位；兩個欄位都沒改時不發出請求，視為成功 */
+export function updatePost(postId: string, values: PostFormValues, original: PostFormValues): Promise<WriteResult> {
+  const changes: Partial<PostFormValues> = {}
+  if (values.title.trim() !== original.title) changes.title = values.title.trim()
+  if (values.body.trim() !== original.body) changes.body = values.body.trim()
+  if (Object.keys(changes).length === 0) return Promise.resolve(DONE)
+  return send(postPath(postId), 'PATCH', 'post', changes)
+}
+
+/** 刪除留言（作者刪自己的，或管理員刪任何一則）：移到已刪除區 */
+export const deletePost = (postId: string) => send(postPath(postId), 'DELETE', 'other')
+/** 封存（管理員，或主管封存自己部門的留言） */
+export const archivePost = (postId: string) => send(`${postPath(postId)}/archive`, 'PUT', 'other')
+/** 取消封存（管理員） */
+export const unarchivePost = (postId: string) => send(`${postPath(postId)}/unarchive`, 'PUT', 'other')
+/** 置頂或取消置頂（管理員，只限一般狀態的留言） */
+export const setPinned = (postId: string, pinned: boolean) => send(`${postPath(postId)}/pin`, 'PUT', 'other', { is_pinned: pinned })
+
+/** 還原已刪除的留言（管理員）；成功時帶回後端還原後的狀態，提示列用它決定顯示「至一般留言」或「至封存區」 */
+export async function restorePost(postId: string): Promise<WriteResult<'normal' | 'archived'>> {
+  try {
+    const raw = await authorizedRequest<unknown>(`${postPath(postId)}/restore`, { method: 'PUT' })
+    const status = isRecord(raw) ? raw.status : undefined
+    return status === 'normal' || status === 'archived' ? { ok: true, value: status } : uncertain(BAD_FORMAT)
+  } catch (error) {
+    return writeFailure(error, 'other')
+  }
+}
+
+export const addReply = (postId: string, body: string) => send(`${postPath(postId)}/replies`, 'POST', 'reply', { body: body.trim() })
+export const updateReply = (postId: string, replyId: string, body: string) =>
+  send(replyPath(postId, replyId), 'PATCH', 'reply', { body: body.trim() })
+/** 刪除回覆（作者刪自己的，或管理員刪任何一則） */
+export const deleteReply = (postId: string, replyId: string) => send(replyPath(postId, replyId), 'DELETE', 'other')
+/** 還原回覆（管理員） */
+export const restoreReply = (postId: string, replyId: string) => send(`${replyPath(postId, replyId)}/restore`, 'PUT', 'other')
+
+/** 新開頁籤：點擊數 +1 並標為已讀，回傳新的點擊數；失敗時丟出 ApiError（呼叫端不顯示錯誤，下次再送） */
+export async function viewPost(postId: string): Promise<number> {
+  const raw = await authorizedRequest<unknown>(`${postPath(postId)}/view`, { method: 'PUT' })
+  if (!isRecord(raw) || !isCount(raw.view_count)) throw badFormat()
+  return raw.view_count
+}
+
+/** 標為已讀（不加點擊數）；失敗時丟出 ApiError */
+export async function markPostRead(postId: string): Promise<void> {
+  await authorizedRequest<unknown>(`${postPath(postId)}/read`, { method: 'PUT' })
 }

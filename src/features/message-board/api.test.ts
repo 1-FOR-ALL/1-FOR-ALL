@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { authorizedRequest } from '../../auth/authApi'
 import { ApiError } from '../../lib/api/client'
+import * as api from './api'
 import { fetchManagedPosts, fetchMembers, fetchMentionNotifications, fetchPost, fetchPosts, fetchUnreadCounts } from './api'
+import type { WriteResult } from './messageBoardContext'
 
 /*
  * 後端回應怎麼轉成前端的留言與寫入結果。後端由假的 authorizedRequest 扮演。
@@ -191,5 +193,252 @@ describe('未讀數、同事名單與通知', () => {
       { id: 'mention:16', title: '陳志豪 在留言中提及了你', detail: '2027 尾牙表演節目徵求', time: '2026-12-22T02:00:00.000Z' },
     ])
     expect(lastCall()[0]).toBe('/api/notifications?limit=100')
+  })
+})
+
+const UNCERTAIN = '，無法確認是否已經完成，請先查看目前的留言，再決定要不要重試'
+/** 最後一次請求：[路徑, 方法, 內容] */
+const sent = () => {
+  const [path, options] = lastCall()
+  return [path, options?.method, options?.body]
+}
+const messageOf = (result: WriteResult<unknown>) => (result.ok ? '（成功）' : result.message)
+
+describe('留言與回覆寫入後端', () => {
+  // spectra-scenario: message-board-api / 各操作送出的請求 / 操作與請求
+  it.each([
+    [
+      '發布到公司留言板',
+      () => api.createPost({ title: ' 標題 ', body: ' 內文 ' }, 'company'),
+      '/api/message-board/posts',
+      'POST',
+      { scope: 'company', title: '標題', body: '內文' },
+    ],
+    [
+      '發布到業務部',
+      () => api.createPost({ title: '標題', body: '內文' }, 'sales'),
+      '/api/message-board/posts',
+      'POST',
+      { scope: 'sales', title: '標題', body: '內文' },
+    ],
+    [
+      '編輯留言（只改標題）',
+      () => api.updatePost('42', { title: '新標題', body: '內文' }, { title: '標題', body: '內文' }),
+      '/api/message-board/posts/42',
+      'PATCH',
+      { title: '新標題' },
+    ],
+    [
+      '編輯留言（只改內文）',
+      () => api.updatePost('42', { title: '標題', body: '新內文' }, { title: '標題', body: '內文' }),
+      '/api/message-board/posts/42',
+      'PATCH',
+      { body: '新內文' },
+    ],
+    ['作者刪除留言', () => api.deletePost('42'), '/api/message-board/posts/42', 'DELETE', undefined],
+    ['主管封存部門留言', () => api.archivePost('42'), '/api/message-board/posts/42/archive', 'PUT', undefined],
+    ['送出回覆', () => api.addReply('42', ' 我也想報名 '), '/api/message-board/posts/42/replies', 'POST', { body: '我也想報名' }],
+    ['編輯自己的回覆', () => api.updateReply('42', '7', '改過'), '/api/message-board/posts/42/replies/7', 'PATCH', { body: '改過' }],
+    ['刪除自己的回覆', () => api.deleteReply('42', '7'), '/api/message-board/posts/42/replies/7', 'DELETE', undefined],
+  ] as const)('%s', async (_name, run, path, method, body) => {
+    request.mockResolvedValue(raw())
+    const result = await run()
+    expect(result.ok).toBe(true)
+    expect(sent()).toEqual([path, method, body])
+  })
+
+  it('發布成功時帶回後端建立的留言', async () => {
+    request.mockResolvedValue(raw({ id: '88' }))
+    expect(await api.createPost({ title: '標題', body: '內文' }, 'company')).toMatchObject({
+      ok: true,
+      value: { id: '88', author_name: '陳志豪' },
+    })
+  })
+
+  // spectra-scenario: message-board-api / 沒有改任何欄位
+  it('沒有改任何欄位時不發出請求，視為成功', async () => {
+    expect(await api.updatePost('42', { title: '標題 ', body: '內文' }, { title: '標題', body: '內文' })).toEqual({
+      ok: true,
+      value: undefined,
+    })
+    expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('管理操作寫入後端', () => {
+  // spectra-scenario: message-board-api / 各管理操作送出的請求 / 管理操作與請求
+  it.each([
+    ['置頂', () => api.setPinned('42', true), '/api/message-board/posts/42/pin', 'PUT', { is_pinned: true }],
+    ['取消置頂', () => api.setPinned('42', false), '/api/message-board/posts/42/pin', 'PUT', { is_pinned: false }],
+    ['封存', () => api.archivePost('42'), '/api/message-board/posts/42/archive', 'PUT', undefined],
+    ['取消封存', () => api.unarchivePost('42'), '/api/message-board/posts/42/unarchive', 'PUT', undefined],
+    ['刪除留言', () => api.deletePost('42'), '/api/message-board/posts/42', 'DELETE', undefined],
+    ['還原留言', () => api.restorePost('42'), '/api/message-board/posts/42/restore', 'PUT', undefined],
+    ['在管理詳情回覆', () => api.addReply('42', '回覆'), '/api/message-board/posts/42/replies', 'POST', { body: '回覆' }],
+    ['刪除回覆', () => api.deleteReply('42', '7'), '/api/message-board/posts/42/replies/7', 'DELETE', undefined],
+    ['還原回覆', () => api.restoreReply('42', '7'), '/api/message-board/posts/42/replies/7/restore', 'PUT', undefined],
+  ] as const)('%s', async (_name, run, path, method, body) => {
+    request.mockResolvedValue(raw())
+    const result = await run()
+    expect(result.ok).toBe(true)
+    expect(sent()).toEqual([path, method, body])
+  })
+
+  it('還原留言帶回後端還原後的狀態', async () => {
+    request.mockResolvedValue(raw({ status: 'archived' }))
+    expect(await api.restorePost('42')).toEqual({ ok: true, value: 'archived' })
+    request.mockResolvedValue(raw({ status: 'normal' }))
+    expect(await api.restorePost('42')).toEqual({ ok: true, value: 'normal' })
+  })
+
+  it('計點擊回傳新的點擊數；標已讀送 /read', async () => {
+    request.mockResolvedValue({ id: '42', view_count: 8 })
+    expect(await api.viewPost('42')).toBe(8)
+    expect(sent()).toEqual(['/api/message-board/posts/42/view', 'PUT', undefined])
+    request.mockResolvedValue(undefined)
+    await api.markPostRead('42')
+    expect(sent()).toEqual(['/api/message-board/posts/42/read', 'PUT', undefined])
+  })
+})
+
+describe('後端拒絕寫入時顯示對應的提示', () => {
+  const post = { title: '標題', body: '內文' }
+  const rejected = (status: number, code?: string, fields: string[] = []) =>
+    new ApiError(
+      status,
+      'English message',
+      code,
+      fields.map((field) => ({ field, message: 'invalid' })),
+    )
+
+  // spectra-scenario: message-board-api / 依錯誤代碼顯示提示 / 錯誤代碼與提示
+  it.each([
+    ['發布：標題不符', () => api.createPost(post, 'company'), rejected(400, undefined, ['title']), '標題不符規定', 'title'],
+    [
+      '編輯留言：內文不符',
+      () => api.updatePost('42', { title: '新', body: '新' }, post),
+      rejected(400, undefined, ['body']),
+      '內文不符規定',
+      'body',
+    ],
+    ['回覆：400', () => api.addReply('42', '回覆'), rejected(400, undefined, ['body']), '回覆內容不符規定', undefined],
+    ['編輯回覆：400', () => api.updateReply('42', '7', '回覆'), rejected(400), '回覆內容不符規定', undefined],
+    [
+      '發布：不能在這個留言板發文',
+      () => api.createPost(post, 'hr'),
+      rejected(403, 'BOARD_NOT_ACCESSIBLE'),
+      '你不能在這個留言板發文，這則留言沒有發布',
+      undefined,
+    ],
+    [
+      '編輯留言：不是作者',
+      () => api.updatePost('42', { title: '新', body: '內文' }, post),
+      rejected(403, 'NOT_AUTHOR'),
+      '沒有權限，這次的修改沒有儲存',
+      undefined,
+    ],
+    [
+      '編輯回覆：不是作者',
+      () => api.updateReply('42', '7', '回覆'),
+      rejected(403, 'NOT_AUTHOR'),
+      '沒有權限，這次的修改沒有儲存',
+      undefined,
+    ],
+    ['刪除留言：不是作者', () => api.deletePost('42'), rejected(403, 'NOT_AUTHOR'), '沒有權限，這次的修改沒有儲存', undefined],
+    ['刪除留言：主管請改用封存', () => api.deletePost('42'), rejected(403, 'ARCHIVE_INSTEAD'), '主管在自己部門的留言請改用封存', undefined],
+    ['其他 403', () => api.setPinned('42', true), rejected(403), '沒有權限執行這個操作', undefined],
+    ['404', () => api.addReply('42', '回覆'), rejected(404), '這則留言或回覆已不存在，或你已經看不到', undefined],
+    [
+      '回覆：留言不是一般狀態',
+      () => api.addReply('42', '回覆'),
+      rejected(409, 'POST_NOT_NORMAL'),
+      '這則留言已被封存或刪除，無法完成這個操作',
+      undefined,
+    ],
+    [
+      '置頂：留言不是一般狀態',
+      () => api.setPinned('42', true),
+      rejected(409, 'POST_NOT_NORMAL'),
+      '這則留言已被封存或刪除，無法完成這個操作',
+      undefined,
+    ],
+    [
+      '封存：留言不是一般狀態',
+      () => api.archivePost('42'),
+      rejected(409, 'POST_NOT_NORMAL'),
+      '這則留言已被封存或刪除，無法完成這個操作',
+      undefined,
+    ],
+    [
+      '取消封存：沒有封存',
+      () => api.unarchivePost('42'),
+      rejected(409, 'NOT_ARCHIVED'),
+      '這則留言或回覆的狀態已經改變，請查看更新後的內容',
+      undefined,
+    ],
+    [
+      '刪除留言：已經刪除',
+      () => api.deletePost('42'),
+      rejected(409, 'ALREADY_DELETED'),
+      '這則留言或回覆的狀態已經改變，請查看更新後的內容',
+      undefined,
+    ],
+    [
+      '還原留言：沒有刪除',
+      () => api.restorePost('42'),
+      rejected(409, 'NOT_DELETED'),
+      '這則留言或回覆的狀態已經改變，請查看更新後的內容',
+      undefined,
+    ],
+    [
+      '還原回覆：沒有刪除',
+      () => api.restoreReply('42', '7'),
+      rejected(409, 'NOT_DELETED'),
+      '這則留言或回覆的狀態已經改變，請查看更新後的內容',
+      undefined,
+    ],
+    ['401', () => api.addReply('42', '回覆'), rejected(401), '登入已失效，請重新登入', undefined],
+    ['500', () => api.deletePost('42'), rejected(500), '伺服器發生錯誤，請稍後再試', undefined],
+  ] as const)('%s', async (_name, run, error, message, field) => {
+    request.mockRejectedValue(error)
+    const result = await run()
+    expect(result).toEqual({ ok: false, uncertain: false, message, ...(field && { field }) })
+  })
+})
+
+describe('無法確認寫入是否完成時不說沒有變動', () => {
+  // spectra-scenario: message-board-api / 發布時連線中斷
+  it('發布時連線中斷', async () => {
+    request.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    expect(await api.createPost({ title: '標題', body: '內文' }, 'company')).toEqual({
+      ok: false,
+      uncertain: true,
+      message: `無法連線到伺服器${UNCERTAIN}`,
+    })
+  })
+
+  // spectra-scenario: message-board-api / 回覆時後端沒有回應
+  it('回覆時後端沒有回應', async () => {
+    request.mockRejectedValue(new ApiError(0, '伺服器沒有回應'))
+    expect(await api.addReply('42', '回覆')).toEqual({ ok: false, uncertain: true, message: `伺服器沒有回應${UNCERTAIN}` })
+  })
+
+  it('回應格式不正確也無法確認', async () => {
+    request.mockRejectedValue(new ApiError(0, '伺服器回應的格式不正確'))
+    expect(messageOf(await api.setPinned('42', true))).toBe(`伺服器回應的格式不正確${UNCERTAIN}`)
+    // 後端回覆成功但內容看不懂
+    request.mockResolvedValue({ unexpected: true })
+    expect(await api.createPost({ title: '標題', body: '內文' }, 'company')).toMatchObject({ ok: false, uncertain: true })
+    expect(await api.restorePost('42')).toMatchObject({ ok: false, uncertain: true })
+  })
+
+  // spectra-scenario: message-board-api / 請求沒有送出
+  it('請求沒有送出', async () => {
+    request.mockRejectedValue(new ApiError(0, '暫時讀不到登入憑證，請稍後再試'))
+    expect(await api.createPost({ title: '標題', body: '內文' }, 'company')).toEqual({
+      ok: false,
+      uncertain: false,
+      message: '暫時讀不到登入憑證，請稍後再試',
+    })
   })
 })
