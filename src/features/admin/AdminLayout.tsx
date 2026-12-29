@@ -38,26 +38,39 @@ function toSaveResult(outcome: UpdateOutcome<AdminUser>): SaveResult {
 }
 
 /**
- * 儲存完成時已經離開後臺（沒有掛載中的版面）：直接從 sessionStorage 關掉這個頁籤與草稿，不切換頁面。
- * 下次進入後臺時版面從 sessionStorage 讀到的就是關閉後的頁籤
+ * 儲存完成時已經離開後臺（沒有掛載中的版面），或已換成另一位登入者：直接從 sessionStorage 關掉這個頁籤與草稿，不切換頁面。
+ * 下次進入後臺時版面從 sessionStorage 讀到的就是關閉後的頁籤；存檔已經屬於另一位登入者時不動
  */
-function closeStoredTab(id: tabsLib.AdminTabId) {
+function closeStoredTab(owner: number, id: tabsLib.AdminTabId) {
+  forgetTabSave(owner, id)
   const session = browserStorage('sessionStorage')
-  const state = tabsLib.parseTabsState(readItem(session, tabsLib.TABS_KEY))
-  writeItem(session, tabsLib.TABS_KEY, JSON.stringify(tabsLib.closeTab(state, id)))
-  forgetTabSave(id)
+  const raw = readItem(session, tabsLib.TABS_KEY)
+  const state = tabsLib.parseTabsState(raw, owner)
+  if (state === tabsLib.EMPTY_TABS) return
+  writeItem(session, tabsLib.TABS_KEY, tabsLib.serializeTabsState(tabsLib.closeTab(state, id), owner))
 }
 
 /**
- * /admin 的版面：
+ * /admin 的版面，依登入者重新掛載：換帳號（登出後另一位登入，或切換使用者）時，前一位的名單、頁籤、草稿、
+ * 確認視窗與還沒回來的請求都隨著舊的版面一起丟掉，新的登入者重新讀取名單
+ */
+export function AdminLayout() {
+  const { currentUser } = useCurrentUser()
+  return <AdminConsole key={currentUser.id} />
+}
+
+/**
+ * 一位登入者的 /admin 版面：
  * - 人員資料（存在 IndexedDB，見 data/usersStore；修改只在後臺生效）、列表篩選狀態與完成提示列，透過 AdminContext 提供給子頁面。
  *   資料讀到之前只顯示「載入中」。
  * - 頂部列頁籤：固定的「人員帳號」＋可關閉的「新增人員」與「編輯：姓名」；頁籤與草稿存在 sessionStorage。
  */
-export function AdminLayout() {
+function AdminConsole() {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
+  /** 這個版面的登入者（版面依登入者重新掛載，掛載期間不變）：頁籤、草稿與儲存狀態都記在這位名下 */
+  const [owner] = useState(currentUser.id)
   const [session] = useState(() => browserStorage('sessionStorage'))
   const [backend, setBackend] = useState<UsersBackend | null>(null)
   /** 開啟或第一次讀取失敗（沒有可顯示的資料）時的說明；null 代表沒有失敗 */
@@ -71,7 +84,7 @@ export function AdminLayout() {
   /** 重讀目前 backend 的存檔；backend 開好之前與關閉後為 null */
   const reread = useRef<(() => Promise<void>) | null>(null)
   const [users, setUsers] = useState<AdminUser[]>([])
-  const [tabs, setTabs] = useState(() => tabsLib.parseTabsState(readItem(session, tabsLib.TABS_KEY)))
+  const [tabs, setTabs] = useState(() => tabsLib.parseTabsState(readItem(session, tabsLib.TABS_KEY), owner))
   const [list, setListState] = useState<ListState>(INITIAL_LIST)
   const [listPath, setListPath] = useState(tabsLib.LIST_PATH)
   const [confirmClose, setConfirmClose] = useState<tabsLib.AdminTabId | null>(null)
@@ -120,17 +133,21 @@ export function AdminLayout() {
   const shown = useRef(0)
   /** 最近一次讀不到資料的號碼：號碼比它舊的結果晚到時照常顯示，但不清掉「名單可能不是最新的」提示 */
   const failed = useRef(0)
-  /** 後端拒絕讀取（forbidden）之後到按「重試」之前：晚到的結果都不顯示，避免把已移除的名單帶回來 */
-  const revoked = useRef(false)
-  const show = useCallback((next: AdminUser[], at: number) => {
-    if (revoked.current || at < shown.current) return
+  /**
+   * 目前有效的 backend：只顯示它的讀取與交易結果。後端拒絕讀取（forbidden）、按「重試」重新開啟或版面卸載時，
+   * 舊的 backend 就失效，它還沒回來的讀取與儲存前檢查晚到也不顯示；重新開啟要等讀到名單才換成新的 backend，
+   * 所以重試仍被拒絕時，舊的回應不會把已移除的名單帶回來
+   */
+  const live = useRef<UsersBackend | null>(null)
+  const show = useCallback((next: AdminUser[], at: number, from: UsersBackend) => {
+    if (live.current !== from || at < shown.current) return
     shown.current = at
     setUsers(next)
     if (at > failed.current) setStale(false)
   }, [])
   /** 號碼 at 的讀取失敗：之後已經顯示過更新的資料時不提示 */
-  const markStale = useCallback((at: number) => {
-    if (revoked.current || at <= shown.current) return
+  const markStale = useCallback((at: number, from: UsersBackend) => {
+    if (live.current !== from || at <= shown.current) return
     failed.current = Math.max(failed.current, at)
     setStale(true)
   }, [])
@@ -141,8 +158,8 @@ export function AdminLayout() {
       // 結果沒有 latest 代表連存檔都讀不到（例如按下儲存時才發現連線已關閉、重連用完仍開不了）：
       // 除了表單上的儲存失敗，名單也提示可能不是最新的並提供「重試」
       return backend.transact(step).then((outcome) => {
-        if (outcome.latest) show(outcome.latest, at)
-        else markStale(at)
+        if (outcome.latest) show(outcome.latest, at, backend)
+        else markStale(at, backend)
         return outcome
       })
     },
@@ -157,7 +174,6 @@ export function AdminLayout() {
   // 已顯示名單後後端拒絕讀取（forbidden，例如權限被收回）：移除名單與表單，改顯示沒有權限與「重試」，不再重讀
   useEffect(() => {
     let active = true
-    revoked.current = false
     let opened: UsersBackend | null = null
     let unsubscribe = () => {}
     const refresh = (): Promise<void> => {
@@ -165,16 +181,16 @@ export function AdminLayout() {
       const at = ++ticket.current
       return opened.read().then(
         (next) => {
-          if (active) show(next, at)
+          if (active && opened) show(next, at, opened)
         },
         () => {
-          if (active) markStale(at)
+          if (active && opened) markStale(at, opened)
         },
       )
     }
     const onEvent = (event: BackendEvent) => {
       if (event === 'forbidden') {
-        revoked.current = true
+        if (live.current === opened) live.current = null
         unsubscribe()
         document.removeEventListener('visibilitychange', onVisible)
         if (reread.current === refresh) reread.current = null
@@ -183,8 +199,9 @@ export function AdminLayout() {
         setConfirmClose(null)
         setBackend(null)
         setLoadFailed(API_FORBIDDEN_TEXT)
-      } else if (event === 'unreadable') markStale(++ticket.current)
-      else void refresh()
+      } else if (event === 'unreadable') {
+        if (opened) markStale(++ticket.current, opened)
+      } else void refresh()
     }
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refresh()
@@ -201,7 +218,8 @@ export function AdminLayout() {
           setLoadFailed(next.readOnly && !outcome.ok && outcome.kind !== 'invalid' ? outcome.reason : LOAD_FAILED_TEXT)
           return
         }
-        show(outcome.latest, at)
+        live.current = next
+        show(outcome.latest, at, next)
         setBackend(next)
         unsubscribe = next.subscribe(onEvent)
         reread.current = refresh
@@ -214,6 +232,7 @@ export function AdminLayout() {
     )
     return () => {
       active = false
+      if (opened && live.current === opened) live.current = null
       unsubscribe()
       if (reread.current === refresh) reread.current = null
       document.removeEventListener('visibilitychange', onVisible)
@@ -232,42 +251,42 @@ export function AdminLayout() {
   }
 
   useEffect(() => {
-    writeItem(session, tabsLib.TABS_KEY, JSON.stringify(tabs))
-  }, [session, tabs])
+    writeItem(session, tabsLib.TABS_KEY, tabsLib.serializeTabsState(tabs, owner))
+  }, [session, tabs, owner])
 
   // 新增或編輯儲存成功：關閉該頁籤並提示。使用者還在那張表單上時回到列表；已切到其他頁面時留在原處。
   // 儲存開始後版面可能已卸載又重新掛載，所以由目前掛載中的版面處理；沒有掛載中的版面時見 closeStoredTab
   useEffect(
     () =>
-      registerSaveFinisher((id, { user }) => {
+      registerSaveFinisher(owner, (id, { user }) => {
         setTabs((prev) => tabsLib.closeTab(prev, id))
-        forgetTabSave(id)
+        forgetTabSave(owner, id)
         if (currentRef.current === id) {
           navigate(id !== 'new' && user.status === 'disabled' ? `${tabsLib.LIST_PATH}?status=disabled` : tabsLib.LIST_PATH)
         }
         showToast(id === 'new' ? `已新增「${user.name}」` : `已儲存「${user.name}」的資料`)
       }),
-    [navigate, showToast],
+    [owner, navigate, showToast],
   )
 
   const closeAndLeave = useCallback(
     (id: tabsLib.AdminTabId) => {
       setTabs((prev) => tabsLib.closeTab(prev, id))
-      forgetTabSave(id)
+      forgetTabSave(owner, id)
       setConfirmClose(null)
       if (id === current) navigate(listPath)
     },
-    [current, listPath, navigate],
+    [owner, current, listPath, navigate],
   )
 
   const requestCloseTab = useCallback(
     (id: tabsLib.AdminTabId) => {
       // 儲存排隊或執行中：不能放棄（寫入已經送出），等儲存完成
-      if (tabSaveState(id).saving) showToast('正在儲存，請等儲存完成再關閉', 'blocked')
+      if (tabSaveState(owner, id).saving) showToast('正在儲存，請等儲存完成再關閉', 'blocked')
       else if (tabs.tabs.find((tab) => tab.id === id)?.dirty) setConfirmClose(id)
       else closeAndLeave(id)
     },
-    [tabs, closeAndLeave, showToast],
+    [owner, tabs, closeAndLeave, showToast],
   )
 
   const value = useMemo<AdminContextValue>(
@@ -293,11 +312,11 @@ export function AdminLayout() {
       requestCloseTab,
       closeTabNow: (id) => {
         setTabs((prev) => tabsLib.closeTab(prev, id))
-        forgetTabSave(id)
+        forgetTabSave(owner, id)
       },
-      submitTab: (id, run) => void startTabSave(id, run, closeStoredTab),
+      submitTab: (id, run) => void startTabSave(owner, id, run, (tab) => closeStoredTab(owner, tab)),
     }),
-    [users, currentUser.id, role, persistent, readOnly, mutate, list, listPath, showToast, tabs, requestCloseTab],
+    [owner, users, currentUser.id, role, persistent, readOnly, mutate, list, listPath, showToast, tabs, requestCloseTab],
   )
 
   const topBarTabs = useMemo<TopBarTab[]>(() => {

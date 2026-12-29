@@ -50,7 +50,7 @@ tests:
 ---
 ### Requirement: Closable top bar tabs with drafts
 
-The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab 人員帳號 that is not closable and navigates to `/admin/users`, then closable tabs in the order they were opened. Visiting `/admin/users/new` SHALL open or activate the single tab 新增人員; visiting `/admin/users/:id` for an existing person SHALL open or activate the tab 編輯：<name>, with the name taken from the current person data; this SHALL also apply when the URL is opened directly. Visiting the edit path of a person that does not exist SHALL NOT open a tab. Exactly one tab SHALL be active: the tab of the current path, with 人員帳號 active on the person list; on the edit path of a person that does not exist no tab SHALL be active. Each closable tab SHALL keep its form draft and unsaved flag in sessionStorage key `eip.admin.tabs.v1`, so switching tabs, leaving the admin console or reloading the page SHALL NOT lose the draft; an invalid stored value SHALL be treated as no open tabs. Closing a tab (its × button or the form 取消 button) with unsaved changes SHALL first show the dialog 放棄變更？ with buttons 繼續編輯 and 放棄; 放棄 SHALL close the tab and drop its draft, 繼續編輯 SHALL keep both. Closing the active tab SHALL navigate to the person list with its filters, search and page kept; closing another tab SHALL stay on the current page. A successful save SHALL close the tab of that form.
+The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab 人員帳號 that is not closable and navigates to `/admin/users`, then closable tabs in the order they were opened. Visiting `/admin/users/new` SHALL open or activate the single tab 新增人員; visiting `/admin/users/:id` for an existing person SHALL open or activate the tab 編輯：<name>, with the name taken from the current person data; this SHALL also apply when the URL is opened directly. Visiting the edit path of a person that does not exist SHALL NOT open a tab. Exactly one tab SHALL be active: the tab of the current path, with 人員帳號 active on the person list; on the edit path of a person that does not exist no tab SHALL be active. Each closable tab SHALL keep its form draft and unsaved flag in sessionStorage key `eip.admin.tabs.v1`, so switching tabs, leaving the admin console or reloading the page SHALL NOT lose the draft; an invalid stored value SHALL be treated as no open tabs. The stored tabs SHALL record the user who opened them: when a different user is current (after signing out and another user signing in in the same browser tab, or after switching user), the console SHALL start with no closable tabs and overwrite the stored value, and stored tabs without a user SHALL be treated as belonging to no one. The save state of a form (saving, field errors and failure reason) SHALL also be kept per user. When the current user changes while the console is shown, the console SHALL drop the previous user's person list, tabs, drafts and dialogs and load the person list again; a save started by the previous user that finishes later SHALL NOT show a toast, close a tab, lock or unlock a form, or change the page for the new user. Closing a tab (its × button or the form 取消 button) with unsaved changes SHALL first show the dialog 放棄變更？ with buttons 繼續編輯 and 放棄; 放棄 SHALL close the tab and drop its draft, 繼續編輯 SHALL keep both. Closing the active tab SHALL navigate to the person list with its filters, search and page kept; closing another tab SHALL stay on the current page. A successful save SHALL close the tab of that form.
 
 #### Scenario: Open tabs for add and edit
 
@@ -82,10 +82,26 @@ The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab
 - **WHEN** the tabs are 人員帳號, 編輯：王小明, 編輯：林冠宇 with 編輯：林冠宇 active and no unsaved changes on 編輯：王小明, and the administrator presses × on 編輯：王小明
 - **THEN** the tab closes without a dialog and 編輯：林冠宇 stays active
 
+#### Scenario: Another user signs in in the same browser tab
+
+- **WHEN** an administrator changes 職稱 on the 編輯：王小明 tab, leaves without saving, and the HR manager then opens the person list in the same browser tab (and likewise from the HR manager to an administrator)
+- **THEN** the top bar shows only 人員帳號, the stored tabs belong to the HR manager with no tabs, and opening 王小明 shows the stored 職稱 instead of the previous draft
+
+#### Scenario: The user changes while the console is shown
+
+- **WHEN** an administrator has changed 職稱 on the 編輯：王小明 tab and the current user becomes the HR manager without leaving the page
+- **THEN** the console loads the person list again and shows 編輯：王小明 with the stored 職稱, not the previous draft
+
+##### Example: a save of the previous user finishes later
+
+- **GIVEN** the administrator pressed save on 編輯：王小明 and the write is still waiting
+- **WHEN** the current user becomes the HR manager and the write then finishes
+- **THEN** no toast is shown, the HR manager stays on 編輯：王小明 with the form unlocked, and the tab stays open
+
 
 <!-- @trace
 source: admin-console
-updated: 2026-12-19
+updated: 2026-12-29
 code:
   - src/features/admin/AdminLayout.tsx
   - src/features/admin/adminContext.ts
@@ -100,8 +116,10 @@ code:
   - src/features/admin/pages/UserFormPage.tsx
   - src/features/admin/pages/UserListPage.tsx
   - src/features/admin/tabs/openTabs.ts
+  - src/features/admin/tabs/tabSaves.ts
   - src/features/admin/useToast.tsx
 tests:
+  - src/features/admin/accountSwitch.dom.test.tsx
   - src/features/admin/data/filter.test.ts
   - src/features/admin/data/rules.test.ts
   - src/features/admin/data/users.test.ts
@@ -694,7 +712,7 @@ tests:
 ---
 ### Requirement: Backend list load failure
 
-When loading the backend list fails, the console SHALL show a reason with a retry button instead of the list: a connection failure or timeout SHALL say the server could not be reached and that a starting server can take close to a minute, a 403 response SHALL say the user has no permission to read person data, a malformed response (data not an array, an employee that cannot be mapped, an employee whose name or job grade is not a string or whose department, job title, email or status is neither a string nor null, or two employees with the same id) SHALL say the server response format is invalid and SHALL NOT show a partial list, and any other failure SHALL show a general load failure. Pressing retry SHALL load the list again. A 401 response SHALL follow the shared sign-in flow and sign the user out. When reloading fails after a list was shown, the console SHALL keep the list and say the list is not guaranteed to be current, without mentioning browser storage. When a reload or the check before a save, disable or enable gets a 403 after a list was shown, the console SHALL instead remove the list, the open form and any dialog, show the no-permission reason with a retry button, stop reloading when the page becomes visible, and SHALL NOT show any list from a response that arrives later until retry is pressed.
+When loading the backend list fails, the console SHALL show a reason with a retry button instead of the list: a connection failure or timeout SHALL say the server could not be reached and that a starting server can take close to a minute, a 403 response SHALL say the user has no permission to read person data, a malformed response (data not an array, an employee that cannot be mapped, an employee whose id is neither a string of decimal digits without a leading zero nor a positive integer number within the safe integer range, an employee whose name or job grade is not a string or whose department, job title, email or status is neither a string nor null, or two employees with the same id) SHALL say the server response format is invalid and SHALL NOT show a partial list, and any other failure SHALL show a general load failure. Pressing retry SHALL load the list again. A 401 response SHALL follow the shared sign-in flow and sign the user out. When reloading fails after a list was shown, the console SHALL keep the list and say the list is not guaranteed to be current, without mentioning browser storage. When a reload or the check before a save, disable or enable gets a 403 after a list was shown, the console SHALL instead remove the list, the open form and any dialog, show the no-permission reason with a retry button, stop reloading when the page becomes visible, and SHALL NOT show any list from a response that arrives later until a retry loads the list again; a response to a request sent before the 403, including the check before a save, SHALL NOT show the list even after a retry, and while the list is removed the top bar SHALL NOT show edit tabs or employee names.
 
 #### Scenario: Server unreachable then retry
 
@@ -717,6 +735,12 @@ When loading the backend list fails, the console SHALL show a reason with a retr
 - **WHEN** the list is loaded
 - **THEN** the console shows the invalid format reason and no employee rows, so searching cannot fail on that employee
 
+##### Example: id that is not a decimal positive integer
+
+- **GIVEN** the backend returns an employee whose id is `true`, `[5]`, `"0x10"`, `"1e3"`, `" 7 "` or `"07"`
+- **WHEN** the list is loaded
+- **THEN** the console shows the invalid format reason and no employee rows
+
 #### Scenario: Access lost after the list was shown
 
 - **WHEN** the list is shown and a reload answered with 403
@@ -733,6 +757,12 @@ When loading the backend list fails, the console SHALL show a reason with a retr
 - **GIVEN** a reload is still waiting when a later reload gets 403
 - **WHEN** the earlier reload then succeeds
 - **THEN** the list stays removed and the no-permission reason stays shown
+
+##### Example: retry is still refused and an earlier save check arrives late
+
+- **GIVEN** the check before saving a changed edit tab is still waiting when a reload gets 403, and pressing retry gets 403 again
+- **WHEN** the earlier save check then succeeds
+- **THEN** the list stays removed, the no-permission reason stays shown and the top bar shows only 人員帳號; a later retry that succeeds shows the list and the edit tab again
 
 <!-- @trace
 source: admin-employees-api-list

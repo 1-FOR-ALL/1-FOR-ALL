@@ -93,6 +93,28 @@ describe('employeeToAdminUser', () => {
     expect(() => employeeToAdminUser(employee({ id: '0' }))).toThrow(ApiError)
   })
 
+  // spectra-scenario: admin-user-accounts / Malformed response / id that is not a decimal positive integer
+  it.each<[string, unknown]>([
+    ['boolean', true],
+    ['array', [5]],
+    ['hexadecimal string', '0x10'],
+    ['exponent string', '1e3'],
+    ['padded string', ' 7 '],
+    ['decimal fraction', '7.0'],
+    ['leading zero', '07'],
+    ['empty string', ''],
+    ['unsafe integer string', '9007199254740993'],
+    ['fraction number', 1.5],
+    ['missing', undefined],
+  ])('a %s id is a format error', (_name, id) => {
+    expect(() => employeeToAdminUser({ ...employee(), id } as unknown as ApiEmployee)).toThrow(ApiError)
+  })
+
+  it('a decimal string id or a positive integer number id is accepted', () => {
+    expect(employeeToAdminUser(employee({ id: '12' })).id).toBe(12)
+    expect(employeeToAdminUser({ ...employee(), id: 12 } as unknown as ApiEmployee).id).toBe(12)
+  })
+
   // spectra-scenario: admin-user-accounts / Malformed response / field of the wrong type
   it.each<[string, Record<string, unknown>]>([
     ['missing name', { name: undefined }],

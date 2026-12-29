@@ -18,7 +18,7 @@ function statusOf(employee: ApiEmployee): AdminUserStatus {
 }
 
 /**
- * 後端員工 → 模組的 AdminUser。id、姓名、角色、部門沿用登入用的 userOfEmployee（id 不是正整數時丟出格式錯誤）；
+ * 後端員工 → 模組的 AdminUser。id、姓名、角色、部門沿用登入用的 userOfEmployee（id 先由 hasValidFields 檢查格式）；
  * 後端 id 不會重複使用，uid 固定為 api-<id>；後端還沒有電話欄位（草稿 Q7），一律空白
  */
 export function employeeToAdminUser(employee: ApiEmployee): AdminUser {
@@ -40,11 +40,21 @@ export function employeeToAdminUser(employee: ApiEmployee): AdminUser {
 const isString = (value: unknown) => typeof value === 'string'
 const isOptionalString = (value: unknown) => value == null || typeof value === 'string'
 
-/** 欄位型別符合後端契約：姓名與職等必須是字串，其他文字欄位可以是 null；型別不對時名單不能顯示（搜尋會出錯） */
+/**
+ * 員工 id：後端契約是十進位數字的字串（例如 "12"），也接受數字型別的正整數；都必須是安全整數範圍內的正整數。
+ * userOfEmployee 用 Number() 轉換，true、[5]、"0x10"、"1e3"、" 7 " 都會被轉成數字，所以在這裡先檢查原始值
+ */
+function isEmployeeId(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0
+  return typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
+}
+
+/** 欄位型別符合後端契約：id 是正整數，姓名與職等必須是字串，其他文字欄位可以是 null；型別不對時名單不能顯示（搜尋會出錯） */
 function hasValidFields(employee: unknown): employee is ApiEmployee {
   if (typeof employee !== 'object' || employee === null) return false
   const item = employee as Record<string, unknown>
   return (
+    isEmployeeId(item.id) &&
     isString(item.name) &&
     isString(item.job_grade) &&
     [item.department, item.job_title, item.email, item.status, item.account_status].every(isOptionalString)

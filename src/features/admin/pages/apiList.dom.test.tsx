@@ -280,4 +280,28 @@ describe('Access lost after the list was shown', () => {
     expect(pageText()).toContain('你沒有權限讀取人員資料。')
     expect(pageText()).not.toContain('林小華')
   })
+  // spectra-scenario: admin-user-accounts / Access lost after the list was shown / retry is still refused and an earlier save check arrives late
+  it('a save check sent before the 403 does not bring the list back after a retry that is still refused', async () => {
+    okList()
+    await mountApi('/admin/users/499')
+    await type(field('職稱'), '資深專員')
+    let release: (response: Response) => void = () => {}
+    respondWith(() => new Promise<Response>((resolve) => (release = resolve)))
+    await click(byText('儲存'))
+    forbidden()
+    await becomeVisible()
+    expect(pageText()).toContain('你沒有權限讀取人員資料。')
+    await click(byText('重試'))
+    expect(pageText()).toContain('你沒有權限讀取人員資料。')
+
+    release(json(200, { message: 'ok', data: employees }))
+    await click(document.body)
+    expect(pageText()).toContain('你沒有權限讀取人員資料。')
+    expect(pageText()).not.toContain('沒信箱')
+    expect(tabLabels()).toEqual(['人員帳號'])
+
+    okList()
+    await click(byText('重試'))
+    expect(tabLabels()).toEqual(['人員帳號', '編輯：沒信箱'])
+  })
 })
