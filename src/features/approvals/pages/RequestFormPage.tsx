@@ -16,7 +16,7 @@ import { buildDefaultStages } from '../domain/defaultChain'
 import { initialFields, staleDraftState } from '../domain/draftFields'
 import { submitConfirmation } from '../domain/outcomes'
 import { isEditableBy } from '../domain/selectors'
-import { insertStage } from '../domain/stageEditing'
+import { addStageError, insertStage } from '../domain/stageEditing'
 import {
   formTypeLabels,
   formTypes,
@@ -88,6 +88,13 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
     update({ stages: insertStage(fields.stages, stage, insertAt) })
     setErrors((current) => ({ ...current, stages: undefined }))
     setAddingStage(false)
+  }
+
+  /** 已有 10 關時不開對話框，在關卡下方提示上限 */
+  function openAddStage() {
+    const limitError = addStageError(fields.stages)
+    if (limitError) setErrors((current) => ({ ...current, stages: limitError }))
+    else setAddingStage(true)
   }
 
   const run = (type: 'saveDraft' | 'submit' | 'resubmit') =>
@@ -197,8 +204,14 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
             />
           </Field>
 
-          <Field label="附件上傳">
-            <UploadArea attachments={fields.attachments} onChange={(attachments: Attachment[]) => update({ attachments })} />
+          <Field label="附件上傳" error={errors.attachments}>
+            <UploadArea
+              attachments={fields.attachments}
+              onChange={(attachments: Attachment[]) => {
+                update({ attachments })
+                setErrors((current) => ({ ...current, attachments: undefined }))
+              }}
+            />
           </Field>
         </div>
 
@@ -213,7 +226,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
               {errors.stages}
             </p>
           )}
-          <Button variant="secondary" className="w-full" onClick={() => setAddingStage(true)}>
+          <Button variant="secondary" className="w-full" onClick={openAddStage}>
             <Plus size={18} aria-hidden="true" />
             新增關卡
           </Button>

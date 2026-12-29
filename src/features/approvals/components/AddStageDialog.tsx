@@ -1,7 +1,7 @@
 import { Info } from 'lucide-react'
 import { useId, useState } from 'react'
 import { mockUsers } from '../../../mocks/users'
-import { renumberHint } from '../domain/stageEditing'
+import { renumberHint, stageNameError } from '../domain/stageEditing'
 import type { Stage } from '../domain/types'
 import { userWithDepartment } from '../format'
 import { Dialog } from './Dialog'
@@ -44,7 +44,7 @@ export function AddStageDialog({
 
   function submit() {
     const nextErrors = {
-      name: name.trim() ? undefined : '請填寫關卡名稱',
+      name: stageNameError(name) ?? undefined,
       approver: approver === '' ? '請選擇簽核人' : undefined,
     }
     setErrors(nextErrors)

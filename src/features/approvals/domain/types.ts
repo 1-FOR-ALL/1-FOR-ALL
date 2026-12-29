@@ -96,7 +96,7 @@ export type WorkflowAction =
   | { type: 'withdraw' }
 
 /** 欄位層級的錯誤會帶 field，讓表單顯示在對應欄位下方 */
-export type WorkflowErrorField = 'formType' | 'subject' | 'description' | 'stages' | 'comment'
+export type WorkflowErrorField = 'formType' | 'subject' | 'description' | 'attachments' | 'stages' | 'comment'
 
 export interface WorkflowError {
   message: string

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ATTACHMENT_RULE_MESSAGE, MAX_ATTACHMENT_BYTES, validateAttachmentFile } from './attachments'
+import { ATTACHMENT_RULE_MESSAGE, MAX_ATTACHMENT_BYTES, validateAttachmentFile, withinAttachmentLimit } from './attachments'
 import { buildTimeline } from './timeline'
 import type { ApprovalRequest, DraftFields, RequestStatus, WorkflowAction } from './types'
 import { applyAction, messages, type WorkflowContext } from './workflow'
@@ -340,5 +340,70 @@ describe('Request fields and validation', () => {
       ok: false,
       error: { message: ATTACHMENT_RULE_MESSAGE },
     })
+  })
+})
+
+describe('Request fields and validation: field limits', () => {
+  const chars = (count: number) => '字'.repeat(count)
+
+  // spectra-scenario: approval-workflow / Field limits / limit boundaries
+  it.each([
+    ['subject 100 characters', { subject: chars(100) }, null],
+    ['subject 100 characters plus 3 trailing spaces', { subject: `${chars(100)}   ` }, null],
+    ['subject 101 characters', { subject: chars(101) }, { field: 'subject', message: '主旨最多 100 字' }],
+    ['description 2001 characters', { description: chars(2001) }, { field: 'description', message: '內容說明最多 2000 字' }],
+    [
+      'stage name 51 characters',
+      { stages: [{ id: 's1', name: chars(51), approverId: STAGE1 }] },
+      { field: 'stages', message: '關卡名稱最多 50 字' },
+    ],
+    [
+      '11 stages',
+      { stages: Array.from({ length: 11 }, (_, index) => ({ id: `s${index}`, name: `第 ${index + 1} 關`, approverId: STAGE1 })) },
+      { field: 'stages', message: '最多 10 個簽核關卡' },
+    ],
+    [
+      '11 attachments',
+      {
+        attachments: Array.from({ length: 11 }, (_, index) => ({
+          id: `a${index}`,
+          name: `${index}.pdf`,
+          mimeType: 'application/pdf',
+          size: 1,
+        })),
+      },
+      { field: 'attachments', message: '每筆申請最多 10 個附件' },
+    ],
+  ] as const)('%s: save draft and submit give the same result', (_label, overrides, expected) => {
+    for (const type of ['saveDraft', 'submit'] as const) {
+      const result = applyAction(null, { type, fields: fields(overrides as Partial<DraftFields>) }, APPLICANT, ctx())
+      if (expected === null) expect(result.ok).toBe(true)
+      else expect(result).toEqual({ ok: false, error: expected })
+    }
+  })
+
+  // spectra-scenario: approval-workflow / Field limits / limit boundaries
+  it('resubmit of a returned request is refused when the subject is over the limit', () => {
+    const result = applyAction(inState('returned'), { type: 'resubmit', fields: fields({ subject: chars(101) }) }, APPLICANT, ctx())
+    expect(result).toEqual({ ok: false, error: { field: 'subject', message: '主旨最多 100 字' } })
+  })
+
+  // spectra-scenario: approval-workflow / Field limits / limit boundaries
+  it.each(['approve', 'return', 'reject'] as const)('%s with a 1001-character comment is refused; 1000 is accepted', (type) => {
+    const action = (comment: string): WorkflowAction => (type === 'approve' ? { type, comment } : { type, comment, notifyApplicant: false })
+    expect(applyAction(submitted(), action(chars(1001)), STAGE1, ctx())).toEqual({
+      ok: false,
+      error: { field: 'comment', message: '意見最多 1000 字' },
+    })
+    expect(applyAction(submitted(), action(chars(1000)), STAGE1, ctx()).ok).toBe(true)
+  })
+})
+
+describe('Request fields and validation: adding attachments', () => {
+  // spectra-scenario: approval-workflow / Field limits / limit boundaries
+  it('with 9 attachments only 1 of 2 new files is added and the 11th is refused with 每筆申請最多 10 個附件', () => {
+    expect(withinAttachmentLimit(9, ['a', 'b'])).toEqual({ accepted: ['a'], error: '每筆申請最多 10 個附件' })
+    expect(withinAttachmentLimit(8, ['a', 'b'])).toEqual({ accepted: ['a', 'b'], error: null })
+    expect(withinAttachmentLimit(10, ['a'])).toEqual({ accepted: [], error: '每筆申請最多 10 個附件' })
   })
 })

@@ -1,6 +1,6 @@
 import { Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { ATTACHMENT_RULE_MESSAGE } from '../domain/attachments'
+import { ATTACHMENT_RULE_MESSAGE, withinAttachmentLimit } from '../domain/attachments'
 import type { Attachment } from '../domain/types'
 import { addAttachmentFile } from '../store/attachmentFiles'
 import { AttachmentChip } from './AttachmentChip'
@@ -13,14 +13,16 @@ export function UploadArea({ attachments, onChange }: { attachments: Attachment[
 
   function addFiles(files: FileList | null) {
     if (!files) return
+    // 每筆申請最多 10 個附件：超過的檔案不加入
+    const { accepted, error: limitError } = withinAttachmentLimit(attachments.length, Array.from(files))
     const added: Attachment[] = []
     let rejected = false
-    for (const file of Array.from(files)) {
+    for (const file of accepted) {
       const result = addAttachmentFile(file)
       if (result.ok) added.push(result.attachment)
       else rejected = true
     }
-    setError(rejected ? ATTACHMENT_RULE_MESSAGE : null)
+    setError(rejected ? ATTACHMENT_RULE_MESSAGE : limitError)
     if (added.length > 0) onChange([...attachments, ...added])
   }
 
