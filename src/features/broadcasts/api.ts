@@ -36,6 +36,8 @@ function toBroadcast(raw: unknown): Broadcast | null {
     start_at,
     end_at,
     status: status as BroadcastStatus,
+    // 狀態由後端用它的時間判斷，畫面直接採用（見 getBroadcastStatus）
+    status_from_server: true,
     ended_at: isTime(raw.ended_at) ? raw.ended_at : null,
     end_reason: END_REASONS.includes(raw.end_reason as EndReason) ? (raw.end_reason as EndReason) : null,
     created_by: createdBy,
@@ -75,6 +77,8 @@ export async function fetchHistory(q: string, signal?: AbortSignal): Promise<Bro
 }
 
 const CANCELLED: Cancelled = { ok: false, reason: 'cancelled' }
+/** 請求送出後才取消：後端可能已經完成 */
+const CANCELLED_AFTER_SENT: Cancelled = { ok: false, reason: 'cancelled', sent: true }
 const failed = (message: string): Failed => ({ ok: false, reason: 'failed', message })
 /** 請求可能已經送到後端，無法確認有沒有完成：提醒先查看目前的廣播，避免重複送出 */
 const uncertain = (cause: string): Failed => ({
@@ -88,6 +92,8 @@ const NOT_SENT = ['登入憑證', '尚未設定後端網址']
 const invalid = (errors: BroadcastFormErrors) => ({ ok: false as const, reason: 'invalid' as const, errors })
 
 const SERVER_ERROR = '伺服器發生錯誤，請稍後再試'
+/** 5xx：後端（或中間的閘道）出錯時可能已經寫入，和連線中斷一樣無法確認 */
+const SERVER_ERROR_CAUSE = '伺服器發生錯誤'
 
 /** 後端欄位驗證失敗（400 的 errors 明細）時各欄位顯示的文字；後端的訊息是英文，不直接顯示 */
 const FIELD_MESSAGES: Record<BroadcastFormField, string> = {
@@ -114,7 +120,8 @@ function writeFailure(
   values: BroadcastFormValues | null,
   signal?: AbortSignal,
 ): Cancelled | Failed | ReturnType<typeof invalid> {
-  if (isAbort(error, signal)) return CANCELLED
+  // 呼叫端在送出前已經檢查過 signal：走到這裡表示請求送出之後才取消
+  if (isAbort(error, signal)) return CANCELLED_AFTER_SENT
   if (!(error instanceof ApiError)) return failed(SERVER_ERROR)
   // 狀態 0 的訊息已經是中文。暫時讀不到登入憑證時請求還沒送出；
   // 連線中斷、逾時、回應看不懂時後端可能已經完成，認不出來的情況也當成無法確認
@@ -144,6 +151,7 @@ function writeFailure(
     }
     if (Object.keys(errors).length > 0) return invalid(errors)
   }
+  if (error.status >= 500) return uncertain(SERVER_ERROR_CAUSE)
   return failed(SERVER_ERROR)
 }
 

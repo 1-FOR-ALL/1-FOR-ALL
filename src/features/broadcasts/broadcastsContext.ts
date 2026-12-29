@@ -2,8 +2,13 @@ import { createContext, useContext } from 'react'
 import type { Broadcast } from './types'
 import type { BroadcastFormErrors, BroadcastFormValues } from './validation'
 
-/** 寫入還沒完成時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消 */
-export type Cancelled = { ok: false; reason: 'cancelled' }
+/**
+ * 寫入還沒完成時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消。
+ *
+ * sent：取消時請求已經送往後端（只有後端模式會出現）。中止請求不代表後端停止執行，
+ * 可能已經完成；資料層會重新讀取清單，表單還在畫面上時要提醒先查看目前的廣播。
+ */
+export type Cancelled = { ok: false; reason: 'cancelled'; sent?: true }
 /**
  * 無法完成：連不上後端、暫時讀不到登入憑證、沒有權限、伺服器錯誤。message 是要顯示的文字。
  * 只有後端模式會出現；表單內容保留，可以直接再送一次。
@@ -44,8 +49,11 @@ export type EndOutcome =
 /** 要用到才讀取的清單：管理（播放中＋排程中）、歷史（已下線） */
 export type WatchScope = 'manage' | 'history'
 export type ListScope = 'live' | WatchScope
-/** 清單的讀取狀態：還沒讀到、已讀到、從未讀到而且讀取失敗 */
-export type LoadState = 'loading' | 'ready' | 'error'
+/**
+ * 清單的讀取狀態：還沒讀到、已讀到、從未讀到而且讀取失敗、後端拒絕（沒有權限讀這份清單）。
+ * forbidden 時已讀到的資料會清掉，不再顯示。
+ */
+export type LoadState = 'loading' | 'ready' | 'error' | 'forbidden'
 /**
  * 歷史清單和搜尋框的關係：ready 表示清單就是搜尋框這個字的結果；
  * searching 表示還在等這個字的結果（清單是上一個字的，不能當成結果顯示）；error 表示這個字的搜尋失敗。

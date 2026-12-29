@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../lib/api/client'
 import * as api from './api'
-import { SEARCH_DELAY_MS, TICK_MS } from './ApiBroadcastsProvider'
+import { RECHECK_MS, SEARCH_DELAY_MS, TICK_MS } from './ApiBroadcastsProvider'
 import { broadcast, deferred, mountBroadcasts, settle, unmountBroadcasts, userOf } from './test/mountBroadcasts'
 import type { Broadcast } from './types'
 import type { BroadcastFormValues } from './validation'
@@ -26,7 +26,8 @@ const MANAGER = userOf(8)
 const EMPLOYEE = userOf(9)
 const ADMIN = userOf(1)
 
-const item = (id: string, overrides: Parameters<typeof broadcast>[2] = {}) => broadcast(id, NOW, overrides)
+/** 後端回傳的一筆廣播（api.ts 轉好的）：狀態是後端判斷的 */
+const item = (id: string, overrides: Parameters<typeof broadcast>[2] = {}) => broadcast(id, NOW, { status_from_server: true, ...overrides })
 const ended = (id: string, overrides: Partial<Broadcast> = {}) =>
   item(id, {
     status: 'ended',
@@ -257,28 +258,37 @@ describe('定時重新讀取', () => {
     expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['new'])
   })
 
-  // spectra-scenario: broadcast-bar / 瀏覽中過期
-  it('兩次讀取之間用使用者電腦的時間判斷：到了結束時間的廣播在下一次 tick 消失，排程的到時間出現', async () => {
+  // spectra-scenario: broadcast-bar / 電腦時間比後端快
+  it('這台電腦的時間過了結束時間、後端還沒說下線：繼續顯示；排程中的也等後端說開始才出現', async () => {
     fetchLive.mockResolvedValueOnce([item('ending', { endIn: 0.3 }), item('later', { startIn: 0.4, status: 'scheduled' })])
     const app = await mountBroadcasts(EMPLOYEE)
     expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['ending'])
-    // 之後的讀取都還沒回來：畫面的變化只來自時間
+    // 之後的讀取都還沒回來：這台電腦的時間過了 30 秒，畫面不變
     fetchLive.mockReturnValue(new Promise(() => {}))
     await advance(TICK_MS)
-    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['later'])
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['ending'])
     expect(app.container.textContent).toContain('廣播 1／1')
   })
 
   // spectra-scenario: broadcast-bar / 瀏覽中過期
-  it('2 則播放中、其中 1 則到了結束時間：下一次 tick 廣播列的計數從 2 則變成 1 則', async () => {
+  it('2 則播放中、其中 1 則到期：下一次重新讀取後端不再回傳它，廣播列的計數從 2 則變成 1 則', async () => {
     fetchLive.mockResolvedValueOnce([item('ending', { endIn: 0.3 }), item('staying')])
     const app = await mountBroadcasts(EMPLOYEE)
     expect(app.container.textContent).toContain('廣播 1／2')
-    fetchLive.mockReturnValue(new Promise(() => {}))
+    fetchLive.mockResolvedValue([item('staying')])
     await advance(TICK_MS)
     expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['staying'])
     expect(app.container.textContent).toContain('廣播 1／1')
     expect(app.container.textContent).not.toContain('廣播 1／2')
+  })
+
+  it('排程中的廣播到了開始時間：下一次重新讀取後端回報播放中，就出現在廣播列', async () => {
+    fetchLive.mockResolvedValueOnce([])
+    const app = await mountBroadcasts(EMPLOYEE)
+    expect(app.container.querySelector('[data-app-banner]')).toBeNull()
+    fetchLive.mockResolvedValue([item('later', { startIn: 0.4, status: 'live' })])
+    await advance(TICK_MS)
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['later'])
   })
 
   // spectra-scenario: broadcast-bar / 電腦時間比後端慢
@@ -287,6 +297,71 @@ describe('定時重新讀取', () => {
     const app = await mountBroadcasts(EMPLOYEE)
     expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['7'])
     expect(app.container.textContent).toContain('年終聚餐')
+  })
+})
+
+describe('後端拒絕讀取（403）', () => {
+  const DENIED = new ApiError(403, 'Forbidden')
+
+  // spectra-scenario: broadcast-api / 後端拒絕讀取時清掉清單
+  it('讀到過資料之後被拒絕：清掉那份清單，狀態是 forbidden，不再顯示舊資料', async () => {
+    fetchManage.mockResolvedValue([item('1'), item('2')])
+    fetchHistory.mockResolvedValue([ended('9')])
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+      app.ctx().watch('history')
+    })
+    await settle()
+    expect(app.ctx().activeBroadcasts).toHaveLength(2)
+    expect(app.ctx().hasHistory).toBe(true)
+
+    fetchManage.mockRejectedValue(DENIED)
+    fetchHistory.mockRejectedValue(DENIED)
+    await advance(TICK_MS)
+    expect(app.ctx().loadState.manage).toBe('forbidden')
+    expect(app.ctx().loadState.history).toBe('forbidden')
+    expect(app.ctx().activeBroadcasts).toEqual([])
+    expect(app.ctx().historyBroadcasts).toEqual([])
+    expect(app.ctx().hasHistory).toBe(false)
+    expect(app.ctx().getBroadcast('1')).toBeUndefined()
+    // 播放中的清單沒有被拒絕：不受影響
+    expect(app.ctx().loadState.live).toBe('ready')
+  })
+
+  it('被拒絕之後連不上後端：維持 forbidden；權限恢復後下一次讀取就列出資料', async () => {
+    fetchManage.mockRejectedValue(DENIED)
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    expect(app.ctx().loadState.manage).toBe('forbidden')
+
+    fetchManage.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    await advance(TICK_MS)
+    expect(app.ctx().loadState.manage).toBe('forbidden')
+
+    fetchManage.mockResolvedValue([item('1')])
+    await advance(TICK_MS)
+    expect(app.ctx().loadState.manage).toBe('ready')
+    expect(app.ctx().activeBroadcasts).toHaveLength(1)
+  })
+
+  it('reload：被拒絕後按重試，回到讀取中', async () => {
+    fetchManage.mockRejectedValue(DENIED)
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    const retry = deferred<Broadcast[]>()
+    fetchManage.mockReturnValue(retry.promise)
+    await act(async () => app.ctx().reload('manage'))
+    expect(app.ctx().loadState.manage).toBe('loading')
+    retry.resolve([item('1')])
+    await settle()
+    expect(app.ctx().loadState.manage).toBe('ready')
   })
 })
 
@@ -315,6 +390,43 @@ describe('寫入', () => {
     expect(fetchHistory).not.toHaveBeenCalled()
     expect(app.ctx().activeBroadcasts.map((b) => b.id)).toEqual(['9'])
     expect(app.container.textContent).toContain('年終聚餐')
+  })
+
+  // spectra-scenario: broadcast-api / 請求送出後才取消
+  it('請求送出後才取消：立即重新讀取之外，稍後再讀一次（後端可能這時才完成）', async () => {
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    createBroadcast.mockResolvedValue({ ok: false, reason: 'cancelled', sent: true })
+    await act(async () => {
+      await app.ctx().publishBroadcast(FORM, { mode: 'create' })
+    })
+    await settle()
+    expect(fetchManage).toHaveBeenCalledTimes(2)
+    expect(app.ctx().activeBroadcasts).toEqual([])
+
+    // 後端其實做完了：稍後那次讀取才看得到
+    fetchManage.mockResolvedValue([item('9')])
+    await advance(RECHECK_MS)
+    expect(fetchManage).toHaveBeenCalledTimes(3)
+    expect(app.ctx().activeBroadcasts.map((b) => b.id)).toEqual(['9'])
+  })
+
+  it('送出前就取消：只照常重新讀取一次，不再多讀', async () => {
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    createBroadcast.mockResolvedValue({ ok: false, reason: 'cancelled' })
+    await act(async () => {
+      await app.ctx().publishBroadcast(FORM, { mode: 'create' })
+    })
+    await settle()
+    await advance(RECHECK_MS)
+    expect(fetchManage).toHaveBeenCalledTimes(2)
   })
 
   it('寫入前發出、寫入後才回來的讀取是舊資料：不採用', async () => {

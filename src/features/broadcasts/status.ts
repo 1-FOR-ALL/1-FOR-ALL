@@ -1,14 +1,18 @@
 import type { Broadcast, BroadcastStatus } from './types'
 
 /**
- * 依目前時間計算廣播狀態：
- * 有 ended_at → ended；現在 ≥ end_at → ended；現在 < start_at → scheduled；其他 → live。
+ * 廣播目前的狀態。
  *
- * 例外：記錄的 status 已經是 live（寫入當下已開始；後端模式是後端用它的時間判斷的）就視為已開始，
- * 不因為這台電腦的時間比較慢又退回排程中。到期仍用這台電腦的時間判斷。
+ * 後端模式（status_from_server）：直接採用後端回報的狀態，不看這台電腦的時間。
+ * 狀態每 30 秒隨清單重新讀取而更新，所以開始與到期最多晚 30 秒反映。
+ *
+ * 示範模式依目前時間計算：
+ * 有 ended_at → ended；現在 ≥ end_at → ended；現在 < start_at → scheduled；其他 → live。
+ * 例外：記錄的 status 已經是 live（寫入當下已開始）就視為已開始，不因為時間往回調又退回排程中。
  */
 export function getBroadcastStatus(broadcast: Broadcast, now: Date): BroadcastStatus {
   if (broadcast.ended_at) return 'ended'
+  if (broadcast.status_from_server) return broadcast.status
   const time = now.getTime()
   if (time >= Date.parse(broadcast.end_at)) return 'ended'
   if (time < Date.parse(broadcast.start_at) && broadcast.status !== 'live') return 'scheduled'

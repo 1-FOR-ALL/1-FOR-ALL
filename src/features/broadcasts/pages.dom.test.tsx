@@ -20,7 +20,7 @@ import {
   type Mounted,
 } from './test/mountBroadcasts'
 import type { Broadcast } from './types'
-import { REPLACEMENT_UNAVAILABLE_NOTICE, SLOT_AVAILABLE_NOTICE } from './usePublishFlow'
+import { REPLACEMENT_UNAVAILABLE_NOTICE, SENT_BEFORE_CANCEL_NOTICE, SLOT_AVAILABLE_NOTICE } from './usePublishFlow'
 
 /*
  * 後端模式下的頁面行為：讀取中與讀取失敗的畫面、後端拒絕或連不上時的提示、建立者姓名、歷史搜尋。
@@ -54,7 +54,8 @@ const UNREACHABLE = {
 }
 const FORBIDDEN = { ok: false as const, reason: 'failed' as const, message: '沒有權限執行這個操作' }
 
-const item = (id: string, overrides: Parameters<typeof broadcast>[2] = {}) => broadcast(id, NOW, overrides)
+/** 後端回傳的一筆廣播（api.ts 轉好的）：狀態是後端判斷的 */
+const item = (id: string, overrides: Parameters<typeof broadcast>[2] = {}) => broadcast(id, NOW, { status_from_server: true, ...overrides })
 const ended = (id: string, overrides: Partial<Broadcast> = {}) =>
   item(id, {
     status: 'ended',
@@ -130,6 +131,23 @@ describe('廣播管理：讀取中與讀取失敗', () => {
     fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
     await click(buttonNamed('重試'))
     expect(pageText()).not.toContain('無法載入廣播')
+    expect(pageText()).toContain('尾牙報名開始')
+  })
+
+  // spectra-scenario: broadcast-api / 後端拒絕讀取時清掉清單
+  it('讀到過清單之後後端拒絕（403）：清單從畫面消失，顯示沒有權限與「重試」', async () => {
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    expect(pageText()).toContain('尾牙報名開始')
+
+    fetchManage.mockRejectedValue(new ApiError(403, 'Forbidden'))
+    await advance(TICK_MS)
+    expect(pageText()).not.toContain('尾牙報名開始')
+    expect(pageText()).toContain('你沒有權限查看這些廣播')
+
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    await click(buttonNamed('重試'))
     expect(pageText()).toContain('尾牙報名開始')
   })
 
@@ -350,6 +368,84 @@ describe('建立廣播', () => {
     expect(pageText()).toContain('✓ 廣播已上線')
   })
 
+  // spectra-scenario: broadcast-api / 取代視窗讀不到目前的廣播
+  it('名額已滿、但管理清單讀取失敗：取代視窗顯示錯誤與「重試」，重試後列出廣播，表單內容保留', async () => {
+    fetchManage.mockRejectedValue(OFFLINE)
+    await filled()
+    createBroadcast.mockResolvedValueOnce({ ok: false, reason: 'limit_reached' })
+    await click(buttonNamed('發布廣播'))
+    expect(pageText()).toContain('已達 3 則上限，要取代哪一則？')
+    expect(document.body.querySelectorAll('input[name="replace"]')).toHaveLength(0)
+    expect(pageText()).toContain('無法載入目前的廣播，請稍後再試')
+    expect(buttonNamed('確認取代').disabled).toBe(true)
+
+    const retry = deferred<Broadcast[]>()
+    fetchManage.mockReturnValue(retry.promise)
+    await click(buttonNamed('重試'))
+    expect(pageText()).toContain('載入中…')
+    retry.resolve([item('1'), item('2'), item('3')])
+    await settle()
+    expect(document.body.querySelectorAll('input[name="replace"]')).toHaveLength(3)
+    expect(pageText()).not.toContain('無法載入目前的廣播')
+    expect(field('廣播文字 *').value).toBe('年終聚餐報名')
+  })
+
+  // spectra-scenario: broadcast-api / 請求送出後才取消
+  it('確認取代的請求送出後按「取消」關掉取代視窗：表單提醒先查看目前的廣播', async () => {
+    await replacing()
+    const pending = deferred<Awaited<ReturnType<typeof api.createBroadcast>>>()
+    createBroadcast.mockReturnValueOnce(pending.promise)
+    await pick(0)
+    await click(buttonNamed('確認取代'))
+    const signal = createBroadcast.mock.calls[1][2]
+    // 表單和取代視窗各有一個「取消」：按視窗裡的那個
+    const dialogCancel = [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (button) => button.textContent?.trim() === '取消',
+    )
+    await click(dialogCancel!)
+    expect(signal?.aborted).toBe(true)
+    expect(pageText()).not.toContain('已達 3 則上限，要取代哪一則？')
+
+    pending.resolve({ ok: false, reason: 'cancelled', sent: true })
+    await settle()
+    expect(pageText()).toContain(SENT_BEFORE_CANCEL_NOTICE)
+    expect(field('廣播文字 *').value).toBe('年終聚餐報名')
+  })
+
+  // spectra-scenario: broadcast-management / 換人登入看不到前一位的草稿
+  it('同一個分頁換人登入：看不到前一位還沒發布的草稿；換回來時自己的草稿還在', async () => {
+    const app = await filled()
+    expect(field('廣播文字 *').value).toBe('年終聚餐報名')
+
+    await app.setUser(ADMIN)
+    await settle()
+    expect(field('廣播文字 *').value).toBe('')
+    expect(sessionStorage.getItem(`eip.broadcastTabs.${ADMIN.id}`)).not.toContain('年終聚餐報名')
+
+    await app.setUser(MANAGER)
+    await settle()
+    expect(field('廣播文字 *').value).toBe('年終聚餐報名')
+  })
+
+  it('舊版不分登入者的草稿不再讀取，進入模組時清掉', async () => {
+    sessionStorage.setItem(
+      'eip.broadcastTabs',
+      JSON.stringify({
+        tabs: [
+          {
+            id: 'new',
+            dirty: true,
+            draft: { message: '別人的草稿', button_text: '', link_url: '', start_mode: 'now', start_at: '', end_at: '' },
+          },
+        ],
+      }),
+    )
+    await mountBroadcasts(MANAGER, '/broadcasts/new')
+    await settle()
+    expect(field('廣播文字 *').value).toBe('')
+    expect(sessionStorage.getItem('eip.broadcastTabs')).toBeNull()
+  })
+
   // spectra-scenario: broadcast-api / 發布途中關閉頁籤
   it('發布途中關閉頁籤並放棄變更：請求被取消，沒有成功視窗也沒有錯誤提示', async () => {
     const app = await filled()
@@ -394,6 +490,20 @@ describe('提前結束', () => {
     expect(pageText()).toContain('無法連線到伺服器，無法確認是否已經完成，請先查看目前的廣播')
     expect(pageText()).not.toContain('沒有變動')
     expect(pageText()).not.toContain('✓ 廣播已結束')
+  })
+
+  // spectra-scenario: broadcast-api / 無法確認是否完成
+  it('後端回 5xx（api.ts 標成無法確認）：結果視窗不說「沒有變動」', async () => {
+    await ending()
+    endBroadcastById.mockResolvedValueOnce({
+      ok: false,
+      reason: 'failed',
+      uncertain: true,
+      message: '伺服器發生錯誤，無法確認是否已經完成，請先查看目前的廣播，再決定要不要重試',
+    })
+    await click(buttonNamed('確認結束'))
+    expect(pageText()).toContain('伺服器發生錯誤，無法確認是否已經完成')
+    expect(pageText()).not.toContain('沒有變動')
   })
 
   it('後端明確拒絕（沒有權限）：結果視窗說明這則廣播沒有變動', async () => {

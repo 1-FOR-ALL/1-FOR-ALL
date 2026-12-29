@@ -15,10 +15,15 @@ export interface Broadcast {
   start_at: string
   end_at: string
   /**
-   * 寫入時同步更新（後端模式是後端讀取當下的狀態）；畫面一律以 getBroadcastStatus 的結果為準，
-   * 它依時間計算，只有這裡已經是 live 時直接視為已開始
+   * 寫入時同步更新（後端模式是後端讀取當下的狀態）；畫面一律以 getBroadcastStatus 的結果為準：
+   * 示範模式依時間計算（只有這裡已經是 live 時直接視為已開始），後端模式直接採用這個值
    */
   status: BroadcastStatus
+  /**
+   * status 是後端用它的時間判斷的（後端模式的資料才有）：getBroadcastStatus 直接採用，
+   * 不再用這台電腦的時間推算，電腦時間不準時廣播才不會提前或延後下線
+   */
+  status_from_server?: true
   ended_at: string | null
   end_reason: EndReason | null
   /** 建立者的使用者 id（示範模式是 mock 使用者，後端模式是員工編號） */

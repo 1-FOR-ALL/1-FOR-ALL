@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
+import { ApiError } from '../../lib/api/client'
 import * as api from './api'
 import { BroadcastsContext, type BroadcastsContextValue, type ListScope, type LoadState, type WatchScope } from './broadcastsContext'
 import { getBroadcastStatus } from './status'
@@ -7,8 +8,10 @@ import * as store from './store'
 import type { Broadcast } from './types'
 import { validateBroadcastForm } from './validation'
 
-/** 重新讀取與到期檢查的間隔（和示範模式的到期檢查相同） */
+/** 重新讀取的間隔（和示範模式的到期檢查相同） */
 export const TICK_MS = 30_000
+/** 寫入送出後才取消：後端可能稍後才完成，隔這麼久再重新讀取一次 */
+export const RECHECK_MS = 3_000
 /** 歷史搜尋：停止輸入這麼久之後才向後端搜尋 */
 export const SEARCH_DELAY_MS = 300
 
@@ -30,6 +33,8 @@ interface State {
 type Action =
   | { type: 'loaded'; scope: ListScope; rows: Broadcast[]; query: string; at: Date }
   | { type: 'failed'; scope: ListScope; query: string }
+  /** 後端拒絕（403）：這位登入者不能讀這份清單，已讀到的資料也不能再顯示 */
+  | { type: 'forbidden'; scope: ListScope }
   /** 這份清單不再使用，或要從頭讀起：清掉資料，回到讀取中 */
   | { type: 'cleared'; scope: ListScope }
   /** 讀取失敗後重試：還沒有資料時回到讀取中 */
@@ -71,9 +76,17 @@ function reducer(state: State, action: Action): State {
         if (action.scope !== 'history' || action.query === state.historyListQuery || state.historySearchFailed) return state
         return { ...state, historySearchFailed: true }
       }
-      // 從未讀到才是讀取失敗
-      if (state.load[action.scope] === 'error') return state
+      // 從未讀到才是讀取失敗；已經被後端拒絕的清單，之後連不上也維持「沒有權限」
+      if (state.load[action.scope] === 'error' || state.load[action.scope] === 'forbidden') return state
       return { ...state, load: { ...state.load, [action.scope]: 'error' } }
+    case 'forbidden':
+      if (state.load[action.scope] === 'forbidden') return state
+      return {
+        ...state,
+        lists: { ...state.lists, [action.scope]: null },
+        load: { ...state.load, [action.scope]: 'forbidden' },
+        ...(action.scope === 'history' ? { hasHistory: false, historyListQuery: null, historySearchFailed: false } : null),
+      }
     case 'cleared':
       if (state.lists[action.scope] === null && state.load[action.scope] === 'loading') return state
       return {
@@ -84,7 +97,7 @@ function reducer(state: State, action: Action): State {
       }
     case 'retrying':
       if (action.scope === 'history' && state.historySearchFailed) return { ...state, historySearchFailed: false }
-      if (state.load[action.scope] !== 'error') return state
+      if (state.load[action.scope] !== 'error' && state.load[action.scope] !== 'forbidden') return state
       return { ...state, load: { ...state.load, [action.scope]: 'loading' } }
     case 'reset':
       return initialState(action.at)
@@ -102,7 +115,9 @@ const zero = (): Record<ListScope, number> => ({ live: 0, manage: 0, history: 0 
  * 後端模式的廣播資料層（設定了後端網址時）：
  * - 播放中的清單登入後就讀；管理與歷史清單只在頁面 watch 期間讀（一般員工沒有權限讀，主管不在廣播管理時也不必讀）。
  * - 每 30 秒重新讀取一次，分頁在背景時暫停、回到前景立即補讀；自己寫入之後立即重新讀取。
- * - 兩次讀取之間，用使用者電腦的時間（now）篩選清單，所以到了開始或結束時間的廣播 30 秒內就會出現或消失。
+ * - 廣播的狀態以後端回報的為準，不用使用者電腦的時間判斷開始或到期（電腦時間不準也不會提前或延後下線）；
+ *   到了開始或結束時間的廣播，下一次重新讀取（最多 30 秒）才會出現或消失。
+ * - 後端明確拒絕（403）時清掉那份清單並顯示沒有權限；連線中斷等其他失敗則保留已讀到的資料。
  */
 export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
@@ -128,8 +143,11 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
       if (stale()) return
       applied.current[scope] = seq
       dispatch({ type: 'loaded', scope, rows, query: q, at: new Date() })
-    } catch {
-      if (!stale()) dispatch({ type: 'failed', scope, query: q })
+    } catch (error) {
+      if (stale()) return
+      // 連線中斷等失敗可以繼續顯示已讀到的資料；後端明確拒絕時不行
+      if (error instanceof ApiError && error.status === 403) dispatch({ type: 'forbidden', scope })
+      else dispatch({ type: 'failed', scope, query: q })
     }
   }, [])
 
@@ -239,6 +257,33 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
     loadAll()
   }, [discardPending, loadAll])
 
+  /**
+   * 寫入結束後重新讀取。請求送出後才取消的（使用者關閉了表單）：中止請求不代表後端停止執行，
+   * 立即重新讀取時後端可能還沒做完，所以稍後再讀一次，讓清單反映實際結果。
+   */
+  const recheckTimers = useRef(new Set<ReturnType<typeof setTimeout>>())
+  useEffect(() => {
+    const timers = recheckTimers.current
+    return () => {
+      for (const timer of timers) clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+  const settleWrite = useCallback(
+    <T extends { ok: boolean; reason?: string; sent?: true }>(result: T): T => {
+      refreshAfterWrite()
+      if (!result.ok && result.reason === 'cancelled' && result.sent) {
+        const timer = setTimeout(() => {
+          recheckTimers.current.delete(timer)
+          refreshAfterWrite()
+        }, RECHECK_MS)
+        recheckTimers.current.add(timer)
+      }
+      return result
+    },
+    [refreshAfterWrite],
+  )
+
   const value = useMemo<BroadcastsContextValue>(() => {
     const { now, lists } = state
     // 清單是不是搜尋框這個字的結果（還沒讀到清單時由 loadState 表示，不算搜尋中）
@@ -268,9 +313,7 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
       reload,
       // 名額、取代對象與時間都由後端在寫入當下判斷；頁面送出前已用 validateBroadcastForm 檢查過欄位
       publishBroadcast: async (values, { replaceId, signal }) => {
-        const result = await api.createBroadcast(values, replaceId, signal)
-        refreshAfterWrite()
-        return result
+        return settleWrite(await api.createBroadcast(values, replaceId, signal))
       },
       updateBroadcast: async (id, values, base, signal) => {
         // 編輯頁送出前不自己檢查欄位（示範模式由資料層在寫入當下檢查）：這裡先用畫面上的資料檢查一次，
@@ -281,17 +324,13 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
           const errors = validateBroadcastForm(values, { now: new Date(), mode: 'edit', original, originalIsLive })
           if (Object.keys(errors).length > 0) return { ok: false, reason: 'invalid', errors }
         }
-        const result = await api.patchBroadcast(id, values, base, signal)
-        refreshAfterWrite()
-        return result
+        return settleWrite(await api.patchBroadcast(id, values, base, signal))
       },
       endBroadcast: async (id) => {
-        const result = await api.endBroadcastById(id)
-        refreshAfterWrite()
-        return result
+        return settleWrite(await api.endBroadcastById(id))
       },
     }
-  }, [state, watch, reload, setHistoryQuery, refreshAfterWrite])
+  }, [state, watch, reload, setHistoryQuery, settleWrite])
 
   return <BroadcastsContext.Provider value={value}>{children}</BroadcastsContext.Provider>
 }

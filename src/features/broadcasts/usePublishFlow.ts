@@ -9,6 +9,8 @@ type BroadcastForm = ReturnType<typeof useBroadcastForm>
 
 /** 取代對象已失效、需要重新選擇時，顯示在取代視窗的提示 */
 export const REPLACEMENT_UNAVAILABLE_NOTICE = '選擇的廣播已下線或被取代，請重新選擇要取代的廣播'
+/** 取消時發布的請求已經送出：後端可能已經完成 */
+export const SENT_BEFORE_CANCEL_NOTICE = '剛才的發布在取消前已經送出，無法確認是否已經完成，請先查看目前的廣播，再決定要不要重新發布'
 /** 取代對象已失效、但已有空位時，顯示在表單的提示 */
 export const SLOT_AVAILABLE_NOTICE = '選擇的廣播已下線或被取代，目前已有空位，請直接再按一次發布'
 
@@ -55,7 +57,8 @@ export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish'
       setFormNotice(null)
       setCreated(result.created)
     } else if (result.reason === 'cancelled') {
-      // 已離開表單，不做任何事
+      // 已離開表單時不做任何事。只關掉取代視窗、表單還在的話：請求已經送出就提醒先查看，避免再發布一次變成兩則
+      if (result.sent) setFormNotice(SENT_BEFORE_CANCEL_NOTICE)
     } else if (result.reason === 'invalid') {
       // 等待寫入期間時間已過：回到表單顯示欄位錯誤，原廣播保留
       setReplacing(false)

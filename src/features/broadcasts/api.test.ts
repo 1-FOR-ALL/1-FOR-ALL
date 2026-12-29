@@ -66,6 +66,8 @@ describe('讀取', () => {
     const [item] = await fetchLive()
     expect(request).toHaveBeenCalledWith('/api/broadcasts', { signal: undefined })
     expect(item).toMatchObject({ id: '7', created_by: 21, created_by_name: '林雅婷', message: '尾牙報名開始', status: 'live' })
+    // 狀態是後端判斷的：畫面直接採用，不用這台電腦的時間推算
+    expect(item.status_from_server).toBe(true)
   })
 
   it('管理與歷史清單各讀自己的網址；歷史的搜尋字去掉前後空白後放進 q', async () => {
@@ -209,7 +211,8 @@ describe('無法完成', () => {
     [new ApiError(0, '尚未設定後端網址（VITE_API_BASE_URL）'), '尚未設定後端網址（VITE_API_BASE_URL）'],
     [rejected(403), '沒有權限執行這個操作'],
     [rejected(401), '登入已失效，請重新登入'],
-    [rejected(500), '伺服器發生錯誤，請稍後再試'],
+    // 認不出來的 4xx：後端明確拒絕，沒有完成
+    [rejected(422), '伺服器發生錯誤，請稍後再試'],
     [new Error('unexpected'), '伺服器發生錯誤，請稍後再試'],
   ])('%o → 「%s」', async (error, message) => {
     request.mockRejectedValue(error)
@@ -229,6 +232,10 @@ describe('無法確認是否完成', () => {
     [new ApiError(0, '伺服器回應的格式不正確'), '伺服器回應的格式不正確'],
     // 認不出來的狀態 0：寧可提醒先查看，也不說沒有完成
     [new ApiError(0, '其他沒看過的情況'), '其他沒看過的情況'],
+    // 5xx：後端或中間的閘道出錯時可能已經寫入
+    [rejected(500), '伺服器發生錯誤'],
+    [rejected(502), '伺服器發生錯誤'],
+    [rejected(504), '伺服器發生錯誤'],
   ])('%o：請求可能已經送到後端，結果標成 uncertain 並提醒先查看目前的廣播', async (error, cause) => {
     request.mockRejectedValue(error)
     const expected = { ok: false, reason: 'failed', uncertain: true, message: `${cause}${UNCERTAIN}` }
@@ -284,21 +291,22 @@ describe('離開表單時取消寫入', () => {
   const abortError = () => new DOMException('The operation was aborted.', 'AbortError')
 
   // spectra-scenario: broadcast-api / 發布途中關閉頁籤
-  it('請求途中取消：回傳 cancelled，不是 failed', async () => {
+  it('請求途中取消：回傳 cancelled，不是 failed；標上 sent 表示請求已經送出、後端可能已經完成', async () => {
     const controller = new AbortController()
     request.mockImplementation(async () => {
       controller.abort()
       throw abortError()
     })
-    expect(await createBroadcast(form(), undefined, controller.signal)).toEqual({ ok: false, reason: 'cancelled' })
+    expect(await createBroadcast(form(), undefined, controller.signal)).toEqual({ ok: false, reason: 'cancelled', sent: true })
     expect(await patchBroadcast('7', form({ end_at: local(180) }), form(), new AbortController().signal)).toEqual({
       ok: false,
       reason: 'cancelled',
+      sent: true,
     })
     expect(request.mock.calls[0][1]?.signal).toBe(controller.signal)
   })
 
-  it('送出前就已取消：不發出請求', async () => {
+  it('送出前就已取消：不發出請求，結果沒有 sent', async () => {
     const controller = new AbortController()
     controller.abort()
     expect(await createBroadcast(form(), undefined, controller.signal)).toEqual({ ok: false, reason: 'cancelled' })
@@ -312,6 +320,6 @@ describe('離開表單時取消寫入', () => {
       controller.abort()
       throw rejected(409, 'LIMIT_REACHED')
     })
-    expect(await createBroadcast(form(), undefined, controller.signal)).toEqual({ ok: false, reason: 'cancelled' })
+    expect(await createBroadcast(form(), undefined, controller.signal)).toEqual({ ok: false, reason: 'cancelled', sent: true })
   })
 })

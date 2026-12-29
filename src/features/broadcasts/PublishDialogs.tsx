@@ -2,12 +2,17 @@ import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { FieldError } from '../../components/ui/FieldError'
+import { useBroadcasts } from './broadcastsContext'
 import { broadcastCreatorName, formatDateTime } from './format'
+import { LoadStatus } from './LoadStatus'
 import { getBroadcastStatus } from './status'
 import { MAX_ACTIVE_BROADCASTS, statusLabels, type Broadcast } from './types'
 import { REPLACEMENT_UNAVAILABLE_NOTICE } from './usePublishFlow'
 
-/** 已滿 3 則時選一則取代（畫板 2-3）；未選擇前「確認取代」停用 */
+/**
+ * 已滿 3 則時選一則取代（畫板 2-3）；未選擇前「確認取代」停用。
+ * 後端模式下管理清單可能還沒讀到（或讀取失敗）：這時沒有廣播可選，改顯示讀取狀態與「重試」，表單內容不受影響。
+ */
 export function ReplaceDialog({
   broadcasts,
   now,
@@ -22,6 +27,7 @@ export function ReplaceDialog({
   onCancel: () => void
   onConfirm: (replaceId: string) => void
 }) {
+  const { loadState, reload } = useBroadcasts()
   const [picked, setSelected] = useState<string | null>(null)
   // 選中的廣播已不在清單（已下線或被取代）時視為未選擇，需重新選
   const selected = picked && broadcasts.some((item) => item.id === picked) ? picked : null
@@ -46,6 +52,9 @@ export function ReplaceDialog({
         目前已有 {MAX_ACTIVE_BROADCASTS} 則廣播。請選一則，發布後它會立即下線並移到歷史廣播（下線原因：被取代）：
       </p>
       {shownNotice && <FieldError>{shownNotice}</FieldError>}
+      {loadState.manage !== 'ready' && broadcasts.length === 0 && (
+        <LoadStatus compact state={loadState.manage} onRetry={() => reload('manage')} errorText="無法載入目前的廣播，請稍後再試" />
+      )}
       <div className="flex flex-col gap-2" role="radiogroup" aria-label="要取代的廣播">
         {broadcasts.map((broadcast, index) => {
           const checked = selected === broadcast.id
