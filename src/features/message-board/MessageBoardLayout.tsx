@@ -38,14 +38,15 @@ export function MessageBoardLayout() {
   const listPath = tabsLib.listPathFromPath(pathname)
   /** 這則留言目前已知的狀況：看得到時是留言摘要；null＝確定不存在或看不到；undefined＝還沒讀到 */
   const known = useCallback(
-    (id: string): PostSummary | null | undefined => {
-      const post = peekPost(id, false)
+    (id: string, opened = false): PostSummary | null | undefined => {
+      const post = opened ? peekPost(id, false) : peekPost(id)
       if (!post) return post
       return canSeePost(currentUser, post) ? post : null
     },
     [peekPost, currentUser],
   )
-  const current = postId === null ? null : known(postId)
+  // 現在打開的這則：要等這次打開之後讀到才算數（列表上的摘要或之前留下的內容可能已經過期）
+  const current = postId === null ? null : known(postId, true)
 
   useEffect(() => {
     writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))

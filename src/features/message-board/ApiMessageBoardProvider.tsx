@@ -31,6 +31,8 @@ interface Data {
   list: ListState
   manage: Record<PostStatus, ListState>
   posts: ReadonlyMap<string, PostState>
+  /** 這次有頁面使用之後才讀到的單則留言；沒有頁面使用時移除，留下的內容只當作舊資料顯示 */
+  fresh: ReadonlySet<string>
   /** 各留言板的未讀數；還沒讀到時為 null */
   counts: api.UnreadCounts | null
   notifications: readonly FeatureNotification[]
@@ -40,6 +42,7 @@ const EMPTY: Data = {
   list: LOADING_LIST,
   manage: { normal: LOADING_LIST, archived: LOADING_LIST, deleted: LOADING_LIST },
   posts: new Map(),
+  fresh: new Set(),
   counts: null,
   notifications: [],
 }
@@ -69,14 +72,19 @@ function patchPost(data: Data, postId: string, change: (post: PostSummary) => Pa
 /**
  * 某則留言目前已知的內容：單則讀到的優先（確定不存在時為 null），其次是列表裡的摘要；都沒有時為 undefined（還沒讀到）。
  * 一般詳情與管理詳情各存一份，離開頁面的那份不再重讀，所以：
- * - 有指定 includeDeleted（版面問自己那種詳情）時只看那一份，不拿另一種詳情留下的舊資料來判斷；
- * - 沒有指定時以最後讀到的為準（loadPost 把剛讀到的排到 Map 的最後）。
+ * - 有指定 includeDeleted（版面問「現在打開的這一頁讀到了什麼」）時，只看那種詳情在這次打開之後讀到的結果；
+ *   還沒讀到就是 undefined，不拿列表上的摘要或先前留下的內容來判斷（留言可能已被刪除，也可能已被還原）。
+ * - 沒有指定時以最後讀到的為準（loadPost 把剛讀到的排到 Map 的最後），其次是列表裡的摘要。
  */
 function peek(data: Data, postId: string, includeDeleted?: boolean): PostSummary | null | undefined {
+  if (includeDeleted !== undefined) {
+    const key = postKey(postId, includeDeleted)
+    const state = data.fresh.has(key) ? data.posts.get(key) : undefined
+    return state?.status === 'ready' ? state.post : state?.status === 'missing' ? null : undefined
+  }
   let latest: PostState | undefined
   for (const [key, state] of data.posts) {
-    if (idOfKey(key) !== postId || (state.status !== 'ready' && state.status !== 'missing')) continue
-    if (includeDeleted === undefined || key === postKey(postId, includeDeleted)) latest = state
+    if (idOfKey(key) === postId && (state.status === 'ready' || state.status === 'missing')) latest = state
   }
   if (latest) return latest.status === 'ready' ? latest.post : null
   const lists = [data.list, data.manage.normal, data.manage.archived, data.manage.deleted]
@@ -204,7 +212,7 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
           // 先刪再放：剛讀到的排到最後，peek 才會採用它，而不是另一種詳情留下的舊資料
           const posts = new Map(prev.posts)
           posts.delete(key)
-          return { ...prev, posts: posts.set(key, next) }
+          return { ...prev, posts: posts.set(key, next), fresh: value === FAILED ? prev.fresh : new Set(prev.fresh).add(key) }
         },
       ),
     [load],
@@ -235,8 +243,20 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState !== 'hidden') void loadByKey(key)
       return () => {
         const count = (watching.current.get(key) ?? 1) - 1
-        if (count > 0) watching.current.set(key, count)
-        else watching.current.delete(key)
+        if (count > 0) return void watching.current.set(key, count)
+        watching.current.delete(key)
+        // 沒有頁面在用這則留言了：留下的內容之後只當舊資料顯示；「找不到」和讀取失敗不留，下次打開重新讀
+        if (key === 'list' || key.startsWith('manage:')) return
+        setData((prev) => {
+          const state = prev.posts.get(key)
+          const drop = state?.status === 'missing' || state?.status === 'error'
+          if (!prev.fresh.has(key) && !drop) return prev
+          const fresh = new Set(prev.fresh)
+          fresh.delete(key)
+          const posts = new Map(prev.posts)
+          if (drop) posts.delete(key)
+          return { ...prev, posts, fresh }
+        })
       }
     },
     [loadByKey],
@@ -448,7 +468,12 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
       deleteReply: (postId: string, replyId: string) => write(() => api.deleteReply(postId, replyId)),
       setPinned: (postId: string, pinned: boolean) => write(() => api.setPinned(postId, pinned)),
       setStatus,
-      restorePost: (postId: string) => write(() => api.restorePost(postId)),
+      // 還原成功後在本機先改掉狀態：再打開這則留言時，重讀回來之前不會顯示成「在已刪除區」
+      restorePost: (postId: string) =>
+        write(
+          () => api.restorePost(postId),
+          (status) => setData((prev) => patchPost(prev, postId, () => ({ status }))),
+        ),
       setReplyDeleted: (postId: string, replyId: string, deleted: boolean) =>
         write(() => (deleted ? api.deleteReply(postId, replyId) : api.restoreReply(postId, replyId))),
       openPost,

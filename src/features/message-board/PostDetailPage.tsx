@@ -8,7 +8,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { FieldError } from '../../components/ui/FieldError'
-import { CONFIRM_IDLE, type ConfirmState } from './confirmState'
+import { useConfirm } from './confirmState'
 import { boardPath, formatDateTime, scopeLabel } from './format'
 import { LoadFailed, Loading } from './LoadState'
 import { useMessageBoard, usePostState } from './messageBoardContext'
@@ -49,8 +49,8 @@ function ReplyItem({
   post: PostDetailData
   reply: ReplyView
   onDelete: () => void
-  /** 這則回覆正在儲存或有沒存成功的修改（true）時，請詳情頁留住畫面 */
-  onKeep: (replyId: string, on: boolean) => void
+  /** 這則回覆正在儲存或有沒存成功的修改（true）時，請詳情頁留住畫面與這則回覆 */
+  onKeep: (reply: ReplyView, on: boolean) => void
 }) {
   const { currentUser } = useCurrentUser()
   const { updateReply } = useMessageBoard()
@@ -62,7 +62,11 @@ function ReplyItem({
   const mine = canEdit(currentUser, reply)
   const editField = useMentionField(text, setText, post.scope)
   const unsaved = saving || error !== null
-  useEffect(() => onKeep(reply.id, unsaved), [onKeep, reply.id, unsaved])
+  useEffect(() => {
+    onKeep(reply, unsaved)
+    // 元件移除時清掉標記，詳情頁才不會一直留住畫面
+    return () => onKeep(reply, false)
+  }, [onKeep, reply, unsaved])
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -142,7 +146,7 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
   const [confirmDeletePost, setConfirmDeletePost] = useState(false)
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [deletingReply, setDeletingReply] = useState<ReplyView | null>(null)
-  const [confirming, setConfirming] = useState<ConfirmState>(CONFIRM_IDLE)
+  const { state: confirming, run: confirm, reset: resetConfirm } = useConfirm()
   const replies = post.replies.filter((reply) => !reply.deleted)
   const isAuthor = canEdit(currentUser, post)
   const canArchive = canArchiveAsManager(currentUser, post)
@@ -152,12 +156,22 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
   const [replyError, setReplyError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   /** 正在儲存或有沒存成功修改的回覆 */
-  const [unsavedEdits, setUnsavedEdits] = useState<readonly string[]>([])
+  const [unsavedEdits, setUnsavedEdits] = useState<readonly ReplyView[]>([])
   const keepEdit = useCallback(
-    (replyId: string, on: boolean) =>
-      setUnsavedEdits((ids) => (ids.includes(replyId) === on ? ids : on ? [...ids, replyId] : ids.filter((id) => id !== replyId))),
+    (reply: ReplyView, on: boolean) =>
+      setUnsavedEdits((kept) =>
+        kept.some((item) => item.id === reply.id) === on ? kept : on ? [...kept, reply] : kept.filter((item) => item.id !== reply.id),
+      ),
     [],
   )
+  // 編輯中的回覆被別人刪除時，重讀後清單裡已經沒有它：仍依原本的順序顯示，編輯框、打好的字和被拒絕的提示才不會消失；
+  // 使用者取消編輯後才移除。回覆數只算還在的回覆
+  const shownReplies = [...replies]
+  for (const kept of unsavedEdits) {
+    if (replies.some((reply) => reply.id === kept.id)) continue
+    const after = shownReplies.findIndex((reply) => reply.created_at > kept.created_at)
+    shownReplies.splice(after === -1 ? shownReplies.length : after, 0, kept)
+  }
   // 正在送出、或有沒送成功的回覆或確認對話框時留住畫面：留言這時被別人封存或刪除，提示、對話框和打好的字才不會跟著消失；
   // 自己刪除或封存成功時，也留到換頁為止，不會先閃出「找不到這則留言」
   const unsent = sending || replyError !== null || unsavedEdits.length > 0 || confirming.busy || confirming.error !== null
@@ -175,17 +189,10 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
     if (result.ok) setReplyText('')
   }
 
-  /** 送出確認對話框的操作：成功時執行 onDone；沒有完成時把提示留在對話框內 */
-  const confirm = async (action: () => Promise<{ ok: true } | { ok: false; message: string }>, onDone: () => void) => {
-    if (confirming.busy) return
-    setConfirming({ busy: true, error: null })
-    const result = await action()
-    // 成功時不先解除 busy：onDone 換頁或關閉對話框之前，畫面要一直留著
-    if (result.ok) return onDone()
-    setConfirming({ busy: false, error: result.message })
-  }
-  const closeDialogs = () => {
-    setConfirming(CONFIRM_IDLE)
+  /** 交給對話框的 Esc：送出期間不能關閉 */
+  const closeDialog = confirming.busy ? undefined : closeDialogs
+  function closeDialogs() {
+    resetConfirm()
     setConfirmDeletePost(false)
     setConfirmArchive(false)
     setDeletingReply(null)
@@ -247,7 +254,7 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
         </form>
         {replyError && <FieldError>{replyError}</FieldError>}
         <ul className="flex flex-col">
-          {replies.map((reply) => (
+          {shownReplies.map((reply) => (
             <ReplyItem key={reply.id} post={post} reply={reply} onDelete={() => setDeletingReply(reply)} onKeep={keepEdit} />
           ))}
         </ul>
@@ -256,10 +263,10 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
       {confirmDeletePost && (
         <Dialog
           title="確定刪除留言？"
-          onClose={closeDialogs}
+          onClose={closeDialog}
           actions={
             <>
-              <Button variant="secondary" onClick={closeDialogs}>
+              <Button variant="secondary" disabled={confirming.busy} onClick={closeDialogs}>
                 取消
               </Button>
               <Button
@@ -285,10 +292,10 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
       {confirmArchive && (
         <Dialog
           title="確定封存留言？"
-          onClose={closeDialogs}
+          onClose={closeDialog}
           actions={
             <>
-              <Button variant="secondary" onClick={closeDialogs}>
+              <Button variant="secondary" disabled={confirming.busy} onClick={closeDialogs}>
                 取消
               </Button>
               <Button
@@ -317,10 +324,10 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
       {deletingReply && (
         <Dialog
           title="確定刪除回覆？"
-          onClose={closeDialogs}
+          onClose={closeDialog}
           actions={
             <>
-              <Button variant="secondary" onClick={closeDialogs}>
+              <Button variant="secondary" disabled={confirming.busy} onClick={closeDialogs}>
                 取消
               </Button>
               <Button

@@ -2,7 +2,17 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { unreadByScope, unreadStats } from './selectors'
-import { ADMIN, HR_STAFF, WANG, mountMessageBoard, pageText, settle, unmountMessageBoard } from './test/mountMessageBoard'
+import {
+  ADMIN,
+  HR_STAFF,
+  WANG,
+  field,
+  mountMessageBoard,
+  pageText,
+  submitFormOf,
+  typeInto,
+  unmountMessageBoard,
+} from './test/mountMessageBoard'
 import type { Post } from './types'
 
 const POSTS_KEY = 'eip.messageBoard'
@@ -141,23 +151,23 @@ describe('假資料存在瀏覽器', () => {
     }
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked)
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
-    const mounted = await mountMessageBoard(WANG, '/message-board')
-    const { ctx } = mounted
-    expect(ctx().list.posts.length).toBeGreaterThan(0)
-    // 首頁、新增頁與詳情頁都能正常顯示
+    // 首頁（留言板以外的頁面）：資料層照常提供資料，沒有錯誤畫面
+    const mounted = await mountMessageBoard(WANG, '/')
+    expect(pageText()).toContain('其他頁面')
+    expect(mounted.ctx().unread.total).toBeGreaterThanOrEqual(0)
+    // 留言板、新增頁與詳情頁都能正常顯示
+    await mounted.navigate('/message-board')
     expect(pageText()).toContain('共 4 則留言')
     await mounted.navigate('/message-board/new')
     expect(pageText()).toContain('新增留言')
     await mounted.navigate('/message-board/seed-company-seating')
     expect(pageText()).toContain('辦公室座位調整意見調查')
-    let result
-    await act(async () => {
-      result = await ctx().addReply('seed-company-seating', '封鎖儲存也能回覆')
-    })
-    await settle()
-    expect(result).toEqual({ ok: true, value: undefined })
-    const state = ctx().postState('seed-company-seating')
-    expect(state.status === 'ready' && state.post.replies.at(-1)?.body).toBe('封鎖儲存也能回覆')
+    // 從回覆框送出，回覆出現在畫面上
+    await typeInto(field('回覆內容'), '封鎖儲存也能回覆')
+    await submitFormOf(field('回覆內容'))
+    expect(field('回覆內容').value).toBe('')
+    expect(pageText()).toContain('封鎖儲存也能回覆')
+    expect(pageText()).not.toContain('找不到這則留言')
   })
 
   // spectra-scenario: message-board / 儲存資料損毀

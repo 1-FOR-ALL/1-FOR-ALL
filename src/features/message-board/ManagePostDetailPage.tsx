@@ -9,7 +9,7 @@ import { TextField } from '../../components/ui/TextField'
 import { FieldError } from '../../components/ui/FieldError'
 import { formatDateTime, scopeLabel } from './format'
 import { LoadFailed, Loading } from './LoadState'
-import { CONFIRM_IDLE, type ConfirmState } from './confirmState'
+import { useConfirm } from './confirmState'
 import { DeletePostDialog, DeleteReplyDialog } from './ManageDialogs'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
@@ -67,7 +67,7 @@ function ManagePostDetail({ post, onKeep }: { post: PostDetail; onKeep: (on: boo
   const [replyText, setReplyText] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deletingReply, setDeletingReply] = useState<ReplyView | null>(null)
-  const [confirming, setConfirming] = useState<ConfirmState>(CONFIRM_IDLE)
+  const { state: confirming, run: confirm, reset: resetConfirm } = useConfirm()
   /** 頁面上的按鈕（置頂、封存、還原回覆）送出後、結果回來前不能再按 */
   const [busy, setBusy] = useState(false)
   const archived = post.status === 'archived'
@@ -104,17 +104,8 @@ function ManagePostDetail({ post, onKeep }: { post: PostDetail; onKeep: (on: boo
     if (result.ok) showToast(doneMessage)
     else showError(result.message)
   }
-  /** 確認對話框：成功時執行 onDone；沒有完成時把提示留在對話框內 */
-  const confirm = async (action: () => Promise<WriteResult>, onDone: () => void) => {
-    if (confirming.busy) return
-    setConfirming({ busy: true, error: null })
-    const result = await action()
-    // 成功時不先解除 busy：onDone 換頁或關閉對話框之前，畫面要一直留著
-    if (result.ok) return onDone()
-    setConfirming({ busy: false, error: result.message })
-  }
   const closeDialogs = () => {
-    setConfirming(CONFIRM_IDLE)
+    resetConfirm()
     setConfirmDelete(false)
     setDeletingReply(null)
   }

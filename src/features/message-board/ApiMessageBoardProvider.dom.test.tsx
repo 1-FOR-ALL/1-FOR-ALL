@@ -27,7 +27,7 @@ import {
   typeInto,
   unmountMessageBoard,
 } from './test/mountMessageBoard'
-import type { PostDetail, PostStatus, PostSummary } from './types'
+import type { Member, PostDetail, PostStatus, PostSummary } from './types'
 
 /*
  * 後端模式的資料層：讀取、定時重讀、換人、寫入、計點擊與標已讀。後端由假的 ./api 扮演。
@@ -1203,5 +1203,148 @@ describe('管理員先後在一般詳情與管理詳情打開同一則留言', (
     expect(pageText()).toContain('找不到這則留言')
     expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
     expect(viewPost).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('審查後補上的行為', () => {
+  const GONE: WriteResult<never> = { ok: false, uncertain: false, message: '這則留言已被封存或刪除，無法完成這個操作' }
+  const titles = (mounted: { tabs: () => { label: string }[] | null }) => mounted.tabs()?.map((tab) => tab.label)
+
+  // spectra-scenario: message-board-api / 新開頁籤計一次點擊
+  it('留言刪除後還原、再打開：有頁籤、計一次點擊，不會先顯示已刪除區', async () => {
+    posts = [summary('42', { title: '尾牙報名' })]
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    vi.mocked(api.deletePost).mockImplementation(async () => {
+      posts = [summary('42', { title: '尾牙報名', status: 'deleted' })]
+      details.set('42', detail('42', { title: '尾牙報名', status: 'deleted' }))
+      return OK
+    })
+    vi.mocked(api.restorePost).mockImplementation(async () => {
+      posts = [summary('42', { title: '尾牙報名' })]
+      return { ok: true, value: 'normal' }
+    })
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/42')
+    expect(viewPost).toHaveBeenCalledTimes(1)
+    await click(buttonNamed('刪除留言'))
+    await click(buttonNamed('確定刪除'))
+    expect(titles(mounted)).toEqual(['留言板管理'])
+    await act(async () => {
+      await mounted.ctx().restorePost('42')
+    })
+    // 還原後、重讀回來之前：畫面用還原後的狀態顯示，不是「這則留言在已刪除區」
+    const reread = deferred<PostDetail | null>()
+    fetchPost.mockReturnValueOnce(reread.promise)
+    await mounted.navigate('/message-board/manage/42')
+    expect(pageText()).not.toContain('這則留言在已刪除區')
+    expect(pageText()).toContain('尾牙報名')
+    reread.resolve(detail('42', { title: '尾牙報名' }))
+    await settle()
+    expect(titles(mounted)).toEqual(['留言板管理', '尾牙報名'])
+    expect(viewPost).toHaveBeenCalledTimes(2)
+  })
+
+  // spectra-scenario: message-board-api / 新開頁籤計一次點擊
+  it('先讀到找不到、之後留言被還原，再打開：有頁籤，也計點擊', async () => {
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(pageText()).toContain('找不到這則留言')
+    expect(viewPost).not.toHaveBeenCalled()
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    await mounted.navigate('/message-board')
+    await mounted.navigate('/message-board/42')
+    expect(pageText()).toContain('尾牙報名')
+    expect(titles(mounted)).toEqual(['留言板', '尾牙報名'])
+    expect(viewPost).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: message-board-api / 留言已不存在或看不到
+  it('點開列表上剛被別人刪掉的留言：不開頁籤，也不送 /view', async () => {
+    posts = [summary('42', { title: '尾牙報名' })]
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    const reread = deferred<PostDetail | null>()
+    fetchPost.mockReturnValue(reread.promise)
+    await click(linkNamed('尾牙報名'))
+    // 單則還沒讀到：只憑列表上的摘要不開頁籤
+    expect(titles(mounted)).toEqual(['留言板'])
+    reread.resolve(null)
+    await settle()
+    expect(pageText()).toContain('找不到這則留言')
+    expect(titles(mounted)).toEqual(['留言板'])
+    expect(viewPost).not.toHaveBeenCalled()
+    expect(markPostRead).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: message-board-api / 後端拒絕後輸入的內容還在
+  it('編輯中的回覆被別人刪除：儲存被拒絕後，編輯框、文字與提示都留著，取消後才消失', async () => {
+    const mine = reply('r1', { author_id: 9, author_name: '王小明', body: '原本的回覆' })
+    details.set('42', detail('42', { title: '尾牙報名', author_id: 10, author_name: '林冠宇', replies: [mine] }))
+    vi.mocked(api.updateReply).mockImplementation(async () => {
+      details.set('42', detail('42', { title: '尾牙報名', author_id: 10, author_name: '林冠宇' }))
+      return { ...GONE, message: '這則回覆已被刪除' }
+    })
+    await mountMessageBoard(WANG, '/message-board/42')
+    await click(buttonNamed('編輯'))
+    await typeInto(field('編輯回覆'), '改過的回覆')
+    await submitFormOf(field('編輯回覆'))
+    expect(pageText()).toContain('這則回覆已被刪除')
+    expect(field('編輯回覆').value).toBe('改過的回覆')
+    expect(pageText()).toContain('回覆（0）')
+    await click(buttonNamed('取消'))
+    expect(pageText()).not.toContain('這則回覆已被刪除')
+    expect(document.querySelector('[aria-label="編輯回覆"]')).toBeNull()
+  })
+
+  it('同事名單還沒回來時按 Enter：不送出沒寫完的回覆', async () => {
+    details.set('42', detail('42'))
+    const pending = deferred<Member[]>()
+    vi.mocked(api.fetchMembers).mockReturnValue(pending.promise)
+    await mountMessageBoard(WANG, '/message-board/42')
+    await typeInto(field('回覆內容'), '請 @林')
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    await act(async () => {
+      field('回覆內容').dispatchEvent(enter)
+    })
+    // Enter 被攔下，瀏覽器不會送出表單
+    expect(enter.defaultPrevented).toBe(true)
+    pending.resolve([{ id: 10, name: '林冠宇', detail: '業務部' }])
+    await settle()
+    expect(document.querySelector('[role="listbox"]')?.textContent).toContain('林冠宇')
+    expect(api.addReply).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: message-board-api / 結果回來前不能重複送出
+  it('確認對話框送出後、結果回來前：不能取消、Esc 沒有作用，失敗的提示顯示在同一個對話框', async () => {
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    const pending = deferred<WriteResult>()
+    vi.mocked(api.deletePost).mockReturnValue(pending.promise)
+    await mountMessageBoard(WANG, '/message-board/42')
+    await click(buttonNamed('刪除留言'))
+    await click(buttonNamed('確定刪除'))
+    expect(buttonNamed('取消').disabled).toBe(true)
+    expect(buttonNamed('確定刪除').disabled).toBe(true)
+    await pressKey(document.body, 'Escape')
+    expect(hasButton('確定刪除')).toBe(true)
+    pending.resolve(GONE)
+    await settle()
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(buttonNamed('取消').disabled).toBe(false)
+    expect(api.deletePost).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: message-board-api / 結果回來前不能重複送出
+  it('管理列表的刪除對話框送出後、結果回來前：不能取消，Esc 沒有作用', async () => {
+    posts = [summary('42', { title: '尾牙報名' })]
+    const pending = deferred<WriteResult>()
+    vi.mocked(api.deletePost).mockReturnValue(pending.promise)
+    await mountMessageBoard(ADMIN, '/message-board/manage')
+    await click(buttonNamed('刪除'))
+    await click(buttonNamed('確定刪除'))
+    expect(buttonNamed('取消').disabled).toBe(true)
+    await pressKey(document.body, 'Escape')
+    expect(hasButton('確定刪除')).toBe(true)
+    posts = []
+    pending.resolve(OK)
+    await settle()
+    expect(hasButton('確定刪除')).toBe(false)
+    expect(pageText()).toContain('已將「尾牙報名」移至已刪除區')
   })
 })

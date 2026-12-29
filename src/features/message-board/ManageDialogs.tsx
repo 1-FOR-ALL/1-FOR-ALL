@@ -13,10 +13,11 @@ function ConfirmDelete({ title, text, state = CONFIRM_IDLE, onCancel, onConfirm 
   return (
     <Dialog
       title={title}
-      onClose={onCancel}
+      // 送出期間不能關閉（Esc 沒有作用）
+      onClose={state.busy ? undefined : onCancel}
       actions={
         <>
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" disabled={state.busy} onClick={onCancel}>
             取消
           </Button>
           <Button variant="danger" disabled={state.busy} onClick={onConfirm}>

@@ -9,7 +9,7 @@ type Field = HTMLInputElement | HTMLTextAreaElement
 /**
  * 「@」提及：給輸入框或內文框用的事件處理，以及要放在同一個 relative 容器內的同事選單。
  * 選單開著時，↑／↓ 移動、Enter 插入、Esc 關閉；中文輸入法選字中的 Enter 不處理。
- * 候選人向資料層查詢（示範模式立即回來，後端模式要等後端回應）：結果回來前選單不顯示內容，
+ * 候選人向資料層查詢（示範模式立即回來，後端模式要等後端回應）：結果回來前選單不顯示內容、Enter 沒有作用，
  * 較早的查詢比較晚回來時丟棄；查不到時顯示「同事名單載入失敗」，Enter 的行為和沒有符合的同事相同。
  * onPick：使用者從選單選了一位同事時通知（新增留言的表單用來記下提及過的人）。
  */
@@ -98,7 +98,10 @@ export function useMentionField(value: string, onChange: (value: string) => void
         event.preventDefault()
         setActive((activeIndex - 1 + options.length) % options.length)
       } else if (event.key === 'Enter') {
-        if (options.length > 0) {
+        if (!loaded) {
+          // 名單還沒回來：先攔下，不然想選人的 Enter 會把沒寫完的內容送出去
+          event.preventDefault()
+        } else if (options.length > 0) {
           // 有候選人時 Enter 只用來選人，不送出表單、不換行
           event.preventDefault()
           pick(options[activeIndex])

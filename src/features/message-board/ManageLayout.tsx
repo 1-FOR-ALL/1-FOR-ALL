@@ -34,14 +34,15 @@ export function ManageLayout() {
   const listPath = tabsLib.manageListPathFromPath(pathname)
   /** 這則留言目前已知的狀況：可以打開時是留言摘要；null＝確定不存在或已刪除（詳情頁顯示空狀態）；undefined＝還沒讀到 */
   const known = useCallback(
-    (id: string): PostSummary | null | undefined => {
-      const post = peekPost(id, true)
+    (id: string, opened = false): PostSummary | null | undefined => {
+      const post = opened ? peekPost(id, true) : peekPost(id)
       if (!post) return post
       return post.status === 'deleted' ? null : post
     },
     [peekPost],
   )
-  const current = postId === null ? null : known(postId)
+  // 現在打開的這則：要等這次打開之後讀到才算數（列表上的摘要或之前留下的內容可能已經過期）
+  const current = postId === null ? null : known(postId, true)
 
   useEffect(() => {
     writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))

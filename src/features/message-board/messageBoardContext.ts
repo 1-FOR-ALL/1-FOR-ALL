@@ -54,7 +54,8 @@ export interface MessageBoardContextValue {
   reloadPost: (postId: string) => void
   /**
    * 不觸發讀取，只看目前已知的資料：留言摘要；null 表示確定不存在或看不到；undefined 表示還不知道。
-   * 版面傳入 includeDeleted 指定自己用的那種詳情（一般 false、管理 true），不採用另一種詳情先前讀到的內容。
+   * 傳入 includeDeleted（一般詳情 false、管理詳情 true）時，問的是「現在打開的這一頁讀到了什麼」：
+   * 後端模式只回傳這次打開之後讀到的結果，還沒讀到就是 undefined；版面用它決定要不要新開頁籤、計點擊與標已讀。
    */
   peekPost: (postId: string, includeDeleted?: boolean) => PostSummary | null | undefined
 

@@ -15,7 +15,7 @@ import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
 import { useManageList, useMessageBoard, type WriteResult } from './messageBoardContext'
 import { ActionButton, Avatar, AuthorLine, PostStats } from './parts'
-import { CONFIRM_IDLE, type ConfirmState } from './confirmState'
+import { useConfirm } from './confirmState'
 import { DeletePostDialog } from './ManageDialogs'
 import { listManagedPosts, repliersText } from './selectors'
 import type { PostStatus, PostSummary, ScopeFilter } from './types'
@@ -147,7 +147,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
   const [draft, setDraft] = useState(query)
   const [page, setPage] = useState(1)
   const [deleting, setDeleting] = useState<PostSummary | null>(null)
-  const [confirming, setConfirming] = useState<ConfirmState>(CONFIRM_IDLE)
+  const confirm = useConfirm()
 
   const list = listManagedPosts(manageList.posts, { status, scope, query }, (post) => post.author_name)
   const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
@@ -155,7 +155,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
   const visible = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
 
   const closeDialog = () => {
-    setConfirming(CONFIRM_IDLE)
+    confirm.reset()
     setDeleting(null)
   }
   const applySearch = (text: string) => {
@@ -245,17 +245,18 @@ export function ManageListPage({ status }: { status: PostStatus }) {
 
       {deleting && (
         <DeletePostDialog
-          state={confirming}
+          state={confirm.state}
           onCancel={closeDialog}
-          onConfirm={async () => {
-            if (confirming.busy) return
-            setConfirming({ busy: true, error: null })
-            const result = await setStatus(deleting.id, 'deleted')
-            // 沒有完成時把提示留在對話框內，對話框不關閉
-            if (!result.ok) return setConfirming({ busy: false, error: result.message })
-            showToast(`已將「${deleting.title}」移至已刪除區`)
-            closeDialog()
-          }}
+          onConfirm={() =>
+            // 沒有完成時提示留在對話框內，對話框不關閉
+            confirm.run(
+              () => setStatus(deleting.id, 'deleted'),
+              () => {
+                showToast(`已將「${deleting.title}」移至已刪除區`)
+                closeDialog()
+              },
+            )
+          }
         />
       )}
     </section>
