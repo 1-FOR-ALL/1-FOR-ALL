@@ -10,7 +10,8 @@ import { EditAnnouncementForm } from './EditAnnouncementForm'
 import { DeleteDialog, UnpublishDialog } from './EndDialogs'
 import { displayTitle, scopeLabel } from './format'
 import { InfoCard } from './InfoCard'
-import { canManage, canSee, getAnnouncementStatus } from './logic'
+import { LoadFailed, Loading } from './LoadFailed'
+import { canManageAnnouncement, getAnnouncementStatus } from './logic'
 import { SuccessDialog } from './PublishDialogs'
 import type { Announcement } from './types'
 
@@ -73,7 +74,21 @@ interface Ended {
   snapshot: Announcement
 }
 
-/** 公告詳情頁籤：公告不存在、已下架或目前使用者看不到時，關閉頁籤回列表 */
+/** 提前下架或刪除沒有完成的原因：兩種固定的情況，或資料層給的訊息（uncertain 是無法確認有沒有完成） */
+type EndFailure = 'unavailable' | 'expired' | { message: string; uncertain: boolean }
+
+function failureText(failure: EndFailure): { title: string; body: string } {
+  if (failure === 'expired') {
+    return { title: '這則公告已經下架', body: '公告在你確認之前已經下架，原本的下架時間不變，可以到「歷史公告」查看。' }
+  }
+  if (failure === 'unavailable') {
+    return { title: '無法完成這個操作', body: '這則公告已不存在，或你目前的身分無法管理它，公告沒有變動。' }
+  }
+  // 無法確認時不能說「沒有變動」：後端可能已經完成
+  return { title: failure.uncertain ? '無法確認是否完成' : '無法完成這個操作', body: failure.message }
+}
+
+/** 公告詳情頁籤：公告不存在、已下架或目前使用者看不到時，關閉頁籤回列表；還沒讀到或讀取失敗時不關閉 */
 export function AnnouncementDetailPage() {
   const { id = '' } = useParams()
   // 以 id 為 key：從一則詳情切到另一則時，對話框等狀態不沿用
@@ -82,17 +97,23 @@ export function AnnouncementDetailPage() {
 
 function DetailPage({ id }: { id: string }) {
   const { currentUser } = useCurrentUser()
-  const { getAnnouncement, now, unpublishAnnouncement, deleteAnnouncement } = useAnnouncements()
+  const { getAnnouncement, announcementState, watchAnnouncement, reloadAnnouncement, now, unpublishAnnouncement, deleteAnnouncement } =
+    useAnnouncements()
   const { closeTab, getDraft, saveDraft } = useAnnouncementTabs()
   const [saved, setSaved] = useState(false)
   const [confirming, setConfirming] = useState<'unpublish' | 'delete' | null>(null)
   const [ended, setEnded] = useState<Ended | null>(null)
   /** 提前下架或刪除在寫入時被擋下的原因；按確定前不關閉頁籤 */
-  const [failed, setFailed] = useState<'unavailable' | 'expired' | null>(null)
+  const [failed, setFailed] = useState<EndFailure | null>(null)
   const tabId = `detail:${id}` as const
+  // 這一則開著的期間讀取它，並跟著定時重讀（後端模式）
+  useEffect(() => watchAnnouncement(id, { poll: true }), [watchAnnouncement, id])
   const announcement = getAnnouncement(id)
-  const visible = !!announcement && canSee(currentUser, announcement, now)
-  const manageable = !!announcement && canManage(currentUser, announcement)
+  const state = announcementState(id)
+  /** 還不知道這則公告的狀況（讀取中或讀取失敗）：不能當成不存在而關閉頁籤 */
+  const unknown = state === 'loading' || state === 'error'
+  const visible = !!announcement && state === 'ready' && getAnnouncementStatus(announcement, now) !== 'expired'
+  const manageable = !!announcement && canManageAnnouncement(currentUser, announcement)
   // 編輯模式存在頁籤裡：切到其他頁籤再回來仍在編輯；編輯途中公告下架時保留草稿，不自動關閉頁籤
   const editing = manageable && getDraft(tabId)?.mode === 'edit'
 
@@ -100,8 +121,8 @@ function DetailPage({ id }: { id: string }) {
   const [writing, setWriting] = useState(false)
 
   useEffect(() => {
-    if (!visible && !ended && !failed && !editing && !writing) closeTab(tabId)
-  }, [visible, ended, failed, editing, writing, tabId, closeTab])
+    if (!visible && !unknown && !ended && !failed && !editing && !writing) closeTab(tabId)
+  }, [visible, unknown, ended, failed, editing, writing, tabId, closeTab])
 
   /** 寫入成功才顯示完成；被擋下時說明原因，公告不變 */
   const finish = async (kind: Ended['kind'], snapshot: Announcement, write: Promise<ManageResult>) => {
@@ -110,20 +131,17 @@ function DetailPage({ id }: { id: string }) {
     setWriting(true)
     const result = await write
     if (result.ok) setEnded({ kind, snapshot })
+    else if (result.reason === 'failed') setFailed({ message: result.message, uncertain: result.uncertain === true })
     else setFailed(result.reason)
     setWriting(false)
   }
   const failedDialog = failed && (
     <Dialog
-      title={failed === 'expired' ? '這則公告已經下架' : '無法完成這個操作'}
+      title={failureText(failed).title}
       onClose={() => setFailed(null)}
       actions={<Button onClick={() => setFailed(null)}>確定</Button>}
     >
-      <p className="text-[15px] leading-6">
-        {failed === 'expired'
-          ? '公告在你確認之前已經下架，原本的下架時間不變，可以到「歷史公告」查看。'
-          : '這則公告已不存在，或你目前的身分無法管理它，公告沒有變動。'}
-      </p>
+      <p className="text-[15px] leading-6">{failureText(failed).body}</p>
     </Dialog>
   )
 
@@ -145,6 +163,15 @@ function DetailPage({ id }: { id: string }) {
   }
   if (announcement && editing) {
     return <EditAnnouncementForm key={announcement.id} announcement={announcement} tabId={tabId} onSaved={() => setSaved(true)} />
+  }
+  if (!visible && unknown) {
+    return (
+      <section className="flex flex-col px-8 py-8">
+        <h1 className="sr-only">公告詳情</h1>
+        {state === 'loading' ? <Loading /> : <LoadFailed onReload={() => reloadAnnouncement(id)} />}
+        {failedDialog}
+      </section>
+    )
   }
   if (!announcement || !visible) return failedDialog || null
   return (

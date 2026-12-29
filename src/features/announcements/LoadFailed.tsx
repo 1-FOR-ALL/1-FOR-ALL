@@ -2,7 +2,16 @@ import { WifiOff } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 
-/** 載入失敗（畫板 1 載入失敗）：資料載入失敗時顯示；目前 mock 不會失敗，保留給之後接 API 使用 */
+/** 資料還沒讀到：不顯示筆數或空狀態，避免把「還沒讀到」誤認成「沒有資料」 */
+export function Loading() {
+  return (
+    <p role="status" className="py-10 text-center text-[15px] leading-6 text-ink-2">
+      載入中…
+    </p>
+  )
+}
+
+/** 載入失敗（畫板 1 載入失敗）：從未讀到資料而讀取失敗時顯示 */
 export function LoadFailed({ onReload }: { onReload: () => void }) {
   return (
     <EmptyState

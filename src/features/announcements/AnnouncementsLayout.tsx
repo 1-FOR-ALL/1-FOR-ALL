@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
-import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { AnnouncementTabsContext, type AnnouncementTabsContextValue } from './announcementTabsContext'
 import { useAnnouncements } from './announcementsContext'
 import { DiscardDialog } from './DiscardDialog'
-import { canSee } from './logic'
+import { getAnnouncementStatus } from './logic'
 import { readStorage, writeStorage } from './safeStorage'
 import * as tabsLib from './tabs'
 
@@ -24,8 +23,7 @@ const fixedLabels = {
 export function AnnouncementsLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { currentUser } = useCurrentUser()
-  const { getAnnouncement, now } = useAnnouncements()
+  const { getAnnouncement, announcementState, watchAnnouncement, now } = useAnnouncements()
   const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
   const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
   const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
@@ -41,6 +39,16 @@ export function AnnouncementsLayout() {
   useEffect(() => {
     writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
   }, [state])
+
+  // 開著的詳情頁籤各自需要那一則公告（標題、是否還看得到）；後端模式由資料層依 id 讀取
+  const detailIds = state.tabs
+    .map((tab) => tabsLib.detailId(tab.id))
+    .filter((id): id is string => !!id)
+    .join('\n')
+  useEffect(() => {
+    const stops = detailIds ? detailIds.split('\n').map((id) => watchAnnouncement(id)) : []
+    return () => stops.forEach((stop) => stop())
+  }, [detailIds, watchAnnouncement])
 
   /** 各頁籤還在排隊的寫入；關閉頁籤的當下同步取消 */
   const [pendingWrites] = useState(() => new Map<tabsLib.TabId, AbortController>())
@@ -89,12 +97,15 @@ export function AnnouncementsLayout() {
       const announcement = getAnnouncement(tabsLib.detailId(id) ?? '')
       return announcement ? tabsLib.detailTabLabel(announcement.title) : '公告詳情'
     }
-    // 已下架、刪除或目前使用者看不到的公告不再顯示詳情頁籤
+    // 確定已下架、刪除或目前使用者看不到的公告不再顯示詳情頁籤；還沒讀到或讀取失敗時先保留
     const stillVisible = (id: tabsLib.TabId) => {
       const announcementId = tabsLib.detailId(id)
       if (!announcementId || id === current) return true
+      const itemState = announcementState(announcementId)
+      if (itemState === 'missing') return false
+      if (itemState !== 'ready') return true
       const announcement = getAnnouncement(announcementId)
-      return !!announcement && canSee(currentUser, announcement, now)
+      return !!announcement && getAnnouncementStatus(announcement, now) !== 'expired'
     }
     const ids: tabsLib.TabId[] = ['main', ...state.tabs.map((tab) => tab.id).filter(stillVisible)]
     return ids.map((id) => ({
@@ -104,7 +115,7 @@ export function AnnouncementsLayout() {
       onSelect: () => navigate(tabsLib.tabPath(id)),
       onClose: id === 'main' ? undefined : () => requestClose(id),
     }))
-  }, [state.tabs, current, getAnnouncement, currentUser, now, navigate, requestClose])
+  }, [state.tabs, current, getAnnouncement, announcementState, now, navigate, requestClose])
 
   useTopBarTabs(topBarTabs)
 

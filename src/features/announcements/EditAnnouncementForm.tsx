@@ -58,6 +58,8 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
     else if (result.reason === 'invalid') form.showErrors(result.errors)
     else if (result.reason === 'expired') setNotice(EXPIRED_NOTICE)
     else if (result.reason === 'cancelled') return
+    // 後端沒有完成或無法確認：顯示資料層給的訊息，草稿保留
+    else if (result.reason === 'failed') setNotice(result.message)
     else setNotice('這則公告已不存在，或你已無法管理它')
   }
 

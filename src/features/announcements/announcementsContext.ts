@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Announcement } from './types'
+import type { Announcement, RegionFilter, StatusFilter } from './types'
 import type { AnnouncementFormErrors, AnnouncementFormValues } from './validation'
 
 /** 寫入時欄位檢查沒通過（例如部門權限、時間已過） */
@@ -8,10 +8,17 @@ export type InvalidResult = { ok: false; reason: 'invalid'; errors: Announcement
 /** 寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消，資料不變 */
 export type CancelledResult = { ok: false; reason: 'cancelled' }
 
+/**
+ * 後端沒有完成這次寫入，或無法確認有沒有完成；message 是可以直接顯示的中文。
+ * uncertain：請求可能已經送到後端（連線中斷、逾時、回應看不懂），畫面不得說「沒有變動」。
+ */
+export type FailedResult = { ok: false; reason: 'failed'; message: string; uncertain?: true }
+
 export type CreateResult =
   | { ok: true; created: Announcement }
   | InvalidResult
   | CancelledResult
+  | FailedResult
   /** 重新發布的來源公告已不存在，或目前使用者已看不到它 */
   | { ok: false; reason: 'unavailable' }
 
@@ -19,6 +26,7 @@ export type UpdateResult =
   | { ok: true }
   | InvalidResult
   | CancelledResult
+  | FailedResult
   /** 公告已發布，草稿改到標題、範圍、部門、發布時間或置頂 */
   | { ok: false; reason: 'locked_fields_changed' }
   /** 公告已不存在或目前使用者無法管理 */
@@ -26,27 +34,99 @@ export type UpdateResult =
   /** 公告已下架（到期或被提前下架），不能再修改 */
   | { ok: false; reason: 'expired' }
 
-/** 提前下架、刪除的結果；失敗時資料不變 */
+/** 提前下架、刪除的結果；失敗時資料不變（failed 且 uncertain 時無法確認） */
 export type ManageResult =
   | { ok: true }
+  | FailedResult
   /** 公告已不存在或目前使用者無法管理 */
   | { ok: false; reason: 'unavailable' }
   /** 公告已下架（到期或被提前下架）；保留原本的下架時間 */
   | { ok: false; reason: 'expired' }
 
+/** 清單的讀取狀態：loading 是這組條件還沒讀到；error 是這組條件從未讀到而讀取失敗 */
+export type LoadState = 'loading' | 'ready' | 'error'
+
+/** 單則公告的讀取狀態：missing 是確定不存在或目前使用者看不到 */
+export type ItemState = 'loading' | 'ready' | 'missing' | 'error'
+
+/** 三份清單：公告區、公告管理、歷史公告 */
+export type ListScope = 'board' | 'manage' | 'history'
+
+/** 公告管理列表的查詢條件；search 是已經按 Enter 套用的文字 */
+export interface ManageQuery {
+  page: number
+  region: RegionFilter
+  status: StatusFilter
+  search: string
+}
+
+/** 歷史公告的查詢條件 */
+export interface HistoryQuery {
+  page: number
+  region: RegionFilter
+  search: string
+}
+
+export const DEFAULT_MANAGE_QUERY: ManageQuery = { page: 1, region: 'all', status: 'all', search: '' }
+export const DEFAULT_HISTORY_QUERY: HistoryQuery = { page: 1, region: 'all', search: '' }
+
+/** 目前查詢條件的一頁結果 */
+export interface PageView {
+  state: LoadState
+  /** 這一頁的公告；state 不是 ready 時為空 */
+  rows: Announcement[]
+  /** 符合條件的總筆數 */
+  total: number
+  /** 實際的頁碼（超出範圍時夾回最後一頁） */
+  page: number
+  pageCount: number
+  /** 不看篩選與搜尋時，目前使用者有沒有任何看得到的公告（分辨「目前沒有公告」與「查無符合的公告」） */
+  hasAny: boolean
+}
+
 /**
- * signal：寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），abort 後這次寫入不會執行，回傳 cancelled。
+ * 公告的資料層。示範模式（LocalAnnouncementsProvider）資料存在瀏覽器；設定後端網址時（ApiAnnouncementsProvider）讀寫後端。
+ * 頁面只透過這個介面取得資料，不直接看資料從哪裡來。
+ * 寫入的操作都是非同步；signal abort（使用者離開表單）後這次寫入不會執行或被取消，回傳 cancelled。
  */
-/** 寫入的操作都是非同步：跨分頁排隊完成「讀取 → 套用 → 寫回」後才回傳結果（之後串 API 也是非同步） */
 export interface AnnouncementsContextValue {
   /** 目前時間，每 30 秒更新一次；畫面判斷狀態都用這個值 */
   now: Date
-  /** 全部公告（含已下架）；畫面再依角色與篩選取用 */
+  /**
+   * 頁面掛載期間宣告自己在用哪一份清單，回傳取消函式。後端模式只讀取有人使用的清單，並每 30 秒重讀；
+   * 沒有頁面使用時，公告管理與歷史公告的查詢條件還原成預設值。
+   */
+  watch: (scope: ListScope) => () => void
+  /** 重新讀取某一份清單（「重新載入」按鈕） */
+  reload: (scope: ListScope) => void
+  /** 公告區：發給目前使用者的公告；內容頁籤與搜尋由頁面篩選 */
+  board: { state: LoadState; items: Announcement[] }
+  /**
+   * 公告區的公告（和 board.items 相同）與是否載入失敗。
+   * 首頁模組（features/home）用這兩個欄位顯示公告輪播，保留原本的名稱讓它不必修改；公告模組自己的頁面請用 board。
+   */
   announcements: Announcement[]
+  loadFailed: boolean
+  manageQuery: ManageQuery
+  manage: PageView
+  /** 改公告管理的查詢條件；改區域、狀態或搜尋字而沒有指定頁碼時回到第 1 頁 */
+  setManageQuery: (patch: Partial<ManageQuery>) => void
+  historyQuery: HistoryQuery
+  history: PageView
+  setHistoryQuery: (patch: Partial<HistoryQuery>) => void
+  /**
+   * 宣告需要某一則公告（詳情頁、頂部列的詳情頁籤標題），回傳取消函式。
+   * poll：這一則跟著每 30 秒重讀（目前所在的詳情頁才需要）。
+   */
+  watchAnnouncement: (id: string, options?: { poll?: boolean }) => () => void
+  /** 最後讀到的公告內容；確定已不存在之後仍保留最後一份，讓編輯中的表單不會消失 */
   getAnnouncement: (id: string) => Announcement | undefined
+  announcementState: (id: string) => ItemState
+  /** 重新讀取某一則公告 */
+  reloadAnnouncement: (id: string) => void
   /**
    * 新增或重新發布：寫入前用當下時間與目前使用者的權限再檢查一次，成功才回傳新公告。
-   * sourceId 是重新發布的來源公告：寫入前確認目前使用者仍看得到這則歷史公告，否則回傳 unavailable。
+   * sourceId 是重新發布的來源公告（只有示範模式檢查）：目前使用者已看不到這則歷史公告時回傳 unavailable。
    */
   createAnnouncement: (
     values: AnnouncementFormValues,
@@ -57,21 +137,17 @@ export interface AnnouncementsContextValue {
    * 編輯：寫入前用最新公告與當下時間判斷狀態。
    * 公告已下架時回傳 expired，舊草稿不能讓它重新上線。
    * 公告已發布、且草稿改到鎖定欄位時回傳 locked_fields_changed；onlyUnlocked 為 true 時只套用內文與下架時間。
-   * base 是表單根據的原始值：只套用表單實際改過的欄位，其餘沿用最新公告，其他分頁已存的欄位不會被舊表單蓋回。
+   * base 是表單根據的原始值：只套用表單實際改過的欄位，其餘沿用最新公告，別人已存的欄位不會被舊表單蓋回。
    */
   updateAnnouncement: (
     id: string,
     values: AnnouncementFormValues,
     options?: { onlyUnlocked?: boolean; base?: AnnouncementFormValues; signal?: AbortSignal },
   ) => Promise<UpdateResult>
-  /** 提前下架：寫入前用當下的使用者（排隊期間切換身分時用切換後的）與最新公告重查管理權限與狀態，成功才回傳 ok */
+  /** 提前下架 */
   unpublishAnnouncement: (id: string) => Promise<ManageResult>
-  /** 刪除：寫入前用當下的使用者與最新公告重查管理權限與狀態，成功才回傳 ok */
+  /** 刪除 */
   deleteAnnouncement: (id: string) => Promise<ManageResult>
-  /** 資料載入失敗（目前 mock 固定為 false） */
-  loadFailed: boolean
-  /** 重新載入：開關仍開著就仍失敗 */
-  reload: () => void
 }
 
 export const AnnouncementsContext = createContext<AnnouncementsContextValue | null>(null)

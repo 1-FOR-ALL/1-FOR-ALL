@@ -16,12 +16,16 @@ export interface Announcement {
   department_id: Department | null
   publish_at: string
   expire_at: string
-  /** 每次寫入時同步；畫面一律用 getAnnouncementStatus 的結果 */
+  /** 每次寫入時同步（後端模式是後端用它的時間算出的）；畫面一律用 getAnnouncementStatus 的結果 */
   status: AnnouncementStatus
   is_pinned: boolean
   created_by: number
   created_at: string
   updated_at: string
+  /** 後端回傳的建立者姓名；示範模式沒有，改從示範人員名單查 */
+  created_by_name?: string
+  /** 後端判斷的「目前登入者能不能編輯、下架、刪除」；示範模式沒有，改由前端依角色判斷 */
+  can_manage?: boolean
 }
 
 export const statusLabels: Record<AnnouncementStatus, string> = {

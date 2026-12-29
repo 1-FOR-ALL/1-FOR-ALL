@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
+import { FieldError } from '../../components/ui/FieldError'
 import { PageHeader } from '../broadcasts/PageHeader'
 import { useAnnouncementTabs } from './announcementTabsContext'
 import { useAnnouncements } from './announcementsContext'
@@ -23,6 +24,8 @@ export function CreateAnnouncementPage() {
   })
   const [previewing, setPreviewing] = useState(false)
   const [created, setCreated] = useState<Announcement | null>(null)
+  /** 後端沒有完成或無法確認時的訊息；表單內容保留 */
+  const [notice, setNotice] = useState<string | null>(null)
 
   // 部門以目前使用者可選的部門檢查：草稿的部門可能是切換身分前選的
   const check = () => form.validate({ now: new Date(), mode: 'create', allowedDepartments: departmentOptions(currentUser) })
@@ -39,6 +42,7 @@ export function CreateAnnouncementPage() {
 
   const confirm = async () => {
     if (busy.current) return
+    setNotice(null)
     // 預覽期間時間或身分可能已變：再檢查一次，有錯就回到表單顯示並保留草稿
     setPreviewing(false)
     if (!check()) return
@@ -52,6 +56,7 @@ export function CreateAnnouncementPage() {
     })
     if (result.ok) setCreated(result.created)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
+    else if (result.reason === 'failed') setNotice(result.message)
   }
 
   const scheduled = created && getAnnouncementStatus(created, new Date()) === 'scheduled'
@@ -66,7 +71,12 @@ export function CreateAnnouncementPage() {
         now={now}
         departments={departmentOptions(currentUser)}
       />
-      <div className="flex justify-end gap-2">
+      <div className="flex items-center justify-end gap-2">
+        {notice && (
+          <div className="mr-auto">
+            <FieldError>{notice}</FieldError>
+          </div>
+        )}
         <Button variant="secondary" onClick={() => requestClose('new')}>
           取消
         </Button>
@@ -77,7 +87,7 @@ export function CreateAnnouncementPage() {
         <ConfirmPublishDialog
           values={form.values}
           now={new Date()}
-          creatorId={currentUser.id}
+          creatorName={currentUser.name}
           onBack={() => setPreviewing(false)}
           onConfirm={confirm}
         />
