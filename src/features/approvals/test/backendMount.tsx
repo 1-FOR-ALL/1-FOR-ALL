@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { vi } from 'vitest'
+import { beforeAll, vi } from 'vitest'
 import type { User } from '../../../types'
 
 /**
@@ -9,6 +9,21 @@ import type { User } from '../../../types'
  */
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+/**
+ * 第一次載入整個外框（AppLayout 與所有模組）要轉譯很多檔案，測試並行時可能超過單一案例的 5 秒上限。
+ * 每個測試檔先載入一次（之後的 vi.resetModules 重新執行時已有轉譯快取），這一步另給較長的時間。
+ */
+beforeAll(async () => {
+  await Promise.all([
+    import('react-router'),
+    import('../../../layouts/AppLayout'),
+    import('../module'),
+    import('./moduleProviders'),
+    import('../../../auth/apiSession'),
+    import('../../../auth/currentUserContext'),
+  ])
+}, 60_000)
 
 export const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 export const ok = (data: unknown) => json(200, { message: 'ok', data })
