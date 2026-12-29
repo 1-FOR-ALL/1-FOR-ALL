@@ -11,7 +11,8 @@ import { canCreateProject, canSeeHistory, localToday } from '../access'
 import { NewProjectDialog } from '../components/NewProjectDialog'
 import { SectionTitle } from '../components/parts'
 import { ProjectCard } from '../components/ProjectCard'
-import { useAllProjects } from '../hooks'
+import { ProjectsStatusScreen } from '../components/ProjectsStatus'
+import { useAllProjects, useProjectsStatus } from '../hooks'
 import { phaseFilters, sortOptions, workspaceView, type PhaseFilter, type ProjectSort } from '../listing'
 import { HISTORY_PATH } from '../paths'
 import { projectTaskStats } from '../taskStats'
@@ -29,6 +30,15 @@ export function WorkspacePage() {
   const view = workspaceView(projects, currentUser, { filter, sort, keyword }, localToday())
   const canCreate = canCreateProject(currentUser)
   const createButton = (label: string) => <Button onClick={() => setCreating(true)}>{label}</Button>
+  const status = useProjectsStatus()
+
+  if (status !== 'ready') {
+    return (
+      <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="專案工作台">
+        <ProjectsStatusScreen status={status} />
+      </section>
+    )
+  }
 
   return (
     <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="專案工作台">

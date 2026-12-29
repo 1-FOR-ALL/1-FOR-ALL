@@ -29,9 +29,9 @@ export function canOpenProject(user: User, project: Project): boolean {
   return canSeeProject(user, project) || canViewArchivedProject(user, project)
 }
 
-/** 管理員，或擁有者本人 */
+/** 管理員，或擁有者本人。後端有回傳判斷結果（canManage）時以後端為準 */
 export function canManageProject(user: User, project: Project): boolean {
-  return user.role === 'admin' || projectOwnerId(project) === user.id
+  return project.canManage ?? (user.role === 'admin' || projectOwnerId(project) === user.id)
 }
 
 export function canCreateProject(user: User): boolean {

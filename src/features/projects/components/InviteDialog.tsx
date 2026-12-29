@@ -3,11 +3,13 @@ import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Select } from '../../../components/ui/Select'
 import { StatusTag } from '../../../components/ui/StatusTag'
+import { isRemoteMode } from '../mode'
 import type { Department, User } from '../../../types'
-import { departmentOptions, userName } from '../directory'
-import { submitDelay } from '../hooks'
-import { getProjectStore } from '../projectStore'
-import { invitableUsers, NO_MEMBERS_SELECTED } from '../store'
+import { projectActions } from '../actions'
+import { departmentOptions } from '../directory'
+import { useCancellableWrite } from '../hooks'
+import { invitableUsers, usePeople, userName } from '../people'
+import { ALREADY_MEMBERS, NO_MEMBERS_SELECTED } from '../store'
 import type { Project } from '../types'
 import { Dialog } from './ModalDialog'
 import { ErrorNotice, PersonChip } from './parts'
@@ -28,6 +30,9 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
   const [invitedIds, setInvitedIds] = useState<number[] | null>(null)
+  const write = useCancellableWrite()
+  // 通訊錄讀到之後重新列出可以邀請的人
+  usePeople()
 
   const joined = useMemo(() => new Map(project.members.map((member) => [member.userId, '已加入'])), [project.members])
   const people = invitableUsers().filter((person) =>
@@ -52,12 +57,23 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
     setFailure('')
     if (selectedIds.length === 0) return setError(NO_MEMBERS_SELECTED)
     setSaving(true)
-    await submitDelay()
     const before = new Set(project.members.map((member) => member.userId))
-    const result = getProjectStore().addMembers(user, project.id, selectedIds)
+    const result = await projectActions().addMembers(user, project.id, selectedIds, { signal: write.start() })
+    // 對話框已關閉、請求已取消：不顯示這次的結果
+    if (!result.ok && result.cancelled) return
     setSaving(false)
     if (!result.ok) return setFailure(result.error)
-    setInvitedIds(result.project.members.map((member) => member.userId).filter((id) => !before.has(id)))
+    const invited = result.project.members.map((member) => member.userId).filter((id) => !before.has(id))
+    // 選的人在送出前已經被別人加入（後端略過重複的人、照樣回成功）：不說「已邀請 0 位」
+    if (invited.length === 0) return setFailure(ALREADY_MEMBERS)
+    setInvitedIds(invited)
+  }
+
+  // 後端模式的等待時間可能很長：送出途中可以關閉對話框，關閉時取消請求。示範模式照舊，等這一下結束
+  const closable = isRemoteMode()
+  const leave = () => {
+    write.cancel()
+    onClose()
   }
 
   if (invitedIds) {
@@ -72,10 +88,10 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
     <Dialog
       title="邀請成員"
       width={640}
-      onClose={saving ? undefined : onClose}
+      onClose={saving && !closable ? undefined : leave}
       actions={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
+          <Button variant="secondary" onClick={leave} disabled={saving && !closable}>
             取消
           </Button>
           <Button onClick={submit} disabled={saving}>

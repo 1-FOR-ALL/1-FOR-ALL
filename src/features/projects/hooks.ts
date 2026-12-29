@@ -1,6 +1,8 @@
-import { useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { getProjectStore } from './projectStore.ts'
-import type { Project } from './types.ts'
+import type { Project, ProjectsStatus } from './types.ts'
+
+export { reloadProjects } from './sync.ts'
 
 /** 全部專案，包含已封存；只給本模組的頁面用，其他模組請用 api.ts */
 export function useAllProjects(): readonly Project[] {
@@ -8,9 +10,32 @@ export function useAllProjects(): readonly Project[] {
   return useSyncExternalStore(store.subscribe, store.getAll, store.getAll)
 }
 
-/** 送出時先停一下，讓「建立中…」「儲存中…」的狀態看得到；之後換成後端 API 的等待時間 */
-export function submitDelay(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 400))
+/** 專案清單的讀取狀態；示範模式一律是 ready */
+export function useProjectsStatus(): ProjectsStatus {
+  const store = getProjectStore()
+  return useSyncExternalStore(store.subscribe, store.getStatus, store.getStatus)
+}
+
+/**
+ * 寫入用的取消訊號：start() 取得這次寫入的 signal（上一次還沒結束的會被取消），cancel() 取消進行中的寫入；
+ * 元件卸載（關閉對話框、離開頁面）時自動取消。被取消的寫入回傳 cancelled，呼叫端不顯示結果。
+ */
+export function useCancellableWrite() {
+  const controller = useRef<AbortController | null>(null)
+  useEffect(() => () => controller.current?.abort(), [])
+  return useMemo(
+    () => ({
+      start(): AbortSignal {
+        controller.current?.abort()
+        controller.current = new AbortController()
+        return controller.current.signal
+      },
+      cancel() {
+        controller.current?.abort()
+      },
+    }),
+    [],
+  )
 }
 
 /** 在單行文字或日期欄位按 Enter 時送出；多行描述、下拉選單和人名搜尋不受影響 */

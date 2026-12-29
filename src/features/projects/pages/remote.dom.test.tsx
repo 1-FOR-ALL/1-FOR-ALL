@@ -1,0 +1,1077 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../../lib/api/client'
+import { mockUsers } from '../../../mocks/users'
+import { byLabel, byText, click, dialog, pageText, settle, type, visible } from '../../files/test/mountApp'
+import { getProjects, isProjectArchived, isProjectParticipant, projectName } from '../api'
+import { getProjectStore, setProjectStore } from '../projectStore'
+import { RELOAD_MS } from '../ProjectsSync'
+import { createSeedProjects } from '../seed'
+import { createBackend, deferred, RAW_DIRECTORY, rawArchived, rawProject, serve, type Backend } from '../test/fakeBackend'
+import { mountProjects, unmountProjects } from '../test/mountProjects'
+
+/*
+ * 後端模式（設定了 VITE_API_BASE_URL）的專案管理：從後端讀取、定時重讀、登入者換人、各種寫入與後端拒絕時的提示。
+ * 後端由 test/fakeBackend 扮演（取代 authorizedRequest）；回應怎麼轉換、每個錯誤代碼對到什麼結果在 remote.test.ts。
+ */
+
+let backend: Backend
+vi.mock('../../../auth/authApi', async (original) => ({
+  ...(await original<typeof import('../../../auth/authApi')>()),
+  authorizedRequest: (path: string, options?: object) => backend.handle(path, options),
+  authorizedEnvelope: () => Promise.reject(new ApiError(404, 'Not found')),
+}))
+
+const ADMIN = 1 // 張雅婷
+const MANAGER = 8 // 陳志豪，業務部主管
+const EMPLOYEE = 9 // 王小明
+const user = (id: number) => mockUsers.find((candidate) => candidate.id === id)!
+const OFFLINE = new ApiError(0, '無法連線到伺服器')
+const reject = (error: unknown) => () => Promise.reject(error)
+
+const WEBSITE = rawProject('12', '官網改版')
+const three = () => [rawProject('1', '春季展會'), rawProject('2', '年度報告'), rawProject('3', '客戶回訪')]
+
+beforeEach(() => {
+  backend = createBackend()
+})
+afterEach(() => {
+  unmountProjects()
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  setVisibility('visible')
+})
+
+const apiMode = () => vi.stubEnv('VITE_API_BASE_URL', 'http://api.test')
+
+function setVisibility(state: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+}
+async function becomeVisible() {
+  setVisibility('visible')
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+/** 時間往前推，並讓這段時間內的計時器與 React 更新跑完 */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+const flush = () => act(async () => {})
+
+const loads = () => backend.sent('GET', '/api/projects').length
+const alerts = () => visible<HTMLElement>('[role="alert"]').map((element) => element.textContent ?? '')
+const memberRows = () =>
+  visible<HTMLElement>('[role="table"][aria-label="專案成員"] [role="row"]')
+    .slice(1)
+    .map((row) => row.textContent ?? '')
+const historyNames = () =>
+  visible<HTMLElement>('[role="table"][aria-label="已封存的專案"] [role="row"]')
+    .slice(1)
+    .map((row) => row.querySelector('a')?.textContent)
+const contentTabs = () => visible<HTMLElement>('[aria-label="專案內容"] [role="tab"]').map((tab) => tab.textContent?.trim())
+const hasButton = (text: string) => visible<HTMLElement>('button, a').some((element) => element.textContent?.trim() === text)
+const nameInput = () => visible<HTMLInputElement>('input[placeholder="輸入專案名稱"]')[0]
+const dateInputs = (root: ParentNode = document.body) => visible<HTMLInputElement>('input[type="date"]', root)
+const search = () => dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!
+const options = () => [...document.querySelectorAll<HTMLButtonElement>('[role="listbox"][aria-label="符合的人選"] [role="option"] button')]
+const check = (name: string) => {
+  const row = [...dialog()!.querySelectorAll('[aria-label="部門成員"] li')].find((item) => item.textContent?.includes(name))!
+  return click(row.querySelector('input[type="checkbox"], [role="checkbox"]')!)
+}
+
+/** 填好新增專案的表單（主管的部門固定是業務部） */
+async function fillNewProject(name: string) {
+  await click(byText('＋ 新增專案'))
+  await type(nameInput(), name)
+  const [start, end] = dateInputs(dialog()!)
+  await type(start, '2026-12-01')
+  await type(end, '2026-12-31')
+}
+
+describe('資料來源', () => {
+  // spectra-scenario: project-api / 沒有設定後端網址時維持示範模式
+  it('沒有設定後端網址：顯示種子專案，不發出任何後端請求', async () => {
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    expect(pageText()).toContain('官網改版')
+    expect(backend.calls.filter((call) => /^\/api\/(projects|directory|departments)/.test(call.path))).toEqual([])
+  })
+
+  // spectra-scenario: project-api / 設定後端網址時讀後端
+  it('設定後端網址：顯示後端的專案，沒有種子專案，也不寫入 eip.projects.v1', async () => {
+    apiMode()
+    serve(backend, [rawProject('1', '春季展會'), rawProject('2', '年度報告')])
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    expect(pageText()).toContain('春季展會')
+    expect(pageText()).toContain('年度報告')
+    expect(pageText()).not.toContain('官網改版')
+    expect(localStorage.getItem('eip.projects.v1')).toBeNull()
+  })
+
+  // spectra-scenario: project-directory / 設定後端網址時不使用瀏覽器裡的專案
+  it('瀏覽器裡留著示範模式的專案：後端模式不讀也不改', () => {
+    const saved = JSON.stringify({ version: 1, projects: createSeedProjects() })
+    localStorage.setItem('eip.projects.v1', saved)
+    apiMode()
+    setProjectStore(undefined)
+    expect(getProjects()).toEqual([])
+    expect(getProjectStore().getAll()).toEqual([])
+    getProjectStore().replaceAll([], 'ready')
+    expect(localStorage.getItem('eip.projects.v1')).toBe(saved)
+  })
+
+  // spectra-scenario: project-api / 不經過專案頁面也讀得到
+  it('停在別的頁面（檔案管理）也會讀到專案，訂閱的人收到通知', async () => {
+    apiMode()
+    serve(backend, [WEBSITE])
+    const app = await mountProjects('/files', EMPLOYEE)
+    const notified = vi.fn()
+    app.projects.subscribe(notified)
+    backend.on('GET', '/api/projects', () => [rawProject('12', '官網改版 2.0')])
+    await settle()
+    expect(projectName('12')).toBe('官網改版')
+    await becomeVisible()
+    await settle()
+    expect(notified).toHaveBeenCalled()
+    expect(projectName('12')).toBe('官網改版 2.0')
+  })
+
+  // spectra-scenario: project-api / 還沒讀到時當作沒有專案
+  // spectra-scenario: project-api / 還沒讀到時當作沒有專案 / 後端資料與唯讀介面的回答
+  it('還沒讀到時當作沒有專案；讀到後依後端的資料回答', async () => {
+    apiMode()
+    const pending = deferred()
+    serve(backend, [], [rawArchived('7', '舊官網維護')])
+    backend.on('GET', '/api/projects', () => pending.promise)
+    await mountProjects('/files', ADMIN)
+    expect(getProjects()).toEqual([])
+    expect(projectName('12')).toBeNull()
+    expect(isProjectParticipant(user(EMPLOYEE), '12')).toBe(false)
+
+    pending.resolve([WEBSITE])
+    await settle()
+    expect(getProjects().map((project) => project.id)).toEqual(['12'])
+    expect(projectName('7')).toBeNull()
+    expect(isProjectArchived('7')).toBe(true)
+    expect(isProjectArchived('12')).toBe(false)
+    expect(isProjectParticipant(user(EMPLOYEE), '12')).toBe(true)
+    expect(isProjectParticipant(user(10), '12')).toBe(false)
+    expect(isProjectParticipant(user(ADMIN), '12')).toBe(true)
+  })
+})
+
+describe('讀取中、讀取失敗與沒有權限', () => {
+  beforeEach(apiMode)
+
+  // spectra-scenario: project-api / 讀到之前
+  it('清單還沒回應：顯示載入中，沒有專案卡也沒有空狀態', async () => {
+    serve(backend, [])
+    backend.on('GET', '/api/projects', () => new Promise(() => {}))
+    await mountProjects('/projects', MANAGER)
+    expect(visible('[role="status"]')[0].textContent).toBe('載入中…')
+    expect(pageText()).not.toContain('還沒有任何專案')
+    expect(hasButton('＋ 新增專案')).toBe(false)
+  })
+
+  // spectra-scenario: project-api / 用網址直接打開專案頁
+  it('直接打開專案頁：先顯示載入中而不是找不到專案，回應後顯示成員', async () => {
+    const pending = deferred()
+    serve(backend, [])
+    backend.on('GET', '/api/projects', () => pending.promise)
+    await mountProjects('/projects/12/members', EMPLOYEE)
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('找不到這個專案')
+
+    pending.resolve([WEBSITE])
+    await settle()
+    expect(memberRows()).toHaveLength(2)
+    expect(memberRows()[1]).toContain('王小明')
+  })
+
+  it('歷史專案在讀到之前也顯示載入中，不說沒有已封存的專案', async () => {
+    serve(backend, [])
+    backend.on('GET', '/api/projects/archived', () => new Promise(() => {}))
+    await mountProjects('/projects/history', ADMIN)
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('沒有已封存的專案')
+  })
+
+  // spectra-scenario: project-api / 讀取失敗後重新載入
+  it('第一次讀取失敗：顯示專案載入失敗；按重新載入成功後顯示專案卡', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    expect(pageText()).toContain('專案載入失敗')
+
+    backend.on('GET', '/api/projects', () => [WEBSITE])
+    await click(byText('重新載入'))
+    await settle()
+    expect(pageText()).not.toContain('專案載入失敗')
+    expect(pageText()).toContain('官網改版')
+  })
+
+  // spectra-scenario: project-api / 後端回應沒有權限
+  it('重讀時後端回 403：專案卡消失，顯示沒有權限，其他模組也讀不到', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    serve(backend, three())
+    await mountProjects('/projects', MANAGER)
+    await flush()
+    expect(pageText()).toContain('春季展會')
+
+    backend.on('GET', '/api/projects', reject(new ApiError(403, 'Forbidden')))
+    await advance(RELOAD_MS)
+    expect(pageText()).toContain('您沒有權限查看專案')
+    expect(pageText()).not.toContain('春季展會')
+    expect(getProjects()).toEqual([])
+  })
+})
+
+describe('定時重新讀取', () => {
+  beforeEach(() => {
+    apiMode()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+  })
+
+  // spectra-scenario: project-api / 別人新增的專案自動出現
+  it('別人新增的專案在下一次重讀出現', async () => {
+    const list = three()
+    serve(backend, list)
+    await mountProjects('/projects', MANAGER)
+    await flush()
+    expect(pageText()).not.toContain('年終檔期')
+
+    list.push(rawProject('4', '年終檔期'))
+    await advance(RELOAD_MS)
+    expect(pageText()).toContain('年終檔期')
+  })
+
+  // spectra-scenario: project-api / 分頁在背景時不讀取
+  it('分頁在背景時不讀取，回到前景立即讀一次', async () => {
+    serve(backend, three())
+    await mountProjects('/projects', MANAGER)
+    await flush()
+    const before = loads()
+
+    setVisibility('hidden')
+    await advance(RELOAD_MS * 2 + 5000)
+    expect(loads()).toBe(before)
+
+    await becomeVisible()
+    expect(loads()).toBe(before + 1)
+  })
+
+  // spectra-scenario: project-api / 重讀失敗時保留資料
+  it('重讀失敗：專案卡還在，不顯示載入失敗', async () => {
+    serve(backend, three())
+    await mountProjects('/projects', MANAGER)
+    await flush()
+
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    await advance(RELOAD_MS)
+    expect(loads()).toBeGreaterThan(1)
+    for (const name of ['春季展會', '年度報告', '客戶回訪']) expect(pageText()).toContain(name)
+    expect(pageText()).not.toContain('專案載入失敗')
+  })
+
+  // spectra-scenario: project-api / 較早的回應晚回來
+  it('較早發出的讀取晚回來：丟棄', async () => {
+    const first = deferred()
+    const second = deferred()
+    serve(backend, [])
+    backend.on('GET', '/api/projects', () => (loads() === 1 ? first.promise : second.promise))
+    await mountProjects('/projects', MANAGER)
+    await becomeVisible()
+    expect(loads()).toBe(2)
+
+    second.resolve(three())
+    await flush()
+    first.resolve(three().slice(0, 2))
+    await flush()
+    expect(pageText()).toContain('客戶回訪')
+  })
+
+  it('後端一直不回應：逾時後顯示載入失敗，不會被下一輪定時讀取蓋掉', async () => {
+    serve(backend, [])
+    // 和共用的請求層一樣，90 秒後以逾時結束
+    backend.on('GET', '/api/projects', () => new Promise((_, fail) => setTimeout(() => fail(new ApiError(0, '伺服器沒有回應')), 90_000)))
+    await mountProjects('/projects', MANAGER)
+    await advance(RELOAD_MS * 2 + 1000)
+    expect(loads()).toBe(1)
+    expect(pageText()).toContain('載入中…')
+
+    await advance(RELOAD_MS)
+    expect(pageText()).toContain('專案載入失敗')
+  })
+
+  // spectra-scenario: project-api / 一般成員不讀歷史專案
+  it('一般成員不讀已封存的專案；管理員才讀', async () => {
+    serve(backend, three())
+    await mountProjects('/projects', EMPLOYEE)
+    await advance(RELOAD_MS)
+    expect(backend.sent('GET', '/api/projects/archived')).toHaveLength(0)
+
+    await mountProjects('/projects', ADMIN)
+    await flush()
+    expect(backend.sent('GET', '/api/projects/archived')).toHaveLength(1)
+  })
+})
+
+describe('登入者換人', () => {
+  beforeEach(apiMode)
+
+  // spectra-scenario: project-api / 換人後看不到前一位的專案
+  it('換人後先回到載入中，新的清單回來後只顯示新登入者的專案', async () => {
+    serve(backend, three())
+    const app = await mountProjects('/projects', MANAGER)
+    await settle()
+    expect(pageText()).toContain('春季展會')
+
+    const pending = deferred()
+    backend.on('GET', '/api/projects', () => pending.promise)
+    await app.switchUser(EMPLOYEE)
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('春季展會')
+    expect(getProjects()).toEqual([])
+
+    pending.resolve([rawProject('2', '年度報告', { can_manage: false, my_role: 'member' })])
+    await settle()
+    expect(pageText()).toContain('年度報告')
+    expect(pageText()).not.toContain('春季展會')
+  })
+
+  // spectra-scenario: project-api / 前一位的回應晚回來
+  it('前一位的清單晚回來：不顯示', async () => {
+    const forManager = deferred()
+    const forEmployee = deferred()
+    serve(backend, [])
+    backend.on('GET', '/api/projects', () => (loads() === 1 ? forManager.promise : forEmployee.promise))
+    const app = await mountProjects('/projects', MANAGER)
+    await app.switchUser(EMPLOYEE)
+
+    forManager.resolve(three())
+    await settle()
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('春季展會')
+
+    forEmployee.resolve([rawProject('2', '年度報告')])
+    await settle()
+    expect(pageText()).toContain('年度報告')
+    expect(pageText()).not.toContain('春季展會')
+  })
+
+  it('登出後換人登入（Provider 卸載再掛載）：看不到前一位的專案，也不沿用前一位的管理權限', async () => {
+    serve(backend, three())
+    const first = await mountProjects('/projects', ADMIN)
+    await settle()
+    expect(getProjects()).toHaveLength(3)
+
+    // 新登入者的清單還沒回來
+    backend.on('GET', '/api/projects', () => new Promise(() => {}))
+    await mountProjects('/projects', EMPLOYEE, { keep: first })
+    expect(getProjects()).toEqual([])
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('春季展會')
+  })
+
+  it('登出後換人登入而第一次讀取失敗：顯示載入失敗，不顯示前一位的專案', async () => {
+    serve(backend, three())
+    const first = await mountProjects('/projects', ADMIN)
+    await settle()
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    await mountProjects('/projects', EMPLOYEE, { keep: first })
+    await settle()
+    expect(pageText()).toContain('專案載入失敗')
+    expect(pageText()).not.toContain('春季展會')
+  })
+
+  it('前一位開了兩個頁籤，下一位只看得到其中一個專案：兩個頁籤都不帶過去', async () => {
+    const both = [WEBSITE, rawProject('13', '年度報告')]
+    serve(backend, both)
+    const app = await mountProjects('/projects/12/tasks', MANAGER)
+    await settle()
+    await act(async () => {
+      await app.router.navigate('/projects/13/tasks')
+    })
+    await act(async () => {
+      await app.router.navigate('/projects')
+    })
+    expect(sessionStorage.getItem('eip.projectTabs.8')).toBe(JSON.stringify({ projectIds: ['12', '13'] }))
+
+    backend.on('GET', '/api/projects', () => [WEBSITE])
+    await app.switchUser(EMPLOYEE)
+    await settle()
+    expect(pageText()).toContain('官網改版')
+    expect(visible('[aria-label^="關閉「"]')).toHaveLength(0)
+    expect(sessionStorage.getItem('eip.projectTabs.9') ?? '').not.toContain('"12"')
+    expect(sessionStorage.getItem('eip.projectTabs.8')).toBe(JSON.stringify({ projectIds: ['12', '13'] }))
+  })
+
+  it('換人時不拿前一位的專案清單去整理新登入者存著的頁籤', async () => {
+    serve(backend, [WEBSITE])
+    const app = await mountProjects('/projects', MANAGER)
+    await settle()
+    // 王小明先前在這個瀏覽器分頁開過專案 13 的頁籤
+    sessionStorage.setItem('eip.projectTabs.9', JSON.stringify({ projectIds: ['13'] }))
+
+    backend.on('GET', '/api/projects', () => [rawProject('13', '年度報告')])
+    await app.switchUser(EMPLOYEE)
+    await settle()
+    expect(visible('[aria-label="關閉「年度報告」"]')).toHaveLength(1)
+  })
+
+  it('換人後通訊錄也重新讀取', async () => {
+    serve(backend, three())
+    const app = await mountProjects('/projects', MANAGER)
+    await settle()
+    await app.switchUser(EMPLOYEE)
+    await settle()
+    expect(backend.sent('GET', '/api/directory')).toHaveLength(2)
+  })
+
+  // spectra-scenario: project-api / 頁籤不帶給下一位
+  it('前一位打開的專案頁籤不帶給下一位', async () => {
+    serve(backend, [WEBSITE])
+    const app = await mountProjects('/projects/12/tasks', MANAGER)
+    await settle()
+    expect(visible('[aria-label="關閉「官網改版」"]')).toHaveLength(1)
+    await act(async () => {
+      await app.router.navigate('/projects')
+    })
+
+    await app.switchUser(EMPLOYEE)
+    await settle()
+    expect(pageText()).toContain('官網改版')
+    expect(visible('[aria-label="關閉「官網改版」"]')).toHaveLength(0)
+    expect(sessionStorage.getItem('eip.projectTabs.8')).toContain('"12"')
+    expect(sessionStorage.getItem('eip.projectTabs.9') ?? '').not.toContain('"12"')
+    expect(sessionStorage.getItem('eip.projectTabs')).toBeNull()
+  })
+
+  it('重新整理後（清單還沒回來）存著的頁籤不會被清掉', async () => {
+    sessionStorage.setItem('eip.projectTabs.8', JSON.stringify({ projectIds: ['12'] }))
+    const pending = deferred()
+    serve(backend, [])
+    backend.on('GET', '/api/projects', () => pending.promise)
+    const first = await mountProjects('/files', MANAGER)
+    // mountProjects 會清空 sessionStorage，所以掛好之後再放一次，接著換到專案工作台
+    sessionStorage.setItem('eip.projectTabs.8', JSON.stringify({ projectIds: ['12'] }))
+    await mountProjects('/projects', MANAGER, { keep: first })
+    expect(sessionStorage.getItem('eip.projectTabs.8')).toContain('"12"')
+
+    pending.resolve([WEBSITE])
+    await settle()
+    expect(visible('[aria-label="關閉「官網改版」"]')).toHaveLength(1)
+  })
+})
+
+describe('新增專案', () => {
+  beforeEach(apiMode)
+
+  // spectra-scenario: project-api / 主管新增專案
+  it('主管新增專案：送出後端的欄位，成功後工作台馬上出現', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    backend.on('POST', '/api/projects', () => rawProject('30', '年終檔期', { start_date: '2026-12-01', end_date: '2026-12-31' }))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('年終檔期')
+    await type(search(), '王')
+    await click(options()[0])
+    const before = loads()
+    await click(byText('建立'))
+    await settle()
+
+    expect(backend.sent('POST', '/api/projects')[0].body).toEqual({
+      name: '年終檔期',
+      description: '',
+      department_id: 3,
+      start_date: '2026-12-01',
+      end_date: '2026-12-31',
+      member_ids: [9],
+    })
+    expect(dialog()?.getAttribute('aria-label')).toBe('✓ 專案已建立')
+    // 成功後立刻重新讀取一次清單
+    expect(loads()).toBe(before + 1)
+    list.push(rawProject('30', '年終檔期'))
+    await click(byText('確定'))
+    await becomeVisible()
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(pageText()).toContain('年終檔期')
+  })
+
+  it('建立成功的專案不用等重讀就在 store 裡', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('GET', '/api/projects', () => (loads() === 1 ? [WEBSITE] : new Promise(() => {})))
+    backend.on('POST', '/api/projects', () => rawProject('30', '年終檔期'))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('年終檔期')
+    await click(byText('建立'))
+    await settle()
+    expect(projectName('30')).toBe('年終檔期')
+  })
+
+  // spectra-scenario: project-api / 欄位沒填好時不送出
+  it('名稱空白：顯示欄位錯誤，不發出請求', async () => {
+    serve(backend, [WEBSITE])
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('')
+    await click(byText('建立'))
+    await settle()
+    expect(pageText()).toContain('請輸入專案名稱')
+    expect(backend.sent('POST')).toHaveLength(0)
+    expect(backend.sent('GET', '/api/departments')).toHaveLength(0)
+  })
+
+  // spectra-scenario: project-api / 讀不到部門對照時不送出
+  it('讀不到部門對照：顯示原因，不送出，表單內容保留', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('GET', '/api/departments', reject(OFFLINE))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('年終檔期')
+    await click(byText('建立'))
+    await settle()
+    expect(alerts().join()).toContain('讀不到部門的對照資料，請稍後再試')
+    expect(alerts().join()).not.toContain('無法確認')
+    expect(backend.sent('POST')).toHaveLength(0)
+    expect(nameInput().value).toBe('年終檔期')
+  })
+
+  // spectra-scenario: project-api / 後端拒絕一次寫入
+  it('後端拒絕（部門不在權限內）：錯誤顯示在部門欄位，輸入的內容還在', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('POST', '/api/projects', reject(new ApiError(403, 'Forbidden', 'OUT_OF_SCOPE')))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('年終檔期')
+    await click(byText('建立'))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('新增專案')
+    expect(dialog()!.textContent).toContain('只能選擇自己的部門')
+    expect(nameInput().value).toBe('年終檔期')
+    expect(dateInputs(dialog()!)[1].value).toBe('2026-12-31')
+  })
+
+  // spectra-scenario: project-api / 建立專案時連線中斷
+  it('送出後連線中斷：說無法確認是否完成，表單保留，並重新讀取', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('POST', '/api/projects', reject(OFFLINE))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('年終檔期')
+    const before = loads()
+    await click(byText('建立'))
+    await settle()
+    expect(alerts().join()).toContain('無法連線到伺服器，無法確認是否已經完成，請先查看目前的專案，再決定要不要重試')
+    expect(dialog()?.getAttribute('aria-label')).toBe('新增專案')
+    expect(nameInput().value).toBe('年終檔期')
+    expect(loads()).toBe(before + 1)
+  })
+
+  // spectra-scenario: project-api / 建立途中關閉對話框
+  it('建立途中按取消：請求被取消，之後不出現任何提示', async () => {
+    const pending = deferred()
+    serve(backend, [WEBSITE])
+    backend.on('POST', '/api/projects', () => pending.promise)
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('年終檔期')
+    await click(byText('建立'))
+    await settle()
+    expect(backend.sent('POST')).toHaveLength(1)
+
+    await click(byText('取消', dialog()!))
+    expect(dialog()).toBeNull()
+    expect(backend.sent('POST')[0].signal?.aborted).toBe(true)
+
+    pending.resolve(rawProject('30', '年終檔期'))
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(alerts()).toEqual([])
+    expect(projectName('30')).toBeNull()
+  })
+})
+
+describe('修改設定與封存', () => {
+  beforeEach(apiMode)
+
+  // spectra-scenario: project-api / 只送改過的欄位
+  it('只改結束日：只送 end_date，成功後專案頁顯示新的日期', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    backend.on('PATCH', '/api/projects/12', () => (list[0] = rawProject('12', '官網改版', { end_date: '2027-02-28' })))
+    await mountProjects('/projects/12/settings', MANAGER)
+    await settle()
+    await type(dateInputs()[1], '2027-02-28')
+    await click(byText('儲存'))
+    await settle()
+    expect(backend.sent('PATCH')[0].body).toEqual({ end_date: '2027-02-28' })
+    expect(dialog()?.getAttribute('aria-label')).toBe('✓ 變更已儲存')
+    expect(visible('section[aria-label="官網改版"] header')[0].textContent).toMatch(/2027.02.28/)
+  })
+
+  it('沒有改任何欄位就按儲存：不發出請求', async () => {
+    serve(backend, [WEBSITE])
+    await mountProjects('/projects/12/settings', MANAGER)
+    await settle()
+    await click(byText('儲存'))
+    await settle()
+    expect(backend.sent('PATCH')).toHaveLength(0)
+    expect(dialog()?.getAttribute('aria-label')).toBe('✓ 變更已儲存')
+  })
+
+  // spectra-scenario: project-api / 擁有者封存專案
+  it('擁有者封存：專案從工作台消失，頁籤關閉', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    backend.on('PUT', '/api/projects/12/archive', () => {
+      list.length = 0
+      return { id: '12' }
+    })
+    const app = await mountProjects('/projects/12/settings', MANAGER)
+    await settle()
+    await click(byText('封存專案'))
+    await click(byText('封存', dialog()!))
+    await settle()
+    expect(app.router.state.location.pathname).toBe('/projects')
+    expect(pageText()).not.toContain('官網改版')
+    expect(visible('[aria-label="關閉「官網改版」"]')).toHaveLength(0)
+    expect(pageText()).not.toContain('找不到這個專案')
+  })
+
+  // spectra-scenario: project-api / 管理員封存專案
+  it('管理員封存：專案從工作台消失，出現在歷史專案', async () => {
+    const list = [rawProject('12', '官網改版', { my_role: null })]
+    const archived: unknown[] = []
+    serve(backend, list, archived)
+    backend.on('PUT', '/api/projects/12/archive', () => {
+      archived.push(rawArchived('12', '官網改版', { my_role: null }))
+      list.length = 0
+      return { id: '12' }
+    })
+    const app = await mountProjects('/projects/12/settings', ADMIN)
+    await settle()
+    await click(byText('封存專案'))
+    await click(byText('封存', dialog()!))
+    await settle()
+    expect(app.router.state.location.pathname).toBe('/projects')
+    expect(visible('section[aria-label="專案工作台"]')[0].textContent).not.toContain('官網改版')
+
+    await act(async () => {
+      await app.router.navigate('/projects/history')
+    })
+    expect(historyNames()).toEqual(['官網改版'])
+  })
+
+  // spectra-scenario: project-api / 儲存設定時專案已被別人封存
+  it('儲存時專案已被別人封存：顯示提示並重新讀取，輸入的內容還在', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('PATCH', '/api/projects/12', reject(new ApiError(409, 'Project is archived', 'PROJECT_ARCHIVED')))
+    await mountProjects('/projects/12/settings', MANAGER)
+    await settle()
+    await type(nameInput(), '官網改版第二期')
+    const before = loads()
+    await click(byText('儲存'))
+    await settle()
+    expect(alerts()).toEqual(['這個專案已封存，無法修改'])
+    expect(nameInput().value).toBe('官網改版第二期')
+    expect(loads()).toBe(before + 1)
+  })
+
+  // spectra-scenario: project-api / 後端回應 502
+  it('封存時後端回 502：說無法確認是否完成，不當成封存成功', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('PUT', '/api/projects/12/archive', reject(new ApiError(502, 'HTTP 502')))
+    const app = await mountProjects('/projects/12/settings', MANAGER)
+    await settle()
+    await click(byText('封存專案'))
+    await click(byText('封存', dialog()!))
+    await settle()
+    expect(alerts().join()).toContain('無法確認是否已經完成')
+    expect(app.router.state.location.pathname).toBe('/projects/12/settings')
+    expect(projectName('12')).toBe('官網改版')
+  })
+
+  it('改到一半時專案被別人封存（管理員）：轉到成員分頁，不會停在空白的設定頁', async () => {
+    const list = [rawProject('12', '官網改版', { my_role: null })]
+    const archived: unknown[] = []
+    serve(backend, list, archived)
+    const app = await mountProjects('/projects/12/settings', ADMIN)
+    await settle()
+    await type(nameInput(), '改到一半')
+
+    archived.push(rawArchived('12', '官網改版', { my_role: null, can_manage: false }))
+    list.length = 0
+    await becomeVisible()
+    await settle()
+    expect(app.router.state.location.pathname).toBe('/projects/12/members')
+    expect(dialog()).toBeNull()
+    expect(memberRows()).toHaveLength(2)
+  })
+
+  it('封存的回應回來前，定時重讀不會先把專案頁換成找不到專案', async () => {
+    const pending = deferred()
+    const list = [WEBSITE]
+    serve(backend, list)
+    backend.on('PUT', '/api/projects/12/archive', () => pending.promise)
+    const app = await mountProjects('/projects/12/settings', MANAGER)
+    await settle()
+    await click(byText('封存專案'))
+    await click(byText('封存', dialog()!))
+
+    // 後端已經封存，但封存的回應還沒到；這時剛好重讀了一次
+    list.length = 0
+    await becomeVisible()
+    await settle()
+    expect(pageText()).not.toContain('找不到這個專案')
+    expect(app.router.state.location.pathname).toBe('/projects/12/settings')
+    expect(backend.sent('PUT')[0].signal?.aborted).toBe(false)
+
+    pending.resolve({ id: '12' })
+    await settle()
+    expect(app.router.state.location.pathname).toBe('/projects')
+    expect(pageText()).not.toContain('官網改版')
+  })
+
+  it('離開設定頁時取消儲存中的請求', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('PATCH', '/api/projects/12', () => new Promise(() => {}))
+    const app = await mountProjects('/projects/12/settings', MANAGER)
+    await settle()
+    await type(nameInput(), '官網改版第二期')
+    await click(byText('儲存'))
+    await settle()
+    await act(async () => {
+      await app.router.navigate('/projects')
+    })
+    await click(byText('確定放棄', dialog()!))
+    await settle()
+    expect(app.router.state.location.pathname).toBe('/projects')
+    expect(backend.sent('PATCH')[0].signal?.aborted).toBe(true)
+  })
+})
+
+describe('成員', () => {
+  beforeEach(apiMode)
+  const solo = () => rawProject('12', '官網改版', { people: [[8, '陳志豪', 'sales', 'owner']] })
+
+  // spectra-scenario: project-api / 邀請成員
+  it('邀請兩位：送出數字 id，成員分頁用後端回傳的姓名', async () => {
+    const invited = rawProject('12', '官網改版', {
+      people: [
+        [8, '陳志豪', 'sales', 'owner'],
+        [9, '王曉明', 'sales', 'member'],
+        [10, '林冠宇', 'sales', 'member'],
+      ],
+    })
+    const list = [solo()]
+    serve(backend, list)
+    backend.on('POST', '/api/projects/12/members', () => {
+      list[0] = invited
+      return invited
+    })
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    await check('王小明')
+    await check('林冠宇')
+    await click(byText('送出邀請'))
+    await settle()
+    expect(backend.sent('POST')[0].body).toEqual({ member_ids: [9, 10] })
+    expect(dialog()?.getAttribute('aria-label')).toBe('✓ 已邀請 2 位成員')
+    await click(byText('確定'))
+    expect(memberRows()).toHaveLength(3)
+    expect(memberRows()[1]).toContain('王曉明')
+  })
+
+  // spectra-scenario: project-api / 移除成員
+  it('移除成員：成功後成員分頁不再有這位', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    backend.on('DELETE', '/api/projects/12/members/9', () => {
+      list[0] = solo()
+      return undefined
+    })
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('移除'))
+    await click(byText('確定移除'))
+    await settle()
+    expect(backend.sent('DELETE')).toHaveLength(1)
+    expect(dialog()).toBeNull()
+    expect(memberRows()).toHaveLength(1)
+    expect(alerts()).toEqual([])
+  })
+
+  // spectra-scenario: project-api / 要移除的人已經不是成員
+  it('要移除的人已經不是成員：不顯示錯誤，重新讀取後名單不含這位', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    backend.on('DELETE', '/api/projects/12/members/9', () => {
+      list[0] = solo()
+      return Promise.reject(new ApiError(404, 'Member not found'))
+    })
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    const before = loads()
+    await click(byText('移除'))
+    await click(byText('確定移除'))
+    await settle()
+    expect(alerts()).toEqual([])
+    expect(loads()).toBe(before + 1)
+    expect(memberRows()).toHaveLength(1)
+  })
+
+  it('擁有者不能被移除：顯示後端對應的提示', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('DELETE', '/api/projects/12/members/9', reject(new ApiError(409, 'Owner', 'OWNER_NOT_REMOVABLE')))
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('移除'))
+    await click(byText('確定移除'))
+    await settle()
+    expect(alerts()).toEqual(['專案擁有者不能被移除'])
+    expect(memberRows()).toHaveLength(2)
+  })
+
+  // spectra-scenario: project-api / 邀請的人已停用
+  it('邀請的人已停用：列出是誰，已選的人還在', async () => {
+    serve(backend, [solo()])
+    backend.on(
+      'POST',
+      '/api/projects/12/members',
+      reject(new ApiError(400, 'Invalid members', 'INVALID_MEMBER', [], { employee_ids: ['9'] })),
+    )
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    await check('王小明')
+    await check('林冠宇')
+    await click(byText('送出邀請'))
+    await settle()
+    expect(alerts()).toEqual(['有些人已不存在或已停用：王小明'])
+    expect(dialog()!.textContent).toContain('已選成員（2）')
+  })
+
+  it('選的人在送出前已經被別人加入：不說已邀請 0 位，改說都已經是成員', async () => {
+    const list = [solo()]
+    serve(backend, list)
+    backend.on('POST', '/api/projects/12/members', () => WEBSITE)
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    await check('王小明')
+
+    // 別人先把王小明加進來，這個分頁重讀到新的名單
+    list[0] = WEBSITE
+    await becomeVisible()
+    await settle()
+    await click(byText('送出邀請'))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('邀請成員')
+    expect(alerts()).toEqual(['所選的人都已經是專案成員'])
+  })
+
+  it('送出邀請途中關閉對話框：請求被取消', async () => {
+    serve(backend, [solo()])
+    backend.on('POST', '/api/projects/12/members', () => new Promise(() => {}))
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    await check('王小明')
+    await click(byText('送出邀請'))
+    await settle()
+    await click(byText('取消', dialog()!))
+    expect(dialog()).toBeNull()
+    expect(backend.sent('POST')[0].signal?.aborted).toBe(true)
+  })
+})
+
+describe('歷史專案', () => {
+  beforeEach(apiMode)
+
+  // spectra-scenario: project-api / 復原
+  it('復原：專案離開歷史專案，回到工作台', async () => {
+    const list: unknown[] = []
+    const archived = [rawArchived('7', '舊官網維護', { my_role: null })]
+    serve(backend, list, archived)
+    backend.on('PUT', '/api/projects/7/restore', () => {
+      archived.length = 0
+      list.push(rawProject('7', '舊官網維護', { my_role: null }))
+      return list[0]
+    })
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    expect(historyNames()).toEqual(['舊官網維護'])
+    expect(visible('[role="table"][aria-label="已封存的專案"]')[0].textContent).toContain('張雅婷')
+
+    await click(byLabel('復原「舊官網維護」'))
+    await click(byText('復原', dialog()!))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('✓ 專案已復原')
+    expect(pageText()).toContain('沒有已封存的專案')
+    expect(getProjects().map((project) => project.id)).toEqual(['7'])
+  })
+
+  // spectra-scenario: project-api / 永久刪除
+  it('永久刪除：專案從歷史專案消失，其他模組查不到', async () => {
+    const archived = [rawArchived('7', '舊官網維護', { my_role: null })]
+    serve(backend, [], archived)
+    backend.on('DELETE', '/api/projects/7', () => {
+      archived.length = 0
+      return undefined
+    })
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    expect(isProjectArchived('7')).toBe(true)
+
+    await click(byLabel('刪除「舊官網維護」'))
+    await click(byText('永久刪除', dialog()!))
+    await settle()
+    expect(dialog()?.getAttribute('aria-label')).toBe('✓ 專案已刪除')
+    expect(pageText()).toContain('沒有已封存的專案')
+    expect(isProjectArchived('7')).toBe(false)
+  })
+
+  it('復原時專案已經不在封存狀態：顯示提示並重新讀取', async () => {
+    serve(backend, [], [rawArchived('7', '舊官網維護', { my_role: null })])
+    backend.on('PUT', '/api/projects/7/restore', reject(new ApiError(409, 'Not archived', 'NOT_ARCHIVED')))
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    const before = loads()
+    await click(byLabel('復原「舊官網維護」'))
+    await click(byText('復原', dialog()!))
+    await settle()
+    expect(alerts()).toEqual(['這個專案已經不在封存狀態'])
+    expect(loads()).toBe(before + 1)
+  })
+})
+
+describe('人員資料來自後端', () => {
+  beforeEach(apiMode)
+
+  // spectra-scenario: project-api / 成員姓名用後端的
+  it('成員的姓名與部門用後端回傳的，示範名單沒有的人也顯示得出來', async () => {
+    serve(backend, [
+      rawProject('12', '官網改版', {
+        people: [
+          [8, '陳志豪', 'sales', 'owner'],
+          [99, '王大同', 'it', 'member'],
+        ],
+      }),
+    ])
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    expect(memberRows()[1]).toContain('王大同')
+    expect(memberRows()[1]).toContain('資訊部')
+    expect(pageText()).not.toContain('未知使用者')
+  })
+
+  // spectra-scenario: project-api / 邀請對象來自通訊錄
+  it('邀請對象只來自通訊錄；已經是成員的人不能選', async () => {
+    serve(backend, [rawProject('12', '官網改版', { people: [[8, '陳志豪', 'sales', 'owner']] })])
+    backend.on('GET', '/api/directory', () => [
+      { id: '8', name: '陳志豪', job_grade: 'manager', department: 'sales' },
+      { id: '21', name: '陳小華', job_grade: 'staff', department: 'it' },
+      { id: '22', name: '陳大文', job_grade: 'staff', department: 'hr' },
+    ])
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    await type(search(), '陳')
+    expect(options().map((option) => option.textContent)).toEqual(['陳志豪業務部已加入', '陳小華資訊部', '陳大文人資部'])
+    expect(options().filter((option) => !option.disabled)).toHaveLength(2)
+
+    // 示範人員名單裡的王小明不在通訊錄，搜尋不到
+    await type(search(), '王')
+    expect(options()).toHaveLength(0)
+  })
+
+  it('打開邀請對話框時重讀通訊錄：登入之後才新增的同事也找得到', async () => {
+    serve(backend, [rawProject('12', '官網改版', { people: [[8, '陳志豪', 'sales', 'owner']] })])
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    backend.on('GET', '/api/directory', () => [...RAW_DIRECTORY, { id: '31', name: '趙新人', job_grade: 'staff', department: 'sales' }])
+    await click(byText('＋ 邀請成員'))
+    await settle()
+    await type(search(), '趙')
+    expect(options().map((option) => option.textContent)).toEqual(['趙新人業務部'])
+  })
+
+  // spectra-scenario: project-api / 通訊錄讀取失敗
+  it('通訊錄讀取失敗：對話框提示並可重試，成功後搜尋得到人', async () => {
+    serve(backend, [rawProject('12', '官網改版', { people: [[8, '陳志豪', 'sales', 'owner']] })])
+    backend.on('GET', '/api/directory', reject(OFFLINE))
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    expect(dialog()!.textContent).toContain('人員名單載入失敗')
+
+    backend.on('GET', '/api/directory', () => RAW_DIRECTORY)
+    await click(byText('重試', dialog()!))
+    await settle()
+    expect(dialog()!.textContent).not.toContain('人員名單載入失敗')
+    await type(search(), '王')
+    expect(options().map((option) => option.textContent)).toEqual(['王小明業務部'])
+  })
+
+  // spectra-scenario: project-api / 以後端的 can_manage 為準
+  it('後端說不能管理：即使是建立者，也沒有設定分頁與成員的管理按鈕', async () => {
+    serve(backend, [rawProject('12', '官網改版', { can_manage: false })])
+    const app = await mountProjects('/projects/12/settings', MANAGER)
+    await settle()
+    expect(app.router.state.location.pathname).toBe('/projects/12/members')
+    expect(contentTabs()).toEqual(['任務', '檔案', '成員'])
+    expect(hasButton('儲存')).toBe(false)
+    expect(hasButton('封存專案')).toBe(false)
+    expect(hasButton('＋ 邀請成員')).toBe(false)
+    expect(hasButton('移除')).toBe(false)
+  })
+
+  it('後端說可以管理：不是建立者的主管也有設定分頁', async () => {
+    serve(backend, [rawProject('12', '官網改版', { people: [[2, '李美玲', 'hr', 'owner']], can_manage: true, my_role: null })])
+    await mountProjects('/projects/12/members', ADMIN)
+    await settle()
+    expect(contentTabs()).toContain('設定')
+  })
+})
+
+describe('任務與檔案分頁的說明', () => {
+  const notes = () => visible<HTMLElement>('[role="note"]').map((note) => note.textContent)
+
+  // spectra-scenario: project-api / 後端模式顯示說明
+  it('後端模式：任務與檔案分頁各自顯示說明', async () => {
+    apiMode()
+    serve(backend, [WEBSITE])
+    const app = await mountProjects('/projects/12/tasks', EMPLOYEE)
+    await settle()
+    expect(notes()).toEqual(['任務資料尚未連接後端，目前只存在這台瀏覽器，其他人看不到。'])
+
+    await act(async () => {
+      await app.router.navigate('/projects/12/files')
+    })
+    await settle()
+    expect(notes()).toEqual(['檔案資料尚未連接後端，目前只存在這台瀏覽器，其他人看不到。'])
+  })
+
+  // spectra-scenario: project-api / 示範模式不顯示
+  it('示範模式：兩個分頁都沒有說明', async () => {
+    const app = await mountProjects('/projects/website-refresh/tasks', EMPLOYEE)
+    await settle()
+    expect(notes()).toEqual([])
+    await act(async () => {
+      await app.router.navigate('/projects/website-refresh/files')
+    })
+    await settle()
+    expect(notes()).toEqual([])
+  })
+})

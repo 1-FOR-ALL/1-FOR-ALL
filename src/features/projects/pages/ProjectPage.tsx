@@ -7,7 +7,8 @@ import { EmptyState } from '../../../components/ui/EmptyState'
 import { StatusTag } from '../../../components/ui/StatusTag'
 import { departmentLabels } from '../../../types'
 import { canManageProject, canOpenProject, isArchived } from '../access'
-import { useAllProjects } from '../hooks'
+import { ProjectsStatusScreen } from '../components/ProjectsStatus'
+import { useAllProjects, useProjectsStatus } from '../hooks'
 import { formatPeriod } from '../listing'
 import { PROJECTS_PATH, projectSectionPath, type ProjectSection } from '../paths'
 import type { ProjectsLayoutContext } from '../ProjectsLayout'
@@ -27,7 +28,11 @@ export function ProjectPage() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { keepTab, closeTabOnLeave } = useOutletContext<ProjectsLayoutContext>()
+  const status = useProjectsStatus()
   const project = projects.find((candidate) => candidate.id === id)
+
+  // 後端的清單還沒讀到時不能說「找不到這個專案」
+  if (status !== 'ready') return <ProjectsStatusScreen status={status} />
 
   if (!project || !canOpenProject(currentUser, project)) {
     return (

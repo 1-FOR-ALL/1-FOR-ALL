@@ -1,3 +1,4 @@
+import { isRemoteMode } from './mode.ts'
 import { mockUsers } from '../../mocks/users.ts'
 import { departmentLabels, type User } from '../../types.ts'
 import { isArchived } from './access.ts'
@@ -14,7 +15,7 @@ import {
   updateProject,
   type ProjectChange,
 } from './store.ts'
-import type { Project, ProjectFormValues, ProjectMember, ProjectSnapshot } from './types.ts'
+import type { Project, ProjectFormValues, ProjectMember, ProjectSnapshot, ProjectsStatus } from './types.ts'
 
 export const PROJECTS_STORAGE_KEY = 'eip.projects.v1'
 export const SAVE_FAILED = '儲存失敗：瀏覽器儲存空間不足，變更未儲存。'
@@ -88,6 +89,8 @@ export function parseSnapshot(raw: string | null): Project[] | null {
 
 interface StoreOptions {
   seed?: () => Project[]
+  /** 一開始的讀取狀態；後端模式從 loading 開始，其餘是 ready */
+  status?: ProjectsStatus
   /** 現在的時間，ISO 8601 */
   now?: () => string
   newId?: () => string
@@ -107,6 +110,7 @@ export function createProjectStore(storage: ProjectStorage, options: StoreOption
   let projects: Project[] = []
   let active: Project[] = []
   let synced: string | null = null
+  let status: ProjectsStatus = options.status ?? 'ready'
 
   function set(next: Project[]) {
     projects = next
@@ -157,6 +161,32 @@ export function createProjectStore(storage: ProjectStorage, options: StoreOption
         listeners.delete(listener)
       }
     },
+    /** 專案清單的讀取狀態；示範模式一律是 ready */
+    getStatus: (): ProjectsStatus => status,
+    /** 後端模式：把整份清單換成後端讀回來的結果，不寫入存檔 */
+    replaceAll(next: Project[], nextStatus: ProjectsStatus) {
+      status = nextStatus
+      set(next)
+      publish()
+    },
+    /** 後端模式：只更新讀取狀態，清單不變 */
+    setStatus(nextStatus: ProjectsStatus) {
+      if (status === nextStatus) return
+      status = nextStatus
+      publish()
+    },
+    /** 後端模式：寫入成功後放進（或換掉）一個專案，不寫入存檔 */
+    put(project: Project) {
+      const known = projects.some((item) => item.id === project.id)
+      set(known ? projects.map((item) => (item.id === project.id ? project : item)) : [project, ...projects])
+      publish()
+    },
+    /** 後端模式：拿掉一個專案（永久刪除，或封存後自己看不到了），不寫入存檔 */
+    drop(id: string) {
+      if (!projects.some((item) => item.id === id)) return
+      set(projects.filter((item) => item.id !== id))
+      publish()
+    },
     /** 其他分頁寫入後重新讀取；存檔解析不出來時保留記憶體清單 */
     reload() {
       const raw = storage.read()
@@ -184,9 +214,24 @@ export type ProjectStore = ReturnType<typeof createProjectStore>
 
 let singleton: ProjectStore | undefined
 
-/** 全站共用的 store；第一次呼叫時建立，並開始監聽其他分頁的寫入 */
+/** 不讀也不寫任何存檔：後端模式的專案只放在這個分頁的記憶體 */
+const memoryOnlyStorage: ProjectStorage = { available: () => false, read: () => null, write: () => false }
+
+/**
+ * 後端模式的 store：一開始是空的、狀態 loading，由 ProjectsSync 把後端讀回來的專案放進來；
+ * 不載入種子資料，也不碰 eip.projects.v1。
+ */
+export function createRemoteProjectStore() {
+  return createProjectStore(memoryOnlyStorage, { seed: () => [], status: 'loading' })
+}
+
+/**
+ * 全站共用的 store；第一次呼叫時建立。
+ * 沒有設定後端網址：存進 localStorage，並開始監聽其他分頁的寫入。設定了後端網址：只放記憶體，資料來自後端。
+ */
 export function getProjectStore(): ProjectStore {
   if (!singleton) {
+    if (isRemoteMode()) return (singleton = createRemoteProjectStore())
     const store = createProjectStore(browserProjectStorage)
     singleton = store
     if (typeof window !== 'undefined') {

@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { StatusTag } from '../../../components/ui/StatusTag'
+import { projectActions } from '../actions'
 import { InviteDialog } from '../components/InviteDialog'
 import { Dialog } from '../components/ModalDialog'
 import { ErrorNotice } from '../components/parts'
-import { findUser, userDepartmentLabel, userName } from '../directory'
-import { getProjectStore } from '../projectStore'
+import { useCancellableWrite } from '../hooks'
+import { memberDepartmentLabel, memberName, usePeople } from '../people'
 import type { ProjectMember } from '../types'
 import { useProjectPage } from './projectPageContext'
 
@@ -22,12 +23,26 @@ export function MembersTab() {
   const [inviting, setInviting] = useState(false)
   const [removing, setRemoving] = useState<ProjectMember | null>(null)
   const [failure, setFailure] = useState('')
+  const [busy, setBusy] = useState(false)
+  const write = useCancellableWrite()
+  // 通訊錄讀到之後重新顯示姓名與部門
+  usePeople()
   const members = [...project.members].sort((a, b) => Number(b.role === 'owner') - Number(a.role === 'owner'))
 
-  function remove(member: ProjectMember) {
-    const result = getProjectStore().removeMember(currentUser, project.id, member.userId)
+  async function remove(member: ProjectMember) {
+    setBusy(true)
+    const result = await projectActions().removeMember(currentUser, project.id, member.userId, { signal: write.start() })
+    if (!result.ok && result.cancelled) return
+    setBusy(false)
     setRemoving(null)
     setFailure(result.ok ? '' : result.error)
+  }
+
+  // 等待後端回應時關掉對話框＝取消這次請求
+  function cancelRemove() {
+    write.cancel()
+    setBusy(false)
+    setRemoving(null)
   }
 
   return (
@@ -49,15 +64,14 @@ export function MembersTab() {
           <span role="columnheader">{canManage && '操作'}</span>
         </div>
         {members.map((member) => {
-          const user = findUser(member.userId)
           const isOwner = member.role === 'owner'
           return (
             <div key={member.userId} role="row" className={`${columns} h-12 border-b border-line text-[15px] leading-6 text-ink`}>
               <span role="cell" className="truncate">
-                {userName(member.userId)}
+                {memberName(member)}
               </span>
               <span role="cell" className="truncate text-ink-2">
-                {user ? userDepartmentLabel(user) : '—'}
+                {memberDepartmentLabel(member)}
               </span>
               <span role="cell">
                 <StatusTag type="範圍">{isOwner ? '擁有者' : '成員'}</StatusTag>
@@ -79,19 +93,19 @@ export function MembersTab() {
       {removing && (
         <Dialog
           title="確定移除成員？"
-          onClose={() => setRemoving(null)}
+          onClose={cancelRemove}
           actions={
             <>
-              <Button variant="secondary" onClick={() => setRemoving(null)}>
+              <Button variant="secondary" onClick={cancelRemove}>
                 取消
               </Button>
-              <Button variant="danger" onClick={() => remove(removing)}>
-                確定移除
+              <Button variant="danger" disabled={busy} onClick={() => remove(removing)}>
+                {busy ? '移除中…' : '確定移除'}
               </Button>
             </>
           }
         >
-          <p className="text-[15px] leading-6 text-ink">{userName(removing.userId)}將無法再存取此專案</p>
+          <p className="text-[15px] leading-6 text-ink">{memberName(removing)}將無法再存取此專案</p>
         </Dialog>
       )}
     </div>

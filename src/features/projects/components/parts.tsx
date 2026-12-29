@@ -1,6 +1,6 @@
 import { CircleAlert, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { userName } from '../directory'
+import { memberName } from '../people'
 import type { ProjectMember } from '../types'
 
 /** Design System「區塊標題」：高 36，標題 700 20，底部 2px ink 粗底線 */
@@ -17,7 +17,7 @@ export function MemberAvatars({ members }: { members: readonly ProjectMember[] }
   return (
     <div className="flex items-center" aria-label={`成員 ${members.length} 人`}>
       {shown.map((member) => {
-        const name = userName(member.userId)
+        const name = memberName(member)
         return (
           <span
             key={member.userId}

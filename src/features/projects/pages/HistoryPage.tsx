@@ -8,12 +8,13 @@ import { TextField } from '../../../components/ui/TextField'
 import { departmentLabels } from '../../../types'
 import { canSeeHistory } from '../access'
 import { Dialog } from '../components/ModalDialog'
+import { projectActions } from '../actions'
 import { ErrorNotice } from '../components/parts'
-import { userName } from '../directory'
-import { useAllProjects } from '../hooks'
+import { ProjectsStatusScreen } from '../components/ProjectsStatus'
+import { useAllProjects, useCancellableWrite, useProjectsStatus } from '../hooks'
+import { usePeople, userName } from '../people'
 import { archivedProjects, formatLocalDate, formatPeriod } from '../listing'
 import { PROJECTS_PATH, projectSectionPath } from '../paths'
-import { getProjectStore } from '../projectStore'
 import type { Project } from '../types'
 
 type Overlay = { kind: 'restore' | 'delete'; project: Project } | { kind: 'done'; title: string } | null
@@ -27,15 +28,33 @@ export function HistoryPage() {
   const [keyword, setKeyword] = useState('')
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [failure, setFailure] = useState('')
+  const [busy, setBusy] = useState(false)
+  const write = useCancellableWrite()
+  const status = useProjectsStatus()
+  // 通訊錄讀到之後重新顯示封存者的姓名
+  usePeople()
 
   if (!canSeeHistory(currentUser)) return <Navigate to={PROJECTS_PATH} replace />
+  if (status !== 'ready') {
+    return (
+      <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="歷史專案">
+        <ProjectsStatusScreen status={status} />
+      </section>
+    )
+  }
 
   const total = archivedProjects(projects, '').length
   const rows = archivedProjects(projects, keyword)
 
-  function confirm(kind: 'restore' | 'delete', project: Project) {
-    const store = getProjectStore()
-    const result = kind === 'restore' ? store.restore(currentUser, project.id) : store.remove(currentUser, project.id)
+  async function confirm(kind: 'restore' | 'delete', project: Project) {
+    const actions = projectActions()
+    const signal = write.start()
+    setBusy(true)
+    const result = await (kind === 'restore'
+      ? actions.restore(currentUser, project.id, { signal })
+      : actions.remove(currentUser, project.id, { signal }))
+    if (!result.ok && result.cancelled) return
+    setBusy(false)
     if (result.ok) {
       setFailure('')
       return setOverlay({ kind: 'done', title: kind === 'restore' ? '✓ 專案已復原' : '✓ 專案已刪除' })
@@ -44,7 +63,12 @@ export function HistoryPage() {
     setFailure(result.error)
   }
 
-  const close = () => setOverlay(null)
+  // 等待後端回應時關掉對話框＝取消這次請求
+  const close = () => {
+    write.cancel()
+    setBusy(false)
+    setOverlay(null)
+  }
 
   return (
     <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="歷史專案">
@@ -139,7 +163,9 @@ export function HistoryPage() {
               <Button variant="secondary" onClick={close}>
                 取消
               </Button>
-              <Button onClick={() => confirm('restore', overlay.project)}>復原</Button>
+              <Button disabled={busy} onClick={() => confirm('restore', overlay.project)}>
+                {busy ? '復原中…' : '復原'}
+              </Button>
             </>
           }
         >
@@ -155,8 +181,8 @@ export function HistoryPage() {
               <Button variant="secondary" onClick={close}>
                 取消
               </Button>
-              <Button variant="danger" onClick={() => confirm('delete', overlay.project)}>
-                永久刪除
+              <Button variant="danger" disabled={busy} onClick={() => confirm('delete', overlay.project)}>
+                {busy ? '刪除中…' : '永久刪除'}
               </Button>
             </>
           }

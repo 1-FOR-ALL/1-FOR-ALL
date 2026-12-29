@@ -8,7 +8,14 @@ import type { Project, ProjectFormErrors, ProjectFormValues, ProjectMember } fro
  * 讀寫瀏覽器儲存的 store 單例在 projectStore.ts。
  */
 
-export type ProjectChange = { ok: true; projects: Project[]; project: Project } | { ok: false; error: string; fields?: ProjectFormErrors }
+/**
+ * 一次寫入的結果。失敗時：
+ * uncertain 表示請求已送出但無法確認後端有沒有完成（連線中斷、逾時、回應看不懂、5xx），只有後端模式會出現；
+ * cancelled 表示使用者離開、請求被取消，畫面不顯示任何結果。
+ */
+export type ProjectChange =
+  | { ok: true; projects: Project[]; project: Project }
+  | { ok: false; error: string; fields?: ProjectFormErrors; uncertain?: true; cancelled?: true }
 
 export const NOT_FOUND = '找不到這個專案'
 export const NOT_ALLOWED = '您沒有權限執行這個操作'
@@ -21,6 +28,12 @@ export const MAX_DATE = '2100-12-31'
 export const DATE_OUT_OF_RANGE = '日期必須在 2000 到 2100 年之間'
 const inRange = (value: string) => value >= MIN_DATE && value <= MAX_DATE
 
+/** 名稱與說明的字數上限（去掉前後空白後的字串長度），和後端一致 */
+export const MAX_NAME_LENGTH = 100
+export const MAX_DESCRIPTION_LENGTH = 2000
+export const NAME_TOO_LONG = '專案名稱最多 100 個字'
+export const DESCRIPTION_TOO_LONG = '專案說明最多 2000 個字'
+
 /** 真的存在的日期，YYYY-MM-DD */
 export function isDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -32,6 +45,8 @@ export function isDate(value: string): boolean {
 export function validateProjectForm(values: ProjectFormValues): ProjectFormErrors {
   const errors: ProjectFormErrors = {}
   if (!values.name.trim()) errors.name = '請輸入專案名稱'
+  else if (values.name.trim().length > MAX_NAME_LENGTH) errors.name = NAME_TOO_LONG
+  if (values.description.trim().length > MAX_DESCRIPTION_LENGTH) errors.description = DESCRIPTION_TOO_LONG
   if (!values.department || !Object.hasOwn(departmentLabels, values.department)) errors.department = '請選擇隸屬部門'
   if (!isDate(values.startDate)) errors.startDate = '請選擇開始日'
   else if (!inRange(values.startDate)) errors.startDate = DATE_OUT_OF_RANGE

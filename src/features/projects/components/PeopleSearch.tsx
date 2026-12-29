@@ -1,6 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { userDepartmentLabel, userName } from '../directory'
-import { invitableUsers } from '../store'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { invitableUsers, loadPeople, usePeople, userDepartmentLabel, userName } from '../people'
 import { PersonChip } from './parts'
 
 /**
@@ -27,6 +26,12 @@ export function PeopleSearch({
 }) {
   const id = useId()
   const [text, setText] = useState('')
+  // 後端模式的人選來自通訊錄：讀到之後重新列出；讀取失敗時在欄位下方提示並提供重試
+  const people = usePeople()
+  // 對話框打開時重讀一次通訊錄：登入之後才新增的同事也找得到（示範模式沒有作用；重讀失敗時保留原本的名單）
+  useEffect(() => {
+    void loadPeople()
+  }, [])
   // 習慣用「@姓名」提人的使用者會先打 @（全形 ＠ 也算），比對前去掉
   const keyword = text.trim().replace(/^[@＠]+\s*/, '')
   const candidates = keyword ? invitableUsers().filter((user) => user.name.startsWith(keyword) && !selectedIds.includes(user.id)) : []
@@ -101,6 +106,15 @@ export function PeopleSearch({
           className="min-w-24 flex-1 bg-transparent text-[15px] leading-6 text-ink outline-none placeholder:text-ink-3"
         />
       </div>
+      {people.status === 'error' && (
+        <p role="alert" className="flex items-center gap-2 text-[12px] leading-4 font-bold text-warning">
+          人員名單載入失敗
+          <button type="button" className="underline" onClick={() => void loadPeople()}>
+            重試
+          </button>
+        </p>
+      )}
+      {people.status === 'loading' && <p className="text-[12px] leading-4 text-ink-3">人員名單載入中…</p>}
       {keyword && (
         <ul
           ref={list}
