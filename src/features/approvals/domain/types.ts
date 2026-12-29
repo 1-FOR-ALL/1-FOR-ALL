@@ -103,6 +103,10 @@ export type WorkflowErrorField = 'formType' | 'subject' | 'description' | 'attac
 export interface WorkflowError {
   message: string
   field?: WorkflowErrorField
+  /** 同時有多個欄位的錯誤時（後端送出時檢查出的缺漏欄位），每個欄位各自的訊息 */
+  fieldErrors?: Partial<Record<WorkflowErrorField, string>>
+  /** 後端判定不能擔任簽核人的員工 id（帳號停用或就是申請人），表單用來標出對應的關卡 */
+  invalidApproverIds?: number[]
 }
 
 export type WorkflowResult = { ok: true; request: ApprovalRequest } | { ok: false; error: WorkflowError }
