@@ -13,13 +13,11 @@ import {
   API_OLD_PASSWORD_BANNER,
   API_OUTCOME_UNKNOWN,
   API_PASSWORD_MAX_LENGTH,
-  changePasswordViaApi,
-  fetchPasswordChangedAt,
   isOutcomeUnknown,
   isWrongCurrentPassword,
-  notifyPasswordChanged,
+  pendingPasswordChange,
+  sendPasswordChange,
 } from '../data/passwordApi'
-import { useApiPasswordStatus } from '../data/useApiPasswordStatus'
 import { PASSWORD_UNREADABLE, usePasswordStatus } from '../data/usePasswordStatus'
 import { formatDate } from '../dates'
 import { accountPaths } from '../routes'
@@ -275,19 +273,18 @@ function DemoPasswordChangePage() {
 /**
  * 後端模式的變更密碼：送到 PUT /api/auth/password，成功後維持登入。
  * 後端只要求新密碼不可與目前密碼相同（以輸入的舊密碼判斷），沒有到期規則，成功後不顯示下次須變更日期。
- * 送出後連不上或伺服器錯誤時，先向後端查上次變更時間：有變就是已改好，沒變就是確定沒改、可以再送一次；
- * 查不到時說明結果不明，不讓使用者用同一組舊密碼重送（新密碼若已生效，重送會被算成輸錯舊密碼）。
+ * 只有後端明確回應成功才顯示成功。連不上、回應中斷或伺服器錯誤時結果不明（後端只提供帳號的上次變更時間，
+ * 查不到這一次送出的結果），鎖住欄位與送出，不讓使用者用同一組舊密碼重送（新密碼若已生效，重送會被算成輸錯舊密碼）。
+ * 送出後離開再進來，仍等同一個請求（見 sendPasswordChange），不會再送一次。
  */
 function ApiPasswordChangePage() {
   const navigate = useNavigate()
   const active = useIsActiveTab()
-  const { state: status } = useApiPasswordStatus(active)
+  const { currentUser } = useCurrentUser()
+  const userId = currentUser.id
   const [form, setForm] = useState<PasswordForm>(EMPTY_FORM)
-  const [errors, setErrors] = useState<PasswordFormErrors>({})
-  const [saveError, setSaveError] = useState<{ title: string; message: string } | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [outcomeUnknown, setOutcomeUnknown] = useState(false)
-  const [success, setSuccess] = useState(false)
+  // 上一個變更密碼頁送出的請求還沒完成時，一進來就是送出中
+  const [result, setResult] = useState<SubmitState>(() => (pendingPasswordChange(userId) ? SUBMITTING : IDLE))
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -296,75 +293,52 @@ function ApiPasswordChangePage() {
     }
   }, [])
 
+  // 接手離開前送出、還沒完成的請求，完成後照常顯示結果
+  useEffect(() => {
+    const request = pendingPasswordChange(userId)
+    if (!request) return
+    let alive = true
+    request.then(
+      () => alive && setResult(settledState(null)),
+      (error: unknown) => alive && setResult(settledState({ error })),
+    )
+    return () => {
+      alive = false
+    }
+  }, [userId])
+
+  const { submitting, errors, saveError, outcomeUnknown, success } = result
   const history = form.current === '' ? [] : [form.current]
   const rules = passwordRules(form.next, history)
 
   const edit = (field: keyof PasswordForm, value: string) => {
     setForm((current) => ({ ...current, [field]: value }))
-    setErrors((current) => clearFieldError(current, field))
+    setResult((current) => ({ ...current, errors: clearFieldError(current.errors, field) }))
   }
 
-  /** 送出前取得的上次變更時間；沒取到（還在讀、讀不到、後端沒提供）時無法用來核對結果 */
-  const baseline = status.status === 'ok' ? status.changedAt : undefined
-  const canVerify = status.status === 'ok' && status.changedAt !== undefined
-
   const submit = async () => {
-    if (submitting || outcomeUnknown) return
-    setSaveError(null)
+    if (submitting || outcomeUnknown || pendingPasswordChange(userId)) return
     const formErrors = validatePasswordForm(form, history, CURRENT_PASSWORD_RULE_LABEL)
     if (!formErrors.next && form.next.length > API_PASSWORD_MAX_LENGTH) formErrors.next = `密碼最多 ${API_PASSWORD_MAX_LENGTH} 個字元`
     if (!formErrors.current && form.current.length > API_PASSWORD_MAX_LENGTH) formErrors.current = OLD_PASSWORD_ERROR
     if (hasErrors(formErrors)) {
-      setErrors(formErrors)
+      setResult({ ...IDLE, errors: formErrors })
       return
     }
-    setErrors({})
-    setSubmitting(true)
-    // 送出當下的上次變更時間：結果不明時用來核對後端有沒有存下新密碼
-    const before = baseline
-    const verifiable = canVerify
+    setResult(SUBMITTING)
+    let failure: { error: unknown } | null = null
     try {
-      await changePasswordViaApi(form.current, form.next)
+      await sendPasswordChange(userId, form.current, form.next)
     } catch (error) {
-      if (!mounted.current) return
-      if (isOutcomeUnknown(error)) {
-        const changed = verifiable ? await checkChanged(before) : 'unknown'
-        if (!mounted.current) return
-        setSubmitting(false)
-        if (changed === 'changed') return done()
-        if (changed === 'unchanged') setSaveError({ title: '無法變更密碼', message: '密碼尚未變更，請稍後再送出一次。' })
-        else {
-          setOutcomeUnknown(true)
-          setSaveError(API_OUTCOME_UNKNOWN)
-        }
-        return
-      }
-      setSubmitting(false)
-      if (isWrongCurrentPassword(error)) setErrors({ current: OLD_PASSWORD_ERROR, banner: API_OLD_PASSWORD_BANNER })
-      else if (error instanceof ApiError && error.status === 400) setErrors(fieldErrorsOf(error))
-      else if (error instanceof ApiError && error.status === 401)
-        setSaveError({ title: '登入已失效', message: '密碼尚未變更，請重新登入後再變更。' })
-      else setSaveError({ title: '無法變更密碼', message: '密碼尚未變更，請稍後再試。' })
-      return
+      failure = { error }
     }
     if (!mounted.current) return
-    setSubmitting(false)
-    done()
-  }
-
-  const done = () => {
-    setErrors({})
-    setSaveError(null)
-    setSuccess(true)
-    notifyPasswordChanged()
+    setResult(settledState(failure))
   }
 
   const leave = () => {
     setForm(EMPTY_FORM)
-    setErrors({})
-    setSaveError(null)
-    setOutcomeUnknown(false)
-    setSuccess(false)
+    setResult(IDLE)
     navigate(accountPaths.security)
   }
 
@@ -396,15 +370,29 @@ function ApiPasswordChangePage() {
   )
 }
 
-/** 向後端查上次變更時間，和送出前的比對：有變表示新密碼已存下；查不到時結果仍不明 */
-async function checkChanged(before: string | null | undefined): Promise<'changed' | 'unchanged' | 'unknown'> {
-  try {
-    const after = await fetchPasswordChangedAt()
-    if (after === undefined) return 'unknown'
-    return after !== before ? 'changed' : 'unchanged'
-  } catch {
-    return 'unknown'
-  }
+/** 後端模式變更密碼頁的送出狀態 */
+interface SubmitState {
+  submitting: boolean
+  errors: PasswordFormErrors
+  saveError: { title: string; message: string } | null
+  /** 送出後結果不明：鎖住欄位與送出，直到離開這一頁 */
+  outcomeUnknown: boolean
+  success: boolean
+}
+
+const IDLE: SubmitState = { submitting: false, errors: {}, saveError: null, outcomeUnknown: false, success: false }
+const SUBMITTING: SubmitState = { ...IDLE, submitting: true }
+
+/** 請求完成後的狀態；failure 為 null 表示後端明確回應成功 */
+function settledState(failure: { error: unknown } | null): SubmitState {
+  if (failure === null) return { ...IDLE, success: true }
+  const { error } = failure
+  if (isOutcomeUnknown(error)) return { ...IDLE, outcomeUnknown: true, saveError: API_OUTCOME_UNKNOWN }
+  if (isWrongCurrentPassword(error)) return { ...IDLE, errors: { current: OLD_PASSWORD_ERROR, banner: API_OLD_PASSWORD_BANNER } }
+  if (error instanceof ApiError && error.status === 400) return { ...IDLE, errors: fieldErrorsOf(error) }
+  if (error instanceof ApiError && error.status === 401)
+    return { ...IDLE, saveError: { title: '登入已失效', message: '密碼尚未變更，請重新登入後再變更。' } }
+  return { ...IDLE, saveError: { title: '無法變更密碼', message: '密碼尚未變更，請稍後再試。' } }
 }
 
 /** 後端驗證失敗（400 附欄位明細）：對應到欄位；新密碼的規則前端已先檢查過，這裡只會遇到前後端規則不一致的情況 */

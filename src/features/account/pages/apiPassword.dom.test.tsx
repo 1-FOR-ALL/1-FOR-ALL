@@ -18,7 +18,7 @@ interface Call {
   authorization: string | undefined
 }
 
-let routes: Record<string, Reply | ((call: Call) => Reply)>
+let routes: Record<string, Reply | ((call: Call) => Reply | Promise<Reply>)>
 let calls: Call[]
 let app: Mounted
 
@@ -45,6 +45,23 @@ const ruleStates = () =>
   )
 /** 等待假後端的回應與之後的畫面更新 */
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+
+/** 延後回應：測試呼叫 resolve 才回應 */
+function deferred() {
+  let resolve!: (reply: Reply) => void
+  const promise = new Promise<Reply>((done) => (resolve = done))
+  return { promise, resolve }
+}
+
+/** 結果不明：顯示提示，欄位與送出鈕都鎖住，沒有成功對話框 */
+function expectOutcomeUnknown() {
+  expect(banners()).toContain('無法確認密碼是否已變更')
+  expect(banners()).toContain('請不要再用原本的舊密碼送出')
+  expect(banners()).not.toContain('請稍後再送出一次')
+  expect(byText('送出').hasAttribute('disabled')).toBe(true)
+  expect(field('舊密碼 *').disabled).toBe(true)
+  expect(dialog()).toBeNull()
+}
 
 /** 後端的時間（UTC）換成這台電腦的本地時間，格式同畫面：2026 / 12 / 28 14:35 */
 function localText(iso: string) {
@@ -82,7 +99,7 @@ beforeEach(() => {
     calls.push(call)
     const configured = routes[route]
     if (!configured) throw new Error(`測試沒有設定 ${route} 的回應`)
-    const reply = typeof configured === 'function' ? configured(call) : configured
+    const reply = typeof configured === 'function' ? await configured(call) : configured
     if (reply === 'network') throw new TypeError('Failed to fetch')
     return new Response(reply.status === 204 ? null : JSON.stringify(reply.body), { status: reply.status })
   })
@@ -128,6 +145,25 @@ describe('Password status (backend)', () => {
     await click(byText('重新讀取'))
     await settle()
     expect(mainText()).toContain('上次變更時間：尚未變更過密碼')
+  })
+
+  it('switching back fails to refresh: keeps the old time, says it may be outdated, and retries', async () => {
+    await open('/account/security')
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-01T02:00:00.000Z')}`)
+    await go(app.router, '/account/profile')
+    await settle()
+    routes['GET /api/auth/me'] = 'network'
+    const before = callsTo('GET /api/auth/me').length
+    await go(app.router, '/account/security')
+    await settle()
+    expect(callsTo('GET /api/auth/me').length).toBe(before + 1)
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-01T02:00:00.000Z')}`)
+    expect(mainText()).toContain('目前無法取得最新的密碼資料，上次變更時間可能不是最新的')
+    routes['GET /api/auth/me'] = me('2026-12-28T06:35:00.000Z')
+    await click(byText('重新讀取'))
+    await settle()
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-28T06:35:00.000Z')}`)
+    expect(mainText()).not.toContain('可能不是最新的')
   })
 
   it('does not use the demo password data', async () => {
@@ -217,44 +253,85 @@ describe('Change password (backend)', () => {
     expect(callsTo('PUT /api/auth/password')).toHaveLength(0)
   })
 
-  it('connection lost but the backend saved the new password', async () => {
-    let changedAt: string | null = null
+  it('connection lost after the backend saved the new password: result unknown, not sent again', async () => {
+    // 回應中斷時新密碼其實已存下；就算之後查得到上次變更時間（同一秒內），也不判斷成功或失敗、不讓使用者用舊密碼重送
+    let changedAt: string | null = '2026-12-28T06:35:00.100Z'
     routes['GET /api/auth/me'] = () => me(changedAt)
     routes['PUT /api/auth/password'] = () => {
-      changedAt = '2026-12-28T06:35:00.000Z'
+      changedAt = '2026-12-28T06:35:00.900Z'
       return 'network'
     }
     await open('/account/security/password')
     await fill('Passw0rd!', 'Abcdef1!')
     await click(byText('送出'))
     await settle()
-    expect(dialog()?.textContent).toContain('新密碼已生效')
+    expectOutcomeUnknown()
+    await click(byText('送出'))
+    await settle()
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(1)
   })
 
-  it('connection lost and the password did not change: can send again', async () => {
+  it('another device changed the password and this request failed: does not claim success', async () => {
+    // 開表單時是 T1；其他裝置之後改成 T2，這次的請求沒有送到後端
+    let changedAt = '2026-12-01T02:00:00.000Z'
+    routes['GET /api/auth/me'] = () => me(changedAt)
+    await open('/account/security/password')
+    await fill('Passw0rd!', 'Abcdef1!')
+    changedAt = '2026-12-28T06:35:00.000Z'
+    routes['PUT /api/auth/password'] = 'network'
+    await click(byText('送出'))
+    await settle()
+    expectOutcomeUnknown()
+    expect(mainText()).not.toContain('新密碼已生效')
+  })
+
+  it('gateway error: result unknown, not sent again', async () => {
     routes['PUT /api/auth/password'] = { status: 502, body: { message: 'Bad gateway' } }
     await open('/account/security/password')
     await fill('Passw0rd!', 'Abcdef1!')
     await click(byText('送出'))
     await settle()
-    expect(banners()).toContain('密碼尚未變更，請稍後再送出一次。')
-    routes['PUT /api/auth/password'] = { status: 204 }
-    await click(byText('送出'))
-    await settle()
-    expect(callsTo('PUT /api/auth/password')).toHaveLength(2)
-    expect(dialog()?.textContent).toContain('新密碼已生效')
+    expectOutcomeUnknown()
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(1)
   })
 
-  it('connection lost and the result cannot be checked: does not send again', async () => {
+  it('leaving while the request is pending and coming back does not send it again', async () => {
+    const put = deferred()
+    routes['PUT /api/auth/password'] = () => put.promise
+    await open('/account/security/password')
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    expect(byText('送出中…').hasAttribute('disabled')).toBe(true)
+    // 送出中仍可取消離開；再進來時同一個請求還在等，送出鈕維持鎖住
+    await click(byText('取消'))
+    await settle()
+    expect(path()).toBe('/account/security')
+    await go(app.router, '/account/security/password')
+    await settle()
+    expect(byText('送出中…').hasAttribute('disabled')).toBe(true)
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出中…'))
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(1)
+    // 原本的請求完成：接手的頁面顯示結果
+    routes['GET /api/auth/me'] = me('2026-12-28T06:35:00.000Z')
+    put.resolve({ status: 204 })
+    await settle()
+    expect(dialog()?.textContent).toContain('新密碼已生效')
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(1)
+    await click(byText('確定', dialog()!))
+    await settle()
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-28T06:35:00.000Z')}`)
+  })
+
+  it('result unknown: leaving the page and coming back gives a clean form', async () => {
     await open('/account/security/password')
     routes['PUT /api/auth/password'] = 'network'
-    routes['GET /api/auth/me'] = 'network'
     await fill('Passw0rd!', 'Abcdef1!')
     await click(byText('送出'))
     await settle()
-    expect(banners()).toContain('無法確認密碼是否已變更')
-    expect(byText('送出').hasAttribute('disabled')).toBe(true)
-    expect(field('舊密碼 *').disabled).toBe(true)
+    expectOutcomeUnknown()
+    // 不用上次變更時間判斷結果：變更密碼頁不查 GET /api/auth/me
+    expect(callsTo('GET /api/auth/me')).toHaveLength(0)
     // 取消回到密碼與隱私，再進來是乾淨的表單
     await click(byText('取消'))
     await go(app.router, '/account/security/password')

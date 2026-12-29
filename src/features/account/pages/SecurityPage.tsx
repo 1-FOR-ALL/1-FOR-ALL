@@ -5,7 +5,7 @@ import { StatusTag } from '../../../components/ui/StatusTag'
 import { isApiEnabled } from '../../../lib/api/client'
 import { Card, Page } from '../components/ui'
 import { loginRecordsOf, recentLoginRecords } from '../data/accountMock'
-import { API_PASSWORD_UNAVAILABLE, useApiPasswordStatus } from '../data/useApiPasswordStatus'
+import { API_PASSWORD_STALE, API_PASSWORD_UNAVAILABLE, useApiPasswordStatus } from '../data/useApiPasswordStatus'
 import { PASSWORD_UNREADABLE, usePasswordStatus } from '../data/usePasswordStatus'
 import { formatCompactDateTime, formatDate, formatDateTime, passwordDueDate } from '../dates'
 import { accountPaths } from '../routes'
@@ -53,11 +53,22 @@ function ApiPasswordStatusText() {
       </div>
     )
   }
-  const { changedAt } = state
+  const { changedAt, stale } = state
   return (
-    <p className="mt-1 text-[15px] leading-6">
-      上次變更時間：{changedAt === null ? '尚未變更過密碼' : changedAt === undefined ? '—' : formatDateTime(changedAt)}
-    </p>
+    <>
+      <p className="mt-1 text-[15px] leading-6">
+        上次變更時間：{changedAt === null ? '尚未變更過密碼' : changedAt === undefined ? '—' : formatDateTime(changedAt)}
+      </p>
+      {/* 重新取得失敗：保留上一次的時間，說明可能不是最新的 */}
+      {stale && (
+        <div className="mt-1 flex flex-wrap items-center gap-2" role="status">
+          <p className="text-[13px] leading-5 text-ink-2">{API_PASSWORD_STALE}</p>
+          <Button variant="text" onClick={reload}>
+            重新讀取
+          </Button>
+        </div>
+      )}
+    </>
   )
 }
 
