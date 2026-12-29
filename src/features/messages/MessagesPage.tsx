@@ -11,6 +11,7 @@ import { ImagePreview } from './AttachmentDialog'
 import { ConversationPanel } from './ConversationPanel'
 import { DirectoryDialog } from './DirectoryDialog'
 import { messageDay, messageMonthDay, messageTime } from './messageDates'
+import { groupNameLengthError, messageLengthError } from './messageLimits'
 import { PersonAvatar } from './PersonAvatar'
 import { RoomActionDialog } from './RoomControls'
 import { useMessages } from './messagesContext'
@@ -140,6 +141,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   }
 
   async function createGroup(title: string, memberIds: number[], avatar?: File) {
+    if (!title.trim() || groupNameLengthError(title)) return
     const entry = newRoom({
       id: `group-${crypto.randomUUID()}`,
       title,
@@ -152,7 +154,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   }
 
   async function sendMessage(attachment?: File) {
-    if (!activeRoomId) return false
+    if (!activeRoomId || messageLengthError(draft) || (!draft.trim() && !attachment)) return false
     const message: Message = {
       id: crypto.randomUUID(),
       authorId: user.id,
