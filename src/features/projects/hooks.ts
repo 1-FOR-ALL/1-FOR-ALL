@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent } 
 import { getProjectStore } from './projectStore.ts'
 import type { Project, ProjectsStatus } from './types.ts'
 
+import { getArchivedStatus, subscribeArchivedStatus, type ArchivedStatus } from './sync.ts'
+
 export { reloadProjects } from './sync.ts'
 
 /** 全部專案，包含已封存；只給本模組的頁面用，其他模組請用 api.ts */
@@ -14,6 +16,11 @@ export function useAllProjects(): readonly Project[] {
 export function useProjectsStatus(): ProjectsStatus {
   const store = getProjectStore()
   return useSyncExternalStore(store.subscribe, store.getStatus, store.getStatus)
+}
+
+/** 已封存清單的讀取狀態（歷史專案頁用）；示範模式一律是 ready */
+export function useArchivedStatus(): ArchivedStatus {
+  return useSyncExternalStore(subscribeArchivedStatus, getArchivedStatus, getArchivedStatus)
 }
 
 /**

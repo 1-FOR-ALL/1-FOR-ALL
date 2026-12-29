@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button'
 import { StatusTag } from '../../../components/ui/StatusTag'
 import { projectActions } from '../actions'
 import { InviteDialog } from '../components/InviteDialog'
+import { NO_LONGER_MANAGEABLE } from '../store'
 import { Dialog } from '../components/ModalDialog'
 import { ErrorNotice } from '../components/parts'
 import { useCancellableWrite } from '../hooks'
@@ -33,6 +34,9 @@ function Members() {
   const write = useCancellableWrite()
   // 通訊錄讀到之後重新顯示姓名與部門
   usePeople()
+  // 對話框開著的時候狀況變了（專案被封存、管理權限被收回、這個人已經被別人移除）：留著對話框說明原因，不能再送出
+  const stillMember = removing !== null && project.members.some((member) => member.userId === removing.userId)
+  const blocked = !canManage ? NO_LONGER_MANAGEABLE : removing && !stillMember ? '這位成員已經不在專案裡' : ''
   const members = [...project.members].sort((a, b) => Number(b.role === 'owner') - Number(a.role === 'owner'))
 
   async function remove(member: ProjectMember) {
@@ -95,7 +99,7 @@ function Members() {
       </div>
       {canManage && <p className="text-[13px] leading-5 text-ink-3">＊擁有者無法移除</p>}
 
-      {inviting && <InviteDialog project={project} user={currentUser} onClose={() => setInviting(false)} />}
+      {inviting && <InviteDialog project={project} user={currentUser} canManage={canManage} onClose={() => setInviting(false)} />}
       {removing && (
         <Dialog
           title="確定移除成員？"
@@ -105,13 +109,14 @@ function Members() {
               <Button variant="secondary" onClick={cancelRemove}>
                 取消
               </Button>
-              <Button variant="danger" disabled={busy} onClick={() => remove(removing)}>
+              <Button variant="danger" disabled={busy || Boolean(blocked)} onClick={() => remove(removing)}>
                 {busy ? '移除中…' : '確定移除'}
               </Button>
             </>
           }
         >
           <p className="text-[15px] leading-6 text-ink">{memberName(removing)}將無法再存取此專案</p>
+          {blocked && !busy && <ErrorNotice>{blocked}</ErrorNotice>}
         </Dialog>
       )}
     </div>

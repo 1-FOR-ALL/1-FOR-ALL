@@ -6,12 +6,12 @@ import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { TextField } from '../../../components/ui/TextField'
 import { departmentLabels } from '../../../types'
-import { canSeeHistory } from '../access'
+import { canSeeHistory, isArchived } from '../access'
 import { Dialog } from '../components/ModalDialog'
 import { projectActions } from '../actions'
 import { ErrorNotice } from '../components/parts'
 import { ProjectsStatusScreen } from '../components/ProjectsStatus'
-import { useAllProjects, useCancellableWrite, useProjectsStatus } from '../hooks'
+import { useAllProjects, useArchivedStatus, useCancellableWrite, useProjectsStatus } from '../hooks'
 import { usePeople, userName } from '../people'
 import { archivedProjects, formatLocalDate, formatPeriod } from '../listing'
 import { PROJECTS_PATH, projectSectionPath } from '../paths'
@@ -30,7 +30,10 @@ export function HistoryPage() {
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const write = useCancellableWrite()
-  const status = useProjectsStatus()
+  const projectsStatus = useProjectsStatus()
+  const archivedStatus = useArchivedStatus()
+  // 未封存的專案讀到了、已封存的清單卻讀不到（或沒有權限）時，這一頁照樣不能說「沒有已封存的專案」
+  const status = projectsStatus === 'ready' ? archivedStatus : projectsStatus
   // 通訊錄讀到之後重新顯示封存者的姓名
   usePeople()
 
@@ -43,6 +46,10 @@ export function HistoryPage() {
     )
   }
 
+  // 確認視窗開著的時候，這個專案被別人復原或刪除了：留著視窗說明原因，不能再送出
+  const gone =
+    overlay !== null && overlay.kind !== 'done' && !projects.some((project) => project.id === overlay.project.id && isArchived(project))
+  const goneNotice = gone && !busy && <ErrorNotice>這個專案已經不在封存狀態，請關閉後重新確認</ErrorNotice>
   const total = archivedProjects(projects, '').length
   const rows = archivedProjects(projects, keyword)
 
@@ -163,13 +170,14 @@ export function HistoryPage() {
               <Button variant="secondary" onClick={close}>
                 取消
               </Button>
-              <Button disabled={busy} onClick={() => confirm('restore', overlay.project)}>
+              <Button disabled={busy || gone} onClick={() => confirm('restore', overlay.project)}>
                 {busy ? '復原中…' : '復原'}
               </Button>
             </>
           }
         >
           <p className="text-[15px] leading-6 text-ink">「{overlay.project.name}」復原後會回到專案工作台，原本的成員可以再次存取。</p>
+          {goneNotice}
         </Dialog>
       )}
       {overlay?.kind === 'delete' && (
@@ -181,13 +189,14 @@ export function HistoryPage() {
               <Button variant="secondary" onClick={close}>
                 取消
               </Button>
-              <Button variant="danger" disabled={busy} onClick={() => confirm('delete', overlay.project)}>
+              <Button variant="danger" disabled={busy || gone} onClick={() => confirm('delete', overlay.project)}>
                 {busy ? '刪除中…' : '永久刪除'}
               </Button>
             </>
           }
         >
           <p className="text-[15px] leading-6 text-ink">「{overlay.project.name}」刪除後無法復原，專案與其任務、檔案的連結都會失效。</p>
+          {goneNotice}
         </Dialog>
       )}
       {overlay?.kind === 'done' && <Dialog title={overlay.title} onClose={close} actions={<Button onClick={close}>確定</Button>} />}

@@ -9,7 +9,7 @@ import { projectActions } from '../actions'
 import { departmentOptions } from '../directory'
 import { useCancellableWrite } from '../hooks'
 import { invitableUsers, usePeople, userName } from '../people'
-import { ALREADY_MEMBERS, NO_MEMBERS_SELECTED } from '../store'
+import { ALREADY_MEMBERS, NO_LONGER_MANAGEABLE, NO_MEMBERS_SELECTED } from '../store'
 import type { Project } from '../types'
 import { Dialog } from './ModalDialog'
 import { ErrorNotice, PersonChip } from './parts'
@@ -23,7 +23,18 @@ const groupOptions = [...departmentOptions, { value: ADMIN_GROUP, label: '管理
  * 邀請成員對話框（設計稿 3-6 邀請系列）：640 寬。可以直接輸入姓名，或選部門後勾選；
  * 已經在專案裡的人顯示「已加入」不能選，「全選本部門」只勾還沒加入的人。
  */
-export function InviteDialog({ project, user, onClose }: { project: Project; user: User; onClose: () => void }) {
+export function InviteDialog({
+  project,
+  user,
+  canManage = true,
+  onClose,
+}: {
+  project: Project
+  user: User
+  /** 對話框開著的時候專案被封存、或管理權限被收回時變成 false：留著對話框說明原因，不能再送出 */
+  canManage?: boolean
+  onClose: () => void
+}) {
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [department, setDepartment] = useState<Department | typeof ADMIN_GROUP>(project.department)
   const [error, setError] = useState('')
@@ -54,6 +65,7 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
   }
 
   async function submit() {
+    if (!canManage) return
     setFailure('')
     if (selectedIds.length === 0) return setError(NO_MEMBERS_SELECTED)
     setSaving(true)
@@ -96,7 +108,7 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
           <Button variant="secondary" onClick={leave} disabled={saving && !closable}>
             取消
           </Button>
-          <Button onClick={submit} disabled={saving}>
+          <Button onClick={submit} disabled={saving || !canManage}>
             {saving ? '送出中…' : '送出邀請'}
           </Button>
         </>
@@ -144,6 +156,7 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
         </div>
       </div>
       {failure && <ErrorNotice>{failure}</ErrorNotice>}
+      {!canManage && !saving && <ErrorNotice>{NO_LONGER_MANAGEABLE}</ErrorNotice>}
     </Dialog>
   )
 }

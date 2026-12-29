@@ -74,5 +74,6 @@ export function ProjectsLayout() {
   }, [ids, visible, currentId, navigate])
   useTopBarTabs(tabs)
 
-  return <Outlet context={{ keepTab, closeTabOnLeave: setClosedId } satisfies ProjectsLayoutContext} />
+  // 依登入者各自一份：同一個瀏覽器分頁換人登入時，前一位開著的對話框、選到的對象、等待中的請求都不帶給下一位
+  return <Outlet key={currentUser.id} context={{ keepTab, closeTabOnLeave: setClosedId } satisfies ProjectsLayoutContext} />
 }

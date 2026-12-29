@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../../lib/api/client'
 import { mockUsers } from '../../../mocks/users'
 import { byLabel, byText, click, dialog, pageText, settle, type, visible } from '../../files/test/mountApp'
-import { projectActions } from '../actions'
+import { projectActions, RECHECK_MS } from '../actions'
 import { getProjects, isProjectArchived, isProjectParticipant, projectName } from '../api'
 import { getProjectStore, setProjectStore } from '../projectStore'
 import { RELOAD_MS } from '../ProjectsSync'
@@ -366,13 +366,100 @@ describe('未封存與已封存的清單分開讀取', () => {
     ).toEqual(['1'])
   })
 
-  it('第一次讀取時已封存的清單讀不到：顯示載入失敗，不說沒有已封存的專案', async () => {
+  it('第一次讀取時已封存的清單讀不到：工作台照樣列出專案，只有歷史專案頁顯示載入失敗；重新載入成功後列出封存的專案', async () => {
     serve(backend, [rawProject('1', '春季展會')])
-    backend.on('GET', '/api/projects/archived', reject(OFFLINE))
-    await mountProjects('/projects/history', ADMIN)
+    backend.on('GET', '/api/projects/archived', reject(new ApiError(500, 'Server error')))
+    const app = await mountProjects('/projects', ADMIN)
     await settle()
+    expect(pageText()).toContain('春季展會')
+    expect(getProjects().map((project) => project.id)).toEqual(['1'])
+
+    await act(async () => {
+      await app.router.navigate('/projects/history')
+    })
     expect(pageText()).toContain('專案載入失敗')
     expect(pageText()).not.toContain('沒有已封存的專案')
+
+    backend.on('GET', '/api/projects/archived', () => [rawArchived('7', '舊案')])
+    await click(byText('重新載入'))
+    await settle()
+    expect(historyNames()).toEqual(['舊案'])
+  })
+
+  it('第一次讀取時已封存的清單回 403：工作台照樣列出專案，歷史專案頁顯示沒有權限', async () => {
+    serve(backend, [rawProject('1', '春季展會')])
+    backend.on('GET', '/api/projects/archived', reject(new ApiError(403, 'Forbidden')))
+    const app = await mountProjects('/projects', ADMIN)
+    await settle()
+    expect(pageText()).toContain('春季展會')
+    await act(async () => {
+      await app.router.navigate('/projects/history')
+    })
+    expect(pageText()).toContain('您沒有權限查看專案')
+    expect(pageText()).not.toContain('沒有已封存的專案')
+  })
+
+  it('未封存的清單讀不到、已封存的清單回 403：封存的專案照樣拿掉，未封存的留著', async () => {
+    serve(backend, [rawProject('1', '春季展會')], [rawArchived('7', '舊案')])
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    backend.on('GET', '/api/projects', reject(new ApiError(500, 'Server error')))
+    backend.on('GET', '/api/projects/archived', reject(new ApiError(403, 'Forbidden')))
+    await becomeVisible()
+    await settle()
+    expect(
+      getProjectStore()
+        .getAll()
+        .map((project) => project.id),
+    ).toEqual(['1'])
+    expect(pageText()).toContain('春季展會')
+  })
+
+  it('有寫入還沒回來時後端回 403：不等寫入，立刻清掉專案並顯示沒有權限', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('POST', '/api/projects/12/members', () => new Promise(() => {}))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    void projectActions().addMembers(user(MANAGER), '12', [10])
+    backend.on('GET', '/api/projects', reject(new ApiError(403, 'Forbidden')))
+    await becomeVisible()
+    await settle()
+    expect(getProjectStore().getAll()).toEqual([])
+    expect(pageText()).toContain('您沒有權限查看專案')
+  })
+
+  it('有寫入還沒回來時已封存的清單回 403：不等寫入，立刻拿掉封存的專案', async () => {
+    serve(backend, [WEBSITE], [rawArchived('7', '舊案')])
+    backend.on('POST', '/api/projects/12/members', () => new Promise(() => {}))
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    void projectActions().addMembers(user(ADMIN), '12', [10])
+    backend.on('GET', '/api/projects/archived', reject(new ApiError(403, 'Forbidden')))
+    await becomeVisible()
+    await settle()
+    expect(
+      getProjectStore()
+        .getAll()
+        .map((project) => project.id),
+    ).toEqual(['12'])
+  })
+
+  it('兩份清單都有同一個專案：只留一筆，留更新時間比較晚的；一樣時留未封存的', async () => {
+    serve(
+      backend,
+      [rawProject('7', '甲', { updated_at: '2026-12-20T01:00:00.000Z' }), rawProject('8', '乙'), rawProject('9', '丙')],
+      [
+        rawArchived('7', '甲', { updated_at: '2026-12-10T01:00:00.000Z' }),
+        rawArchived('8', '乙', { updated_at: '2026-12-25T01:00:00.000Z' }),
+        rawArchived('9', '丙'),
+      ],
+    )
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    expect(getProjectStore().getAll()).toHaveLength(3)
+    expect(isProjectArchived('7')).toBe(false)
+    expect(isProjectArchived('8')).toBe(true)
+    expect(isProjectArchived('9')).toBe(false)
   })
 })
 
@@ -445,6 +532,17 @@ describe('登入者換人', () => {
         .map((project) => project.id),
     ).toEqual(['2'])
     expect(pageText()).not.toContain('官網改版')
+  })
+
+  it('前一位開著的對話框不帶給下一位（同一個分頁換人，版面沒有卸載）', async () => {
+    serve(backend, [])
+    const app = await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('前一位打到一半')
+    await app.switchUser(11)
+    await settle()
+    expect(hasButton('＋ 新增專案')).toBe(true)
+    expect(dialog()).toBeNull()
   })
 
   it('登出後換人登入（Provider 卸載再掛載）：看不到前一位的專案，也不沿用前一位的管理權限', async () => {
@@ -1062,8 +1160,152 @@ describe('成員分頁的操作狀態', () => {
   })
 })
 
+describe('對話框開著的時候狀況變了', () => {
+  beforeEach(apiMode)
+  const confirmButton = (text: string) => [...dialog()!.querySelectorAll('button')].find((button) => button.textContent?.trim() === text)!
+
+  it('移除確認開著時管理權限被收回：留著對話框說明原因，不能送出', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    await mountProjects('/projects/12/members', ADMIN)
+    await settle()
+    await click(byText('移除'))
+    list[0] = rawProject('12', '官網改版', { archived_at: '2026-12-10T01:00:00.000Z', archived_by: '8' })
+    backend.on('GET', '/api/projects', () => [])
+    backend.on('GET', '/api/projects/archived', () => list)
+    await becomeVisible()
+    await settle()
+    expect(confirmButton('確定移除').disabled).toBe(true)
+    expect(alerts()).toEqual(['這個專案已封存，或您已經不能管理它的成員'])
+    expect(backend.sent('DELETE')).toEqual([])
+  })
+
+  it('移除確認開著時這個人已經被別人移除：不能送出', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('移除'))
+    list[0] = rawProject('12', '官網改版', { people: [[8, '陳志豪', 'sales', 'owner']] })
+    await becomeVisible()
+    await settle()
+    expect(confirmButton('確定移除').disabled).toBe(true)
+    expect(alerts()).toEqual(['這位成員已經不在專案裡'])
+  })
+
+  it('邀請對話框開著時專案被封存：不能送出邀請', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    await mountProjects('/projects/12/members', ADMIN)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    await check('林冠宇')
+    backend.on('GET', '/api/projects', () => [])
+    backend.on('GET', '/api/projects/archived', () => [rawArchived('12', '官網改版')])
+    await becomeVisible()
+    await settle()
+    expect(confirmButton('送出邀請').disabled).toBe(true)
+    expect(alerts()).toEqual(['這個專案已封存，或您已經不能管理它的成員'])
+    expect(backend.sent('POST')).toEqual([])
+  })
+
+  it('永久刪除確認開著時專案被別人復原：不能送出', async () => {
+    serve(backend, [], [rawArchived('7', '舊官網維護', { my_role: null })])
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    await click(byLabel('刪除「舊官網維護」'))
+    backend.on('GET', '/api/projects', () => [rawProject('7', '舊官網維護')])
+    backend.on('GET', '/api/projects/archived', () => [])
+    await becomeVisible()
+    await settle()
+    expect(confirmButton('永久刪除').disabled).toBe(true)
+    expect(alerts()).toEqual(['這個專案已經不在封存狀態，請關閉後重新確認'])
+    expect(backend.sent('DELETE')).toEqual([])
+  })
+})
+
+describe('取消之後', () => {
+  beforeEach(() => {
+    apiMode()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+  })
+
+  it('建立途中取消：立即重讀一次，3 秒後再讀一次，後端晚一點才做完的專案也會出現', async () => {
+    const list: unknown[] = []
+    serve(backend, list)
+    backend.on('POST', '/api/projects', () => new Promise(() => {}))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('年終檔期')
+    await click(byText('建立'))
+    await settle()
+    const before = loads()
+    await click(byText('取消', dialog()!))
+    await settle()
+    expect(loads()).toBe(before + 1)
+    expect(pageText()).not.toContain('年終檔期')
+
+    // 後端在取消之後才把專案建好
+    list.push(rawProject('30', '年終檔期'))
+    await advance(RECHECK_MS)
+    expect(loads()).toBe(before + 2)
+    expect(pageText()).toContain('年終檔期')
+  })
+})
+
 describe('同時有兩筆寫入', () => {
   beforeEach(apiMode)
+
+  it('寫入開始時作廢了還沒回來的讀取，寫入失敗時補讀一次', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    backend.on('DELETE', '/api/projects/12/members/8', reject(new ApiError(409, 'Owner', 'OWNER_NOT_REMOVABLE')))
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+
+    // 這一次重讀還沒回來，寫入就開始了：它被作廢，讀到的新名稱不會套用
+    const slow = deferred()
+    backend.on('GET', '/api/projects', () => slow.promise)
+    await becomeVisible()
+    const before = loads()
+    const write = projectActions().removeMember(user(MANAGER), '12', 8)
+    backend.on('GET', '/api/projects', () => [rawProject('12', '官網改版 2.0')])
+    slow.resolve([rawProject('12', '官網改版 2.0')])
+    await act(async () => {
+      await write
+    })
+    await settle()
+    expect(loads()).toBe(before + 1)
+    expect(pageText()).toContain('官網改版 2.0')
+  })
+
+  it('同一個專案比較早送出的寫入晚回來：不蓋掉比較晚送出的結果', async () => {
+    const first = deferred()
+    const second = deferred()
+    serve(backend, [WEBSITE])
+    backend.on('PATCH', '/api/projects/12', (call) => ((call.body as { name: string }).name === '第一版' ? first.promise : second.promise))
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    // 之後的重新讀取都不回來，只看兩筆寫入的結果怎麼放
+    backend.on('GET', '/api/projects', () => new Promise(() => {}))
+    const actions = projectActions()
+    const older = actions.update(user(MANAGER), '12', { name: '第一版' })
+    const newer = actions.update(user(MANAGER), '12', { name: '第二版' })
+
+    second.resolve(rawProject('12', '第二版'))
+    await act(async () => {
+      await newer
+    })
+    expect(projectName('12')).toBe('第二版')
+
+    first.resolve(rawProject('12', '第一版'))
+    let result: Awaited<typeof older> | undefined
+    await act(async () => {
+      result = await older
+    })
+    expect(result).toMatchObject({ ok: true, project: { name: '第二版' } })
+    expect(projectName('12')).toBe('第二版')
+  })
 
   it('前一筆成功後的重讀因後一筆還沒回來而沒套用，後一筆失敗時補讀一次', async () => {
     const list = [WEBSITE]

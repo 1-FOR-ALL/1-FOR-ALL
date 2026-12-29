@@ -1,3 +1,5 @@
+import type { Project } from './types'
+
 /**
  * 後端模式下「重新讀取專案」的接點：ProjectsSync 掛載時登記，寫入與「重新載入」按鈕透過這裡觸發。
  * 示範模式沒有登記任何東西，呼叫了也沒有作用。
@@ -6,8 +8,8 @@
 interface Reloader {
   /** 重新讀取專案清單 */
   reload: () => Promise<void>
-  /** 寫入開始前呼叫：讓已經發出、還沒回來的讀取作廢，避免它用舊的清單蓋掉這次寫入的結果 */
-  invalidate: () => void
+  /** 寫入開始前呼叫：讓已經發出、還沒回來的讀取作廢，避免它用舊的清單蓋掉這次寫入的結果；回傳有沒有讀取因此作廢 */
+  invalidate: () => boolean
 }
 
 let current: Reloader | null = null
@@ -22,7 +24,8 @@ export function reloadProjects(): Promise<void> {
 }
 
 export function invalidateProjectLoads() {
-  current?.invalidate()
+  // 被作廢的讀取和「讀到了但沒套用」一樣：寫入失敗、不會另外重新讀取時要補讀（見 catchUpProjects）
+  if (current?.invalidate()) skipped = true
 }
 
 /**
@@ -39,8 +42,37 @@ export function setProjectsOwner(userId: number | null) {
     // 前一位還沒回來的寫入不算在新登入者頭上，否則新登入者讀到的清單會一直不套用
     writes = 0
     skipped = false
+    setArchivedStatus('ready')
   }
   owner = userId
+}
+
+/** 目前登入者的編號（每換一次人加一），給「晚一點再做」的動作確認還是不是同一位 */
+export function projectsSession(): number {
+  return session
+}
+
+/**
+ * 已封存清單的讀取狀態，只有歷史專案頁看：未封存的專案讀到了就能用，不受已封存的清單影響。
+ * error：從未讀到過；denied：後端說沒有權限。示範模式與非管理員一律是 ready。
+ */
+export type ArchivedStatus = 'ready' | 'error' | 'denied'
+let archivedStatus: ArchivedStatus = 'ready'
+const archivedListeners = new Set<() => void>()
+
+export function setArchivedStatus(next: ArchivedStatus) {
+  if (archivedStatus === next) return
+  archivedStatus = next
+  archivedListeners.forEach((listener) => listener())
+}
+
+export const getArchivedStatus = (): ArchivedStatus => archivedStatus
+
+export function subscribeArchivedStatus(listener: () => void) {
+  archivedListeners.add(listener)
+  return () => {
+    archivedListeners.delete(listener)
+  }
 }
 
 export function projectsBelongTo(userId: number): boolean {
@@ -80,4 +112,22 @@ export function catchUpProjects() {
 
 export function hasPendingProjectWrite(): boolean {
   return writes > 0
+}
+
+/**
+ * 把未封存與已封存兩份清單合成一份，同一個專案只留一筆：兩份清單不是同一刻讀的，
+ * 中間被別人封存或復原的專案會兩邊都有。已封存的清單是這次讀到的（fresh）就留更新時間比較晚的那一筆，
+ * 一樣時留未封存的；是沿用先前的，就以這次讀到的未封存清單為準。
+ */
+export function mergeLists(active: readonly Project[], archived: readonly Project[], fresh: boolean): Project[] {
+  const activeById = new Map(active.map((project) => [project.id, project]))
+  const dropped = new Set<string>()
+  const history = archived.filter((project) => {
+    const other = activeById.get(project.id)
+    if (!other) return true
+    if (!fresh || project.updatedAt <= other.updatedAt) return false
+    dropped.add(project.id)
+    return true
+  })
+  return [...active.filter((project) => !dropped.has(project.id)), ...history]
 }

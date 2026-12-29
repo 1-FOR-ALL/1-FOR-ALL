@@ -6,7 +6,8 @@ import { canSeeHistory, isArchived } from './access'
 import { clearPeople, loadPeople } from './people'
 import { getProjectStore } from './projectStore'
 import { fetchArchivedProjects, fetchProjects } from './remote'
-import { hasPendingProjectWrite, setProjectsOwner, setProjectsReloader, skipProjectLoad } from './sync'
+import { hasPendingProjectWrite, mergeLists, setArchivedStatus, setProjectsOwner, setProjectsReloader, skipProjectLoad } from './sync'
+import type { Project } from './types'
 import { forgetTabs } from './tabs'
 
 /** 定時重新讀取的間隔 */
@@ -35,6 +36,8 @@ function RemoteProjects({ children }: { children: ReactNode }) {
   const loadedFor = useRef<number | null>(null)
   /** 還沒回來的讀取數：定時器看到還有讀取在進行就跳過這一輪，否則後端很慢時每一次都被下一次作廢，永遠等不到結果 */
   const inFlight = useRef(0)
+  /** 這位登入者有沒有讀到過已封存的清單 */
+  const archivedLoaded = useRef(false)
 
   const load = useCallback(async () => {
     const store = getProjectStore()
@@ -44,31 +47,46 @@ function RemoteProjects({ children }: { children: ReactNode }) {
     const [active, archived] = await Promise.allSettled([fetchProjects(), admin ? fetchArchivedProjects() : Promise.resolve([])])
     inFlight.current -= 1
     if (mine !== ticket.current) return
+    const denied = (result: PromiseSettledResult<Project[]>) =>
+      result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 403
+
+    // 後端說沒有權限：不能繼續顯示先前讀到的專案。不等進行中的寫入，也不管另一份清單讀不讀得到
+    if (denied(active)) return store.replaceAll([], 'denied')
+    if (denied(archived)) {
+      archivedLoaded.current = false
+      setArchivedStatus('denied')
+      const rest = store.getAll().filter((project) => !isArchived(project))
+      if (rest.length !== store.getAll().length) store.replaceAll(rest, store.getStatus())
+    }
     // 有寫入還沒回來：這份清單可能是寫到一半的狀態，不套用；寫入結束後會再讀一次
     if (hasPendingProjectWrite()) return skipProjectLoad()
-    const denied = (reason: unknown) => reason instanceof ApiError && reason.status === 403
-    const everLoaded = store.getStatus() === 'ready'
     if (active.status === 'rejected') {
-      // 後端說沒有權限：不能繼續顯示先前讀到的專案
-      if (denied(active.reason)) return store.replaceAll([], 'denied')
       // 先前讀到過（ready）就保留畫面上的專案；從未讀到才顯示載入失敗
-      if (!everLoaded) store.setStatus('error')
+      if (store.getStatus() !== 'ready') store.setStatus('error')
       return
     }
-    let history = archived.status === 'fulfilled' ? archived.value : []
-    if (archived.status === 'rejected' && !denied(archived.reason)) {
-      // 已封存的清單這次讀不到（不是沒有權限）：從未讀到時當成載入失敗，否則歷史專案會說「沒有已封存的專案」；
-      // 先前讀到過就沿用那一份，這次已經回到未封存清單的專案不重複放
-      if (!everLoaded) return store.setStatus('error')
-      history = store.getAll().filter((project) => isArchived(project) && !active.value.some((item) => item.id === project.id))
+
+    let history: Project[] = []
+    /** history 是不是這次讀到的：是的話，同一個專案兩份清單都有時可以比誰比較新 */
+    let fresh = false
+    if (archived.status === 'fulfilled') {
+      history = archived.value
+      fresh = true
+      archivedLoaded.current = true
+      setArchivedStatus('ready')
+    } else if (!denied(archived)) {
+      // 已封存的清單這次讀不到：先前讀到過就沿用那一份；從未讀到時只有歷史專案頁顯示載入失敗
+      if (archivedLoaded.current) history = store.getAll().filter(isArchived)
+      else setArchivedStatus('error')
     }
-    store.replaceAll([...active.value, ...history], 'ready')
+    store.replaceAll(mergeLists(active.value, history, fresh), 'ready')
   }, [admin])
 
   // 換人：畫面更新之前就清掉前一位的專案、人員與記憶體裡的頁籤，回到讀取中；前一位發出、還沒回來的讀取作廢
   useLayoutEffect(() => {
     if (loadedFor.current !== null && loadedFor.current !== userId) {
       ticket.current += 1
+      archivedLoaded.current = false
       getProjectStore().replaceAll([], 'loading')
       clearPeople()
       forgetTabs()
@@ -99,6 +117,7 @@ function RemoteProjects({ children }: { children: ReactNode }) {
       },
       invalidate: () => {
         ticket.current += 1
+        return inFlight.current > 0
       },
     })
     void load()
