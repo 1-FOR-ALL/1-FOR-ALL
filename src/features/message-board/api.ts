@@ -299,10 +299,11 @@ export async function createPost(values: PostFormValues, scope: BoardScope): Pro
 }
 
 /** 編輯留言：只送出和原始值不同的欄位；兩個欄位都沒改時不發出請求，視為成功 */
-export function updatePost(postId: string, values: PostFormValues, original: PostFormValues): Promise<WriteResult> {
+export function updatePost(postId: string, values: PostFormValues, original?: PostFormValues): Promise<WriteResult> {
   const changes: Partial<PostFormValues> = {}
-  if (values.title.trim() !== original.title) changes.title = values.title.trim()
-  if (values.body.trim() !== original.body) changes.body = values.body.trim()
+  // 不知道原本的內容時（還沒讀到）兩個欄位都送
+  if (values.title.trim() !== original?.title) changes.title = values.title.trim()
+  if (values.body.trim() !== original?.body) changes.body = values.body.trim()
   if (Object.keys(changes).length === 0) return Promise.resolve(DONE)
   return send(postPath(postId), 'PATCH', 'post', changes)
 }

@@ -1,0 +1,710 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../lib/api/client'
+import * as api from './api'
+import { TICK_MS } from './ApiMessageBoardProvider'
+import type { WriteResult } from './messageBoardContext'
+import {
+  ADMIN,
+  WANG,
+  buttonNamed,
+  click,
+  deferred,
+  detail,
+  field,
+  linkNamed,
+  mountMessageBoard,
+  pageText,
+  reply,
+  settle,
+  submitFormOf,
+  summary,
+  totalCount,
+  typeInto,
+  unmountMessageBoard,
+} from './test/mountMessageBoard'
+import type { PostDetail, PostStatus, PostSummary } from './types'
+
+/*
+ * 後端模式的資料層：讀取、定時重讀、換人、寫入、計點擊與標已讀。後端由假的 ./api 扮演。
+ */
+
+vi.mock('./api', () => ({
+  fetchPosts: vi.fn(),
+  fetchManagedPosts: vi.fn(),
+  fetchPost: vi.fn(),
+  fetchUnreadCounts: vi.fn(),
+  fetchMembers: vi.fn(),
+  fetchMentionNotifications: vi.fn(),
+  createPost: vi.fn(),
+  updatePost: vi.fn(),
+  deletePost: vi.fn(),
+  archivePost: vi.fn(),
+  unarchivePost: vi.fn(),
+  setPinned: vi.fn(),
+  restorePost: vi.fn(),
+  addReply: vi.fn(),
+  updateReply: vi.fn(),
+  deleteReply: vi.fn(),
+  restoreReply: vi.fn(),
+  viewPost: vi.fn(),
+  markPostRead: vi.fn(),
+}))
+const fetchPosts = vi.mocked(api.fetchPosts)
+const fetchManagedPosts = vi.mocked(api.fetchManagedPosts)
+const fetchPost = vi.mocked(api.fetchPost)
+const fetchUnreadCounts = vi.mocked(api.fetchUnreadCounts)
+const fetchMentionNotifications = vi.mocked(api.fetchMentionNotifications)
+const viewPost = vi.mocked(api.viewPost)
+const markPostRead = vi.mocked(api.markPostRead)
+
+const OK: WriteResult = { ok: true, value: undefined }
+const OFFLINE = new ApiError(0, '無法連線到伺服器')
+
+let visibility: DocumentVisibilityState
+let focused: boolean
+
+/** 假的後端：一般列表、各狀態的管理列表、單則留言 */
+let posts: PostSummary[]
+let details: Map<string, PostDetail>
+
+const company = (count: number) => Array.from({ length: count }, (_, index) => summary(`c${index + 1}`, { title: `公司留言 ${index + 1}` }))
+const sales = (count: number) =>
+  Array.from({ length: count }, (_, index) => summary(`s${index + 1}`, { scope: 'sales', title: `業務留言 ${index + 1}` }))
+
+async function tick(ms = TICK_MS) {
+  await act(async () => {
+    vi.advanceTimersByTime(ms)
+  })
+  await settle()
+}
+async function setVisibility(next: DocumentVisibilityState) {
+  visibility = next
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await settle()
+}
+async function setFocused(next: boolean) {
+  focused = next
+  await act(async () => {
+    window.dispatchEvent(new Event(next ? 'focus' : 'blur'))
+  })
+  await settle()
+}
+const cardLabel = (title: string) =>
+  linkNamed(title).closest('[aria-label]')?.getAttribute('aria-label') ?? linkNamed(title).getAttribute('aria-label')
+
+beforeEach(() => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  visibility = 'visible'
+  focused = true
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+  vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
+  localStorage.clear()
+  sessionStorage.clear()
+  posts = []
+  details = new Map()
+  fetchPosts.mockImplementation(async () => posts.filter((post) => post.status === 'normal'))
+  fetchManagedPosts.mockImplementation(async (status: PostStatus) => posts.filter((post) => post.status === status))
+  fetchPost.mockImplementation(async (postId: string) => details.get(postId) ?? null)
+  fetchUnreadCounts.mockResolvedValue({})
+  fetchMentionNotifications.mockResolvedValue([])
+  viewPost.mockResolvedValue(1)
+  markPostRead.mockResolvedValue(undefined)
+  for (const write of [
+    api.updatePost,
+    api.deletePost,
+    api.archivePost,
+    api.unarchivePost,
+    api.setPinned,
+    api.addReply,
+    api.updateReply,
+    api.deleteReply,
+    api.restoreReply,
+  ]) {
+    vi.mocked(write).mockResolvedValue(OK)
+  }
+})
+
+afterEach(() => {
+  unmountMessageBoard()
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+describe('依後端網址選擇留言板的資料來源', () => {
+  // spectra-scenario: message-board-api / 設定後端網址時讀後端
+  it('設定後端網址時讀後端，不使用瀏覽器的留言資料', async () => {
+    posts = company(2)
+    await mountMessageBoard(WANG, '/message-board')
+    expect(totalCount()).toBe(2)
+    expect(pageText()).toContain('公司留言 1')
+    expect(localStorage.getItem('eip.messageBoard')).toBeNull()
+    expect(localStorage.getItem('eip.messageBoard.read')).toBeNull()
+  })
+})
+
+describe('一般留言列表讀取後端', () => {
+  // spectra-scenario: message-board-api / 讀到之前
+  it('讀到之前顯示載入中，沒有卡片也沒有筆數', async () => {
+    fetchPosts.mockReturnValue(new Promise(() => {}))
+    await mountMessageBoard(WANG, '/message-board')
+    expect(pageText()).toContain('載入中…')
+    expect(totalCount()).toBeNull()
+    expect(document.querySelectorAll('h2')).toHaveLength(0)
+  })
+
+  // spectra-scenario: message-board-api / 讀到之後依頁籤顯示
+  it('讀到之後依頁籤顯示', async () => {
+    posts = [...company(4), ...sales(3)]
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    expect(totalCount()).toBe(4)
+    await mounted.navigate('/message-board/dept')
+    expect(totalCount()).toBe(3)
+    // 範圍、搜尋與分頁都在前端處理：請求不帶參數
+    expect(fetchPosts.mock.calls.every((call) => call.length === 0 || call[0] === undefined)).toBe(true)
+  })
+
+  // spectra-scenario: message-board-api / 讀取失敗後重新載入
+  it('讀取失敗後重新載入', async () => {
+    fetchPosts.mockRejectedValueOnce(OFFLINE)
+    posts = company(4)
+    await mountMessageBoard(WANG, '/message-board')
+    expect(pageText()).toContain('留言載入失敗')
+    await click(buttonNamed('重新載入'))
+    expect(pageText()).not.toContain('留言載入失敗')
+    expect(totalCount()).toBe(4)
+  })
+
+  // spectra-scenario: message-board-api / 最新回覆列使用後端的回覆者 / 回覆者文字
+  it('最新回覆列使用後端的回覆者', async () => {
+    const people = (...names: string[]) => names.map((name, index) => ({ id: 50 + index, name }))
+    posts = [
+      summary('a', { title: '沒人回', created_at: '2026-12-24T00:00:00.000Z' }),
+      summary('b', { title: '一人回', created_at: '2026-12-23T00:00:00.000Z', replier_count: 1, latest_repliers: people('黃怡君') }),
+      summary('c', {
+        title: '兩人回',
+        created_at: '2026-12-22T00:00:00.000Z',
+        replier_count: 2,
+        latest_repliers: people('黃怡君', '林冠宇'),
+      }),
+    ]
+    await mountMessageBoard(WANG, '/message-board')
+    const text = (title: string) => linkNamed(title).textContent ?? ''
+    expect(text('沒人回')).not.toContain('已回覆')
+    expect(text('一人回')).toContain('黃怡君 已回覆')
+    expect(text('兩人回')).toContain('黃怡君、林冠宇等 2 人已回覆')
+    posts = [summary('d', { title: '五人回', replier_count: 5, latest_repliers: people('黃怡君', '王小明', '林冠宇') })]
+    await tick()
+    expect(text('五人回')).toContain('黃怡君、王小明等 5 人已回覆')
+  })
+})
+
+describe('未讀與被提及以後端回傳的為準', () => {
+  // spectra-scenario: message-board-api / 紅點與未讀數來自後端
+  it('紅點與未讀數來自後端', async () => {
+    fetchUnreadCounts.mockResolvedValue({ company: 2, sales: 1 })
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    expect(mounted.ctx().unread).toMatchObject({ total: 3, company: true, dept: true })
+    expect(pageText()).toContain('未讀留言數：3')
+  })
+
+  // spectra-scenario: message-board-api / 紅點與未讀數來自後端 / 管理員的頁籤紅點
+  it.each([
+    [0, 2, false, true, 2],
+    [1, 0, true, false, 1],
+    [0, 0, false, false, 0],
+  ])('管理員的頁籤紅點：公司 %i、部門合計 %i', async (companyCount, deptCount, companyDot, deptDot, total) => {
+    fetchUnreadCounts.mockResolvedValue({ company: companyCount, hr: 0, finance: 0, sales: deptCount, marketing: 0, it: 0 })
+    const mounted = await mountMessageBoard(ADMIN)
+    expect(mounted.ctx().unread).toMatchObject({ total, company: companyDot, dept: deptDot })
+  })
+
+  // spectra-scenario: message-board-api / 卡片標籤依後端的欄位
+  it('卡片標籤依後端的欄位', async () => {
+    posts = [
+      summary('a', { title: '留言A', author_id: 10, is_unread: true, has_new_mention: true }),
+      summary('b', { title: '留言B', author_id: 10, is_unread: true }),
+      summary('c', { title: '留言C', author_id: 10 }),
+    ]
+    await mountMessageBoard(WANG, '/message-board')
+    expect(cardLabel('留言A')).toBe('留言A，未讀，有人提及你')
+    expect(cardLabel('留言B')).toBe('留言B，未讀')
+    expect(cardLabel('留言C')).toBe('留言C')
+    expect(pageText()).toContain('被提及留言：1')
+  })
+})
+
+describe('留言詳情依 id 向後端讀取', () => {
+  // spectra-scenario: message-board-api / 用網址直接打開詳情
+  it('用網址直接打開詳情', async () => {
+    const pending = deferred<PostDetail | null>()
+    fetchPost.mockReturnValue(pending.promise)
+    await mountMessageBoard(WANG, '/message-board/42')
+    expect(pageText()).toContain('載入中…')
+    await act(async () => {
+      pending.resolve(detail('42', { title: '尾牙報名', body: '請報名', replies: [reply('7', { body: '我要參加' })] }))
+    })
+    await settle()
+    expect(pageText()).toContain('尾牙報名')
+    expect(pageText()).toContain('請報名')
+    expect(pageText()).toContain('我要參加')
+    expect(pageText()).toContain('回覆（1）')
+  })
+
+  // spectra-scenario: message-board-api / 留言已不存在或看不到
+  // spectra-scenario: message-board-api / 留言被別人刪除後頁籤消失
+  it('留言已不存在或看不到：找不到這則留言，沒有頁籤，不送 /view 或 /read', async () => {
+    sessionStorage.setItem(
+      'eip.messageBoardTabs',
+      JSON.stringify({ postIds: ['42'], lastList: '/message-board', titles: { '42': '尾牙報名' } }),
+    )
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(pageText()).toContain('找不到這則留言')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+    expect(viewPost).not.toHaveBeenCalled()
+    expect(markPostRead).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: message-board-api / 管理員在一般留言板打開封存的留言
+  it('管理員在一般留言板打開封存的留言', async () => {
+    details.set('42', detail('42', { status: 'archived' }))
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/42')
+    expect(pageText()).toContain('找不到這則留言')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+    expect(viewPost).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: message-board-api / 讀取失敗
+  // spectra-scenario: message-board-api / 讀取失敗時不關閉頁籤
+  // spectra-scenario: message-board-api / 重新整理後頁籤還在
+  it('讀取失敗：顯示留言載入失敗，頁籤還在，重新載入後顯示留言', async () => {
+    sessionStorage.setItem(
+      'eip.messageBoardTabs',
+      JSON.stringify({ postIds: ['42'], lastList: '/message-board', titles: { '42': '2027 尾牙表演節目徵求' } }),
+    )
+    fetchPost.mockRejectedValueOnce(OFFLINE)
+    details.set('42', detail('42', { title: '2027 尾牙表演節目徵求' }))
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(pageText()).toContain('留言載入失敗')
+    expect(pageText()).not.toContain('找不到這則留言')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板', '2027 尾…'])
+    await click(buttonNamed('重新載入'))
+    expect(pageText()).toContain('2027 尾牙表演節目徵求')
+    // 重新整理後打開的是既有頁籤，不計點擊
+    expect(viewPost).not.toHaveBeenCalled()
+  })
+})
+
+describe('管理列表與管理詳情讀取後端', () => {
+  // spectra-scenario: message-board-api / 狀態頁籤對應查詢參數
+  it('狀態頁籤對應查詢參數', async () => {
+    posts = [summary('1', { title: '一般的' }), summary('2', { title: '封存的', status: 'archived' })]
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage')
+    expect(fetchManagedPosts).toHaveBeenLastCalledWith('normal')
+    expect(pageText()).toContain('一般的')
+    await mounted.navigate('/message-board/manage/archived')
+    expect(fetchManagedPosts).toHaveBeenLastCalledWith('archived')
+    expect(pageText()).toContain('封存的')
+    expect(pageText()).not.toContain('一般的')
+  })
+
+  // spectra-scenario: message-board-api / 範圍與搜尋在前端篩選
+  it('範圍與搜尋在前端篩選', async () => {
+    posts = [
+      summary('1', { title: '公司一' }),
+      summary('2', { title: '公司二' }),
+      summary('3', { title: '業務一', scope: 'sales', author_id: 8, author_name: '陳志豪' }),
+    ]
+    await mountMessageBoard(ADMIN, '/message-board/manage')
+    const calls = fetchManagedPosts.mock.calls.length
+    await typeInto(field('搜尋留言'), '陳志豪')
+    await submitFormOf(field('搜尋留言'))
+    expect(totalCount()).toBe(1)
+    expect(pageText()).toContain('業務一')
+    expect(fetchManagedPosts.mock.calls.length).toBe(calls)
+  })
+
+  // spectra-scenario: message-board-api / 管理詳情列出已刪除的回覆
+  it('管理詳情列出已刪除的回覆', async () => {
+    details.set('42', detail('42', { replies: [reply('7'), reply('8', { deleted: true, deleted_by: 'author' })] }))
+    await mountMessageBoard(ADMIN, '/message-board/manage/42')
+    expect(fetchPost).toHaveBeenCalledWith('42', true)
+    expect(pageText()).toContain('此回覆已由作者刪除')
+    expect(pageText()).toContain('回覆（1）')
+    expect(pageText()).toContain('還原')
+  })
+
+  // spectra-scenario: message-board-api / 已刪除留言的管理詳情網址
+  it('已刪除留言的管理詳情網址', async () => {
+    details.set('42', detail('42', { status: 'deleted' }))
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/42')
+    expect(pageText()).toContain('這則留言在已刪除區')
+    expect(pageText()).toContain('前往已刪除區')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板管理'])
+    expect(viewPost).not.toHaveBeenCalled()
+  })
+
+  it('管理列表讀取失敗時顯示留言載入失敗', async () => {
+    fetchManagedPosts.mockRejectedValue(OFFLINE)
+    await mountMessageBoard(ADMIN, '/message-board/manage')
+    expect(pageText()).toContain('留言載入失敗')
+  })
+})
+
+describe('定時重新讀取留言板', () => {
+  // spectra-scenario: message-board-api / 別人發的留言在 30 秒內出現
+  it('別人發的留言在 30 秒內出現', async () => {
+    posts = company(1)
+    await mountMessageBoard(WANG, '/message-board')
+    expect(totalCount()).toBe(1)
+    posts = company(2)
+    await tick()
+    expect(totalCount()).toBe(2)
+  })
+
+  // spectra-scenario: message-board-api / 分頁在背景時不讀取
+  it('分頁在背景時不讀取，變回可見時立即讀一次', async () => {
+    await mountMessageBoard(WANG, '/message-board')
+    await setVisibility('hidden')
+    const before = [fetchPosts.mock.calls.length, fetchUnreadCounts.mock.calls.length]
+    await tick(TICK_MS * 3)
+    expect([fetchPosts.mock.calls.length, fetchUnreadCounts.mock.calls.length]).toEqual(before)
+    await setVisibility('visible')
+    expect([fetchPosts.mock.calls.length, fetchUnreadCounts.mock.calls.length]).toEqual([before[0] + 1, before[1] + 1])
+  })
+
+  // spectra-scenario: message-board-api / 重新讀取失敗時保留畫面
+  it('重新讀取失敗時保留畫面', async () => {
+    posts = company(3)
+    await mountMessageBoard(WANG, '/message-board')
+    fetchPosts.mockRejectedValue(OFFLINE)
+    fetchUnreadCounts.mockRejectedValue(OFFLINE)
+    await tick()
+    expect(totalCount()).toBe(3)
+    expect(pageText()).not.toContain('留言載入失敗')
+  })
+
+  // spectra-scenario: message-board-api / 不在留言板時只讀未讀數
+  it('不在留言板時只讀未讀數', async () => {
+    await mountMessageBoard(WANG, '/calendar')
+    await tick()
+    expect(fetchUnreadCounts).toHaveBeenCalledTimes(2)
+    expect(fetchPosts).not.toHaveBeenCalled()
+    expect(fetchManagedPosts).not.toHaveBeenCalled()
+  })
+
+  it('較早送出的請求比較晚回來時，結果丟棄', async () => {
+    const slow = deferred<PostSummary[]>()
+    fetchPosts.mockReturnValueOnce(slow.promise)
+    posts = company(2)
+    await mountMessageBoard(WANG, '/message-board')
+    await tick()
+    expect(totalCount()).toBe(2)
+    await act(async () => {
+      slow.resolve(company(5))
+    })
+    await settle()
+    expect(totalCount()).toBe(2)
+  })
+})
+
+describe('登入者換人時清掉前一位的留言板資料', () => {
+  // spectra-scenario: message-board-api / 換人後不顯示前一位的資料
+  it('換人後不顯示前一位的資料', async () => {
+    posts = company(4)
+    details.set('c1', detail('c1', { title: '公司留言 1' }))
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/c1')
+    expect(mounted.tabs()).toHaveLength(2)
+    await mounted.navigate('/message-board')
+    await typeInto(field('搜尋留言'), '公司留言 1')
+    await submitFormOf(field('搜尋留言'))
+    expect(totalCount()).toBe(1)
+
+    const next = deferred<PostSummary[]>()
+    fetchPosts.mockReturnValue(next.promise)
+    await mounted.setUser(WANG)
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('公司留言 1')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+    await act(async () => {
+      next.resolve(company(2))
+    })
+    await settle()
+    expect(totalCount()).toBe(2)
+    expect(mounted.ctx().identity).toBe(`api:${WANG.id}`)
+  })
+
+  // spectra-scenario: message-board-api / 前一位的回應比較晚回來
+  it('前一位的回應比較晚回來時丟棄', async () => {
+    const adminList = deferred<PostSummary[]>()
+    fetchPosts.mockReturnValueOnce(adminList.promise)
+    const mounted = await mountMessageBoard(ADMIN, '/message-board')
+    posts = company(1)
+    await mounted.setUser(WANG)
+    expect(totalCount()).toBe(1)
+    await act(async () => {
+      adminList.resolve(company(9))
+    })
+    await settle()
+    expect(totalCount()).toBe(1)
+  })
+})
+
+describe('打開留言時向後端計點擊與標已讀', () => {
+  const unread = () => summary('42', { title: '尾牙報名', author_id: 10, author_name: '林冠宇', view_count: 7, is_unread: true })
+  const serve = (post: PostSummary) => {
+    posts = [post]
+    details.set(post.id, { ...post, replies: [] })
+  }
+
+  // spectra-scenario: message-board-api / 新開頁籤計一次點擊
+  it('新開頁籤計一次點擊，用回傳的點擊數', async () => {
+    serve(unread())
+    viewPost.mockResolvedValue(8)
+    await mountMessageBoard(WANG, '/message-board')
+    await click(linkNamed('尾牙報名'))
+    expect(viewPost).toHaveBeenCalledTimes(1)
+    expect(viewPost).toHaveBeenCalledWith('42')
+    expect(pageText()).toContain('點擊數 8')
+    expect(markPostRead).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: message-board-api / 切回既有頁籤不加點擊數
+  it('切回既有頁籤不加點擊數，重新整理也不加', async () => {
+    serve(unread())
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    await click(linkNamed('尾牙報名'))
+    serve({ ...unread(), is_unread: false })
+    await mounted.navigate('/message-board')
+    await click(linkNamed('尾牙報名'))
+    expect(viewPost).toHaveBeenCalledTimes(1)
+    await mountMessageBoard(WANG, '/message-board/42')
+    expect(pageText()).toContain('尾牙報名')
+    expect(viewPost).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: message-board-api / 停在詳情頁時被提及
+  it('停在詳情頁時被提及：送 /read，不送 /view', async () => {
+    serve({ ...unread(), is_unread: false })
+    await mountMessageBoard(WANG, '/message-board/42')
+    expect(viewPost).toHaveBeenCalledTimes(1)
+    expect(markPostRead).not.toHaveBeenCalled()
+    serve({ ...unread(), is_unread: true, has_new_mention: true })
+    await tick()
+    expect(markPostRead).toHaveBeenCalledTimes(1)
+    expect(markPostRead).toHaveBeenCalledWith('42')
+    expect(viewPost).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: message-board-api / 視窗沒有焦點時不標已讀
+  it('視窗沒有焦點時不標已讀，取得焦點後才送', async () => {
+    serve({ ...unread(), is_unread: false })
+    await mountMessageBoard(WANG, '/message-board/42')
+    await setFocused(false)
+    serve(unread())
+    await tick()
+    expect(markPostRead).not.toHaveBeenCalled()
+    await setFocused(true)
+    expect(markPostRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('新開頁籤時視窗沒有焦點：等到有焦點才送 /view', async () => {
+    serve(unread())
+    focused = false
+    await mountMessageBoard(WANG, '/message-board/42')
+    expect(viewPost).not.toHaveBeenCalled()
+    await setFocused(true)
+    expect(viewPost).toHaveBeenCalledTimes(1)
+    expect(markPostRead).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: message-board-api / 標已讀後列表立即更新
+  it('標已讀後列表立即更新，並重新讀取未讀數', async () => {
+    serve(unread())
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    expect(cardLabel('尾牙報名')).toContain('未讀')
+    const counts = fetchUnreadCounts.mock.calls.length
+    // 之後的列表重讀都不回來：卡片沒有「未讀」只能是本機先改的
+    fetchPosts.mockReturnValue(new Promise(() => {}))
+    await click(linkNamed('尾牙報名'))
+    expect(fetchUnreadCounts.mock.calls.length).toBe(counts + 1)
+    await mounted.navigate('/message-board')
+    expect(cardLabel('尾牙報名')).toBe('尾牙報名')
+  })
+
+  it('/view 失敗時不顯示錯誤，未讀的留言改送 /read', async () => {
+    serve(unread())
+    viewPost.mockRejectedValue(OFFLINE)
+    await mountMessageBoard(WANG, '/message-board/42')
+    expect(pageText()).toContain('點擊數 7')
+    expect(pageText()).not.toContain('失敗')
+    expect(markPostRead).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('留言與回覆寫入後端', () => {
+  // spectra-scenario: message-board-api / 發布後打開新留言
+  it('發布後打開新留言', async () => {
+    vi.mocked(api.createPost).mockImplementation(async (values, scope) => {
+      const created = summary('88', { title: values.title, body: values.body, scope })
+      details.set('88', { ...created, replies: [] })
+      return { ok: true, value: created }
+    })
+    const mounted = await mountMessageBoard(WANG, '/message-board/new')
+    await typeInto(field('標題'), '客戶回饋整理')
+    await typeInto(field('內文'), '這週的客戶回饋')
+    await click(buttonNamed('發布'))
+    expect(api.createPost).toHaveBeenCalledWith({ title: '客戶回饋整理', body: '這週的客戶回饋' }, 'company')
+    expect(mounted.path()).toBe('/message-board/88')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板', '客戶回饋整理'])
+    expect(viewPost).toHaveBeenCalledWith('88')
+  })
+
+  // spectra-scenario: message-board-api / 送出回覆
+  it('送出回覆：回覆出現在最後，回覆數加 1，回覆框清空', async () => {
+    details.set('42', detail('42', { replies: [reply('7')] }))
+    vi.mocked(api.addReply).mockImplementation(async (_postId, body) => {
+      details.set('42', detail('42', { replies: [reply('7'), reply('8', { body, author_id: 9, author_name: '王小明' })] }))
+      return OK
+    })
+    await mountMessageBoard(WANG, '/message-board/42')
+    await typeInto(field('回覆內容'), '我也想報名')
+    await submitFormOf(field('回覆內容'))
+    expect(api.addReply).toHaveBeenCalledWith('42', '我也想報名')
+    expect(pageText()).toContain('回覆（2）')
+    expect([...document.querySelectorAll('li[aria-label^="回覆"]')].at(-1)?.textContent).toContain('我也想報名')
+    expect(field('回覆內容').value).toBe('')
+  })
+
+  // spectra-scenario: message-board-api / 結果回來前不能重複送出
+  it('結果回來前不能重複送出', async () => {
+    const pending = deferred<WriteResult<PostSummary>>()
+    vi.mocked(api.createPost).mockReturnValue(pending.promise)
+    await mountMessageBoard(WANG, '/message-board/new')
+    await typeInto(field('標題'), '標題')
+    await typeInto(field('內文'), '內文')
+    await click(buttonNamed('發布'))
+    expect(buttonNamed('發布').disabled).toBe(true)
+    await submitFormOf(field('標題'))
+    expect(api.createPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('編輯留言時把讀到的原始內容交給 api 比對，只送改過的欄位', async () => {
+    details.set('42', detail('42', { title: '原標題', body: '原內文' }))
+    const mounted = await mountMessageBoard(WANG, '/message-board/42/edit')
+    await typeInto(field('標題'), '新標題')
+    await click(buttonNamed('儲存'))
+    expect(api.updatePost).toHaveBeenCalledWith(
+      '42',
+      { title: '新標題', body: '原內文' },
+      expect.objectContaining({ title: '原標題', body: '原內文' }),
+    )
+    expect(mounted.path()).toBe('/message-board/42')
+  })
+
+  // spectra-scenario: message-board-api / 後端拒絕後輸入的內容還在
+  it('後端拒絕後輸入的內容還在，並重新讀取詳情', async () => {
+    details.set('42', detail('42'))
+    vi.mocked(api.addReply).mockResolvedValue({ ok: false, uncertain: false, message: '這則留言已被封存或刪除，無法完成這個操作' })
+    await mountMessageBoard(WANG, '/message-board/42')
+    const reads = fetchPost.mock.calls.length
+    await typeInto(field('回覆內容'), '我也想報名')
+    await submitFormOf(field('回覆內容'))
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(field('回覆內容').value).toBe('我也想報名')
+    expect(fetchPost.mock.calls.length).toBe(reads + 1)
+  })
+
+  it('作者刪除留言成功後回到列表，頁籤消失', async () => {
+    posts = [summary('42', { title: '尾牙報名' })]
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    vi.mocked(api.deletePost).mockImplementation(async () => {
+      posts = []
+      details.delete('42')
+      return OK
+    })
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(mounted.tabs()).toHaveLength(2)
+    await click(buttonNamed('刪除留言'))
+    await click(buttonNamed('確定刪除'))
+    expect(api.deletePost).toHaveBeenCalledWith('42')
+    expect(mounted.path()).toBe('/message-board')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+    expect(pageText()).toContain('這個留言板還沒有留言')
+  })
+})
+
+describe('管理操作寫入後端', () => {
+  const inCard = (title: string, name: string) =>
+    [...document.querySelector(`article[aria-label="${title}"]`)!.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === name,
+    )!
+
+  // spectra-scenario: message-board-api / 從列表置頂
+  it('從列表置頂：顯示完成提示，列表重新讀取', async () => {
+    posts = [summary('1', { title: '測試環境部署時段調整' })]
+    vi.mocked(api.setPinned).mockImplementation(async () => {
+      posts = [summary('1', { title: '測試環境部署時段調整', is_pinned: true })]
+      return OK
+    })
+    await mountMessageBoard(ADMIN, '/message-board/manage')
+    await click(inCard('測試環境部署時段調整', '置頂'))
+    expect(api.setPinned).toHaveBeenCalledWith('1', true)
+    expect(pageText()).toContain('已置頂「測試環境部署時段調整」')
+    expect(inCard('測試環境部署時段調整', '取消置頂')).toBeTruthy()
+  })
+
+  // spectra-scenario: message-board-api / 還原後的提示依後端的狀態
+  it('還原後的提示依後端的狀態，已刪除列表不再有這則留言', async () => {
+    posts = [summary('1', { title: 'Q3 業績檢討會議紀錄', status: 'deleted', status_before_delete: 'archived' })]
+    vi.mocked(api.restorePost).mockImplementation(async () => {
+      posts = [summary('1', { title: 'Q3 業績檢討會議紀錄', status: 'archived' })]
+      return { ok: true, value: 'archived' }
+    })
+    await mountMessageBoard(ADMIN, '/message-board/manage/deleted')
+    await click(inCard('Q3 業績檢討會議紀錄', '還原'))
+    expect(pageText()).toContain('已還原「Q3 業績檢討會議紀錄」至封存區')
+    expect(document.querySelector('article')).toBeNull()
+  })
+
+  // spectra-scenario: message-board-api / 管理卡片的操作被拒絕
+  it('管理卡片的操作被拒絕：失敗提示列超過 2 秒仍在，列表已重新讀取', async () => {
+    posts = [summary('1', { title: '舊公告', status: 'archived' })]
+    vi.mocked(api.unarchivePost).mockResolvedValue({
+      ok: false,
+      uncertain: false,
+      message: '這則留言或回覆的狀態已經改變，請查看更新後的內容',
+    })
+    await mountMessageBoard(ADMIN, '/message-board/manage/archived')
+    const reads = fetchManagedPosts.mock.calls.length
+    await click(inCard('舊公告', '取消封存'))
+    const toast = () => document.querySelector('[role="alert"]')?.textContent ?? ''
+    expect(toast()).toContain('失敗')
+    expect(toast()).toContain('這則留言或回覆的狀態已經改變，請查看更新後的內容')
+    expect(fetchManagedPosts.mock.calls.length).toBe(reads + 1)
+    await tick(5000)
+    expect(toast()).toContain('失敗')
+  })
+
+  it('封存、取消封存、刪除與回覆的刪除、還原各自呼叫對應的 api', async () => {
+    const mounted = await mountMessageBoard(ADMIN)
+    await act(async () => {
+      await mounted.ctx().setStatus('1', 'archived')
+      await mounted.ctx().setStatus('1', 'normal')
+      await mounted.ctx().setStatus('1', 'deleted')
+      await mounted.ctx().setReplyDeleted('1', '7', true)
+      await mounted.ctx().setReplyDeleted('1', '7', false)
+    })
+    expect(api.archivePost).toHaveBeenCalledWith('1')
+    expect(api.unarchivePost).toHaveBeenCalledWith('1')
+    expect(api.deletePost).toHaveBeenCalledWith('1')
+    expect(api.deleteReply).toHaveBeenCalledWith('1', '7')
+    expect(api.restoreReply).toHaveBeenCalledWith('1', '7')
+  })
+})
