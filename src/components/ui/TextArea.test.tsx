@@ -3,7 +3,6 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TextArea } from './TextArea'
-
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let root: Root | undefined
@@ -23,7 +22,9 @@ describe('TextArea 字數顯示', () => {
     expect(container.querySelector('span.text-ink-2')?.classList.contains('shrink-0')).toBe(true)
     expect(container.querySelector('span.text-warning')).toBeNull()
 
-    await act(async () => root!.render(<TextArea label="訊息" counter="5001 / 5000" counterOver error="訊息不可超過 5000 字，請刪減後再送出" />))
+    await act(async () =>
+      root!.render(<TextArea label="訊息" counter="5001 / 5000" counterOver error="訊息不可超過 5000 字，請刪減後再送出" />),
+    )
     expect(container.querySelector('span.text-warning')?.textContent).toBe('5001 / 5000')
     expect(container.querySelector('span.text-warning')?.classList.contains('shrink-0')).toBe(true)
     expect(container.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true')
