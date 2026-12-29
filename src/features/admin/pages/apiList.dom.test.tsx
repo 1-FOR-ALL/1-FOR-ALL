@@ -223,3 +223,61 @@ describe('Backend list load failure', () => {
     expect(rowNames()).toContain('林小華')
   })
 })
+
+describe('Access lost after the list was shown', () => {
+  const forbidden = () => respondWith(async () => json(403, { message: 'Forbidden' }))
+  const becomeVisible = async () => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await click(document.body)
+  }
+
+  // spectra-scenario: admin-user-accounts / Access lost after the list was shown
+  it('a 403 on reload removes the list and shows the no-permission reason; retry loads it again', async () => {
+    okList()
+    await mountApi('/admin/users')
+    expect(rowNames()).toContain('林小華')
+    forbidden()
+    await becomeVisible()
+    expect(pageText()).toContain('你沒有權限讀取人員資料。')
+    expect(pageText()).not.toContain('不保證是最新的')
+    expect(pageText()).not.toContain('林小華')
+    expect(rowNames()).toEqual([])
+    const calls = fetchMock.mock.calls.length
+    await becomeVisible()
+    expect(fetchMock.mock.calls.length).toBe(calls)
+    okList()
+    await click(byText('重試'))
+    expect(rowNames()).toContain('林小華')
+    expect(pageText()).not.toContain('你沒有權限讀取人員資料。')
+  })
+
+  // spectra-scenario: admin-user-accounts / Access lost after the list was shown / at the save check
+  it('a 403 at the save check removes the form and shows the no-permission reason', async () => {
+    okList()
+    await mountApi('/admin/users/499')
+    await type(field('職稱'), '資深專員')
+    forbidden()
+    await click(byText('儲存'))
+    expect(pageText()).toContain('你沒有權限讀取人員資料。')
+    expect(document.querySelector('form')).toBeNull()
+    expect(pageText()).not.toContain('沒信箱')
+    expect(pageText()).not.toContain('資深專員')
+  })
+
+  // spectra-scenario: admin-user-accounts / Access lost after the list was shown / earlier response arrives late
+  it('an earlier reload that succeeds after the 403 does not bring the list back', async () => {
+    okList()
+    await mountApi('/admin/users')
+    let release: (response: Response) => void = () => {}
+    respondWith(() => new Promise<Response>((resolve) => (release = resolve)))
+    await becomeVisible()
+    forbidden()
+    await becomeVisible()
+    expect(pageText()).toContain('你沒有權限讀取人員資料。')
+    release(json(200, { message: 'ok', data: employees }))
+    await click(document.body)
+    expect(pageText()).toContain('你沒有權限讀取人員資料。')
+    expect(pageText()).not.toContain('林小華')
+  })
+})

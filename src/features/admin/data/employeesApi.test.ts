@@ -92,6 +92,22 @@ describe('employeeToAdminUser', () => {
     expect(() => employeeToAdminUser(employee({ id: 'abc' }))).toThrow(ApiError)
     expect(() => employeeToAdminUser(employee({ id: '0' }))).toThrow(ApiError)
   })
+
+  // spectra-scenario: admin-user-accounts / Malformed response / field of the wrong type
+  it.each<[string, Record<string, unknown>]>([
+    ['missing name', { name: undefined }],
+    ['numeric email', { email: 123 }],
+    ['object job title', { job_title: {} }],
+    ['numeric department', { department: 3 }],
+    ['numeric account status', { account_status: 1 }],
+    ['numeric status', { status: 1 }],
+  ])('%s is a format error', (_name, fields) => {
+    expect(() => employeeToAdminUser({ ...employee(), ...fields } as unknown as ApiEmployee)).toThrow(ApiError)
+  })
+
+  it('a null that is not a person is a format error', () => {
+    expect(() => employeeToAdminUser(null as unknown as ApiEmployee)).toThrow()
+  })
 })
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
@@ -197,6 +213,12 @@ describe('employeesApiBackend', () => {
       async () => list({ ...employee(), job_grade: undefined } as unknown as ApiEmployee),
       API_INVALID_TEXT,
     ],
+    [
+      'an employee whose name is not a string',
+      async () => list(employee(), employee({ id: '22', name: 7 as unknown as string })),
+      API_INVALID_TEXT,
+    ],
+    ['two employees with the same id', async () => list(employee(), employee({ name: '同編號' })), API_INVALID_TEXT],
     ['500', async () => json(500, { message: 'boom' }), API_LOAD_FAILED_TEXT],
     ['401', async () => json(401, { message: 'Unauthorized' }), API_LOAD_FAILED_TEXT],
   ])('%s: read rejects and the seed step fails without a list', async (_name, response, reason) => {
@@ -205,6 +227,27 @@ describe('employeesApiBackend', () => {
     await expect(backend.read()).rejects.toThrow(reason)
     const outcome = await backend.transact(seedStep)
     expect(outcome).toEqual({ ok: false, kind: 'saveFailed', reason })
+  })
+
+  // spectra-scenario: admin-user-accounts / Access lost after the list was shown
+  it('a 403 on read or on the save check notifies forbidden; other failures do not', async () => {
+    const backend = employeesApiBackend()
+    const events: string[] = []
+    const unsubscribe = backend.subscribe((event) => events.push(event))
+    fetchMock.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')))
+    await expect(backend.read()).rejects.toThrow(API_UNREACHABLE_TEXT)
+    fetchMock.mockImplementation(async () => json(500, { message: 'boom' }))
+    await expect(backend.read()).rejects.toThrow(API_LOAD_FAILED_TEXT)
+    expect(events).toEqual([])
+    fetchMock.mockImplementation(async () => json(403, { message: 'Forbidden' }))
+    await expect(backend.read()).rejects.toThrow(API_FORBIDDEN_TEXT)
+    expect(events).toEqual(['forbidden'])
+    const outcome = await backend.transact(statusStep({ id: 21, uid: 'api-21' }, 'disabled', 'admin'))
+    expect(outcome).toEqual({ ok: false, kind: 'saveFailed', reason: API_FORBIDDEN_TEXT })
+    expect(events).toEqual(['forbidden', 'forbidden'])
+    unsubscribe()
+    await expect(backend.read()).rejects.toThrow(API_FORBIDDEN_TEXT)
+    expect(events).toHaveLength(2)
   })
 
   // spectra-scenario: admin-user-accounts / Malformed response

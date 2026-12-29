@@ -82,9 +82,10 @@ export type UpdateOutcome<T> = (
 
 /**
  * 通知訂閱者的事件：changed 代表資料可能變了（其他分頁寫入、資料庫被清除後重新連上），要重讀；
- * unreadable 代表連線被關閉後重連用完仍開不了，畫面上的資料可能已經不是最新的
+ * unreadable 代表連線被關閉後重連用完仍開不了，畫面上的資料可能已經不是最新的；
+ * forbidden 代表後端拒絕讀取（403，只有後端模式會發生），畫面上不應再顯示人員資料
  */
-export type BackendEvent = 'changed' | 'unreadable'
+export type BackendEvent = 'changed' | 'unreadable' | 'forbidden'
 
 /** 存放人員資料的地方：IndexedDB，或只存在記憶體（瀏覽器封鎖時與測試） */
 export interface UsersBackend {

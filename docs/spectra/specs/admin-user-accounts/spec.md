@@ -694,7 +694,7 @@ tests:
 ---
 ### Requirement: Backend list load failure
 
-When loading the backend list fails, the console SHALL show a reason with a retry button instead of the list: a connection failure or timeout SHALL say the server could not be reached and that a starting server can take close to a minute, a 403 response SHALL say the user has no permission to read person data, a malformed response (data not an array, or an employee that cannot be mapped) SHALL say the server response format is invalid and SHALL NOT show a partial list, and any other failure SHALL show a general load failure. Pressing retry SHALL load the list again. A 401 response SHALL follow the shared sign-in flow and sign the user out. When reloading fails after a list was shown, the console SHALL keep the list and say the list is not guaranteed to be current, without mentioning browser storage.
+When loading the backend list fails, the console SHALL show a reason with a retry button instead of the list: a connection failure or timeout SHALL say the server could not be reached and that a starting server can take close to a minute, a 403 response SHALL say the user has no permission to read person data, a malformed response (data not an array, an employee that cannot be mapped, an employee whose name or job grade is not a string or whose department, job title, email or status is neither a string nor null, or two employees with the same id) SHALL say the server response format is invalid and SHALL NOT show a partial list, and any other failure SHALL show a general load failure. Pressing retry SHALL load the list again. A 401 response SHALL follow the shared sign-in flow and sign the user out. When reloading fails after a list was shown, the console SHALL keep the list and say the list is not guaranteed to be current, without mentioning browser storage. When a reload or the check before a save, disable or enable gets a 403 after a list was shown, the console SHALL instead remove the list, the open form and any dialog, show the no-permission reason with a retry button, stop reloading when the page becomes visible, and SHALL NOT show any list from a response that arrives later until retry is pressed.
 
 #### Scenario: Server unreachable then retry
 
@@ -710,6 +710,29 @@ When loading the backend list fails, the console SHALL show a reason with a retr
 
 - **WHEN** one employee in the response has an id that is not a positive integer
 - **THEN** the console shows the invalid format reason and no employee rows
+
+##### Example: field of the wrong type
+
+- **GIVEN** the backend returns an employee without a name, or with a numeric email
+- **WHEN** the list is loaded
+- **THEN** the console shows the invalid format reason and no employee rows, so searching cannot fail on that employee
+
+#### Scenario: Access lost after the list was shown
+
+- **WHEN** the list is shown and a reload answered with 403
+- **THEN** the console removes the list, says the user has no permission to read person data with a retry button, and does not say the list may not be current
+
+##### Example: at the save check
+
+- **GIVEN** an edit tab of a backend employee is open with a changed job title
+- **WHEN** the administrator presses save and the check before saving gets 403
+- **THEN** the form and the list are removed and the no-permission reason is shown
+
+##### Example: earlier response arrives late
+
+- **GIVEN** a reload is still waiting when a later reload gets 403
+- **WHEN** the earlier reload then succeeds
+- **THEN** the list stays removed and the no-permission reason stays shown
 
 <!-- @trace
 source: admin-employees-api-list

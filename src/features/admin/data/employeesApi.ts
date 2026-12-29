@@ -1,7 +1,7 @@
 import { authorizedRequest, userOfEmployee, type EmployeeDto } from '../../../auth/authApi'
 import { ApiError } from '../../../lib/api/client'
 import type { AdminUser, AdminUserStatus } from './types'
-import type { UpdateOutcome, UpdateStep, UsersBackend } from './usersStore'
+import type { BackendEvent, UpdateOutcome, UpdateStep, UsersBackend } from './usersStore'
 
 /**
  * 後端模式（設定了 VITE_API_BASE_URL）的人員資料：人員帳號列表改讀 GET /api/employees。
@@ -22,6 +22,7 @@ function statusOf(employee: ApiEmployee): AdminUserStatus {
  * 後端 id 不會重複使用，uid 固定為 api-<id>；後端還沒有電話欄位（草稿 Q7），一律空白
  */
 export function employeeToAdminUser(employee: ApiEmployee): AdminUser {
+  if (!hasValidFields(employee)) throw new ApiError(0, '伺服器回應的格式不正確')
   const user = userOfEmployee(employee)
   return {
     id: user.id,
@@ -34,6 +35,20 @@ export function employeeToAdminUser(employee: ApiEmployee): AdminUser {
     phone: '',
     status: statusOf(employee),
   }
+}
+
+const isString = (value: unknown) => typeof value === 'string'
+const isOptionalString = (value: unknown) => value == null || typeof value === 'string'
+
+/** 欄位型別符合後端契約：姓名與職等必須是字串，其他文字欄位可以是 null；型別不對時名單不能顯示（搜尋會出錯） */
+function hasValidFields(employee: unknown): employee is ApiEmployee {
+  if (typeof employee !== 'object' || employee === null) return false
+  const item = employee as Record<string, unknown>
+  return (
+    isString(item.name) &&
+    isString(item.job_grade) &&
+    [item.department, item.job_title, item.email, item.status, item.account_status].every(isOptionalString)
+  )
 }
 
 /** 後端模式下按儲存、停用、啟用時的原因：檢查通過，但不送出寫入請求 */
@@ -71,36 +86,45 @@ function loadFailureText(error: unknown): string {
   return API_LOAD_FAILED_TEXT
 }
 
-async function fetchEmployees(): Promise<AdminUser[]> {
+/** 讀取名單；後端回 403 時先呼叫 onForbidden（版面收到 forbidden 後移除名單），再丟出讀取失敗 */
+async function fetchEmployees(onForbidden: () => void): Promise<AdminUser[]> {
   let data: unknown
   try {
     data = await authorizedRequest<unknown>('/api/employees')
   } catch (error) {
+    if (error instanceof ApiError && error.status === 403) onForbidden()
     throw new EmployeesLoadError(loadFailureText(error))
   }
   if (!Array.isArray(data)) throw new EmployeesLoadError(API_INVALID_TEXT)
+  let users: AdminUser[]
   try {
-    return data.map((item) => employeeToAdminUser(item as ApiEmployee))
+    users = data.map((item) => employeeToAdminUser(item as ApiEmployee))
   } catch {
-    // 任一筆缺欄位或 id 不對：整份視為格式錯誤，不顯示部分名單
+    // 任一筆缺欄位、型別不對或 id 不對：整份視為格式錯誤，不顯示部分名單
     throw new EmployeesLoadError(API_INVALID_TEXT)
   }
+  // id 重複時列表的 key、編輯頁籤會對不上：同樣視為格式錯誤
+  if (new Set(users.map((user) => user.id)).size !== users.length) throw new EmployeesLoadError(API_INVALID_TEXT)
+  return users
 }
 
 /**
  * 後端模式的 backend：read 讀 GET /api/employees；transact 以最新名單執行 step，
  * 只讀取的 step（write: false，例如 seedStep）照常回傳，其他通過檢查的 step 不寫入、回傳 READ_ONLY_TEXT。
- * 欄位錯誤、權限、目標已不存在照常回傳，表單與列表沿用既有的顯示方式。沒有跨分頁通知（回到分頁時版面會重讀）
+ * 欄位錯誤、權限、目標已不存在照常回傳，表單與列表沿用既有的顯示方式。沒有跨分頁通知（回到分頁時版面會重讀）。
+ * 讀取或儲存前的檢查收到 403 時通知 forbidden（第一次開啟時還沒有訂閱者，由版面依 transact 的結果顯示）
  */
 export function employeesApiBackend(): UsersBackend {
+  const listeners = new Set<(event: BackendEvent) => void>()
+  const read = () => fetchEmployees(() => listeners.forEach((listener) => listener('forbidden')))
   return {
     persistent: true,
     readOnly: true,
-    read: fetchEmployees,
+    read,
     transact: async <T>(step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
       let latest: AdminUser[]
       try {
-        latest = await fetchEmployees()
+        latest = await read()
       } catch (error) {
         return { ok: false, kind: 'saveFailed', reason: loadFailureText(error) }
       }
@@ -109,7 +133,10 @@ export function employeesApiBackend(): UsersBackend {
       if (result.write === false) return { ok: true, value: result.value, latest }
       return { ok: false, kind: 'blocked', reason: READ_ONLY_TEXT, latest }
     },
-    subscribe: () => () => {},
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
     close: () => {},
   }
 }

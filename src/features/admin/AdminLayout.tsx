@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { AdminContext, type AdminContextValue, type ListState, type SaveResult } from './adminContext'
 import { useToast } from './useToast'
-import { API_STALE_TEXT } from './data/employeesApi'
+import { API_FORBIDDEN_TEXT, API_STALE_TEXT } from './data/employeesApi'
 import { canManageUser } from './data/rules'
 import { browserStorage, readItem, writeItem } from './data/storage'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
@@ -120,15 +120,17 @@ export function AdminLayout() {
   const shown = useRef(0)
   /** 最近一次讀不到資料的號碼：號碼比它舊的結果晚到時照常顯示，但不清掉「名單可能不是最新的」提示 */
   const failed = useRef(0)
+  /** 後端拒絕讀取（forbidden）之後到按「重試」之前：晚到的結果都不顯示，避免把已移除的名單帶回來 */
+  const revoked = useRef(false)
   const show = useCallback((next: AdminUser[], at: number) => {
-    if (at < shown.current) return
+    if (revoked.current || at < shown.current) return
     shown.current = at
     setUsers(next)
     if (at > failed.current) setStale(false)
   }, [])
   /** 號碼 at 的讀取失敗：之後已經顯示過更新的資料時不提示 */
   const markStale = useCallback((at: number) => {
-    if (at <= shown.current) return
+    if (revoked.current || at <= shown.current) return
     failed.current = Math.max(failed.current, at)
     setStale(true)
   }, [])
@@ -152,8 +154,10 @@ export function AdminLayout() {
   // 連讀取都失敗（例如 IndexedDB 重試用完仍開不了，結果沒有 latest）時顯示讀取失敗與「重試」，不把種子資料當成存檔顯示；
   // 按「重試」時 loadTry 加一，重走一次開啟與讀取（舊的 backend 由 cleanup 關閉）。
   // 已顯示名單後重讀失敗、或背景重連用完仍開不了（unreadable）時保留名單，但提示可能不是最新的並提供「重試」（重讀存檔）
+  // 已顯示名單後後端拒絕讀取（forbidden，例如權限被收回）：移除名單與表單，改顯示沒有權限與「重試」，不再重讀
   useEffect(() => {
     let active = true
+    revoked.current = false
     let opened: UsersBackend | null = null
     let unsubscribe = () => {}
     const refresh = (): Promise<void> => {
@@ -169,7 +173,17 @@ export function AdminLayout() {
       )
     }
     const onEvent = (event: BackendEvent) => {
-      if (event === 'unreadable') markStale(++ticket.current)
+      if (event === 'forbidden') {
+        revoked.current = true
+        unsubscribe()
+        document.removeEventListener('visibilitychange', onVisible)
+        if (reread.current === refresh) reread.current = null
+        setUsers([])
+        setStale(false)
+        setConfirmClose(null)
+        setBackend(null)
+        setLoadFailed(API_FORBIDDEN_TEXT)
+      } else if (event === 'unreadable') markStale(++ticket.current)
       else void refresh()
     }
     const onVisible = () => {
@@ -208,6 +222,7 @@ export function AdminLayout() {
   }, [show, markStale, loadTry])
   const retryLoad = () => {
     setLoadFailed(null)
+    setStale(false)
     setLoadTry((n) => n + 1)
   }
   const retryStale = () => {
