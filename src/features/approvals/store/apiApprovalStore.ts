@@ -114,10 +114,16 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       const converted = results.flat()
       remember(converted)
       // 清單以這次讀到的為準；先前單筆補讀、不在任何 box 裡的申請（例如未來關卡才輪到的）保留
-      const listed = upsert(
+      // 讀取期間完成的動作（核准、存草稿等）已放進清單，回應比這次讀到的新；同一筆保留 revision 較新的
+      const fetched = upsert(
         EMPTY,
         converted.map((item) => item.request),
       )
+      const newer = new Map(requests.map((item) => [item.id, item]))
+      const listed = fetched.map((item) => {
+        const current = newer.get(item.id)
+        return current && (current.revision ?? 0) > (item.revision ?? 0) ? current : item
+      })
       const listedIds = new Set(listed.map((item) => item.id))
       const extras = requests.filter((item) => !listedIds.has(item.id) && singles.get(item.id) === 'found')
       requests = [...listed, ...extras]

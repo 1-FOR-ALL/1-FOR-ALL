@@ -512,3 +512,26 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     expect(api.createDraft).not.toHaveBeenCalled()
   })
 })
+
+describe('Reloading while an action finishes', () => {
+  it('a list reload that started before an approval does not bring back the older revision', async () => {
+    const older = request('12', { revision: 3 })
+    let answer: (list: ConvertedRequest[]) => void = () => {}
+    const api = fakeApi({ 8: { pending: [older] } }, () => 8)
+    const store = createApiApprovalStore(api)
+    store.setViewer(8)
+    await flush()
+    // 分頁重新顯示時開始重新讀取，待簽核清單回得很慢
+    api.fetchBox.mockImplementation((box: Box) => (box === 'pending' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve([])))
+    void store.reload()
+    // 這段期間主管核准成功，後端回 revision 4
+    Object.assign(api, { reviewRequest: vi.fn(async () => request('12', { revision: 4, status: 'approved', currentStageIndex: null })) })
+    expect((await store.dispatch('12', { type: 'approve', comment: '' }, 8, '3')).ok).toBe(true)
+    // 慢的清單（核准前的內容）這時才回來
+    answer([older])
+    await flush()
+    const shown = store.getSnapshot().find((item) => item.id === '12')!
+    expect(shown.revision).toBe(4)
+    expect(shown.status).toBe('approved')
+  })
+})
