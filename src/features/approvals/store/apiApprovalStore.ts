@@ -5,6 +5,7 @@ import type { ApprovalRequest, Attachment, DraftFields, FormType, Stage, Workflo
 import { applyAction } from '../domain/workflow'
 import type { ApprovalStore, DispatchResult } from './approvalStore'
 import { getAttachmentFile } from './attachmentFiles'
+import { getPendingCountStore } from './pendingCount'
 import { forgetNames, rememberNames } from './personNames'
 
 /**
@@ -360,8 +361,13 @@ let singleton: ApiApprovalStore | null = null
 /** 後端模式全站共用的 store；分頁重新顯示時重新讀取 */
 export function getApiApprovalStore(): ApiApprovalStore {
   if (!singleton) {
-    singleton = createApiApprovalStore()
-    if (typeof document !== 'undefined') reloadWhenVisible(singleton, document)
+    // 核准／退回／駁回／撤回成功後、分頁重新顯示時，側欄紅點的數字也重新讀取
+    const count = getPendingCountStore()
+    singleton = createApiApprovalStore(approvalsApi, { onReviewed: () => count.reload() })
+    if (typeof document !== 'undefined') {
+      reloadWhenVisible(singleton, document)
+      reloadWhenVisible({ reload: async () => count.reload() }, document)
+    }
   }
   return singleton
 }

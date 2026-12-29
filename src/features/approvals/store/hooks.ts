@@ -3,7 +3,9 @@ import { useCurrentUser } from '../../../auth/currentUserContext'
 import { pendingFor } from '../domain/selectors'
 import type { ApprovalRequest, WorkflowAction } from '../domain/types'
 import { APPROVALS_PATH } from '../routes'
+import { isApiEnabled } from '../../../lib/api/client'
 import { isApiApprovalStore, type LoadStatus } from './apiApprovalStore'
+import { getPendingCountStore } from './pendingCount'
 import { getApprovalStore, requestVersion, type DispatchResult } from './approvalStore'
 import { nextSeenVersion, type SeenVersion } from './seenVersion'
 
@@ -120,5 +122,19 @@ export function usePendingApprovalCount(userId: number): number {
  */
 export function useApprovalsPendingCount(): Record<string, number> {
   const { currentUser } = useCurrentUser()
-  return { [APPROVALS_PATH]: usePendingApprovalCount(currentUser.id) }
+  const listed = usePendingApprovalCount(currentUser.id)
+  const backend = useBackendPendingCount(currentUser.id)
+  // 後端模式只看 pending-count；還沒讀到或讀不到時回報 0（不顯示紅點，也不沿用 mock 的數字）
+  return { [APPROVALS_PATH]: isApiEnabled() ? (backend ?? 0) : listed }
+}
+
+/** 後端模式的 pending-count；登入者換人時重新讀取。示範模式固定是 null */
+function useBackendPendingCount(userId: number): number | null {
+  const api = isApiEnabled()
+  const store = getPendingCountStore()
+  useEffect(() => {
+    if (api) store.setViewer(userId)
+  }, [api, store, userId])
+  const getSnapshot = useCallback(() => (api ? store.getSnapshot() : null), [api, store])
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
 }
