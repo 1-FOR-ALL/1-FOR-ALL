@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { readStorage, writeStorage } from './safeStorage'
@@ -26,7 +26,9 @@ export function ManageLayout() {
   const [scope, setScope] = useState<ScopeFilter>('all')
   const [query, setQuery] = useState('')
   const { toast, showToast, showError } = useToast()
-  const [state, setState] = useState(() => tabsLib.parseManageTabsState(readStorage('sessionStorage', STORAGE_KEY)))
+  const [state, setState] = useState(() =>
+    tabsLib.ownedTabs(tabsLib.parseManageTabsState(readStorage('sessionStorage', STORAGE_KEY)), identity, tabsLib.EMPTY_MANAGE_TABS),
+  )
 
   const postId = tabsLib.managePostIdFromPath(pathname)
   const listPath = tabsLib.manageListPathFromPath(pathname)
@@ -49,7 +51,7 @@ export function ManageLayout() {
   const [seenIdentity, setSeenIdentity] = useState(identity)
   if (seenIdentity !== identity) {
     setSeenIdentity(identity)
-    setState(tabsLib.EMPTY_MANAGE_TABS)
+    setState({ ...tabsLib.EMPTY_MANAGE_TABS, owner: identity })
     setScope('all')
     setQuery('')
   }
@@ -70,9 +72,13 @@ export function ManageLayout() {
     if (next !== state) setState(next)
   }
 
-  // 記下開著的頁籤最近讀到的標題；沒有改變時 rememberTitles 回傳同一個物件，不會重複更新
-  const withTitles = tabsLib.rememberTitles(state, (id) => known(id)?.title)
-  if (withTitles !== state) setState(withTitles)
+  // 記下開著的頁籤最近讀到的標題，並關掉確定已經看不到的留言的頁籤（否則重新整理後會用存下的標題再出現）。
+  // 沒有改變時兩個函式都回傳同一個物件，不會重複更新
+  const tidied = tabsLib.closeGoneTabs(
+    tabsLib.rememberTitles(state, (id) => known(id)?.title),
+    (id) => known(id) === null,
+  )
+  if (tidied !== state) setState(tidied)
 
   // 每個 viewRequest 物件只計一次；React StrictMode 開發模式下 effect 會執行兩次，用 ref 擋掉重複
   const counted = useRef<object | null>(null)
@@ -125,7 +131,10 @@ export function ManageLayout() {
   return (
     <div className="relative">
       {toast}
-      <Outlet context={context} />
+      {/* 以登入者當 key：換人時重建頁面，搜尋框的文字、頁碼與開著的對話框不帶到下一位 */}
+      <Fragment key={identity}>
+        <Outlet context={context} />
+      </Fragment>
     </div>
   )
 }

@@ -14,6 +14,8 @@ export interface TabsState {
   lastList: ListPath
   /** 留言 id → 最近一次讀到的標題；資料還沒讀到（後端模式重新整理後）時先用它顯示頁籤 */
   titles?: Record<string, string>
+  /** 這份頁籤是誰開的（資料層的 identity）；換了人就不採用 */
+  owner?: string
 }
 
 export const EMPTY_TABS: TabsState = { postIds: [], lastList: BASE_PATH }
@@ -73,6 +75,25 @@ export function closeTab<S extends TabList>(state: S, postId: string): S {
 interface TabList {
   postIds: string[]
   titles?: Record<string, string>
+  owner?: string
+}
+
+const ownerOf = (raw: unknown): { owner?: string } => (typeof raw === 'string' ? { owner: raw } : {})
+
+/**
+ * 存檔是不是目前這位（identity）開的：是才採用，並標上 owner；不是就回傳 empty。
+ * 登出後換另一個人在同一個瀏覽器分頁登入時，不能讓他看到前一位開過的留言頁籤與標題。
+ * 沒有記錄 owner 的舊存檔只有示範模式（identity 為 local）採用。
+ */
+export function ownedTabs<S extends TabList>(state: S, identity: string, empty: S): S {
+  const mine = state.owner === identity || (state.owner === undefined && identity === 'local')
+  return { ...(mine ? state : empty), owner: identity }
+}
+
+/** 關掉確定已經看不到的留言的頁籤（gone 回傳 true）；沒有要關的時回傳原本的 state */
+export function closeGoneTabs<S extends TabList>(state: S, gone: (postId: string) => boolean): S {
+  const postIds = state.postIds.filter((id) => !gone(id))
+  return postIds.length === state.postIds.length ? state : { ...state, postIds, titles: keepTitles(state.titles, postIds) }
 }
 
 /** 只留下還開著的頁籤的標題 */
@@ -111,7 +132,7 @@ export function parseTabsState(raw: string | null): TabsState {
     const parsed = JSON.parse(raw) as Partial<TabsState> | null
     if (parsed && Array.isArray(parsed.postIds) && parsed.postIds.every((id) => typeof id === 'string')) {
       const lastList = parsed.lastList === `${BASE_PATH}/dept` ? `${BASE_PATH}/dept` : BASE_PATH
-      return { postIds: parsed.postIds, lastList, titles: keepTitles(parseTitles(parsed.titles), parsed.postIds) }
+      return { postIds: parsed.postIds, lastList, titles: keepTitles(parseTitles(parsed.titles), parsed.postIds), ...ownerOf(parsed.owner) }
     }
   } catch {
     // 存檔壞掉時忽略
@@ -132,6 +153,8 @@ export interface ManageTabsState {
   lastList: ManageListPath
   /** 留言 id → 最近一次讀到的標題（同 TabsState） */
   titles?: Record<string, string>
+  /** 這份頁籤是誰開的（同 TabsState） */
+  owner?: string
 }
 
 export const EMPTY_MANAGE_TABS: ManageTabsState = { postIds: [], lastList: MANAGE_BASE }
@@ -163,7 +186,7 @@ export function parseManageTabsState(raw: string | null): ManageTabsState {
     const parsed = JSON.parse(raw) as Partial<ManageTabsState> | null
     if (parsed && Array.isArray(parsed.postIds) && parsed.postIds.every((id) => typeof id === 'string')) {
       const lastList = MANAGE_LISTS.find((list) => list === parsed.lastList) ?? MANAGE_BASE
-      return { postIds: parsed.postIds, lastList, titles: keepTitles(parseTitles(parsed.titles), parsed.postIds) }
+      return { postIds: parsed.postIds, lastList, titles: keepTitles(parseTitles(parsed.titles), parsed.postIds), ...ownerOf(parsed.owner) }
     }
   } catch {
     // 存檔壞掉時忽略

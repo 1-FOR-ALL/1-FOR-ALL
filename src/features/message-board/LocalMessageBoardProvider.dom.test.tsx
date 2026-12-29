@@ -141,8 +141,15 @@ describe('假資料存在瀏覽器', () => {
     }
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked)
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
-    const { ctx } = await mountMessageBoard(WANG, '/message-board')
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    const { ctx } = mounted
     expect(ctx().list.posts.length).toBeGreaterThan(0)
+    // 首頁、新增頁與詳情頁都能正常顯示
+    expect(pageText()).toContain('共 4 則留言')
+    await mounted.navigate('/message-board/new')
+    expect(pageText()).toContain('新增留言')
+    await mounted.navigate('/message-board/seed-company-seating')
+    expect(pageText()).toContain('辦公室座位調整意見調查')
     let result
     await act(async () => {
       result = await ctx().addReply('seed-company-seating', '封鎖儲存也能回覆')

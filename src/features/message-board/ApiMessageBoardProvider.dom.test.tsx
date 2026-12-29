@@ -98,6 +98,15 @@ async function setFocused(next: boolean) {
 const cardLabel = (title: string) =>
   linkNamed(title).closest('[aria-label]')?.getAttribute('aria-label') ?? linkNamed(title).getAttribute('aria-label')
 
+/** 列表頁兩個內容頁籤有沒有未讀紅點 */
+const tabDots = () =>
+  Object.fromEntries(
+    [...document.querySelectorAll('[role="tab"]')].map((tab) => [
+      (tab.textContent ?? '').replace('有未讀留言', '').trim(),
+      (tab.textContent ?? '').includes('有未讀留言'),
+    ]),
+  )
+
 beforeEach(() => {
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
@@ -222,6 +231,7 @@ describe('一般留言列表讀取後端', () => {
     posts = [summary('d', { title: '五人回', replier_count: 5, latest_repliers: people('黃怡君', '王小明', '林冠宇') })]
     await tick()
     expect(text('五人回')).toContain('黃怡君、王小明等 5 人已回覆')
+    expect(text('五人回')).toContain('黃王林黃怡君')
   })
 })
 
@@ -232,6 +242,7 @@ describe('未讀與被提及以後端回傳的為準', () => {
     const mounted = await mountMessageBoard(WANG, '/message-board')
     expect(mounted.ctx().unread).toMatchObject({ total: 3, company: true, dept: true })
     expect(pageText()).toContain('未讀留言數：3')
+    expect(tabDots()).toEqual({ 公司留言板: true, 業務部: true })
   })
 
   // spectra-scenario: message-board-api / 紅點與未讀數來自後端 / 管理員的頁籤紅點
@@ -241,8 +252,10 @@ describe('未讀與被提及以後端回傳的為準', () => {
     [0, 0, false, false, 0],
   ])('管理員的頁籤紅點：公司 %i、部門合計 %i', async (companyCount, deptCount, companyDot, deptDot, total) => {
     fetchUnreadCounts.mockResolvedValue({ company: companyCount, hr: 0, finance: 0, sales: deptCount, marketing: 0, it: 0 })
-    const mounted = await mountMessageBoard(ADMIN)
+    const mounted = await mountMessageBoard(ADMIN, '/message-board')
     expect(mounted.ctx().unread).toMatchObject({ total, company: companyDot, dept: deptDot })
+    expect(tabDots()).toEqual({ 公司留言板: companyDot, 所有部門: deptDot })
+    expect(pageText()).toContain(`未讀留言數：${total}`)
   })
 
   // spectra-scenario: message-board-api / 卡片標籤依後端的欄位
@@ -282,7 +295,7 @@ describe('留言詳情依 id 向後端讀取', () => {
   it('留言已不存在或看不到：找不到這則留言，沒有頁籤，不送 /view 或 /read', async () => {
     sessionStorage.setItem(
       'eip.messageBoardTabs',
-      JSON.stringify({ postIds: ['42'], lastList: '/message-board', titles: { '42': '尾牙報名' } }),
+      JSON.stringify({ owner: `api:${WANG.id}`, postIds: ['42'], lastList: '/message-board', titles: { '42': '尾牙報名' } }),
     )
     const mounted = await mountMessageBoard(WANG, '/message-board/42')
     expect(pageText()).toContain('找不到這則留言')
@@ -306,7 +319,7 @@ describe('留言詳情依 id 向後端讀取', () => {
   it('讀取失敗：顯示留言載入失敗，頁籤還在，重新載入後顯示留言', async () => {
     sessionStorage.setItem(
       'eip.messageBoardTabs',
-      JSON.stringify({ postIds: ['42'], lastList: '/message-board', titles: { '42': '2027 尾牙表演節目徵求' } }),
+      JSON.stringify({ owner: `api:${WANG.id}`, postIds: ['42'], lastList: '/message-board', titles: { '42': '2027 尾牙表演節目徵求' } }),
     )
     fetchPost.mockRejectedValueOnce(OFFLINE)
     details.set('42', detail('42', { title: '2027 尾牙表演節目徵求' }))
@@ -343,6 +356,13 @@ describe('管理列表與管理詳情讀取後端', () => {
     ]
     await mountMessageBoard(ADMIN, '/message-board/manage')
     const calls = fetchManagedPosts.mock.calls.length
+    const pickScope = async (label: string) => {
+      await click(document.querySelector<HTMLElement>('button[aria-label="範圍"]')!)
+      await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.trim() === label)!)
+    }
+    await pickScope('公司留言板')
+    expect(totalCount()).toBe(2)
+    await pickScope('全部範圍')
     await typeInto(field('搜尋留言'), '陳志豪')
     await submitFormOf(field('搜尋留言'))
     expect(totalCount()).toBe(1)
@@ -888,7 +908,7 @@ describe('後端模式的留言頁籤', () => {
   it('管理的頁籤：封存的留言可以開，讀取失敗時保留', async () => {
     sessionStorage.setItem(
       'eip.messageBoardManageTabs',
-      JSON.stringify({ postIds: ['42'], lastList: '/message-board/manage', titles: { '42': '封存的留言' } }),
+      JSON.stringify({ owner: `api:${ADMIN.id}`, postIds: ['42'], lastList: '/message-board/manage', titles: { '42': '封存的留言' } }),
     )
     fetchPost.mockRejectedValue(OFFLINE)
     const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/42')
@@ -911,5 +931,138 @@ describe('後端模式的留言頁籤', () => {
     expect(mounted.path()).toBe('/message-board/dept')
     expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
     expect(pageText()).toContain('已封存「客戶拜訪」')
+  })
+})
+
+describe('驗證後補上的行為', () => {
+  const REJECTED: WriteResult<never> = { ok: false, uncertain: false, message: '這則留言已被封存或刪除，無法完成這個操作' }
+
+  // spectra-scenario: message-board-api / 後端拒絕後輸入的內容還在
+  it('回覆被拒絕、重讀時留言已經看不到：畫面、提示與打好的字都留著', async () => {
+    details.set('42', detail('42', { title: '尾牙報名', author_id: 10, author_name: '林冠宇' }))
+    vi.mocked(api.addReply).mockImplementation(async () => {
+      details.delete('42')
+      return REJECTED
+    })
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    await typeInto(field('回覆內容'), '我也想報名')
+    await submitFormOf(field('回覆內容'))
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(pageText()).not.toContain('找不到這則留言')
+    expect(field('回覆內容').value).toBe('我也想報名')
+    // 離開再回來就是找不到
+    await mounted.navigate('/message-board')
+    await mounted.navigate('/message-board/42')
+    expect(pageText()).toContain('找不到這則留言')
+  })
+
+  it('管理詳情回覆被拒絕、重讀時留言已封存：回覆框與提示都留著', async () => {
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    vi.mocked(api.addReply).mockImplementation(async () => {
+      details.set('42', detail('42', { title: '尾牙報名', status: 'archived' }))
+      return REJECTED
+    })
+    await mountMessageBoard(ADMIN, '/message-board/manage/42')
+    await typeInto(field('回覆內容'), '補充說明')
+    await submitFormOf(field('回覆內容'))
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(field('回覆內容').value).toBe('補充說明')
+  })
+
+  // spectra-scenario: message-board-api / 留言被別人刪除後頁籤消失
+  it('留言消失後頁籤從存檔移除，重新整理也不會再出現', async () => {
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(mounted.tabs()).toHaveLength(2)
+    details.delete('42')
+    await tick()
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+    expect(JSON.parse(sessionStorage.getItem('eip.messageBoardTabs') ?? '{}')).toMatchObject({ postIds: [], titles: {} })
+    // 重新整理時後端還沒回應：不會用存下的標題再顯示
+    fetchPost.mockReturnValue(new Promise(() => {}))
+    const again = await mountMessageBoard(WANG, '/message-board')
+    expect(again.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+  })
+
+  // spectra-scenario: message-board-api / 換人後不顯示前一位的資料
+  it('登出後換另一個人登入：不採用前一位存下的頁籤，搜尋框是空的', async () => {
+    posts = company(2)
+    details.set('c1', detail('c1', { title: '公司留言 1' }))
+    const first = await mountMessageBoard(ADMIN, '/message-board/c1')
+    expect(first.tabs()).toHaveLength(2)
+    // 登出會卸載整個版面；同一個瀏覽器分頁（sessionStorage 還在）換王小明登入
+    fetchPost.mockReturnValue(new Promise(() => {}))
+    const second = await mountMessageBoard(WANG, '/message-board')
+    expect(second.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+    for (const key of ['eip.messageBoardTabs', 'eip.messageBoardManageTabs']) {
+      expect(sessionStorage.getItem(key) ?? '').not.toContain('公司留言 1')
+    }
+  })
+
+  it('版面沒有卸載就換人：搜尋框的文字也清空', async () => {
+    posts = company(3)
+    const mounted = await mountMessageBoard(ADMIN, '/message-board')
+    await typeInto(field('搜尋留言'), '公司留言 1')
+    await submitFormOf(field('搜尋留言'))
+    await mounted.setUser(WANG)
+    expect(field('搜尋留言').value).toBe('')
+    expect(totalCount()).toBe(3)
+  })
+
+  it('編輯留言以打開表單時的內容比對：背景重讀到別處改過的內文，不會被當成自己沒改', async () => {
+    details.set('42', detail('42', { title: '原標題', body: '原內文' }))
+    await mountMessageBoard(WANG, '/message-board/42/edit')
+    // 自己在另一個視窗改了內文，這邊的定時重讀讀到了
+    details.set('42', detail('42', { title: '原標題', body: '別處改過的內文' }))
+    await tick()
+    await typeInto(field('標題'), '新標題')
+    await click(buttonNamed('儲存'))
+    expect(api.updatePost).toHaveBeenCalledWith('42', { title: '新標題', body: '原內文' }, { title: '原標題', body: '原內文' })
+  })
+
+  it('/read 失敗後，下一次重讀時再送', async () => {
+    const post = summary('42', { author_id: 10, author_name: '林冠宇', is_unread: false })
+    details.set('42', { ...post, replies: [] })
+    await mountMessageBoard(WANG, '/message-board/42')
+    markPostRead.mockRejectedValueOnce(OFFLINE)
+    details.set('42', { ...post, is_unread: true, replies: [] })
+    await tick()
+    expect(markPostRead).toHaveBeenCalledTimes(1)
+    await tick()
+    expect(markPostRead).toHaveBeenCalledTimes(2)
+    // 成功之後不再送
+    details.set('42', { ...post, is_unread: false, replies: [] })
+    await tick()
+    expect(markPostRead).toHaveBeenCalledTimes(2)
+  })
+
+  // spectra-scenario: message-board-api / 分頁在背景時不讀取
+  it('在背景分頁載入時不讀取，變成可見才讀', async () => {
+    visibility = 'hidden'
+    await mountMessageBoard(WANG, '/message-board')
+    expect(fetchUnreadCounts).not.toHaveBeenCalled()
+    expect(fetchMentionNotifications).not.toHaveBeenCalled()
+    expect(fetchPosts).not.toHaveBeenCalled()
+    await setVisibility('visible')
+    expect(fetchUnreadCounts).toHaveBeenCalledTimes(1)
+    expect(fetchMentionNotifications).toHaveBeenCalledTimes(1)
+    expect(fetchPosts).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: message-board-api / 作者姓名來自後端
+  it('詳情頁的作者與頭像首字用後端的姓名', async () => {
+    details.set('42', detail('42', { author_id: 99, author_name: '王小明' }))
+    await mountMessageBoard(ADMIN, '/message-board/42')
+    expect(pageText()).toContain('王王小明')
+    expect(pageText()).not.toContain('未知使用者')
+  })
+
+  // spectra-scenario: message-board-api / 沒有改任何欄位
+  it('沒有改任何欄位直接儲存：回到詳情頁', async () => {
+    details.set('42', detail('42', { title: '原標題', body: '原內文' }))
+    const mounted = await mountMessageBoard(WANG, '/message-board/42/edit')
+    await click(buttonNamed('儲存'))
+    expect(api.updatePost).toHaveBeenCalledWith('42', { title: '原標題', body: '原內文' }, { title: '原標題', body: '原內文' })
+    expect(mounted.path()).toBe('/message-board/42')
   })
 })

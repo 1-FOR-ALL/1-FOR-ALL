@@ -129,6 +129,8 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
   const pendingViews = useRef(new Set<string>())
   const viewing = useRef(new Set<string>())
   const reading = useRef(new Set<string>())
+  /** /read 失敗、等下次再送的留言 */
+  const unreadRetries = useRef(new Set<string>())
   /** 這個資料層是不是已經開始讀取過（用來分辨第一次掛載與登入者換人） */
   const started = useRef(false)
 
@@ -266,11 +268,20 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
         },
         () => {
           reading.current.delete(postId)
+          // 這次沒標到：記下來，下次重讀或使用者回到視窗時再送
+          if (from === epoch.current) unreadRetries.current.add(postId)
         },
       )
     },
     [markedRead],
   )
+  /** 重送先前失敗的 /read（還是未讀、而且使用者正在看這個分頁時才會真的送出） */
+  const retryReads = useCallback(() => {
+    for (const postId of [...unreadRetries.current]) {
+      unreadRetries.current.delete(postId)
+      markRead(postId)
+    }
+  }, [markRead])
 
   /** 送出還沒送的 /view：只在分頁可見而且視窗有焦點時送，否則等到符合時再送 */
   const flushViews = useCallback(() => {
@@ -304,29 +315,37 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
   // 登入後讀取未讀數與通知，每 30 秒重讀；分頁不可見時暫停，變回可見時立即補讀。登入者換人時重新開始。
   useEffect(() => {
     // 第一次掛載時頁面自己登記的資源已經在讀了，只補未讀數與通知；換人之後才連使用中的資源一起重讀
-    if (started.current) void refresh(true)
-    else void Promise.all([loadCounts(), loadNotifications()])
-    started.current = true
-    const timer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') void refresh(true)
-    }, TICK_MS)
-    const onVisible = () => {
-      if (document.visibilityState !== 'hidden') void refresh(true)
+    // 分頁在背景時不讀取（變回可見時會補讀）
+    if (document.visibilityState !== 'hidden') {
+      if (started.current) void refresh(true)
+      else void Promise.all([loadCounts(), loadNotifications()])
     }
-    document.addEventListener('visibilitychange', onVisible)
-    const stopAttention = onPageAttentionChange(flushViews)
+    started.current = true
+    const reload = () => {
+      if (document.visibilityState === 'hidden') return
+      void refresh(true).then(retryReads)
+    }
+    const timer = setInterval(reload, TICK_MS)
+    document.addEventListener('visibilitychange', reload)
+    const onAttention = () => {
+      flushViews()
+      retryReads()
+    }
+    const stopAttention = onPageAttentionChange(onAttention)
     const pending = pendingViews.current
     const requestTickets = tickets.current
+    const retries = unreadRetries.current
     return () => {
       clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
+      document.removeEventListener('visibilitychange', reload)
       stopAttention()
       // 之後回來的回應都屬於前一位登入者（或已卸載），一律丟棄
       epoch.current += 1
       requestTickets.clear()
       pending.clear()
+      retries.clear()
     }
-  }, [userId, refresh, loadCounts, loadNotifications, flushViews])
+  }, [userId, refresh, loadCounts, loadNotifications, flushViews, retryReads])
 
   /** 寫入：結果回來後（不論成功、被拒絕或無法確認）重讀未讀數與使用中的資料，讀完才回報結果，畫面才不會先顯示舊資料 */
   const write = useCallback(
@@ -384,9 +403,10 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
     [refresh],
   )
   const updatePost = useCallback<MessageBoardContextValue['updatePost']>(
-    (postId, values) => {
+    (postId, values, original) => {
+      // 沒有傳入打開表單時的內容，就用目前讀到的
       const known = dataRef.current.posts.get(postKey(postId, false))
-      return write(() => api.updatePost(postId, values, known?.status === 'ready' ? known.post : undefined))
+      return write(() => api.updatePost(postId, values, original ?? (known?.status === 'ready' ? known.post : undefined)))
     },
     [write],
   )

@@ -52,14 +52,6 @@ export function latestRepliers(post: Post): number[] {
   return ids
 }
 
-/** 留言卡的最新回覆文字；沒有回覆時回傳 null */
-export function latestRepliersText(post: Post, nameOf: (userId: number) => string): string | null {
-  const ids = latestRepliers(post)
-  if (ids.length === 0) return null
-  if (ids.length === 1) return `${nameOf(ids[0])} 已回覆`
-  return `${nameOf(ids[0])}、${nameOf(ids[1])}等 ${ids.length} 人已回覆`
-}
-
 /** 把存檔轉成 ReadMarks；舊格式（使用者 id → 留言 id 陣列）視為在 now 讀過，格式不符的部分略過 */
 export function parseReadMarks(raw: unknown, now: Date): ReadMarks {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}

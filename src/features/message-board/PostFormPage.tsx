@@ -239,6 +239,8 @@ export function NewPostPage() {
 
 function EditPostForm({ post }: { post: PostDetail }) {
   const { updatePost } = useMessageBoard()
+  // 打開表單時的內容：之後留言在背景重讀也不變，送出時用它判斷哪些欄位改過
+  const [original] = useState<PostFormValues>(() => ({ title: post.title, body: post.body }))
   const navigate = useNavigate()
   const detail = `/message-board/${post.id}`
   return (
@@ -249,9 +251,9 @@ function EditPostForm({ post }: { post: PostDetail }) {
       backTo={detail}
       backLabel={post.title}
       submitLabel="儲存"
-      initial={{ title: post.title, body: post.body }}
+      initial={original}
       onSubmit={async (values) => {
-        const result = await updatePost(post.id, values)
+        const result = await updatePost(post.id, values, original)
         if (result.ok) void navigate(detail)
         return result
       }}

@@ -3,8 +3,10 @@ import {
   EMPTY_MANAGE_TABS,
   EMPTY_TABS,
   MAX_POST_TABS,
+  closeGoneTabs,
   closeTab,
   openTab,
+  ownedTabs,
   parseManageTabsState,
   parseTabsState,
   rememberTitles,
@@ -68,5 +70,31 @@ describe('開關頁籤與標題', () => {
   it('關閉頁籤時一併移除標題', () => {
     const state = { ...EMPTY_TABS, postIds: ['a', 'b'], titles: { a: 'A', b: 'B' } }
     expect(closeTab(state, 'a')).toMatchObject({ postIds: ['b'], titles: { b: 'B' } })
+  })
+})
+
+describe('頁籤是誰開的、已經看不到的頁籤', () => {
+  const saved = { ...EMPTY_TABS, postIds: ['a'], titles: { a: 'A' }, owner: 'api:1' }
+
+  it('同一位登入者採用存檔；換了人就不採用', () => {
+    expect(ownedTabs(saved, 'api:1', EMPTY_TABS)).toEqual(saved)
+    expect(ownedTabs(saved, 'api:9', EMPTY_TABS)).toEqual({ ...EMPTY_TABS, owner: 'api:9' })
+  })
+
+  it('沒有記錄是誰開的舊存檔：只有示範模式採用', () => {
+    const legacy = { ...EMPTY_TABS, postIds: ['a'] }
+    expect(ownedTabs(legacy, 'local', EMPTY_TABS).postIds).toEqual(['a'])
+    expect(ownedTabs(legacy, 'api:1', EMPTY_TABS).postIds).toEqual([])
+  })
+
+  it('存檔讀回來時保留 owner', () => {
+    expect(parseTabsState(JSON.stringify(saved)).owner).toBe('api:1')
+    expect(parseManageTabsState(JSON.stringify({ postIds: [], lastList: '/message-board/manage', owner: 'api:1' })).owner).toBe('api:1')
+  })
+
+  it('關掉確定已經看不到的頁籤，標題一併移除；沒有要關的時回傳同一個物件', () => {
+    const state = { ...EMPTY_TABS, postIds: ['a', 'b'], titles: { a: 'A', b: 'B' } }
+    expect(closeGoneTabs(state, (id) => id === 'a')).toMatchObject({ postIds: ['b'], titles: { b: 'B' } })
+    expect(closeGoneTabs(state, () => false)).toBe(state)
   })
 })

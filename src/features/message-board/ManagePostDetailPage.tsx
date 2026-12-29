@@ -1,5 +1,5 @@
 import { Archive, FileQuestion, RotateCcw, Trash2 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -15,6 +15,7 @@ import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
 import { useMessageBoard, usePostState, type WriteResult } from './messageBoardContext'
 import { MentionText } from './MentionText'
+import { useHeldPost } from './useHeldPost'
 import { useMentionField } from './useMentionField'
 import { ActionButton, AuthorLine, Avatar, BackLink, PostStats } from './parts'
 import { validateReply } from './store'
@@ -58,7 +59,7 @@ function ManageReplyItem({
   )
 }
 
-function ManagePostDetail({ post }: { post: PostDetail }) {
+function ManagePostDetail({ post, onKeep }: { post: PostDetail; onKeep: (on: boolean) => void }) {
   const { currentUser } = useCurrentUser()
   const { addReply, setPinned, setStatus, setReplyDeleted } = useMessageBoard()
   const { showToast, showError } = useManage()
@@ -76,6 +77,9 @@ function ManagePostDetail({ post }: { post: PostDetail }) {
   /** 回覆沒有完成（超過字數、被拒絕或無法確認）：保留輸入的文字，並顯示提示 */
   const [replyError, setReplyError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  // 正在送出、或有沒送成功的回覆時留住畫面與回覆框：留言這時被別人封存或刪除，提示和打好的字才不會跟著消失
+  const unsent = sending || replyError !== null
+  useEffect(() => onKeep(unsent), [onKeep, unsent])
 
   const sendReply = async (event: FormEvent) => {
     event.preventDefault()
@@ -167,7 +171,7 @@ function ManagePostDetail({ post }: { post: PostDetail }) {
 
       <div className="flex flex-col gap-4">
         <h2 className="text-[16px] leading-6 font-bold text-ink">回覆（{visibleCount}）</h2>
-        {archived ? (
+        {archived && !unsent ? (
           // 封存的留言一般使用者看不到，回覆裡的提及也不會通知，所以不開放回覆
           <p className="rounded border border-line bg-paper-soft px-4 py-3 text-[13px] leading-5 text-ink-2">
             封存中的留言無法回覆，取消封存後才能回覆。
@@ -184,7 +188,7 @@ function ManagePostDetail({ post }: { post: PostDetail }) {
             </Button>
           </form>
         )}
-        {replyError && !archived && <FieldError>{replyError}</FieldError>}
+        {replyError && <FieldError>{replyError}</FieldError>}
         <ul className="flex flex-col">
           {post.replies.map((reply) => (
             <ManageReplyItem
@@ -242,7 +246,10 @@ export function ManagePostDetailPage() {
   const { reloadPost } = useMessageBoard()
   const state = usePostState(id, true)
   const navigate = useNavigate()
+  const { post, keep } = useHeldPost(id, state.status === 'ready' && state.post.status !== 'deleted' ? state.post : null)
 
+  // 以留言 id 當 key：切換到另一則留言的管理頁籤時重建元件，回覆草稿與對話框不會帶過去
+  if (post) return <ManagePostDetail key={post.id} post={post} onKeep={keep} />
   if (state.status === 'loading') {
     return (
       <section className="px-8 py-8">
@@ -257,23 +264,19 @@ export function ManagePostDetailPage() {
       </section>
     )
   }
-  if (state.status === 'missing' || state.post.status === 'deleted') {
-    const deleted = state.status === 'ready'
-    return (
-      <section className="px-8 py-8">
-        <EmptyState
-          icon={deleted ? Archive : FileQuestion}
-          title={deleted ? '這則留言在已刪除區' : '找不到這則留言'}
-          description={deleted ? '請到已刪除區還原後再查看。' : undefined}
-          action={
-            <Button variant="secondary" onClick={() => navigate(deleted ? manageTabPath('deleted') : MANAGE_BASE)}>
-              {deleted ? '前往已刪除區' : '返回留言板管理'}
-            </Button>
-          }
-        />
-      </section>
-    )
-  }
-  // 以留言 id 當 key：切換到另一則留言的管理頁籤時重建元件，回覆草稿與對話框不會帶過去
-  return <ManagePostDetail key={state.post.id} post={state.post} />
+  const deleted = state.status === 'ready'
+  return (
+    <section className="px-8 py-8">
+      <EmptyState
+        icon={deleted ? Archive : FileQuestion}
+        title={deleted ? '這則留言在已刪除區' : '找不到這則留言'}
+        description={deleted ? '請到已刪除區還原後再查看。' : undefined}
+        action={
+          <Button variant="secondary" onClick={() => navigate(deleted ? manageTabPath('deleted') : MANAGE_BASE)}>
+            {deleted ? '前往已刪除區' : '返回留言板管理'}
+          </Button>
+        }
+      />
+    </section>
+  )
 }

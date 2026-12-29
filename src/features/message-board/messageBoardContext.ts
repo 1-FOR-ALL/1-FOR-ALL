@@ -61,7 +61,8 @@ export interface MessageBoardContextValue {
 
   /** 以目前使用者發布留言，成功時帶回新留言 */
   createPost: (values: PostFormValues, scope: BoardScope) => Promise<WriteResult<PostSummary>>
-  updatePost: (postId: string, values: PostFormValues) => Promise<WriteResult>
+  /** original 是打開表單時的內容：後端模式只送出和它不同的欄位，沒有改動的欄位不會蓋掉別處的修改 */
+  updatePost: (postId: string, values: PostFormValues, original?: PostFormValues) => Promise<WriteResult>
   /** 作者刪除自己的留言：移到已刪除區（管理員可還原） */
   deletePost: (postId: string) => Promise<WriteResult>
   addReply: (postId: string, body: string) => Promise<WriteResult>

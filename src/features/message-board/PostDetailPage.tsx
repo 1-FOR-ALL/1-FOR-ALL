@@ -1,5 +1,5 @@
 import { FileQuestion } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -13,6 +13,7 @@ import { boardPath, formatDateTime, scopeLabel } from './format'
 import { LoadFailed, Loading } from './LoadState'
 import { useMessageBoard, usePostState } from './messageBoardContext'
 import { MentionText } from './MentionText'
+import { useHeldPost } from './useHeldPost'
 import { useMentionField } from './useMentionField'
 import { AuthorLine, Avatar, BackLink, PostStats } from './parts'
 import { useListSearch } from './listSearchContext'
@@ -39,7 +40,18 @@ export function PostNotFound() {
   )
 }
 
-function ReplyItem({ post, reply, onDelete }: { post: PostDetailData; reply: ReplyView; onDelete: () => void }) {
+function ReplyItem({
+  post,
+  reply,
+  onDelete,
+  onKeep,
+}: {
+  post: PostDetailData
+  reply: ReplyView
+  onDelete: () => void
+  /** 這則回覆正在儲存或有沒存成功的修改（true）時，請詳情頁留住畫面 */
+  onKeep: (replyId: string, on: boolean) => void
+}) {
   const { currentUser } = useCurrentUser()
   const { updateReply } = useMessageBoard()
   const [editing, setEditing] = useState(false)
@@ -49,6 +61,8 @@ function ReplyItem({ post, reply, onDelete }: { post: PostDetailData; reply: Rep
   const [saving, setSaving] = useState(false)
   const mine = canEdit(currentUser, reply)
   const editField = useMentionField(text, setText, post.scope)
+  const unsaved = saving || error !== null
+  useEffect(() => onKeep(reply.id, unsaved), [onKeep, reply.id, unsaved])
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -119,7 +133,7 @@ function ReplyItem({ post, reply, onDelete }: { post: PostDetailData; reply: Rep
   )
 }
 
-function PostDetail({ post }: { post: PostDetailData }) {
+function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boolean) => void }) {
   const { currentUser } = useCurrentUser()
   const { addReply, deletePost, deleteReply, setStatus } = useMessageBoard()
   const { showToast } = useListSearch()
@@ -137,6 +151,16 @@ function PostDetail({ post }: { post: PostDetailData }) {
   /** 回覆沒有完成（超過字數、被拒絕或無法確認）：保留輸入的文字，並顯示提示 */
   const [replyError, setReplyError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  /** 正在儲存或有沒存成功修改的回覆 */
+  const [unsavedEdits, setUnsavedEdits] = useState<readonly string[]>([])
+  const keepEdit = useCallback(
+    (replyId: string, on: boolean) =>
+      setUnsavedEdits((ids) => (ids.includes(replyId) === on ? ids : on ? [...ids, replyId] : ids.filter((id) => id !== replyId))),
+    [],
+  )
+  // 正在送出、或有沒送成功的回覆時留住畫面：留言這時被別人封存或刪除，提示和打好的字才不會跟著消失
+  const unsent = sending || replyError !== null || unsavedEdits.length > 0
+  useEffect(() => onKeep(unsent), [onKeep, unsent])
 
   const sendReply = async (event: FormEvent) => {
     event.preventDefault()
@@ -222,7 +246,7 @@ function PostDetail({ post }: { post: PostDetailData }) {
         {replyError && <FieldError>{replyError}</FieldError>}
         <ul className="flex flex-col">
           {replies.map((reply) => (
-            <ReplyItem key={reply.id} post={post} reply={reply} onDelete={() => setDeletingReply(reply)} />
+            <ReplyItem key={reply.id} post={post} reply={reply} onDelete={() => setDeletingReply(reply)} onKeep={keepEdit} />
           ))}
         </ul>
       </div>
@@ -324,7 +348,11 @@ export function PostDetailPage() {
   const { currentUser } = useCurrentUser()
   const { reloadPost } = useMessageBoard()
   const state = usePostState(id)
+  // 不存在、已封存或刪除、或是自己看不到的留言板（管理員向後端讀得到封存的留言，這裡一樣當作找不到）
+  const { post, keep } = useHeldPost(id, state.status === 'ready' && canSeePost(currentUser, state.post) ? state.post : null)
 
+  // 以留言 id 當 key：切換到另一則留言時重建元件，回覆草稿、編輯中的回覆與對話框不會帶到新留言
+  if (post) return <PostDetail key={post.id} post={post} onKeep={keep} />
   if (state.status === 'loading') {
     return (
       <section className="px-8 py-8">
@@ -339,8 +367,5 @@ export function PostDetailPage() {
       </section>
     )
   }
-  // 不存在、已封存或刪除、或是自己看不到的留言板（管理員向後端讀得到封存的留言，這裡一樣當作找不到）
-  if (state.status === 'missing' || !canSeePost(currentUser, state.post)) return <PostNotFound />
-  // 以留言 id 當 key：切換到另一則留言時重建元件，回覆草稿、編輯中的回覆與對話框不會帶到新留言
-  return <PostDetail key={state.post.id} post={state.post} />
+  return <PostNotFound />
 }
