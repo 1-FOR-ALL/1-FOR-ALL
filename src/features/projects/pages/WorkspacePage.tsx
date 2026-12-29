@@ -34,14 +34,14 @@ export function WorkspacePage() {
 
   if (status !== 'ready') {
     return (
-      <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="專案工作台">
+      <section className="flex flex-col gap-6 p-8" aria-label="專案工作台">
         <ProjectsStatusScreen status={status} />
       </section>
     )
   }
 
   return (
-    <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="專案工作台">
+    <section className="flex flex-col gap-6 p-8" aria-label="專案工作台">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div role="group" aria-label="依階段篩選" className="flex gap-2">
           {phaseFilters.map((option) => (

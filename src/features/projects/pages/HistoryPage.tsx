@@ -37,7 +37,7 @@ export function HistoryPage() {
   if (!canSeeHistory(currentUser)) return <Navigate to={PROJECTS_PATH} replace />
   if (status !== 'ready') {
     return (
-      <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="歷史專案">
+      <section className="flex flex-col gap-6 p-8" aria-label="歷史專案">
         <ProjectsStatusScreen status={status} />
       </section>
     )
@@ -71,7 +71,7 @@ export function HistoryPage() {
   }
 
   return (
-    <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label="歷史專案">
+    <section className="flex flex-col gap-6 p-8" aria-label="歷史專案">
       <header className="flex flex-col items-start gap-1">
         <Link to={PROJECTS_PATH} className="text-[13px] leading-5 text-teal-600 hover:underline">
           ‹ 專案工作台

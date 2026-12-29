@@ -55,7 +55,7 @@ export function ProjectPage() {
   const section = (pathname.split('/')[3] ?? 'tasks') as ProjectSection
 
   return (
-    <section className="flex max-w-[1208px] flex-col gap-6 p-8" aria-label={project.name}>
+    <section className="flex flex-col gap-6 p-8" aria-label={project.name}>
       <header className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <h1 className="text-[28px] leading-9 font-black text-ink">{project.name}</h1>
