@@ -94,10 +94,11 @@ export async function flush() {
 /**
  * 以指定身分（預設 1 張雅婷，管理員）從 path 開始掛載後臺。
  * keepStorage 為 false（預設）時先清空人員存檔與 sessionStorage；blocked 時模擬瀏覽器封鎖 IndexedDB（只存在記憶體）。
+ * beforeMount 在清空之後、掛載之前執行（例如寫入後端模式的登入憑證）。
  */
 export async function mountAdmin(
   path: string,
-  options: { userId?: number; keepStorage?: boolean; blocked?: boolean } = {},
+  options: { userId?: number; keepStorage?: boolean; blocked?: boolean; beforeMount?: () => void } = {},
 ): Promise<Mounted> {
   current?.unmount()
   document.body.innerHTML = ''
@@ -114,6 +115,7 @@ export async function mountAdmin(
     resetTabSaves()
   }
   cell.failWrites = undefined
+  options.beforeMount?.()
   const user = mockUsers.find((item) => item.id === (options.userId ?? 1))!
 
   const mount = async (initial: string) => {

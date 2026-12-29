@@ -1,4 +1,6 @@
+import { isApiEnabled } from '../../../lib/api/client'
 import type { Role } from '../../../types'
+import { employeesApiBackend } from './employeesApi'
 import {
   ADMIN_ONLY_TEXT,
   ADMIN_ROLE_ONLY_TEXT,
@@ -88,6 +90,8 @@ export type BackendEvent = 'changed' | 'unreadable'
 export interface UsersBackend {
   /** false 代表資料只存在這個分頁的記憶體 */
   persistent: boolean
+  /** true 代表資料來自後端且還不能修改（後端模式，見 employeesApi）；沒設定視為 false */
+  readOnly?: boolean
   /** 讀取目前的人員清單（沒有存檔時為種子資料） */
   read: () => Promise<AdminUser[]>
   /** 在一筆交易裡讀取最新存檔、執行 step、寫入；不會拋錯 */
@@ -496,8 +500,13 @@ export async function openBrowserBackend(): Promise<UsersBackend> {
   return indexedDbBackend(browserIndexedDbOnOpen, null)
 }
 
+/** 設定了後端網址時讀後端的員工（唯讀），否則用瀏覽器的 IndexedDB */
+export function openUsersBackend(): Promise<UsersBackend> {
+  return isApiEnabled() ? Promise.resolve(employeesApiBackend()) : openBrowserBackend()
+}
+
 /** AdminLayout 取得 backend 的地方；測試換成共用記憶體的版本 */
-export const usersBackendSource: { open: () => Promise<UsersBackend> } = { open: openBrowserBackend }
+export const usersBackendSource: { open: () => Promise<UsersBackend> } = { open: openUsersBackend }
 
 /** 找出操作目標：id 相同且 uid 相同（uid 省略時只比 id）；找不到回傳 null */
 export function findTarget(users: AdminUser[], id: number, uid?: string): AdminUser | null {

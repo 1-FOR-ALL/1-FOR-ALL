@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { AdminContext, type AdminContextValue, type ListState, type SaveResult } from './adminContext'
 import { useToast } from './useToast'
+import { API_STALE_TEXT } from './data/employeesApi'
 import { canManageUser } from './data/rules'
 import { browserStorage, readItem, writeItem } from './data/storage'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
@@ -59,8 +60,8 @@ export function AdminLayout() {
   const { currentUser } = useCurrentUser()
   const [session] = useState(() => browserStorage('sessionStorage'))
   const [backend, setBackend] = useState<UsersBackend | null>(null)
-  /** 開啟或第一次讀取失敗（沒有可顯示的資料） */
-  const [loadFailed, setLoadFailed] = useState(false)
+  /** 開啟或第一次讀取失敗（沒有可顯示的資料）時的說明；null 代表沒有失敗 */
+  const [loadFailed, setLoadFailed] = useState<string | null>(null)
   /** 按「重試」的次數：改變時重新開啟 backend */
   const [loadTry, setLoadTry] = useState(0)
   /** 已顯示名單後重讀失敗（例如背景重連用完仍開不了）：名單可能不是最新的 */
@@ -114,6 +115,7 @@ export function AdminLayout() {
   // 每次讀取或交易依建立順序拿號碼，只顯示號碼比目前畫面新的結果：IndexedDB 依建立順序執行交易，號碼越大的資料越新，
   // 晚到的舊結果不會把畫面倒回去
   const persistent = backend?.persistent ?? true
+  const readOnly = backend?.readOnly ?? false
   const ticket = useRef(0)
   const shown = useRef(0)
   /** 最近一次讀不到資料的號碼：號碼比它舊的結果晚到時照常顯示，但不清掉「名單可能不是最新的」提示 */
@@ -181,7 +183,8 @@ export function AdminLayout() {
         const outcome = await next.transact(seedStep)
         if (!active) return
         if (!outcome.latest) {
-          setLoadFailed(true)
+          // 後端模式由 backend 依原因給說明（連不上、沒有權限、格式錯誤）；IndexedDB 維持原本的說明
+          setLoadFailed(next.readOnly && !outcome.ok && outcome.kind !== 'invalid' ? outcome.reason : LOAD_FAILED_TEXT)
           return
         }
         show(outcome.latest, at)
@@ -192,7 +195,7 @@ export function AdminLayout() {
       },
       () => {
         // 開不了（例如第一次開啟只是暫時開不了，還沒決定用哪一種存放方式）：顯示讀取失敗與「重試」
-        if (active) setLoadFailed(true)
+        if (active) setLoadFailed(LOAD_FAILED_TEXT)
       },
     )
     return () => {
@@ -204,7 +207,7 @@ export function AdminLayout() {
     }
   }, [show, markStale, loadTry])
   const retryLoad = () => {
-    setLoadFailed(false)
+    setLoadFailed(null)
     setLoadTry((n) => n + 1)
   }
   const retryStale = () => {
@@ -258,6 +261,7 @@ export function AdminLayout() {
       currentUserId: currentUser.id,
       currentUserRole: role,
       persistent,
+      readOnly,
       addUser: (draft: UserDraft) => mutate(addUserStep(draft, role)).then(toSaveResult),
       updateUser: (id: number, uid: string | undefined, draft: UserDraft, original: UserDraft) =>
         mutate(updateUserStep({ id, uid }, draft, original, { id: currentUser.id, role })).then(toSaveResult),
@@ -278,7 +282,7 @@ export function AdminLayout() {
       },
       submitTab: (id, run) => void startTabSave(id, run, closeStoredTab),
     }),
-    [users, currentUser.id, role, persistent, mutate, list, listPath, showToast, tabs, requestCloseTab],
+    [users, currentUser.id, role, persistent, readOnly, mutate, list, listPath, showToast, tabs, requestCloseTab],
   )
 
   const topBarTabs = useMemo<TopBarTab[]>(() => {
@@ -310,7 +314,7 @@ export function AdminLayout() {
         {!backend && !loadFailed && <p className="px-8 py-8 text-[15px] leading-6 text-ink-2">載入人員資料中…</p>}
         {loadFailed && (
           <div role="alert" className="flex flex-col items-start gap-3 px-8 py-8">
-            <p className="text-[15px] leading-6 text-ink-2">{LOAD_FAILED_TEXT}</p>
+            <p className="text-[15px] leading-6 text-ink-2">{loadFailed}</p>
             <Button variant="secondary" onClick={retryLoad}>
               重試
             </Button>
@@ -318,7 +322,7 @@ export function AdminLayout() {
         )}
         {backend && stale && (
           <div role="alert" className="mx-8 mt-6 flex flex-col items-start gap-3 rounded border border-line bg-paper-soft px-4 py-3">
-            <p className="text-[13px] leading-5 text-ink-2">{STALE_TEXT}</p>
+            <p className="text-[13px] leading-5 text-ink-2">{readOnly ? API_STALE_TEXT : STALE_TEXT}</p>
             <Button variant="secondary" onClick={retryStale} disabled={rereading}>
               {rereading ? '讀取中…' : '重試'}
             </Button>
