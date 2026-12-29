@@ -14,17 +14,18 @@ export type BroadcastFormField = 'message' | 'button_text' | 'link_url' | 'start
 export type BroadcastFormErrors = Partial<Record<BroadcastFormField, string>>
 
 export interface ValidateOptions {
-  now: Date
+  /**
+   * 拿來和表單時間比較的現在時間。示範模式給這台電腦的時間。
+   * 後端模式給 null：前端拿不到後端的時間，這台電腦的時間不準時會把合法的時間擋下，所以所有「是否早於現在」的判斷
+   * （開始時間已過、結束時間已過、立即上線時以現在為起點的起訖順序與期間上限）都交給後端，
+   * 這裡只檢查必填、格式，以及開始時間確定時的起訖順序與期間上限。
+   */
+  now: Date | null
   mode: 'create' | 'edit' | 'republish'
   /** 編輯時的原始廣播；播放中的廣播開始時間鎖定，不檢查開始時間 */
   original?: Broadcast
   /** 編輯時原始廣播是否為播放中 */
   originalIsLive?: boolean
-  /**
-   * 後端模式的編輯：使用者沒改過的時間欄位，不拿來和 now（這台電腦的時間）比較。
-   * 電腦時間不準時，沒改過的時間才不會被誤判成已經過了；格式、起訖順序與期間上限照常檢查，廣播還能不能改由後端判斷。
-   */
-  unchanged?: { start?: boolean; end?: boolean }
 }
 
 export const MESSAGE_MAX = 50
@@ -74,7 +75,7 @@ export function validateBroadcastForm(form: BroadcastFormValues, options: Valida
   if (buttonText && !linkUrl) errors.link_url = '請輸入跳轉連結'
   else if (linkUrl && !isHttpsUrl(linkUrl)) errors.link_url = '連結需以 https:// 開頭'
 
-  // 決定實際的開始時間：播放中的廣播鎖定原開始時間；立即上線為現在；排程為欄位值
+  // 決定實際的開始時間：播放中的廣播鎖定原開始時間；立即上線為現在（now 為 null 時不知道，由後端判斷）；排程為欄位值
   let start: Date | null
   const startLocked = options.mode === 'edit' && originalIsLive && original
   if (startLocked) {
@@ -84,12 +85,12 @@ export function validateBroadcastForm(form: BroadcastFormValues, options: Valida
   } else {
     start = parseLocalDateTime(form.start_at)
     if (!start) errors.start_at = '請選擇開始時間'
-    else if (start.getTime() < now.getTime() && !options.unchanged?.start) errors.start_at = '開始時間不可早於現在'
+    else if (now && start.getTime() < now.getTime()) errors.start_at = '開始時間不可早於現在'
   }
 
   const end = parseLocalDateTime(form.end_at)
   if (!end) errors.end_at = '請選擇結束時間'
-  else if (startLocked && end.getTime() <= now.getTime() && !options.unchanged?.end) {
+  else if (startLocked && now && end.getTime() <= now.getTime()) {
     // 播放中的廣播開始時間已過，結束時間必須晚於現在，否則儲存後會立即下線
     errors.end_at = '結束時間需晚於現在'
   } else if (start && !errors.start_at) {

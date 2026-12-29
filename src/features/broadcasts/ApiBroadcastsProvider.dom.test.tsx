@@ -329,6 +329,92 @@ describe('後端拒絕讀取（403）', () => {
     expect(app.ctx().loadState.live).toBe('ready')
   })
 
+  // spectra-scenario: broadcast-api / 後端拒絕讀取時清掉清單 / 較早發出的讀取在拒絕之後才回來
+  it.each(['live', 'manage', 'history'] as const)(
+    '%s：被拒絕之後，較早發出的讀取才成功回來——不把拒絕之前的資料放回畫面；之後發出的讀取成功才恢復',
+    async (scope) => {
+      const fetch = { live: fetchLive, manage: fetchManage, history: fetchHistory }[scope]
+      const rows = (id: string) => (scope === 'history' ? [ended(id)] : [item(id)])
+      const shown = (app: Awaited<ReturnType<typeof mountBroadcasts>>) =>
+        ({ live: app.ctx().liveBroadcasts, manage: app.ctx().activeBroadcasts, history: app.ctx().historyBroadcasts })[scope].map(
+          (row) => row.id,
+        )
+      const first = deferred<Broadcast[]>()
+      const third = deferred<Broadcast[]>()
+      fetch.mockReturnValueOnce(first.promise).mockRejectedValueOnce(DENIED).mockReturnValueOnce(third.promise)
+      const app = await mountBroadcasts(MANAGER)
+      if (scope !== 'live') {
+        await act(async () => {
+          app.ctx().watch(scope)
+        })
+      }
+      await settle()
+      expect(app.ctx().loadState[scope]).toBe('loading')
+
+      // 第二次讀取先回來，被拒絕
+      await advance(TICK_MS)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(app.ctx().loadState[scope]).toBe('forbidden')
+
+      // 第一次讀取（拒絕之前發出的）這時才成功回來：丟棄
+      await act(async () => {
+        first.resolve(rows('7'))
+      })
+      await settle()
+      expect(app.ctx().loadState[scope]).toBe('forbidden')
+      expect(shown(app)).toEqual([])
+      expect(app.ctx().getBroadcast('7')).toBeUndefined()
+      if (scope === 'history') expect(app.ctx().hasHistory).toBe(false)
+
+      // 拒絕之後才發出的讀取成功：權限恢復，列出資料
+      await act(async () => {
+        app.ctx().reload(scope)
+      })
+      await act(async () => {
+        third.resolve(rows('8'))
+      })
+      await settle()
+      expect(app.ctx().loadState[scope]).toBe('ready')
+      expect(shown(app)).toEqual(['8'])
+    },
+  )
+
+  it('連續兩次被拒絕、較早的那次較晚回來，中間夾著更早的成功回應：一樣維持 forbidden', async () => {
+    const first = deferred<Broadcast[]>()
+    const second = deferred<Broadcast[]>()
+    fetchManage.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockRejectedValueOnce(DENIED)
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await advance(TICK_MS * 2)
+    expect(app.ctx().loadState.manage).toBe('forbidden')
+    await act(async () => {
+      first.resolve([item('7')])
+      second.reject(DENIED)
+    })
+    await settle()
+    expect(app.ctx().loadState.manage).toBe('forbidden')
+    expect(app.ctx().activeBroadcasts).toEqual([])
+  })
+
+  it('連不上後端不算後端的答覆：較早發出的讀取之後成功回來，照樣列出資料', async () => {
+    const first = deferred<Broadcast[]>()
+    fetchManage.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await advance(TICK_MS)
+    expect(app.ctx().loadState.manage).toBe('error')
+    await act(async () => {
+      first.resolve([item('7')])
+    })
+    await settle()
+    expect(app.ctx().loadState.manage).toBe('ready')
+    expect(app.ctx().activeBroadcasts.map((row) => row.id)).toEqual(['7'])
+  })
+
   it('被拒絕之後連不上後端：維持 forbidden；權限恢復後下一次讀取就列出資料', async () => {
     fetchManage.mockRejectedValue(DENIED)
     const app = await mountBroadcasts(MANAGER)
@@ -566,13 +652,46 @@ describe('寫入', () => {
     })
     expect(result).toEqual({ ok: false, reason: 'not_editable' })
 
-    // 使用者自己把結束時間改成已經過了的時間：照樣先在前端提示
+    // 使用者改過的結束時間也一樣：10:01:30 在這台電腦看來已經過了，後端的時間還沒到——照樣交給後端，不在前端擋下
     patch.mockClear()
-    expect(await app.ctx().updateBroadcast('1', { ...base, end_at: '2026-12-26T10:00' }, base)).toEqual({
-      ok: false,
-      reason: 'invalid',
-      errors: { end_at: '結束時間需晚於現在' },
+    patch.mockResolvedValue({ ok: true })
+    const earlier = { ...base, end_at: '2026-12-26T10:01' }
+    const later = { ...base, end_at: '2026-12-26T10:02' }
+    await act(async () => {
+      result = await app.ctx().updateBroadcast('1', earlier, later)
     })
+    expect(result).toEqual({ ok: true })
+    expect(patch).toHaveBeenCalledTimes(1)
+
+    // 真的已經過了：由後端回報，顯示它的結果
+    const rejected = { ok: false as const, reason: 'invalid' as const, errors: { end_at: '結束時間需晚於現在' } }
+    patch.mockResolvedValue(rejected)
+    await act(async () => {
+      result = await app.ctx().updateBroadcast('1', { ...base, end_at: '2026-12-26T09:30' }, base)
+    })
+    expect(result).toEqual(rejected)
+    expect(patch).toHaveBeenCalledTimes(2)
+  })
+
+  // spectra-scenario: broadcast-api / 不用這台電腦的時間判斷是否早於現在 / 仍在前端檢查的項目
+  it('不必知道現在時間的檢查照樣在前端做：必填、起訖順序、期間上限都不發出請求', async () => {
+    const patch = vi.mocked(api.patchBroadcast)
+    fetchManage.mockResolvedValue([item('1', { status: 'scheduled', startIn: 60, endIn: 600 })])
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    const base: BroadcastFormValues = { ...FORM, start_mode: 'scheduled', start_at: '2026-12-26T11:00', end_at: '2026-12-26T20:00' }
+    const check = async (values: BroadcastFormValues) => {
+      const result = await app.ctx().updateBroadcast('1', values, base)
+      return result.ok || result.reason !== 'invalid' ? result : result.errors
+    }
+    expect(await check({ ...base, message: '  ' })).toEqual({ message: '請輸入廣播文字' })
+    expect(await check({ ...base, start_at: '' })).toEqual({ start_at: '請選擇開始時間' })
+    expect(await check({ ...base, end_at: '' })).toEqual({ end_at: '請選擇結束時間' })
+    expect(await check({ ...base, end_at: '2026-12-26T11:00' })).toEqual({ end_at: '結束時間需晚於開始時間' })
+    expect(await check({ ...base, end_at: '2027-01-25T11:01' })).toEqual({ end_at: '結束時間最多為開始後 30 天' })
     expect(patch).not.toHaveBeenCalled()
   })
 

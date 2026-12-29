@@ -16,14 +16,14 @@ export const SLOT_AVAILABLE_NOTICE = '選擇的廣播已下線或被取代，目
 
 /**
  * 建立與重新發布共用的發布流程：
- * 送出與確認取代都先用當下時間檢查表單，再交給 Provider 在寫入當下重新檢查欄位、判斷 3 則上限與取代對象；
+ * 送出與確認取代都先檢查表單（示範模式用當下時間；後端模式是否早於現在交給後端），再交給 Provider 在寫入當下重新檢查欄位、判斷 3 則上限與取代對象；
  * 只有寫入成功才回傳新廣播（顯示發布成功），失敗時保留表單內容並顯示提示。
  * 無法完成（連不上後端、沒有權限等，只有後端模式會出現）時，提示顯示在送出的地方：取代視窗或表單，可以直接再送一次。
  * 寫入還在排隊時離開表單（關閉頁籤或視窗）或取消取代視窗，這次發布會在當下同步取消。
  * tabId：表單所在的頁籤，關閉頁籤（含確認放棄變更）時由版面取消；視窗型的表單關閉時自行呼叫 cancelPending。
  */
 export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish', tabId?: TabId) {
-  const { publishBroadcast } = useBroadcasts()
+  const { publishBroadcast, trustLocalClock } = useBroadcasts()
   const { trackWrite } = useBroadcastTabs()
   const [replacing, setReplacing] = useState(false)
   const [created, setCreated] = useState<Broadcast | null>(null)
@@ -40,8 +40,9 @@ export function usePublishFlow(form: BroadcastForm, mode: 'create' | 'republish'
 
   const publish = async (replaceId?: string) => {
     if (busy.current) return
-    // 取代視窗可能開了一段時間：用當下時間重新檢查，時間已過就回到表單顯示欄位錯誤
-    if (!form.validate({ now: new Date(), mode })) {
+    // 取代視窗可能開了一段時間：用當下時間重新檢查，時間已過就回到表單顯示欄位錯誤。
+    // 後端模式不拿這台電腦的時間比（now 為 null），時間是否已過由後端判斷，結果一樣回到表單的欄位錯誤
+    if (!form.validate({ now: trustLocalClock ? new Date() : null, mode })) {
       setReplacing(false)
       return
     }

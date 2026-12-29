@@ -154,8 +154,12 @@ describe('後端回報的欄位與狀態錯誤', () => {
   // spectra-scenario: broadcast-api / 後端回報的欄位與狀態錯誤 / 回應與提示
   it.each([
     ['START_IN_PAST', 400, form(), { start_at: '開始時間不可早於現在' }],
-    ['INVALID_PERIOD', 400, form({ end_at: local(-10) }), { end_at: '結束時間需晚於現在' }],
+    // INVALID_PERIOD 用表單自己的兩個時間分辨，不看這台電腦的時間：排程的結束不晚於開始 → 起訖順序；其餘 → 後端判定結束時間已過
     ['INVALID_PERIOD', 400, form({ end_at: local(30) }), { end_at: '結束時間需晚於開始時間' }],
+    ['INVALID_PERIOD', 400, form({ start_mode: 'now', start_at: '', end_at: local(-10) }), { end_at: '結束時間需晚於現在' }],
+    // 這台電腦比後端慢：結束時間在這台電腦看來還沒到，後端說已經過了
+    ['INVALID_PERIOD', 400, form({ start_mode: 'now', start_at: '', end_at: local(30) }), { end_at: '結束時間需晚於現在' }],
+    ['INVALID_PERIOD', 400, form({ end_at: local(120) }), { end_at: '結束時間需晚於現在' }],
     ['PERIOD_TOO_LONG', 400, form(), { end_at: '結束時間最多為開始後 30 天' }],
     ['BUTTON_INCOMPLETE', 400, form({ button_text: '' }), { button_text: '請輸入按鈕文字' }],
     ['BUTTON_INCOMPLETE', 400, form({ link_url: '' }), { link_url: '請輸入跳轉連結' }],

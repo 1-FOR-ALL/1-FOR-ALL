@@ -76,6 +76,11 @@ export type HistorySearchState = 'ready' | 'searching' | 'error'
 export interface BroadcastsContextValue {
   /** 目前時間，每 30 秒更新一次；畫面判斷狀態都用這個值 */
   now: Date
+  /**
+   * 表單的時間能不能和這台電腦的時間比較（送出前的「不可早於現在」、時間選擇器的最早可選時間）。
+   * 示範模式為 true。後端模式為 false：現在時間以後端為準、前端拿不到，是否早於現在一律由後端在寫入當下判斷。
+   */
+  trustLocalClock: boolean
   /** 播放中＋排程中，依開始時間排序 */
   activeBroadcasts: Broadcast[]
   /** 播放中，依開始時間排序（廣播列用） */

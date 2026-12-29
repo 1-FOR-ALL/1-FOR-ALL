@@ -26,7 +26,7 @@ function EditForm({
   onSaving: (saving: boolean) => void
   onUnavailable: () => void
 }) {
-  const { now, updateBroadcast } = useBroadcasts()
+  const { now, trustLocalClock, updateBroadcast } = useBroadcasts()
   const { getDraft, getDraftBase, saveDraft, rebaseDraft, trackWrite, requestClose, closeTab } = useBroadcastTabs()
   // 跟著最新的廣播內容：其他分頁存過同一則時，表單沒改過的欄位會換成新的值
   const initial = useMemo(() => toFormValues(broadcast), [broadcast])
@@ -85,7 +85,7 @@ function EditForm({
         values={form.values}
         errors={form.errors}
         setField={form.setField}
-        now={now}
+        now={trustLocalClock ? now : null}
         lockedStart={isLive ? broadcast.start_at : undefined}
       />
       <div className="mt-6 flex items-center justify-end gap-2">

@@ -129,7 +129,10 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
 
   /** 各清單已發出的讀取次數；每次讀取拿一個遞增的序號 */
   const issued = useRef(zero())
-  /** 各清單已採用的最新序號：序號不大於它的回應都丟棄（較早發出卻較晚回來，或發出之後清單已被清掉、已有新的寫入） */
+  /**
+   * 各清單已採用的最新序號：序號不大於它的回應都丟棄（較早發出卻較晚回來，或發出之後清單已被清掉、已有新的寫入）。
+   * 後端的答覆（讀到資料、明確拒絕）都算採用；沒有答覆的失敗不算
+   */
   const applied = useRef(zero())
   /** 各清單有幾個頁面正在使用 */
   const watchers = useRef({ manage: 0, history: 0 })
@@ -150,8 +153,15 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (stale()) return
       // 連線中斷等失敗可以繼續顯示已讀到的資料；後端明確拒絕時不行
-      if (error instanceof ApiError && error.status === 403) dispatch({ type: 'forbidden', scope })
-      else dispatch({ type: 'failed', scope, query: q })
+      if (error instanceof ApiError && error.status === 403) {
+        // 拒絕和讀到資料一樣是後端的答覆，要記下序號：比它早發出、卻比它晚回來的成功回應是拒絕之前的資料，不能再放回畫面。
+        // 之後才發出的讀取（定時重新讀取、重試）成功時序號較大，權限恢復後清單照常回來
+        applied.current[scope] = seq
+        dispatch({ type: 'forbidden', scope })
+        return
+      }
+      // 沒有得到答覆（連不上、逾時、伺服器錯誤）不記序號：較早發出的讀取之後成功回來，仍是可以顯示的資料
+      dispatch({ type: 'failed', scope, query: q })
     }
   }, [])
 
@@ -307,6 +317,7 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
         : (lists.live?.find((item) => item.id === id) ?? lists.history?.find((item) => item.id === id))
     return {
       now,
+      trustLocalClock: false,
       activeBroadcasts: store.selectActive(lists.manage ?? [], now),
       liveBroadcasts: store.selectLive(lists.live ?? [], now),
       // 可見範圍（管理員看全部、主管只看自己建立的）與搜尋都由後端決定
@@ -325,7 +336,7 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
       },
       updateBroadcast: async (id, values, base, signal) => {
         // 編輯頁送出前不自己檢查欄位（示範模式由資料層在寫入當下檢查）：這裡先用畫面上的資料檢查一次，
-        // 空白或格式錯誤可以立即提示；通過後仍以後端的判斷為準
+        // 空白、格式錯誤、起訖順序與期間上限可以立即提示；通過後仍以後端的判斷為準
         const original = find(id)
         const startChanged = values.start_mode !== base.start_mode || values.start_at !== base.start_at
         let sending = values
@@ -333,15 +344,8 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
         let startDropped = false
         if (original) {
           const originalIsLive = getBroadcastStatus(original, new Date()) === 'live'
-          const errors = validateBroadcastForm(values, {
-            now: new Date(),
-            mode: 'edit',
-            original,
-            originalIsLive,
-            // 沒改過的時間不拿來和這台電腦的時間比：電腦時間比後端快時，後端還在播放的廣播會被當成已經過了結束時間，
-            // 連只改文字都存不了。廣播還能不能改由後端判斷
-            unchanged: { start: !startChanged, end: values.end_at === base.end_at },
-          })
+          // now 給 null：不拿這台電腦的時間判斷是否早於現在（電腦時間不準時會擋下合法的修改），由後端在寫入當下判斷
+          const errors = validateBroadcastForm(values, { now: null, mode: 'edit', original, originalIsLive })
           if (Object.keys(errors).length > 0) return { ok: false, reason: 'invalid', errors }
           // 已經開始播放：開始時間鎖定。表單開著的期間才開始播放的話，草稿裡可能還留著改過的開始時間，
           // 換回原始值，PATCH 才不會送出 start_at（後端會以 ALREADY_STARTED 拒絕整個請求）；其他欄位的修改照送

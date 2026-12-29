@@ -14,7 +14,7 @@ import { usePublishFlow } from './usePublishFlow'
  * 送出走與建立相同的檢查、3 則上限與成功對話框，建立新廣播，原廣播留在歷史。
  */
 export function RepublishDialog({ original, onClose }: { original: Broadcast; onClose: () => void }) {
-  const { now, activeBroadcasts } = useBroadcasts()
+  const { now, trustLocalClock, activeBroadcasts } = useBroadcasts()
   const form = useBroadcastForm({
     initial: {
       message: original.message,
@@ -57,7 +57,13 @@ export function RepublishDialog({ original, onClose }: { original: Broadcast; on
           </span>
           ｜建立者 {broadcastCreatorName(original)}｜下線原因 {endReasonLabels[original.end_reason ?? 'expired']}
         </p>
-        <BroadcastFormFields values={form.values} errors={form.errors} setField={form.setField} now={now} variant="dialog" />
+        <BroadcastFormFields
+          values={form.values}
+          errors={form.errors}
+          setField={form.setField}
+          now={trustLocalClock ? now : null}
+          variant="dialog"
+        />
         {flow.formNotice && <FieldError>{flow.formNotice}</FieldError>}
       </Dialog>
       {flow.replacing && (

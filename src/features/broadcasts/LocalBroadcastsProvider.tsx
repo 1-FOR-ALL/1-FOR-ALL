@@ -129,6 +129,7 @@ export function LocalBroadcastsProvider({ children }: { children: ReactNode }) {
     const history = scopeHistory(store.selectHistory(broadcasts, now), currentUser)
     return {
       now,
+      trustLocalClock: true,
       activeBroadcasts: store.selectActive(broadcasts, now),
       liveBroadcasts: store.selectLive(broadcasts, now),
       historyBroadcasts: filterHistory(history, historyQuery),

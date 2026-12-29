@@ -429,6 +429,77 @@ describe('建立廣播', () => {
     expect(pageText()).not.toContain('廣播已排程')
   })
 
+  // spectra-scenario: broadcast-api / 不用這台電腦的時間判斷是否早於現在
+  describe('這台電腦的時間比後端快 10 分鐘', () => {
+    const SKEW = 10 * 60_000
+    const serverTime = (minutes: number) => toLocalInputValue(new Date(NOW.getTime() + minutes * 60_000))
+    beforeEach(() => vi.setSystemTime(new Date(NOW.getTime() + SKEW)))
+    const chooseScheduled = async (value: string) => {
+      await click(document.body.querySelector<HTMLInputElement>('input[type="radio"]:not(:checked)')!)
+      await typeInto(document.body.querySelector<HTMLInputElement>('input[aria-label="排程開始時間"]')!, value)
+    }
+
+    it('時間選擇器不用這台電腦的時間限制最早可選的時間', async () => {
+      await filled()
+      await chooseScheduled(serverTime(5))
+      expect(document.body.querySelector('input[aria-label="排程開始時間"]')?.hasAttribute('min')).toBe(false)
+      expect(field('結束時間 *').hasAttribute('min')).toBe(false)
+    })
+
+    it('排程的開始時間在後端還沒到、在這台電腦已經過了：照樣送出，不顯示「開始時間不可早於現在」', async () => {
+      await filled()
+      await chooseScheduled(serverTime(5))
+      createBroadcast.mockResolvedValueOnce({ ok: true, created: item('9', { status: 'scheduled', startIn: 5 }) })
+      await click(buttonNamed('發布廣播'))
+      expect(createBroadcast).toHaveBeenCalledTimes(1)
+      expect(createBroadcast.mock.calls[0][0].start_at).toBe(serverTime(5))
+      expect(pageText()).not.toContain('開始時間不可早於現在')
+      expect(pageText()).toContain('廣播已排程')
+    })
+
+    it('立即上線、結束時間在後端還沒到、在這台電腦已經過了：照樣送出', async () => {
+      await filled()
+      await typeInto(field('結束時間 *'), serverTime(5))
+      createBroadcast.mockResolvedValueOnce({ ok: true, created: item('9', { endIn: 5 }) })
+      await click(buttonNamed('發布廣播'))
+      expect(createBroadcast).toHaveBeenCalledTimes(1)
+      expect(pageText()).not.toContain('結束時間需晚於')
+      expect(pageText()).toContain('✓ 廣播已上線')
+    })
+
+    it('時間真的已經過了：由後端回報，錯誤顯示在對應欄位，表單內容保留', async () => {
+      await filled()
+      await chooseScheduled(serverTime(-30))
+      createBroadcast.mockResolvedValueOnce({ ok: false, reason: 'invalid', errors: { start_at: '開始時間不可早於現在' } })
+      await click(buttonNamed('發布廣播'))
+      expect(createBroadcast).toHaveBeenCalledTimes(1)
+      expect(pageText()).toContain('開始時間不可早於現在')
+      expect(field('廣播文字 *').value).toBe('年終聚餐報名')
+    })
+
+    it('取代視窗確認時也不用這台電腦的時間重新擋下', async () => {
+      fetchManage.mockResolvedValue([item('1'), item('2'), item('3')])
+      await filled()
+      await typeInto(field('結束時間 *'), serverTime(5))
+      createBroadcast.mockResolvedValueOnce({ ok: false, reason: 'limit_reached' })
+      await click(buttonNamed('發布廣播'))
+      await click(document.body.querySelectorAll<HTMLInputElement>('input[name="replace"]')[0])
+      createBroadcast.mockResolvedValueOnce({ ok: true, created: item('9', { endIn: 5 }) })
+      await click(buttonNamed('確認取代'))
+      expect(createBroadcast).toHaveBeenCalledTimes(2)
+      expect(pageText()).toContain('✓ 廣播已上線')
+    })
+
+    it('不必知道現在時間的檢查照樣在前端做：排程的結束時間不晚於開始時間時不送出', async () => {
+      await filled()
+      await chooseScheduled(serverTime(60))
+      await typeInto(field('結束時間 *'), serverTime(30))
+      await click(buttonNamed('發布廣播'))
+      expect(createBroadcast).not.toHaveBeenCalled()
+      expect(pageText()).toContain('結束時間需晚於開始時間')
+    })
+  })
+
   async function replacing() {
     fetchManage.mockResolvedValue([item('1'), item('2'), item('3')])
     const app = await filled()
@@ -667,6 +738,29 @@ describe('歷史廣播', () => {
     fetchHistory.mockResolvedValue([ended('1', { message: '停電通知' })])
     await click(buttonNamed('重試'))
     expect(pageText()).toContain('停電通知')
+  })
+
+  // spectra-scenario: broadcast-api / 後端拒絕讀取時清掉清單 / 較早發出的讀取在拒絕之後才回來
+  it('被拒絕（403）之後，較早發出的讀取才成功回來：維持沒有權限，不列出拒絕之前的資料；按「重試」成功後才列出', async () => {
+    const pending = deferred<Broadcast[]>()
+    fetchHistory.mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new ApiError(403, 'Forbidden'))
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/history')
+    await advance(TICK_MS)
+    expect(app.ctx().loadState.history).toBe('forbidden')
+    expect(pageText()).toContain('你沒有權限查看這些廣播')
+
+    pending.resolve([ended('7')])
+    await settle()
+    expect(app.ctx().loadState.history).toBe('forbidden')
+    expect(app.ctx().historyBroadcasts).toEqual([])
+    expect(pageText()).not.toContain('廣播 7')
+    expect(pageText()).toContain('你沒有權限查看這些廣播')
+
+    fetchHistory.mockResolvedValue([ended('8')])
+    await click(buttonNamed('重試'))
+    expect(app.ctx().loadState.history).toBe('ready')
+    expect(pageText()).toContain('廣播 8')
+    expect(pageText()).not.toContain('廣播 7')
   })
 
   it('後端沒有任何歷史廣播：顯示「還沒有歷史廣播」', async () => {

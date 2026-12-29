@@ -140,9 +140,11 @@ function writeFailure(
       // 畫面的清單還沒更新成播放中：除了欄位錯誤，另外標記起來讓編輯頁在表單上說明
       return { ...invalid({ start_at: '廣播已開始播放，開始時間不能再修改' }), startLocked: true }
     case 'INVALID_PERIOD': {
-      // 後端用同一個代碼表示「結束時間已過」和「結束時間不晚於開始時間」
+      // 後端用同一個代碼表示「結束時間已過」和「結束時間不晚於開始時間」。用表單自己的兩個時間分辨，不看這台電腦的時間：
+      // 開始時間確定（排程，或播放中鎖定的原開始時間）而且結束不晚於它，就是起訖順序的問題；其餘是後端判定結束時間已過
       const end = values ? parseLocalDateTime(values.end_at) : null
-      return invalid({ end_at: end && end.getTime() <= Date.now() ? '結束時間需晚於現在' : '結束時間需晚於開始時間' })
+      const start = values && values.start_mode === 'scheduled' ? parseLocalDateTime(values.start_at) : null
+      return invalid({ end_at: start && end && end.getTime() <= start.getTime() ? '結束時間需晚於開始時間' : '結束時間需晚於現在' })
     }
     case 'PERIOD_TOO_LONG':
       return invalid({ end_at: '結束時間最多為開始後 30 天' })
