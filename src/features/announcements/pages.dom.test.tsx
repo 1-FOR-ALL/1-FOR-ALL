@@ -113,6 +113,12 @@ describe('示範模式：畫面和修改前相同', () => {
     useFakeClock()
   })
 
+  it('新增公告：時間選擇器照舊用這台電腦的時間限制最早可選的時間', async () => {
+    const app = await mountAnnouncements(ADMIN, '/announcements/manage/new')
+    expect(app.ctx().trustLocalClock).toBe(true)
+    expect(field('下架時間').getAttribute('min')).toBe(toLocalInputValue(NOW))
+  })
+
   // spectra-scenario: announcement-api / 沒有設定後端網址時維持示範模式
   it('公告管理：管理員看到種子資料 18 筆（第 1 頁 15 張卡片），沒有發出任何請求', async () => {
     await mountAnnouncements(ADMIN, '/announcements/manage')
@@ -490,7 +496,10 @@ describe('後端模式', () => {
     })
 
     it('其他開著的詳情頁籤：確定不存在的才隱藏，還沒讀到的先保留', async () => {
-      sessionStorage.setItem('eip.announcementTabs', JSON.stringify({ tabs: [{ id: 'detail:1' }, { id: 'detail:2' }, { id: 'detail:3' }] }))
+      sessionStorage.setItem(
+        `eip.announcementTabs.${CHEN.id}`,
+        JSON.stringify({ tabs: [{ id: 'detail:1' }, { id: 'detail:2' }, { id: 'detail:3' }] }),
+      )
       fetchAnnouncement.mockImplementation(async (id) => {
         if (id === '1') return item('1', { title: '還在的公告' })
         if (id === '2') return null
@@ -502,6 +511,49 @@ describe('後端模式', () => {
       expect(ids).toContain('detail:1')
       expect(ids).not.toContain('detail:2')
       expect(ids).toContain('detail:3')
+    })
+  })
+
+  // spectra-scenario: announcement-management / 頁籤與草稿依登入者分開
+  describe('頁籤與草稿依登入者分開', () => {
+    it('同一個分頁換人登入：看不到前一位還沒發布的草稿；換回來時自己的草稿還在；舊版不分登入者的儲存鍵清掉', async () => {
+      sessionStorage.setItem(
+        'eip.announcementTabs',
+        JSON.stringify({ tabs: [{ id: 'new', draft: { title: '別人的舊草稿' }, dirty: true }] }),
+      )
+      const app = await mountAnnouncements(CHEN, '/announcements/manage/new')
+      expect(sessionStorage.getItem('eip.announcementTabs')).toBeNull()
+      expect((field('標題') as HTMLInputElement).value).toBe('')
+      await typeInto(field('標題'), '陳志豪還沒發布的公告')
+      expect(sessionStorage.getItem(`eip.announcementTabs.${CHEN.id}`)).toContain('陳志豪還沒發布的公告')
+
+      await app.setUser(ADMIN)
+      await settle()
+      expect((field('標題') as HTMLInputElement).value).toBe('')
+      expect(sessionStorage.getItem(`eip.announcementTabs.${ADMIN.id}`) ?? '').not.toContain('陳志豪還沒發布的公告')
+
+      await app.setUser(CHEN)
+      await settle()
+      expect((field('標題') as HTMLInputElement).value).toBe('陳志豪還沒發布的公告')
+    })
+  })
+
+  // spectra-scenario: announcement-api / 不用這台電腦的時間判斷是否早於現在
+  describe('時間選擇器與搜尋框', () => {
+    it('後端模式的時間選擇器不用這台電腦的時間限制最早可選的時間', async () => {
+      await mountAnnouncements(CHEN, '/announcements/manage/new')
+      expect(field('下架時間').hasAttribute('min')).toBe(false)
+    })
+
+    // spectra-scenario: announcement-api / 搜尋字超過後端上限
+    it('搜尋框最多輸入 100 字；貼上更長的文字時只套用前 100 字，不會讀取失敗', async () => {
+      fetchManagePage.mockResolvedValue(pageOf([item('1')]))
+      const app = await mountAnnouncements(CHEN, '/announcements/manage')
+      await settle()
+      expect(document.body.querySelector<HTMLInputElement>('input[type="search"]')?.maxLength).toBe(100)
+      await search('健'.repeat(150))
+      expect(app.ctx().manageQuery.search).toBe('健'.repeat(100))
+      expect(pageText()).not.toContain('公告載入失敗')
     })
   })
 
@@ -595,6 +647,43 @@ describe('後端模式', () => {
       expect(pageText()).toContain('已移至「歷史公告」')
       await click(buttonNamed('確定'))
       expect(app.path()).toBe('/announcements/manage')
+    })
+
+    // spectra-scenario: announcement-api / 提前下架與刪除不重複送出
+    it('提前下架的結果回來之前：編輯、提前下架、刪除都停用，不能再送出第二次', async () => {
+      await open()
+      const pending = deferred<{ ok: true }>()
+      endAnnouncement.mockReturnValue(pending.promise)
+      await click(buttonNamed('提前下架'))
+      await click(buttonNamed('確認下架'))
+      expect(hasButton('確認下架')).toBe(false)
+      for (const name of ['編輯', '提前下架', '刪除']) expect(buttonNamed(name).disabled).toBe(true)
+      await click(buttonNamed('提前下架'))
+      await click(buttonNamed('刪除'))
+      expect(hasButton('確認下架')).toBe(false)
+      expect(endAnnouncement).toHaveBeenCalledTimes(1)
+      expect(deleteAnnouncement).not.toHaveBeenCalled()
+
+      pending.resolve({ ok: true })
+      await settle()
+      expect(pageText()).toContain('✓ 公告已下架')
+    })
+
+    it('刪除的結果回來之前也一樣；沒有完成時按鈕恢復，可以再試一次', async () => {
+      await open()
+      const pending = deferred<{ ok: false; reason: 'failed'; message: string }>()
+      deleteAnnouncement.mockReturnValue(pending.promise)
+      await click(buttonNamed('刪除'))
+      await typeInto(field('請輸入公告標題'), '尾牙報名')
+      await click([...document.body.querySelectorAll('button')].filter((button) => button.textContent?.trim() === '刪除').at(-1)!)
+      for (const name of ['編輯', '提前下架', '刪除']) expect(buttonNamed(name).disabled).toBe(true)
+      expect(deleteAnnouncement).toHaveBeenCalledTimes(1)
+
+      pending.resolve({ ok: false, reason: 'failed', message: '沒有權限執行這個操作' })
+      await settle()
+      expect(pageText()).toContain('沒有權限執行這個操作')
+      await click(buttonNamed('確定'))
+      for (const name of ['編輯', '提前下架', '刪除']) expect(buttonNamed(name).disabled).toBe(false)
     })
 
     // spectra-scenario: announcement-api / 刪除

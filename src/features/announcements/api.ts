@@ -11,7 +11,7 @@ import type {
   ManageResult,
   UpdateResult,
 } from './announcementsContext'
-import type { Announcement, AnnouncementScope, AnnouncementStatus, RegionFilter } from './types'
+import { SEARCH_MAX, type Announcement, type AnnouncementScope, type AnnouncementStatus, type RegionFilter } from './types'
 import { announcementToForm } from './useAnnouncementForm'
 import { parseLocalDateTime, type AnnouncementFormErrors, type AnnouncementFormField, type AnnouncementFormValues } from './validation'
 
@@ -56,6 +56,7 @@ function toAnnouncement(raw: unknown): Announcement | null {
     publish_at,
     expire_at,
     status: status as AnnouncementStatus,
+    status_from_server: true,
     is_pinned: raw.is_pinned === true,
     created_by: createdBy,
     created_at: isTime(raw.created_at) ? raw.created_at : publish_at,
@@ -153,7 +154,11 @@ export async function fetchBoard(): Promise<Announcement[]> {
   return toAnnouncementList(await authorizedRequest<unknown>(BASE))
 }
 
-const searchParam = (search: string) => (search.trim() ? [`q=${encodeURIComponent(search.trim())}`] : [])
+/** 搜尋字去掉前後空白，超過後端上限的部分截掉（搜尋框已限制長度；這裡擋住其他來源的條件，避免後端回 400 被當成讀取失敗） */
+const searchParam = (search: string) => {
+  const q = search.trim().slice(0, SEARCH_MAX).trim()
+  return q ? [`q=${encodeURIComponent(q)}`] : []
+}
 
 /** 公告管理列表的一頁：未下架的公告，由後端分頁、篩選、搜尋標題 */
 export async function fetchManagePage(query: ManageQuery, lookup: DepartmentLookup): Promise<AnnouncementPage> {
@@ -216,9 +221,13 @@ function notSent(error: unknown): FailedResult {
 
 /**
  * 寫入共用的失敗對應（各操作自己的代碼先在呼叫端處理）。
- * expireAt 是這次送出的下架時間，用來決定 INVALID_PERIOD 要顯示哪一句。
+ * period 是這次送出的發布與下架時間（立即發布或沒有送出時為 null），用來決定 INVALID_PERIOD 要顯示哪一句。
  */
-function writeFailure(error: unknown, expireAt: Date | null, signal?: AbortSignal): CancelledResult | FailedResult | InvalidResult {
+function writeFailure(
+  error: unknown,
+  period: { publishAt: Date | null; expireAt: Date | null } | null,
+  signal?: AbortSignal,
+): CancelledResult | FailedResult | InvalidResult {
   if (isAbort(error, signal)) return CANCELLED
   if (!(error instanceof ApiError)) return failed(SERVER_ERROR)
   // 狀態 0 的訊息已經是中文。暫時讀不到登入憑證時請求還沒送出；
@@ -230,8 +239,14 @@ function writeFailure(error: unknown, expireAt: Date | null, signal?: AbortSigna
     case 'PUBLISH_IN_PAST':
       return invalid({ publish_at: '發布時間不可早於現在' })
     case 'INVALID_PERIOD':
-      // 後端用同一個代碼表示「下架時間已過」和「下架時間不晚於發布時間」
-      return invalid({ expire_at: expireAt && expireAt.getTime() <= Date.now() ? '下架時間不能早於現在' : '下架時間不能早於發布時間' })
+      // 後端用同一個代碼表示「下架時間已過」和「下架時間不晚於發布時間」。用送出的兩個時間分辨，不看這台電腦的時間：
+      // 送出了發布時間而且下架不晚於它，就是先後順序的問題；其餘是後端判定下架時間已過
+      return invalid({
+        expire_at:
+          period?.publishAt && period.expireAt && period.expireAt.getTime() <= period.publishAt.getTime()
+            ? '下架時間不能早於發布時間'
+            : '下架時間不能早於現在',
+      })
     case 'INVALID_SCOPE':
       return invalid({ department_id: '請選擇部門' })
     case 'OUT_OF_SCOPE':
@@ -290,7 +305,14 @@ export async function createAnnouncement(values: AnnouncementFormValues, { looku
     // 已經寫入但回應看不懂：不當成發布成功（沒有內容可以顯示），資料層接著重新讀取就會看到實際結果
     return created ? { ok: true, created } : uncertain(BAD_FORMAT)
   } catch (error) {
-    return writeFailure(error, parseLocalDateTime(values.expire_at), signal)
+    return writeFailure(
+      error,
+      {
+        publishAt: values.publish_mode === 'now' ? null : parseLocalDateTime(values.publish_at),
+        expireAt: parseLocalDateTime(values.expire_at),
+      },
+      signal,
+    )
   }
 }
 
@@ -367,7 +389,11 @@ export async function updateAnnouncement(
       const gone = goneResult(error)
       if (gone) return gone
     }
-    return writeFailure(error, patch.expire_at ? new Date(patch.expire_at) : null, signal)
+    return writeFailure(
+      error,
+      { publishAt: patch.publish_at ? new Date(patch.publish_at) : null, expireAt: patch.expire_at ? new Date(patch.expire_at) : null },
+      signal,
+    )
   }
 }
 

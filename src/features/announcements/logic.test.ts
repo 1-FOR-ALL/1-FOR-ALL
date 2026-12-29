@@ -25,6 +25,20 @@ const base: Announcement = {
 }
 
 describe('getAnnouncementStatus', () => {
+  // spectra-scenario: announcement-api / 狀態以後端回報的為準
+  it.each([
+    ['電腦時間比後端慢：後端已下架，這台電腦還沒到下架時間', '2026-12-20 17:55', 'expired'],
+    ['電腦時間比後端快：後端還在發布，這台電腦已過下架時間', '2026-12-20 18:05', 'published'],
+    ['電腦時間比後端快：後端還在排程，這台電腦已過發布時間', '2026-12-01 09:05', 'scheduled'],
+  ] as const)('後端回報的狀態直接採用——%s', (_name, now, status) => {
+    const fromServer = { ...record('2026-12-01 09:00', '2026-12-20 18:00', status), status_from_server: true }
+    expect(getAnnouncementStatus(fromServer, taipei(now))).toBe(status)
+  })
+
+  it('沒有後端標記（示範模式）照舊用時間推導', () => {
+    expect(getAnnouncementStatus(record('2026-12-01 09:00', '2026-12-20 18:00', 'published'), taipei('2026-12-20 18:05'))).toBe('expired')
+  })
+
   // spectra-scenario: announcement-management / 某個時間點的狀態 / 狀態表
   it.each([
     ['2026-11-30 12:00', 'scheduled'],

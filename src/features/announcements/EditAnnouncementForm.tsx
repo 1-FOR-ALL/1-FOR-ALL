@@ -23,7 +23,7 @@ const EXPIRED_NOTICE = '這則公告已下架，無法再修改，變更沒有�
  */
 export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announcement: Announcement; tabId: TabId; onSaved: () => void }) {
   const { currentUser } = useCurrentUser()
-  const { now, updateAnnouncement } = useAnnouncements()
+  const { now, trustLocalClock, updateAnnouncement } = useAnnouncements()
   const { getDraft, saveDraft, rebaseDraft, trackWrite } = useAnnouncementTabs()
   const status = getAnnouncementStatus(announcement, now)
   const published = status === 'published'
@@ -97,7 +97,7 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
         values={form.values}
         errors={form.errors}
         setField={form.setField}
-        now={now}
+        now={trustLocalClock ? now : null}
         departments={departmentOptions(currentUser)}
         lockedPublishAt={published ? announcement.publish_at : undefined}
       />

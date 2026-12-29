@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -23,6 +23,7 @@ function DetailView({
   announcement,
   now,
   manageable,
+  busy = false,
   onEdit,
   onUnpublish,
   onDelete,
@@ -30,6 +31,8 @@ function DetailView({
   announcement: Announcement
   now: Date
   manageable: boolean
+  /** 提前下架或刪除寫入中：結果出來之前不能再編輯、下架或刪除 */
+  busy?: boolean
   onEdit: () => void
   onUnpublish: () => void
   onDelete: () => void
@@ -41,15 +44,15 @@ function DetailView({
         <h1 className="min-w-0 text-[28px] leading-9 font-black break-words text-ink">{displayTitle(announcement)}</h1>
         {manageable && (
           <div className="flex shrink-0 gap-2">
-            <Button variant="secondary" onClick={onEdit}>
+            <Button variant="secondary" disabled={busy} onClick={onEdit}>
               編輯
             </Button>
             {published && (
-              <Button variant="danger" onClick={onUnpublish}>
+              <Button variant="danger" disabled={busy} onClick={onUnpublish}>
                 提前下架
               </Button>
             )}
-            <Button variant="danger" onClick={onDelete}>
+            <Button variant="danger" disabled={busy} onClick={onDelete}>
               刪除
             </Button>
           </div>
@@ -119,19 +122,28 @@ function DetailPage({ id }: { id: string }) {
 
   /** 提前下架或刪除寫入中：公告會先從列表消失，等結果出來再決定顯示完成或關閉頁籤 */
   const [writing, setWriting] = useState(false)
+  /** 同步的進行中標記：畫面還沒重繪（按鈕還沒停用）之前連按，也只送出一次 */
+  const busy = useRef(false)
 
   useEffect(() => {
     if (!visible && !unknown && !ended && !failed && !editing && !writing) closeTab(tabId)
   }, [visible, unknown, ended, failed, editing, writing, tabId, closeTab])
 
   /** 寫入成功才顯示完成；被擋下時說明原因，公告不變 */
-  const finish = async (kind: Ended['kind'], snapshot: Announcement, write: Promise<ManageResult>) => {
-    // 先關閉確認視窗，避免寫入完成前連按兩次
+  const finish = async (kind: Ended['kind'], snapshot: Announcement, write: () => Promise<ManageResult>) => {
+    // 前一次提前下架或刪除還沒有結果：不再送出
+    if (busy.current) return
+    busy.current = true
+    // 關閉確認視窗；寫入期間詳情上的編輯、提前下架、刪除按鈕停用
     setConfirming(null)
     setWriting(true)
-    const result = await write
+    const result = await write().finally(() => {
+      busy.current = false
+    })
     if (result.ok) setEnded({ kind, snapshot })
-    else if (result.reason === 'failed') setFailed({ message: result.message, uncertain: result.uncertain === true })
+    else if (result.reason === 'cancelled') {
+      // 結果回來時登入者已經換人：不屬於現在的登入者，不顯示
+    } else if (result.reason === 'failed') setFailed({ message: result.message, uncertain: result.uncertain === true })
     else setFailed(result.reason)
     setWriting(false)
   }
@@ -180,9 +192,10 @@ function DetailPage({ id }: { id: string }) {
         announcement={announcement}
         now={now}
         manageable={manageable}
-        onEdit={() => saveDraft(tabId, { mode: 'edit' }, false)}
-        onUnpublish={() => setConfirming('unpublish')}
-        onDelete={() => setConfirming('delete')}
+        busy={writing}
+        onEdit={() => !busy.current && saveDraft(tabId, { mode: 'edit' }, false)}
+        onUnpublish={() => !busy.current && setConfirming('unpublish')}
+        onDelete={() => !busy.current && setConfirming('delete')}
       />
       {saved && (
         <SuccessDialog title="✓ 公告已更新" onConfirm={() => setSaved(false)}>
@@ -192,14 +205,14 @@ function DetailPage({ id }: { id: string }) {
       {confirming === 'unpublish' && (
         <UnpublishDialog
           onCancel={() => setConfirming(null)}
-          onConfirm={() => void finish('unpublished', announcement, unpublishAnnouncement(announcement.id))}
+          onConfirm={() => void finish('unpublished', announcement, () => unpublishAnnouncement(announcement.id))}
         />
       )}
       {confirming === 'delete' && (
         <DeleteDialog
           title={announcement.title}
           onCancel={() => setConfirming(null)}
-          onConfirm={() => void finish('deleted', announcement, deleteAnnouncement(announcement.id))}
+          onConfirm={() => void finish('deleted', announcement, () => deleteAnnouncement(announcement.id))}
         />
       )}
       {failedDialog}

@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
+import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { AnnouncementTabsContext, type AnnouncementTabsContextValue } from './announcementTabsContext'
 import { useAnnouncements } from './announcementsContext'
 import { DiscardDialog } from './DiscardDialog'
 import { getAnnouncementStatus } from './logic'
-import { readStorage, writeStorage } from './safeStorage'
+import { readStorage, removeStorage, writeStorage } from './safeStorage'
 import * as tabsLib from './tabs'
 
-const STORAGE_KEY = 'eip.announcementTabs'
+/** 舊版不分登入者的儲存鍵：裡面可能有別人的草稿，不再讀取，進入模組時清掉 */
+const LEGACY_STORAGE_KEY = 'eip.announcementTabs'
+/** 頁籤與草稿依登入者分開存：同一個分頁換人登入時，看不到前一位還沒發布的內容 */
+const storageKey = (userId: number) => `eip.announcementTabs.${userId}`
 
 const fixedLabels = {
   main: '公告管理',
@@ -19,12 +23,19 @@ const fixedLabels = {
 /**
  * 公告管理模組版面：管理模組頁籤（存在 sessionStorage，離開模組或重新整理都保留），
  * 並把頁籤提供給頂部列顯示。
+ * 登入者換人時整個版面重新掛載：頁籤與草稿換成這位登入者自己的，前一位還沒完成的寫入一併取消。
  */
 export function AnnouncementsLayout() {
+  const { currentUser } = useCurrentUser()
+  return <UserAnnouncementsLayout key={currentUser.id} userId={currentUser.id} />
+}
+
+function UserAnnouncementsLayout({ userId }: { userId: number }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { getAnnouncement, announcementState, watchAnnouncement, now } = useAnnouncements()
-  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
+  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', storageKey(userId))))
+  useEffect(() => removeStorage('sessionStorage', LEGACY_STORAGE_KEY), [])
   const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
   const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
 
@@ -37,8 +48,8 @@ export function AnnouncementsLayout() {
   }
 
   useEffect(() => {
-    writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
-  }, [state])
+    writeStorage('sessionStorage', storageKey(userId), JSON.stringify(state))
+  }, [state, userId])
 
   // 開著的詳情頁籤各自需要那一則公告（標題、是否還看得到）；後端模式由資料層依 id 讀取
   const detailIds = state.tabs

@@ -15,7 +15,7 @@ import { emptyForm, useAnnouncementForm } from './useAnnouncementForm'
 /** 新增公告（畫板 3、3-1、3-1a、3-2） */
 export function CreateAnnouncementPage() {
   const { currentUser } = useCurrentUser()
-  const { now, createAnnouncement } = useAnnouncements()
+  const { now, trustLocalClock, createAnnouncement } = useAnnouncements()
   const { getDraft, saveDraft, trackWrite, requestClose, closeTab } = useAnnouncementTabs()
   const form = useAnnouncementForm({
     initial: emptyForm(currentUser),
@@ -28,7 +28,8 @@ export function CreateAnnouncementPage() {
   const [notice, setNotice] = useState<string | null>(null)
 
   // 部門以目前使用者可選的部門檢查：草稿的部門可能是切換身分前選的
-  const check = () => form.validate({ now: new Date(), mode: 'create', allowedDepartments: departmentOptions(currentUser) })
+  const check = () =>
+    form.validate({ now: trustLocalClock ? new Date() : null, mode: 'create', allowedDepartments: departmentOptions(currentUser) })
 
   const preview = () => {
     if (check()) setPreviewing(true)
@@ -68,7 +69,7 @@ export function CreateAnnouncementPage() {
         values={form.values}
         errors={form.errors}
         setField={form.setField}
-        now={now}
+        now={trustLocalClock ? now : null}
         departments={departmentOptions(currentUser)}
       />
       <div className="flex items-center justify-end gap-2">

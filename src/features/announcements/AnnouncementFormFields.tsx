@@ -52,7 +52,8 @@ export function AnnouncementFormFields({
   values: AnnouncementFormValues
   errors: AnnouncementFormErrors
   setField: <K extends keyof AnnouncementFormValues>(key: K, value: AnnouncementFormValues[K]) => void
-  now: Date
+  /** 時間選擇器最早可選的時間；null 表示不限制（後端模式：是否早於現在由後端判斷，不用這台電腦的時間擋） */
+  now: Date | null
   /** 部門下拉可選的部門：管理員全部、主管只有自己部門 */
   departments: Department[]
   lockedPublishAt?: string
@@ -60,7 +61,7 @@ export function AnnouncementFormFields({
 }) {
   const locked = !!lockedPublishAt
   const inDialog = variant === 'dialog'
-  const minValue = toLocalInputValue(now)
+  const minValue = now ? toLocalInputValue(now) : undefined
   const titleCount = countChars(values.title.trim())
   const contentCount = countChars(values.content.trim())
 

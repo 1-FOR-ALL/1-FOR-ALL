@@ -40,6 +40,8 @@ export function announcement(
     publish_at: at(publishIn),
     expire_at: at(expireIn),
     status: publishIn > 0 ? 'scheduled' : expireIn <= 0 ? 'expired' : 'published',
+    // 狀態是後端判斷的（api.ts 轉出來的公告都有這個標記）
+    status_from_server: true,
     is_pinned: false,
     created_by: 21,
     created_by_name: '林雅婷',

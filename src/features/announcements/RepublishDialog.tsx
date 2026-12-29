@@ -18,7 +18,7 @@ import { emptyForm, useAnnouncementForm } from './useAnnouncementForm'
  */
 export function RepublishDialog({ original, onClose }: { original: Announcement; onClose: () => void }) {
   const { currentUser } = useCurrentUser()
-  const { now, createAnnouncement } = useAnnouncements()
+  const { now, trustLocalClock, createAnnouncement } = useAnnouncements()
   const form = useAnnouncementForm({
     initial: {
       title: original.title,
@@ -51,7 +51,8 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
   const submit = async () => {
     if (busy.current) return
     setNotice(null)
-    if (!form.validate({ now: new Date(), mode: 'republish', allowedDepartments: departmentOptions(currentUser) })) return
+    if (!form.validate({ now: trustLocalClock ? new Date() : null, mode: 'republish', allowedDepartments: departmentOptions(currentUser) }))
+      return
     busy.current = true
     const controller = new AbortController()
     pending.current = controller
@@ -106,7 +107,7 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
           values={form.values}
           errors={form.errors}
           setField={form.setField}
-          now={now}
+          now={trustLocalClock ? now : null}
           departments={departmentOptions(currentUser)}
           variant="dialog"
         />

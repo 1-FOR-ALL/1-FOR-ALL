@@ -5,7 +5,10 @@ import type { AnnouncementFormErrors, AnnouncementFormValues } from './validatio
 /** 寫入時欄位檢查沒通過（例如部門權限、時間已過） */
 export type InvalidResult = { ok: false; reason: 'invalid'; errors: AnnouncementFormErrors }
 
-/** 寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消，資料不變 */
+/**
+ * 寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消，資料不變。
+ * 後端模式另一種情況：結果回來時登入者已經換人，這個結果不屬於現在的登入者，一律丟棄、不顯示。
+ */
 export type CancelledResult = { ok: false; reason: 'cancelled' }
 
 /**
@@ -34,9 +37,10 @@ export type UpdateResult =
   /** 公告已下架（到期或被提前下架），不能再修改 */
   | { ok: false; reason: 'expired' }
 
-/** 提前下架、刪除的結果；失敗時資料不變（failed 且 uncertain 時無法確認） */
+/** 提前下架、刪除的結果；失敗時資料不變（failed 且 uncertain 時無法確認）；cancelled 是結果回來時登入者已經換人，不顯示任何結果 */
 export type ManageResult =
   | { ok: true }
+  | CancelledResult
   | FailedResult
   /** 公告已不存在或目前使用者無法管理 */
   | { ok: false; reason: 'unavailable' }
@@ -92,6 +96,11 @@ export interface PageView {
 export interface AnnouncementsContextValue {
   /** 目前時間，每 30 秒更新一次；畫面判斷狀態都用這個值 */
   now: Date
+  /**
+   * 表單的時間能不能和這台電腦的時間比較（送出前的「不可早於現在」、時間選擇器的最早可選時間）。
+   * 示範模式為 true。後端模式為 false：現在時間以後端為準、前端拿不到，是否早於現在一律由後端在寫入當下判斷。
+   */
+  trustLocalClock: boolean
   /**
    * 頁面掛載期間宣告自己在用哪一份清單，回傳取消函式。後端模式只讀取有人使用的清單，並每 30 秒重讀；
    * 沒有頁面使用時，公告管理與歷史公告的查詢條件還原成預設值。

@@ -120,6 +120,15 @@ describe('後端回傳的公告轉成前端的格式', () => {
 })
 
 describe('公告管理與歷史的分頁讀取', () => {
+  // spectra-scenario: announcement-api / 搜尋字超過後端上限
+  it('搜尋字超過 100 字時只送前 100 字（後端超過會回 400）；後端回傳的公告帶有「狀態來自後端」的標記', async () => {
+    envelope.mockResolvedValue(page([]))
+    await fetchManagePage({ ...DEFAULT_MANAGE_QUERY, search: `  ${'健'.repeat(150)}  ` }, lookup)
+    await fetchHistoryPage({ ...DEFAULT_HISTORY_QUERY, search: 'a'.repeat(101) }, lookup)
+    const sent = envelope.mock.calls.map(([path]) => new URL(String(path), 'https://api.test').searchParams.get('q'))
+    expect(sent).toEqual(['健'.repeat(100), 'a'.repeat(100)])
+  })
+
   // spectra-scenario: announcement-api / 查詢參數 / 條件與查詢參數
   it.each([
     [DEFAULT_MANAGE_QUERY, 'page=1'],
@@ -386,11 +395,22 @@ describe('後端拒絕寫入時的結果', () => {
     reject(400, 'PUBLISH_IN_PAST')
     expect(await create()).toEqual({ ok: false, reason: 'invalid', errors: { publish_at: '發布時間不可早於現在' } })
 
+    // INVALID_PERIOD 用送出的兩個時間分辨，不看這台電腦的時間：送出了發布時間而且下架不晚於它 → 先後順序
     reject(400, 'INVALID_PERIOD')
-    expect(await create({ expire_at: local(600) })).toEqual({
+    expect(await create({ publish_mode: 'scheduled', publish_at: local(700), expire_at: local(600) })).toEqual({
       ok: false,
       reason: 'invalid',
       errors: { expire_at: '下架時間不能早於發布時間' },
+    })
+
+    // 其餘是後端判定下架時間已過——即使在這台電腦看來還沒到（電腦時間比後端慢）
+    reject(400, 'INVALID_PERIOD')
+    expect(await create({ expire_at: local(600) })).toEqual({ ok: false, reason: 'invalid', errors: { expire_at: '下架時間不能早於現在' } })
+    reject(400, 'INVALID_PERIOD')
+    expect(await update({ expire_at: at(600).toISOString() })).toEqual({
+      ok: false,
+      reason: 'invalid',
+      errors: { expire_at: '下架時間不能早於現在' },
     })
 
     reject(400, 'INVALID_PERIOD')

@@ -23,3 +23,12 @@ export function writeStorage(kind: StorageKind, key: string, value: string): boo
     return false
   }
 }
+
+/** 移除一個鍵；封鎖時不做任何事 */
+export function removeStorage(kind: StorageKind, key: string): void {
+  try {
+    window[kind].removeItem(key)
+  } catch {
+    // 讀寫都被封鎖時沒有東西可以移除
+  }
+}

@@ -192,6 +192,7 @@ export function LocalAnnouncementsProvider({ children }: { children: ReactNode }
     const find = (id: string) => announcements.find((item) => item.id === id)
     return {
       now,
+      trustLocalClock: true,
       watch,
       // 資料在瀏覽器裡，不會載入失敗；重新載入就是重讀存檔
       reload: () => {

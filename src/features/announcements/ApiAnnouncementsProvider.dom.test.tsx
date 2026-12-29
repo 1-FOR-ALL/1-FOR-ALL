@@ -93,6 +93,16 @@ async function run<T>(app: Mounted, action: (ctx: ReturnType<Mounted['ctx']>) =>
   return result
 }
 
+/** 開始一個還不會有結果的寫入：不等它完成，回傳它的 Promise（包在物件裡，避免被 await 展開） */
+async function begin<T>(app: Mounted, action: (ctx: ReturnType<Mounted['ctx']>) => Promise<T>): Promise<{ result: Promise<T> }> {
+  let result!: Promise<T>
+  await act(async () => {
+    result = action(app.ctx())
+  })
+  await settle()
+  return { result }
+}
+
 beforeEach(() => {
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
@@ -321,17 +331,89 @@ describe('定時重新讀取', () => {
   })
 
   // spectra-scenario: announcement-management / 不用重新整理就過期
-  it('到了下架時間的公告，30 秒內從管理列表消失（不必等後端）', async () => {
+  it('公告是否已下架以後端為準：這台電腦已過下架時間、後端還列著它時照樣顯示；後端不再列出後 30 秒內從管理列表消失', async () => {
     const soon = item('1', { expireIn: 0.2 })
     fetchManagePage.mockResolvedValue(pageOf([soon, item('2')]))
     const app = await mountAnnouncements(ADMIN)
     await run(app, (ctx) => ctx.watch('manage'))
     expect(app.ctx().manage.rows).toHaveLength(2)
-    // 後端的回應還停在舊的（模擬下一次讀取還沒回來）
-    fetchManagePage.mockReturnValue(new Promise(() => {}))
+    // 這台電腦的時間已過下架時間，後端（時間較慢）仍回傳它是已發布
+    await advance(TICK_MS)
+    expect(app.ctx().manage.rows.map((entry) => entry.id)).toEqual(['1', '2'])
+    // 後端判斷已下架：下一次重讀就不在管理列表
+    fetchManagePage.mockResolvedValue(pageOf([item('2')]))
     await advance(TICK_MS)
     expect(app.ctx().manage.rows.map((entry) => entry.id)).toEqual(['2'])
     expect(app.ctx().manage.total).toBe(1)
+  })
+
+  // spectra-scenario: announcement-api / 後端回應超過 30 秒
+  describe('回應比 30 秒慢', () => {
+    it('公告區：上一次讀取還沒回來時，定時重讀不再發出；回來後採用，下一次照常重讀', async () => {
+      const slow = deferred<Announcement[]>()
+      fetchBoard.mockReturnValueOnce(slow.promise)
+      const app = await mountAnnouncements(CHEN)
+      await advance(TICK_MS)
+      expect(fetchBoard).toHaveBeenCalledTimes(1)
+      // 第 35 秒才回來：不能因為第 30 秒的定時重讀而被丟棄
+      await advance(5_000)
+      slow.resolve([item('1')])
+      await settle()
+      expect(app.ctx().board.state).toBe('ready')
+      expect(app.ctx().board.items.map((entry) => entry.id)).toEqual(['1'])
+      await advance(TICK_MS - 5_000)
+      expect(fetchBoard).toHaveBeenCalledTimes(2)
+    })
+
+    it('公告管理與單則公告：同一組條件、同一則還在讀時跳過；回到前景的補讀也一樣', async () => {
+      const slowPage = deferred<api.AnnouncementPage>()
+      const slowItem = deferred<Announcement | null>()
+      fetchManagePage.mockReturnValueOnce(slowPage.promise)
+      fetchAnnouncement.mockReturnValueOnce(slowItem.promise)
+      const app = await mountAnnouncements(CHEN)
+      await run(app, (ctx) => ctx.watch('manage'))
+      await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+      await advance(TICK_MS)
+      await setVisibility('hidden')
+      await setVisibility('visible')
+      expect(fetchManagePage).toHaveBeenCalledTimes(1)
+      expect(fetchAnnouncement).toHaveBeenCalledTimes(1)
+
+      await advance(5_000)
+      slowPage.resolve(pageOf([item('1')]))
+      slowItem.resolve(item('42'))
+      await settle()
+      expect(app.ctx().manage.state).toBe('ready')
+      expect(app.ctx().announcementState('42')).toBe('ready')
+      await advance(TICK_MS - 5_000)
+      expect(fetchManagePage).toHaveBeenCalledTimes(2)
+      expect(fetchAnnouncement).toHaveBeenCalledTimes(2)
+    })
+
+    it('條件換了、按重新載入、寫入之後：不等還沒回來的那一次，立即讀取；舊條件的回應不蓋掉新結果', async () => {
+      const slow = deferred<api.AnnouncementPage>()
+      fetchManagePage.mockReturnValueOnce(slow.promise)
+      const app = await mountAnnouncements(CHEN)
+      await run(app, (ctx) => ctx.watch('manage'))
+      fetchManagePage.mockResolvedValue(pageOf([item('9', { title: '健康檢查' })]))
+      await run(app, (ctx) => ctx.setManageQuery({ search: '健康' }))
+      expect(fetchManagePage).toHaveBeenCalledTimes(2)
+      expect(app.ctx().manage.rows.map((entry) => entry.id)).toEqual(['9'])
+      slow.resolve(pageOf([item('1')]))
+      await settle()
+      expect(app.ctx().manage.rows.map((entry) => entry.id)).toEqual(['9'])
+
+      const pending = deferred<api.AnnouncementPage>()
+      fetchManagePage.mockReturnValueOnce(pending.promise)
+      await advance(TICK_MS)
+      expect(fetchManagePage).toHaveBeenCalledTimes(3)
+      await run(app, (ctx) => ctx.reload('manage'))
+      expect(fetchManagePage).toHaveBeenCalledTimes(4)
+      createAnnouncement.mockResolvedValue({ ok: true, created: item('50') })
+      await await run(app, (ctx) => ctx.createAnnouncement(FORM, 'create'))
+      await settle()
+      expect(fetchManagePage).toHaveBeenCalledTimes(5)
+    })
   })
 })
 
@@ -356,6 +438,92 @@ describe('單則公告', () => {
     await advance(TICK_MS)
     expect(app.ctx().announcementState('42')).toBe('missing')
     expect(app.ctx().getAnnouncement('42')?.id).toBe('42')
+    // 已經確認不存在：之後連不上後端，不能變回讀取失敗（隱藏的詳情頁籤會重新出現）
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    await advance(TICK_MS)
+    expect(app.ctx().announcementState('42')).toBe('missing')
+    await run(app, (ctx) => ctx.reloadAnnouncement('42'))
+    expect(app.ctx().announcementState('42')).toBe('missing')
+    // 後端又回傳它（例如權限恢復）才回到 ready
+    fetchAnnouncement.mockResolvedValue(item('42'))
+    await advance(TICK_MS)
+    expect(app.ctx().announcementState('42')).toBe('ready')
+  })
+
+  // spectra-scenario: announcement-api / 清單與單則讀取的回應順序
+  describe('清單與單則讀取誰先回來都一樣', () => {
+    it('較早發出的清單比單則讀取晚回來：詳情維持新版，清單裡其他公告照常載入', async () => {
+      const board = deferred<Announcement[]>()
+      fetchBoard.mockReturnValueOnce(board.promise)
+      fetchAnnouncement.mockResolvedValue(item('42', { title: '新版標題' }))
+      const app = await mountAnnouncements(CHEN)
+      await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+      expect(app.ctx().getAnnouncement('42')?.title).toBe('新版標題')
+
+      board.resolve([item('42', { title: '舊版標題' }), item('43')])
+      await settle()
+      expect(app.ctx().getAnnouncement('42')?.title).toBe('新版標題')
+      expect(app.ctx().announcementState('43')).toBe('ready')
+      // 清單本身照常顯示
+      expect(app.ctx().board.items.map((entry) => entry.id)).toEqual(['42', '43'])
+    })
+
+    it('單則讀取先回報不存在、較早發出的清單晚到：維持 missing，不讓它重新出現', async () => {
+      const page = deferred<api.AnnouncementPage>()
+      fetchManagePage.mockReturnValueOnce(page.promise)
+      const app = await mountAnnouncements(CHEN)
+      await run(app, (ctx) => ctx.watch('manage'))
+      await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+      expect(app.ctx().announcementState('42')).toBe('missing')
+      page.resolve(pageOf([item('42'), item('43')]))
+      await settle()
+      expect(app.ctx().announcementState('42')).toBe('missing')
+      expect(app.ctx().getAnnouncement('42')).toBeUndefined()
+      expect(app.ctx().announcementState('43')).toBe('ready')
+    })
+
+    it('較晚發出的清單照常更新單則公告', async () => {
+      fetchAnnouncement.mockResolvedValue(item('42', { title: '舊版標題' }))
+      const app = await mountAnnouncements(CHEN)
+      await run(app, (ctx) => ctx.watchAnnouncement('42'))
+      fetchBoard.mockResolvedValue([item('42', { title: '新版標題' })])
+      await advance(TICK_MS)
+      expect(app.ctx().getAnnouncement('42')?.title).toBe('新版標題')
+    })
+
+    it('關掉詳情再開：序號不重來，前一次開啟時發出、較晚回來的讀取不蓋掉新的', async () => {
+      const first = deferred<Announcement | null>()
+      const second = deferred<Announcement | null>()
+      fetchAnnouncement.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      const app = await mountAnnouncements(CHEN)
+      const close = await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+      await run(app, () => close())
+      await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+      second.resolve(item('42', { title: '新版標題' }))
+      await settle()
+      first.resolve(item('42', { title: '舊版標題' }))
+      await settle()
+      expect(app.ctx().getAnnouncement('42')?.title).toBe('新版標題')
+    })
+
+    it('寫入之後，寫入前發出的單則讀取才回來：不蓋掉寫入的結果', async () => {
+      fetchAnnouncement.mockResolvedValue(item('42', { title: '原標題', publishIn: 60 }))
+      const app = await mountAnnouncements(CHEN)
+      await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+      const before = deferred<Announcement | null>()
+      fetchAnnouncement.mockReturnValueOnce(before.promise)
+      await advance(TICK_MS)
+      const saved = item('42', { title: '改過的標題', publishIn: 60 })
+      updateAnnouncement.mockResolvedValue({ ok: true, updated: saved })
+      fetchAnnouncement.mockResolvedValue(saved)
+      await await run(app, (ctx) =>
+        ctx.updateAnnouncement('42', { ...announcementToForm(item('42', { publishIn: 60 })), title: '改過的標題' }),
+      )
+      await settle()
+      before.resolve(item('42', { title: '原標題', publishIn: 60 }))
+      await settle()
+      expect(app.ctx().getAnnouncement('42')?.title).toBe('改過的標題')
+    })
   })
 
   it('從未讀到而失敗是 error；重新讀取後讀到', async () => {
@@ -428,7 +596,104 @@ describe('登入者換人', () => {
   })
 })
 
+describe('登入者換人時還沒回來的寫入', () => {
+  const SAVED = item('42', { title: '管理員的公告' })
+  const writes = {
+    新增: {
+      mock: () => createAnnouncement,
+      start: (ctx: ReturnType<Mounted['ctx']>) => ctx.createAnnouncement(FORM, 'create'),
+      done: { ok: true, created: SAVED },
+    },
+    編輯: {
+      mock: () => updateAnnouncement,
+      start: (ctx: ReturnType<Mounted['ctx']>) => ctx.updateAnnouncement('42', { ...announcementToForm(SAVED), content: '新內容' }),
+      done: { ok: true, updated: SAVED },
+    },
+    提前下架: {
+      mock: () => endAnnouncement,
+      start: (ctx: ReturnType<Mounted['ctx']>) => ctx.unpublishAnnouncement('42'),
+      done: { ok: true },
+    },
+    刪除: { mock: () => deleteAnnouncement, start: (ctx: ReturnType<Mounted['ctx']>) => ctx.deleteAnnouncement('42'), done: { ok: true } },
+  } as const
+
+  // spectra-scenario: announcement-api / 前一位的寫入結果比較晚回來
+  it.each(Object.keys(writes) as (keyof typeof writes)[])(
+    '%s：前一位送出的寫入在換人之後才成功——不寫進這一位的快取、不重讀、結果是 cancelled',
+    async (name) => {
+      const write = writes[name]
+      const pending = deferred<never>()
+      ;(write.mock() as unknown as { mockReturnValue: (value: unknown) => void }).mockReturnValue(pending.promise)
+      fetchAnnouncement.mockResolvedValue(SAVED)
+      const app = await mountAnnouncements(ADMIN)
+      await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+      const { result } = await begin<unknown>(app, (ctx) => write.start(ctx))
+
+      // 換成另一位：這一位看不到公告 42
+      fetchAnnouncement.mockResolvedValue(null)
+      await app.setUser(CHEN)
+      await settle()
+      expect(app.ctx().announcementState('42')).toBe('missing')
+      fetchBoard.mockClear()
+      fetchAnnouncement.mockClear()
+
+      pending.resolve(write.done as never)
+      expect(await result).toEqual({ ok: false, reason: 'cancelled' })
+      await settle()
+      expect(app.ctx().announcementState('42')).toBe('missing')
+      expect(app.ctx().getAnnouncement('42')).toBeUndefined()
+      expect(fetchBoard).not.toHaveBeenCalled()
+      expect(fetchAnnouncement).not.toHaveBeenCalled()
+    },
+  )
+
+  it('換人之後又換回來：上一次登入送出的寫入一樣丟棄', async () => {
+    const pending = deferred<never>()
+    createAnnouncement.mockReturnValue(pending.promise)
+    const app = await mountAnnouncements(ADMIN)
+    const { result } = await begin(app, (ctx) => ctx.createAnnouncement(FORM, 'create'))
+    await app.setUser(CHEN)
+    await app.setUser(ADMIN)
+    await settle()
+    fetchBoard.mockClear()
+    pending.resolve({ ok: true, created: SAVED } as never)
+    expect(await result).toEqual({ ok: false, reason: 'cancelled' })
+    await settle()
+    expect(app.ctx().getAnnouncement('42')).toBeUndefined()
+    expect(fetchBoard).not.toHaveBeenCalled()
+  })
+})
+
 describe('寫入', () => {
+  // spectra-scenario: announcement-api / 不用這台電腦的時間判斷是否早於現在
+  it('這台電腦的時間比後端快 10 分鐘：排程的發布時間、立即發布的下架時間在這台電腦看來已過，照樣交給後端', async () => {
+    const app = await mountAnnouncements(CHEN)
+    expect(app.ctx().trustLocalClock).toBe(false)
+    vi.setSystemTime(new Date(NOW.getTime() + 10 * 60_000))
+    const soon = toLocalInputValue(new Date(NOW.getTime() + 5 * 60_000))
+    createAnnouncement.mockResolvedValue({ ok: true, created: item('50') })
+    await await run(app, (ctx) => ctx.createAnnouncement({ ...FORM, publish_mode: 'scheduled', publish_at: soon }, 'create'))
+    await await run(app, (ctx) => ctx.createAnnouncement({ ...FORM, expire_at: soon }, 'republish'))
+    expect(createAnnouncement).toHaveBeenCalledTimes(2)
+
+    // 已發布的公告把下架時間改成這台電腦看來已過的時間：也交給後端
+    const original = item('42')
+    fetchAnnouncement.mockResolvedValue(original)
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    updateAnnouncement.mockResolvedValue({ ok: false, reason: 'invalid', errors: { expire_at: '下架時間不能早於現在' } })
+    const result = await run(app, (ctx) => ctx.updateAnnouncement('42', { ...announcementToForm(original), expire_at: soon }))
+    expect(await result).toEqual({ ok: false, reason: 'invalid', errors: { expire_at: '下架時間不能早於現在' } })
+    expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+
+    // 不必知道現在時間的檢查照樣在前端做
+    createAnnouncement.mockClear()
+    const order = await run(app, (ctx) =>
+      ctx.createAnnouncement({ ...FORM, publish_mode: 'scheduled', publish_at: FORM.expire_at }, 'create'),
+    )
+    expect(await order).toEqual({ ok: false, reason: 'invalid', errors: { expire_at: '下架時間不能早於發布時間' } })
+    expect(createAnnouncement).not.toHaveBeenCalled()
+  })
+
   // spectra-scenario: announcement-api / 欄位沒填好時不送出
   it('新增：前端的欄位檢查沒通過時不發請求', async () => {
     const app = await mountAnnouncements(CHEN)
@@ -509,7 +774,7 @@ describe('寫入', () => {
     expect(updateAnnouncement.mock.calls[0][1]).toEqual({ content: '新內容' })
   })
 
-  it('編輯：沒讀到這則公告回 unavailable；這台電腦的時間已過下架時間回 expired；已取消回 cancelled', async () => {
+  it('編輯：沒讀到這則公告回 unavailable；後端回報已下架回 expired（這台電腦的時間已過下架時間不算）；已取消回 cancelled', async () => {
     const app = await mountAnnouncements(CHEN)
     expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', FORM))).toEqual({ ok: false, reason: 'unavailable' })
 
@@ -522,8 +787,18 @@ describe('寫入', () => {
       ok: false,
       reason: 'cancelled',
     })
+    // 這台電腦的時間已過下架時間，後端還說它是已發布：照樣交給後端
     vi.setSystemTime(new Date(NOW.getTime() + 2 * 60_000))
-    expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', announcementToForm(original)))).toEqual({
+    updateAnnouncement.mockResolvedValue({ ok: true, updated: null })
+    expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', { ...announcementToForm(original), content: '新內容' }))).toEqual({
+      ok: true,
+    })
+    expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+    // 後端回報已下架：不發請求
+    updateAnnouncement.mockClear()
+    fetchAnnouncement.mockResolvedValue({ ...original, status: 'expired' })
+    await advance(TICK_MS)
+    expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', { ...announcementToForm(original), content: '新內容' }))).toEqual({
       ok: false,
       reason: 'expired',
     })
