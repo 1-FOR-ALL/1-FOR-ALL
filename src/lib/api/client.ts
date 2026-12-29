@@ -68,6 +68,22 @@ function fieldErrorsOf(value: unknown): ApiFieldError[] {
  * 失敗一律丟 ApiError。呼叫端自己取消（signal）時丟出原本的 AbortError。
  */
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const payload = await requestPayload(path, options)
+  return (payload === null ? undefined : payload.data) as T
+}
+
+/**
+ * 呼叫後端 API，回傳整個回應（data 以外的欄位也保留），給分頁列表這類把資訊放在 data 旁邊的 API 使用，
+ * 例如 { message, data, pagination }。失敗時和 apiRequest 相同；204 沒有內容，視為格式錯誤。
+ */
+export async function apiRequestEnvelope(path: string, options: ApiRequestOptions = {}): Promise<Record<string, unknown>> {
+  const payload = await requestPayload(path, options)
+  if (payload === null) throw new ApiError(0, '伺服器回應的格式不正確')
+  return payload
+}
+
+/** 送出請求並檢查回應，回傳整個回應的內容；204 回傳 null */
+async function requestPayload(path: string, options: ApiRequestOptions): Promise<Record<string, unknown> | null> {
   const base = apiBaseUrl()
   if (base === null) throw new ApiError(0, '尚未設定後端網址（VITE_API_BASE_URL）')
 
@@ -122,7 +138,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       isRecord(body.data) ? body.data : undefined,
     )
   }
-  if (response.status === 204) return undefined as T
+  if (response.status === 204) return null
   if (!isRecord(payload) || !('data' in payload)) throw new ApiError(0, '伺服器回應的格式不正確')
-  return payload.data as T
+  return payload
 }
