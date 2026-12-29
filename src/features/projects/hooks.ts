@@ -2,7 +2,13 @@ import { useEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent } 
 import { getProjectStore } from './projectStore.ts'
 import type { Project, ProjectsStatus } from './types.ts'
 
-import { getArchivedStatus, subscribeArchivedStatus, type ArchivedStatus } from './sync.ts'
+import {
+  getArchivedStatus,
+  hasUnconfirmedCreate,
+  subscribeArchivedStatus,
+  subscribeUnconfirmedCreate,
+  type ArchivedStatus,
+} from './sync.ts'
 
 export { reloadProjects } from './sync.ts'
 
@@ -21,6 +27,11 @@ export function useProjectsStatus(): ProjectsStatus {
 /** 已封存清單的讀取狀態（歷史專案頁用）；示範模式一律是 ready */
 export function useArchivedStatus(): ArchivedStatus {
   return useSyncExternalStore(subscribeArchivedStatus, getArchivedStatus, getArchivedStatus)
+}
+
+/** 有沒有「送出之後才取消、不確定有沒有建好」的新增專案（專案工作台用） */
+export function useUnconfirmedCreate(): boolean {
+  return useSyncExternalStore(subscribeUnconfirmedCreate, hasUnconfirmedCreate, hasUnconfirmedCreate)
 }
 
 /**

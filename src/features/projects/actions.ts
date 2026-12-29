@@ -1,6 +1,6 @@
 import { isRemoteMode } from './mode'
 import type { User } from '../../types'
-import { canSeeHistory } from './access'
+import { canSeeHistory, isArchived } from './access'
 import { loadPeople, userName } from './people'
 import { getProjectStore } from './projectStore'
 import * as remote from './remote'
@@ -9,10 +9,12 @@ import {
   beginProjectWrite,
   catchUpProjects,
   endProjectWrite,
+  getArchivedStatus,
   invalidateProjectLoads,
   isProjectWriteStale,
   projectsSession,
   reloadProjects,
+  setUnconfirmedCreate,
 } from './sync'
 
 import type { Project, ProjectFormValues } from './types'
@@ -85,10 +87,11 @@ function failure(result: remote.RemoteFailure): ProjectChange {
 /**
  * 後端模式的一次寫入。送出前後都讓進行中的讀取作廢：較早發出的讀取帶著寫入前的清單，不能蓋掉這次的結果；
  * 等待期間讀到的清單也不套用（見 sync.ts），專案頁在結果回來前維持原本的畫面。
- * apply 把成功的結果放進 store 並回傳這次異動的專案；之後再重新讀取一次清單。
- * 等待期間登入者換了人：這是前一位的寫入，結果不放進現在的清單，當成已取消。
- * id 是被改的專案（新增時沒有）：同一個專案有比較晚送出的寫入已經先回來時，這一筆的結果比較舊，
- * 不拿來蓋掉 store 裡的；接著的重新讀取會帶回後端最後的樣子。
+ * resolve 把成功的回應變成這次異動的專案，commit 把它放進（或移出）store；之後再重新讀取一次清單。
+ * 下列情況只回報成功、不動 store，由接著的重新讀取帶回後端最後的樣子：
+ * - 同一個專案（id；新增時沒有）有比較晚送出的寫入已經先回來：這一筆比較舊，不蓋掉它，也不把已經刪掉的專案放回來。
+ * - 等待期間後端說沒有權限、專案已經清掉：不把專案放回去。
+ * 等待期間登入者換了人：這是前一位的寫入，當成已取消。
  */
 let sequence = 0
 const applied = new Map<string, number>()
@@ -96,7 +99,8 @@ const applied = new Map<string, number>()
 async function send<T>(
   id: string | null,
   request: () => Promise<remote.RemoteResult<T>>,
-  apply: (value: T) => Project,
+  resolve: (value: T) => Project,
+  commit: (project: Project) => void,
 ): Promise<ProjectChange> {
   const order = ++sequence
   invalidateProjectLoads()
@@ -110,17 +114,23 @@ async function send<T>(
   if (isProjectWriteStale(startedIn)) return CANCELLED
   if (!result.ok) return failure(result)
   invalidateProjectLoads()
-  const newer = id !== null && (applied.get(id) ?? 0) > order ? find(id) : undefined
-  const project = newer ?? apply(result.value)
-  if (id !== null && !newer) applied.set(id, order)
+  const store = getProjectStore()
+  const older = id !== null && (applied.get(id) ?? 0) > order
+  const project = (older ? find(id) : undefined) ?? resolve(result.value)
+  if (!older && store.getStatus() !== 'denied') {
+    // 已封存的清單沒有權限讀時，封存後的專案也不留在 store
+    if (isArchived(project) && getArchivedStatus() === 'denied') store.drop(project.id)
+    else commit(project)
+    if (id !== null) applied.set(id, order)
+  }
   void reloadProjects()
   return success(project)
 }
 
-function put(project: Project): Project {
+function put(project: Project) {
   getProjectStore().put(project)
-  return project
 }
+const same = (project: Project) => project
 
 const find = (id: string) =>
   getProjectStore()
@@ -137,7 +147,18 @@ export function projectActions() {
       const rejected = invalid(values)
       if (rejected) return Promise.resolve(rejected)
       const ids = memberIds.filter((id) => id !== actor.id)
-      return send(null, () => remote.createProject(values, ids, { signal }), put)
+      const session = projectsSession()
+      return send(
+        null,
+        async () => {
+          const result = await remote.createProject(values, ids, { signal })
+          // 送出之後才取消：後端可能照樣建好了，專案工作台提醒使用者先確認
+          if (!result.ok && result.cancelled && result.sent && session === projectsSession()) setUnconfirmedCreate(true)
+          return result
+        },
+        same,
+        put,
+      )
     },
 
     /** changes 只放這次改過的欄位 */
@@ -153,7 +174,7 @@ export function projectActions() {
         endDate: changes.endDate ?? current.endDate,
       })
       if (rejected) return Promise.resolve(rejected)
-      return send(id, () => remote.updateProject(id, changes, { signal }), put)
+      return send(id, () => remote.updateProject(id, changes, { signal }), same, put)
     },
 
     archive(actor: User, id: string, { signal }: ActionOptions = {}): Promise<ProjectChange> {
@@ -163,19 +184,15 @@ export function projectActions() {
       return send(
         id,
         () => remote.archiveProject(id, { signal }),
-        () => {
-          // 後端不回傳封存後的專案：管理員先看到自己標成封存的版本，其他人已經看不到這個專案
-          const archived: Project = { ...current, archivedAt: new Date().toISOString(), archivedBy: actor.id, archivedByName: actor.name }
-          if (canSeeHistory(actor)) store.put(archived)
-          else store.drop(id)
-          return archived
-        },
+        // 後端不回傳封存後的專案：管理員先看到自己標成封存的版本，其他人已經看不到這個專案
+        (): Project => ({ ...current, archivedAt: new Date().toISOString(), archivedBy: actor.id, archivedByName: actor.name }),
+        (archived) => (canSeeHistory(actor) ? store.put(archived) : store.drop(id)),
       )
     },
 
     restore(actor: User, id: string, { signal }: ActionOptions = {}): Promise<ProjectChange> {
       if (!api) return local(() => store.restore(actor, id), false, signal)
-      return send(id, () => remote.restoreProject(id, { signal }), put)
+      return send(id, () => remote.restoreProject(id, { signal }), same, put)
     },
 
     /** 永久刪除；回傳的 project 是被刪掉的那一個 */
@@ -186,17 +203,15 @@ export function projectActions() {
       return send(
         id,
         () => remote.deleteProject(id, { signal }),
-        () => {
-          store.drop(id)
-          return current
-        },
+        () => current,
+        () => store.drop(id),
       )
     },
 
     addMembers(actor: User, id: string, userIds: readonly number[], { signal }: ActionOptions = {}): Promise<ProjectChange> {
       if (!api) return local(() => store.addMembers(actor, id, userIds), true, signal)
       if (userIds.length === 0) return Promise.resolve({ ok: false, error: NO_MEMBERS_SELECTED })
-      return send(id, () => remote.addMembers(id, userIds, { signal }), put)
+      return send(id, () => remote.addMembers(id, userIds, { signal }), same, put)
     },
 
     removeMember(actor: User, id: string, userId: number, { signal }: ActionOptions = {}): Promise<ProjectChange> {
@@ -207,7 +222,8 @@ export function projectActions() {
         id,
         () => remote.removeMember(id, userId, { signal }),
         // 後端說這個人本來就不是成員時也一樣：先從畫面拿掉，接著的重新讀取會帶回後端的名單
-        () => put({ ...(find(id) ?? current), members: (find(id) ?? current).members.filter((member) => member.userId !== userId) }),
+        () => ({ ...(find(id) ?? current), members: (find(id) ?? current).members.filter((member) => member.userId !== userId) }),
+        put,
       )
     },
   }

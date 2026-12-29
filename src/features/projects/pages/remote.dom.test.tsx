@@ -6,6 +6,7 @@ import { mockUsers } from '../../../mocks/users'
 import { byLabel, byText, click, dialog, pageText, settle, type, visible } from '../../files/test/mountApp'
 import { projectActions, RECHECK_MS } from '../actions'
 import { getProjects, isProjectArchived, isProjectParticipant, projectName } from '../api'
+import { loadPeople } from '../people'
 import { getProjectStore, setProjectStore } from '../projectStore'
 import { RELOAD_MS } from '../ProjectsSync'
 import { createSeedProjects } from '../seed'
@@ -444,6 +445,67 @@ describe('未封存與已封存的清單分開讀取', () => {
     ).toEqual(['12'])
   })
 
+  it('沒有權限之後，先前送出的寫入才成功，接著的重讀又失敗：專案不會被放回來', async () => {
+    const pending = deferred()
+    serve(backend, [WEBSITE])
+    backend.on('POST', '/api/projects/12/members', () => pending.promise)
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    const write = projectActions().addMembers(user(MANAGER), '12', [10])
+    backend.on('GET', '/api/projects', reject(new ApiError(403, 'Forbidden')))
+    await becomeVisible()
+    await settle()
+    expect(getProjectStore().getAll()).toEqual([])
+
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    pending.resolve(WEBSITE)
+    let result: Awaited<typeof write> | undefined
+    await act(async () => {
+      result = await write
+    })
+    await settle()
+    expect(result).toMatchObject({ ok: true })
+    expect(getProjectStore().getAll()).toEqual([])
+    expect(getProjects()).toEqual([])
+  })
+
+  it('已封存的清單還沒回來：未封存的專案先顯示，不等它', async () => {
+    serve(backend, [rawProject('1', '春季展會')])
+    backend.on('GET', '/api/projects/archived', () => new Promise(() => {}))
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    expect(pageText()).toContain('春季展會')
+    expect(getProjects().map((project) => project.id)).toEqual(['1'])
+  })
+
+  it('已封存的清單還沒回來時未封存的清單回 403：立刻清掉專案，不等它', async () => {
+    serve(backend, [rawProject('1', '春季展會')], [rawArchived('7', '舊案')])
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    backend.on('GET', '/api/projects', reject(new ApiError(403, 'Forbidden')))
+    backend.on('GET', '/api/projects/archived', () => new Promise(() => {}))
+    await becomeVisible()
+    await settle()
+    expect(getProjectStore().getAll()).toEqual([])
+    expect(pageText()).toContain('您沒有權限查看專案')
+  })
+
+  it('未封存的清單重讀失敗：已封存的清單照樣更新', async () => {
+    serve(backend, [rawProject('1', '春季展會')], [rawArchived('7', '舊案')])
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    backend.on('GET', '/api/projects', reject(new ApiError(500, 'Server error')))
+    backend.on('GET', '/api/projects/archived', () => [rawArchived('7', '舊案'), rawArchived('8', '更舊的案')])
+    await becomeVisible()
+    await settle()
+    expect(
+      getProjectStore()
+        .getAll()
+        .map((project) => project.id),
+    ).toEqual(['1', '7', '8'])
+    expect(pageText()).toContain('春季展會')
+  })
+
   it('兩份清單都有同一個專案：只留一筆，留更新時間比較晚的；一樣時留未封存的', async () => {
     serve(
       backend,
@@ -758,7 +820,7 @@ describe('新增專案', () => {
   })
 
   // spectra-scenario: project-api / 建立途中關閉對話框
-  it('建立途中按取消：請求被取消，之後不出現任何提示', async () => {
+  it('建立途中按取消：請求被取消，不顯示錯誤；工作台提醒先確認有沒有建立，按「知道了」後消失', async () => {
     const pending = deferred()
     serve(backend, [WEBSITE])
     backend.on('POST', '/api/projects', () => pending.promise)
@@ -778,6 +840,24 @@ describe('新增專案', () => {
     expect(dialog()).toBeNull()
     expect(alerts()).toEqual([])
     expect(projectName('30')).toBeNull()
+    expect(pageText()).toContain('剛才取消的新增專案可能已經送出')
+
+    await click(byText('知道了'))
+    expect(pageText()).not.toContain('剛才取消的新增專案可能已經送出')
+  })
+
+  it('請求還沒送出就取消（還在讀部門對照）：不提醒', async () => {
+    serve(backend, [WEBSITE])
+    backend.on('GET', '/api/departments', () => new Promise(() => {}))
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('年終檔期')
+    await click(byText('建立'))
+    await settle()
+    await click(byText('取消', dialog()!))
+    await settle()
+    expect(backend.sent('POST')).toEqual([])
+    expect(pageText()).not.toContain('剛才取消的新增專案可能已經送出')
   })
 })
 
@@ -1279,6 +1359,37 @@ describe('同時有兩筆寫入', () => {
     expect(pageText()).toContain('官網改版 2.0')
   })
 
+  it('修改的回應回來之前專案已經被永久刪除：不會把它放回來', async () => {
+    const editing = deferred()
+    const archived = [rawArchived('7', '舊官網維護', { my_role: null })]
+    serve(backend, [], archived)
+    backend.on('PATCH', '/api/projects/7', () => editing.promise)
+    backend.on('DELETE', '/api/projects/7', () => {
+      archived.length = 0
+      return undefined
+    })
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    const actions = projectActions()
+    const edit = actions.update(user(ADMIN), '7', { name: '改名' })
+    await act(async () => {
+      await actions.remove(user(ADMIN), '7')
+    })
+    expect(projectName('7')).toBeNull()
+
+    // 之後的重新讀取都不回來，只看晚到的修改結果怎麼處理
+    backend.on('GET', '/api/projects', () => new Promise(() => {}))
+    backend.on('GET', '/api/projects/archived', () => new Promise(() => {}))
+    editing.resolve(rawArchived('7', '改名', { my_role: null }))
+    let result: Awaited<typeof edit> | undefined
+    await act(async () => {
+      result = await edit
+    })
+    expect(result).toMatchObject({ ok: true })
+    expect(projectName('7')).toBeNull()
+    expect(getProjectStore().getAll()).toEqual([])
+  })
+
   it('同一個專案比較早送出的寫入晚回來：不蓋掉比較晚送出的結果', async () => {
     const first = deferred()
     const second = deferred()
@@ -1500,6 +1611,47 @@ describe('人員資料來自後端', () => {
     expect(alerts()).toEqual(['有些人已不存在或已停用：王小明'])
     expect(backend.sent('GET', '/api/directory')).toHaveLength(before + 1)
     expect(dialog()!.querySelector('[aria-label="部門成員"]')!.textContent).not.toContain('王小明')
+    // 已選的人裡不在新名單的也拿掉，不留一個查不到姓名的標籤
+    expect(dialog()!.textContent).toContain('已選成員（0）')
+  })
+
+  it('選好人之後通訊錄回 403：已選的人從名單拿掉並提示，不會被送出', async () => {
+    serve(backend, [rawProject('12', '官網改版', { people: [[8, '陳志豪', 'sales', 'owner']] })])
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    await settle()
+    await check('王小明')
+    expect(dialog()!.textContent).toContain('已選成員（1）')
+
+    backend.on('GET', '/api/directory', reject(new ApiError(403, 'Forbidden')))
+    await act(async () => {
+      await loadPeople()
+    })
+    expect(dialog()!.textContent).toContain('已選成員（0）')
+    expect(dialog()!.textContent).toContain('已選的 1 位已不在人員名單，已從已選名單移除')
+    await click(byText('送出邀請'))
+    await settle()
+    expect(backend.sent('POST')).toEqual([])
+  })
+
+  it('新增專案選好初始成員之後通訊錄回 403：成員拿掉，其他已填的內容還在', async () => {
+    serve(backend, [])
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    await fillNewProject('新案')
+    await settle()
+    await type(search(), '王')
+    await click(options()[0])
+    expect(dialog()!.querySelector('button[aria-label="移除 王小明"]')).not.toBeNull()
+
+    backend.on('GET', '/api/directory', reject(new ApiError(403, 'Forbidden')))
+    await act(async () => {
+      await loadPeople()
+    })
+    expect(dialog()!.querySelector('button[aria-label^="移除 "]')).toBeNull()
+    expect(dialog()!.textContent).toContain('已選的 1 位已不在人員名單')
+    expect(nameInput().value).toBe('新案')
   })
 
   // spectra-scenario: project-api / 以後端的 can_manage 為準

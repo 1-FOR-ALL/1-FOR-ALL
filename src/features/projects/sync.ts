@@ -43,6 +43,7 @@ export function setProjectsOwner(userId: number | null) {
     writes = 0
     skipped = false
     setArchivedStatus('ready')
+    setUnconfirmedCreate(false)
   }
   owner = userId
 }
@@ -54,9 +55,9 @@ export function projectsSession(): number {
 
 /**
  * 已封存清單的讀取狀態，只有歷史專案頁看：未封存的專案讀到了就能用，不受已封存的清單影響。
- * error：從未讀到過；denied：後端說沒有權限。示範模式與非管理員一律是 ready。
+ * loading：管理員的第一次讀取還沒回來；error：從未讀到過；denied：後端說沒有權限。示範模式與非管理員一律是 ready。
  */
-export type ArchivedStatus = 'ready' | 'error' | 'denied'
+export type ArchivedStatus = 'ready' | 'loading' | 'error' | 'denied'
 let archivedStatus: ArchivedStatus = 'ready'
 const archivedListeners = new Set<() => void>()
 
@@ -116,18 +117,40 @@ export function hasPendingProjectWrite(): boolean {
 
 /**
  * 把未封存與已封存兩份清單合成一份，同一個專案只留一筆：兩份清單不是同一刻讀的，
- * 中間被別人封存或復原的專案會兩邊都有。已封存的清單是這次讀到的（fresh）就留更新時間比較晚的那一筆，
- * 一樣時留未封存的；是沿用先前的，就以這次讀到的未封存清單為準。
+ * 中間被別人封存或復原的專案會兩邊都有。fresh 是這次讀到的是哪一份：
+ * 兩份都是（both）就留更新時間比較晚的那一筆，一樣時留未封存的；只有一份是，就以這次讀到的那一份為準。
  */
-export function mergeLists(active: readonly Project[], archived: readonly Project[], fresh: boolean): Project[] {
+export function mergeLists(active: readonly Project[], archived: readonly Project[], fresh: 'both' | 'active' | 'archived'): Project[] {
   const activeById = new Map(active.map((project) => [project.id, project]))
   const dropped = new Set<string>()
   const history = archived.filter((project) => {
     const other = activeById.get(project.id)
     if (!other) return true
-    if (!fresh || project.updatedAt <= other.updatedAt) return false
+    if (fresh === 'active' || (fresh === 'both' && project.updatedAt <= other.updatedAt)) return false
     dropped.add(project.id)
     return true
   })
   return [...active.filter((project) => !dropped.has(project.id)), ...history]
+}
+
+/**
+ * 建立專案的請求送出之後才被取消：後端可能照樣建好了，專案工作台要提醒使用者先確認，免得重複新增。
+ * 使用者按「知道了」或登入者換人時清掉。
+ */
+let unconfirmedCreate = false
+const unconfirmedListeners = new Set<() => void>()
+
+export function setUnconfirmedCreate(next: boolean) {
+  if (unconfirmedCreate === next) return
+  unconfirmedCreate = next
+  unconfirmedListeners.forEach((listener) => listener())
+}
+
+export const hasUnconfirmedCreate = (): boolean => unconfirmedCreate
+
+export function subscribeUnconfirmedCreate(listener: () => void) {
+  unconfirmedListeners.add(listener)
+  return () => {
+    unconfirmedListeners.delete(listener)
+  }
 }

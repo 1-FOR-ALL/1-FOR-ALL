@@ -161,6 +161,8 @@ export interface RemoteFailure {
   uncertain?: true
   /** 使用者離開，請求被取消；畫面不顯示任何結果 */
   cancelled?: true
+  /** 和 cancelled 一起出現：請求已經送出之後才被取消，後端可能照樣做完了 */
+  sent?: true
   reload?: true
   /** INVALID_MEMBER：後端說不存在或已停用的員工 id */
   invalidMemberIds?: number[]
@@ -242,7 +244,8 @@ async function writeProject(path: string, method: Method, body: unknown, signal?
     const project = toProject(await authorizedRequest<unknown>(path, { method, body, signal }))
     return project ? { ok: true, value: project } : failureOf(new ApiError(0, BAD_FORMAT))
   } catch (error) {
-    return failureOf(error, signal)
+    const failure = failureOf(error, signal)
+    return failure.cancelled ? { ...failure, sent: true } : failure
   }
 }
 

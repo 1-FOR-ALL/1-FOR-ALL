@@ -12,7 +12,8 @@ import { NewProjectDialog } from '../components/NewProjectDialog'
 import { SectionTitle } from '../components/parts'
 import { ProjectCard } from '../components/ProjectCard'
 import { ProjectsStatusScreen } from '../components/ProjectsStatus'
-import { useAllProjects, useProjectsStatus } from '../hooks'
+import { useAllProjects, useProjectsStatus, useUnconfirmedCreate } from '../hooks'
+import { setUnconfirmedCreate } from '../sync'
 import { phaseFilters, sortOptions, workspaceView, type PhaseFilter, type ProjectSort } from '../listing'
 import { HISTORY_PATH } from '../paths'
 import { projectTaskStats } from '../taskStats'
@@ -31,6 +32,7 @@ export function WorkspacePage() {
   const canCreate = canCreateProject(currentUser)
   const createButton = (label: string) => <Button onClick={() => setCreating(true)}>{label}</Button>
   const status = useProjectsStatus()
+  const unconfirmed = useUnconfirmedCreate()
 
   if (status !== 'ready') {
     return (
@@ -42,6 +44,17 @@ export function WorkspacePage() {
 
   return (
     <section className="flex flex-col gap-6 p-8" aria-label="專案工作台">
+      {unconfirmed && (
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded bg-paper-soft px-3 py-2 text-[13px] leading-5 text-ink-2"
+        >
+          剛才取消的新增專案可能已經送出，無法確認有沒有建立。請先確認下方有沒有這個專案，再決定要不要重新新增。
+          <button type="button" className="font-bold text-ink underline" onClick={() => setUnconfirmedCreate(false)}>
+            知道了
+          </button>
+        </p>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div role="group" aria-label="依階段篩選" className="flex gap-2">
           {phaseFilters.map((option) => (

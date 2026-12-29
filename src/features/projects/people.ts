@@ -98,6 +98,15 @@ export function invitableUsers(): readonly User[] {
   return isRemoteMode() ? state.people : mockUsers
 }
 
+/** 後端模式：通訊錄每次更新（讀到新的名單、或被清掉）時通知；回傳取消訂閱的函式 */
+export function onPeopleChange(listener: (state: PeopleState) => void): () => void {
+  const notify = () => listener(state)
+  listeners.add(notify)
+  return () => {
+    listeners.delete(notify)
+  }
+}
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener)
   return () => {
