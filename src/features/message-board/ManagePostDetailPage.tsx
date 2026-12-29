@@ -16,6 +16,7 @@ import { MentionText } from './MentionText'
 import { useMentionField } from './useMentionField'
 import { ActionButton, AuthorLine, Avatar, BackLink, PostStats } from './parts'
 import { visibleReplies } from './selectors'
+import { validateReply } from './store'
 import type { Post, Reply } from './types'
 
 /** 管理員看到的回覆：未刪除的可刪除；已刪除的依刪除者顯示「此回覆已由作者刪除／管理員刪除」並可還原 */
@@ -57,14 +58,16 @@ function ManagePostDetail({ post }: { post: Post }) {
   const archived = post.status === 'archived'
   const tabPath = manageTabPath(post.status)
   const replyField = useMentionField(replyText, setReplyText, post.scope)
-  /** 回覆被擋下（寫入前重查權限沒通過）：保留輸入的文字，並顯示提示 */
-  const [replyNotSaved, setReplyNotSaved] = useState(false)
+  /** 回覆被擋下（超過字數，或寫入前重查權限沒通過）：保留輸入的文字，並顯示提示 */
+  const [replyNotSaved, setReplyNotSaved] = useState<string | null>(null)
 
   const sendReply = (event: FormEvent) => {
     event.preventDefault()
     if (!replyText.trim()) return
+    const tooLong = validateReply(replyText)
+    if (tooLong) return setReplyNotSaved(tooLong)
     const saved = addReply(post.id, replyText)
-    setReplyNotSaved(!saved)
+    setReplyNotSaved(saved ? null : NOT_SAVED)
     if (saved) setReplyText('')
   }
 
@@ -79,15 +82,18 @@ function ManagePostDetail({ post }: { post: Post }) {
             <StatusTag type="範圍">{archived ? '封存' : '一般'}</StatusTag>
           </div>
           <div className="flex shrink-0 gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (setPinned(post.id, !post.is_pinned))
-                  showToast(post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
-              }}
-            >
-              {post.is_pinned ? '取消置頂' : '置頂'}
-            </Button>
+            {/* 只有一般狀態的留言可以置頂或取消置頂（後端不允許對封存的留言置頂） */}
+            {!archived && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (setPinned(post.id, !post.is_pinned))
+                    showToast(post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
+                }}
+              >
+                {post.is_pinned ? '取消置頂' : '置頂'}
+              </Button>
+            )}
             <Button
               variant="secondary"
               onClick={() => {
@@ -134,7 +140,7 @@ function ManagePostDetail({ post }: { post: Post }) {
             </Button>
           </form>
         )}
-        {replyNotSaved && !archived && <FieldError>{NOT_SAVED}</FieldError>}
+        {replyNotSaved && !archived && <FieldError>{replyNotSaved}</FieldError>}
         <ul className="flex flex-col">
           {post.replies.map((reply) => (
             <ManageReplyItem

@@ -15,6 +15,7 @@ import { useMentionField } from './useMentionField'
 import { AuthorLine, Avatar, BackLink, PostStats } from './parts'
 import { useListSearch } from './listSearchContext'
 import { canArchiveAsManager, canDeleteOwn, canEdit, canSeePost, visibleReplies } from './selectors'
+import { validateReply } from './store'
 import type { Post, Reply } from './types'
 
 /** 找不到留言（不存在，或是其他部門的留言） */
@@ -41,20 +42,22 @@ function ReplyItem({ post, reply, onDelete }: { post: Post; reply: Reply; onDele
   const { updateReply } = useMessageBoard()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(reply.body)
-  /** 儲存被擋下（寫入前重查權限沒通過）：保留編輯框與輸入的文字，並顯示提示 */
-  const [notSaved, setNotSaved] = useState(false)
+  /** 儲存被擋下（超過字數，或寫入前重查權限沒通過）：保留編輯框與輸入的文字，並顯示提示 */
+  const [notSaved, setNotSaved] = useState<string | null>(null)
   const mine = canEdit(currentUser, reply)
   const editField = useMentionField(text, setText, post.scope)
 
   const save = (event: FormEvent) => {
     event.preventDefault()
     if (!text.trim()) return
+    const tooLong = validateReply(text)
+    if (tooLong) return setNotSaved(tooLong)
     const saved = updateReply(post.id, reply.id, text)
-    setNotSaved(!saved)
+    setNotSaved(saved ? null : NOT_SAVED)
     if (saved) setEditing(false)
   }
   const stopEditing = () => {
-    setNotSaved(false)
+    setNotSaved(null)
     setEditing(false)
   }
 
@@ -99,7 +102,7 @@ function ReplyItem({ post, reply, onDelete }: { post: Post; reply: Reply; onDele
                 儲存
               </Button>
             </form>
-            {notSaved && <FieldError>{NOT_SAVED}</FieldError>}
+            {notSaved && <FieldError>{notSaved}</FieldError>}
           </>
         ) : (
           <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">
@@ -125,14 +128,16 @@ function PostDetail({ post }: { post: Post }) {
   const canArchive = canArchiveAsManager(currentUser, post)
   const canDelete = canDeleteOwn(currentUser, post)
   const replyField = useMentionField(replyText, setReplyText, post.scope)
-  /** 回覆被擋下（寫入前重查權限沒通過）：保留輸入的文字，並顯示提示 */
-  const [replyNotSaved, setReplyNotSaved] = useState(false)
+  /** 回覆被擋下（超過字數，或寫入前重查權限沒通過）：保留輸入的文字，並顯示提示 */
+  const [replyNotSaved, setReplyNotSaved] = useState<string | null>(null)
 
   const sendReply = (event: FormEvent) => {
     event.preventDefault()
     if (!replyText.trim()) return
+    const tooLong = validateReply(replyText)
+    if (tooLong) return setReplyNotSaved(tooLong)
     const saved = addReply(post.id, replyText)
-    setReplyNotSaved(!saved)
+    setReplyNotSaved(saved ? null : NOT_SAVED)
     if (saved) setReplyText('')
   }
 
@@ -190,7 +195,7 @@ function PostDetail({ post }: { post: Post }) {
             送出
           </Button>
         </form>
-        {replyNotSaved && <FieldError>{NOT_SAVED}</FieldError>}
+        {replyNotSaved && <FieldError>{replyNotSaved}</FieldError>}
         <ul className="flex flex-col">
           {replies.map((reply) => (
             <ReplyItem key={reply.id} post={post} reply={reply} onDelete={() => setDeletingReply(reply)} />
