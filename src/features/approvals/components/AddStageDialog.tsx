@@ -1,9 +1,9 @@
 import { Info } from 'lucide-react'
 import { useId, useState } from 'react'
-import { mockUsers } from '../../../mocks/users'
 import { renumberHint, stageNameError } from '../domain/stageEditing'
 import type { Stage } from '../domain/types'
 import { userWithDepartment } from '../format'
+import { useApproverDirectory } from '../store/directory'
 import { Dialog } from './Dialog'
 import { Button } from '../../../components/ui/Button'
 import { Field, InfoNote, inputClass } from './ui'
@@ -32,7 +32,9 @@ export function AddStageDialog({
   const [insertAt, setInsertAt] = useState(stages.length)
   const [errors, setErrors] = useState<{ name?: string; approver?: string }>({})
 
-  const candidates = mockUsers.filter((user) => user.id !== applicantId)
+  // 示範模式是 mock 使用者，後端模式是通訊錄的啟用中帳號；申請人不能擔任簽核人
+  const directory = useApproverDirectory()
+  const candidates = directory.users.filter((user) => user.id !== applicantId)
 
   const positions = [
     { value: 0, label: '第 1 關之前（最先簽核）' },
@@ -80,9 +82,10 @@ export function AddStageDialog({
           id={approverId}
           className={`${inputClass} h-9`}
           value={approver}
+          disabled={directory.status !== 'ready'}
           onChange={(event) => setApprover(event.target.value ? Number(event.target.value) : '')}
         >
-          <option value="">請選擇簽核人</option>
+          <option value="">{directory.status === 'ready' ? '請選擇簽核人' : '載入中…'}</option>
           {candidates.map((user) => (
             <option key={user.id} value={user.id}>
               {userWithDepartment(user.id)}
@@ -90,6 +93,16 @@ export function AddStageDialog({
           ))}
         </select>
       </Field>
+      {directory.status === 'error' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-[13px] text-warning">
+            無法載入人員名單
+          </p>
+          <Button variant="secondary" onClick={directory.retry}>
+            重新載入
+          </Button>
+        </div>
+      )}
 
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-2 text-[12px] font-bold text-ink">加入位置 *</legend>

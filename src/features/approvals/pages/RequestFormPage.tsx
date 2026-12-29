@@ -4,7 +4,6 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { useIsActiveTab } from '../tabs/activeTab'
 import { useOpenTabs } from '../tabs/useOpenTabs'
-import { mockUsers } from '../../../mocks/users'
 import { AddStageDialog } from '../components/AddStageDialog'
 import { Dialog } from '../components/Dialog'
 import { DecisionBanner } from '../components/RequestSummary'
@@ -29,6 +28,7 @@ import {
 } from '../domain/types'
 import { userName } from '../format'
 import { approvalPaths } from '../routes'
+import { useApproverDirectory } from '../store/directory'
 import { useApprovalActions, useApprovalRequestState, useSeenVersion } from '../store/hooks'
 import { draftSaveFeedback, withSaveWarning } from '../store/saveFeedback'
 import { MissingRequestState } from '../components/LoadState'
@@ -72,6 +72,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
 
   // 進入頁面時的狀態；送出後申請會變成簽核中，畫面仍維持原本的按鈕與確認對話框
   const [isReturned] = useState(request?.status === 'returned')
+  const directory = useApproverDirectory()
   const applicantId = request?.applicantId ?? currentUser.id
 
   function update(patch: Partial<DraftFields>) {
@@ -80,7 +81,9 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
 
   function changeFormType(formType: FormType | null) {
     // 選擇表單類型時，關卡換成該類型的預設關卡
-    update({ formType, stages: formType ? buildDefaultStages(currentUser, formType, mockUsers) : [] })
+    // 人員名單讀不到時不加預設關卡，使用者可以自己新增
+    const people = directory.status === 'ready' ? directory.users : []
+    update({ formType, stages: formType ? buildDefaultStages(currentUser, formType, people) : [] })
     setErrors((current) => ({ ...current, formType: undefined, stages: undefined }))
   }
 
