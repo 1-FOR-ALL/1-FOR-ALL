@@ -20,6 +20,11 @@ export interface ValidateOptions {
   original?: Broadcast
   /** 編輯時原始廣播是否為播放中 */
   originalIsLive?: boolean
+  /**
+   * 後端模式的編輯：使用者沒改過的時間欄位，不拿來和 now（這台電腦的時間）比較。
+   * 電腦時間不準時，沒改過的時間才不會被誤判成已經過了；格式、起訖順序與期間上限照常檢查，廣播還能不能改由後端判斷。
+   */
+  unchanged?: { start?: boolean; end?: boolean }
 }
 
 export const MESSAGE_MAX = 50
@@ -79,12 +84,12 @@ export function validateBroadcastForm(form: BroadcastFormValues, options: Valida
   } else {
     start = parseLocalDateTime(form.start_at)
     if (!start) errors.start_at = '請選擇開始時間'
-    else if (start.getTime() < now.getTime()) errors.start_at = '開始時間不可早於現在'
+    else if (start.getTime() < now.getTime() && !options.unchanged?.start) errors.start_at = '開始時間不可早於現在'
   }
 
   const end = parseLocalDateTime(form.end_at)
   if (!end) errors.end_at = '請選擇結束時間'
-  else if (startLocked && end.getTime() <= now.getTime()) {
+  else if (startLocked && end.getTime() <= now.getTime() && !options.unchanged?.end) {
     // 播放中的廣播開始時間已過，結束時間必須晚於現在，否則儲存後會立即下線
     errors.end_at = '結束時間需晚於現在'
   } else if (start && !errors.start_at) {

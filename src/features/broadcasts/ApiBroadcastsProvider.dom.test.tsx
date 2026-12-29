@@ -500,6 +500,82 @@ describe('寫入', () => {
     expect(patch).toHaveBeenLastCalledWith('1', { ...base, message: '改過的文字' }, base, undefined)
   })
 
+  // spectra-scenario: broadcast-api / 只改了開始時間而廣播已經開始播放
+  it('編輯播放中的廣播、草稿只改了開始時間：不發出請求，回報沒有儲存任何變更，不是成功', async () => {
+    const patch = vi.mocked(api.patchBroadcast)
+    fetchManage.mockResolvedValue([item('1', { status: 'live' })])
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    const base: BroadcastFormValues = { ...FORM, start_mode: 'scheduled', start_at: '2026-12-26T09:00' }
+    const expected = { ok: false, reason: 'invalid', errors: {}, startLocked: true, nothingSaved: true }
+    expect(await app.ctx().updateBroadcast('1', { ...base, start_at: '2026-12-26T12:00' }, base)).toEqual(expected)
+    expect(await app.ctx().updateBroadcast('1', { ...base, start_mode: 'now', start_at: '' }, base)).toEqual(expected)
+    expect(patch).not.toHaveBeenCalled()
+  })
+
+  it('編輯播放中的廣播、草稿改了文字與開始時間：文字儲存成功，並標記開始時間沒有套用', async () => {
+    const patch = vi.mocked(api.patchBroadcast)
+    patch.mockResolvedValue({ ok: true })
+    fetchManage.mockResolvedValue([item('1', { status: 'live' })])
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    const base: BroadcastFormValues = { ...FORM, start_mode: 'scheduled', start_at: '2026-12-26T09:00' }
+    let result: unknown
+    await act(async () => {
+      result = await app.ctx().updateBroadcast('1', { ...base, message: '改過的文字', start_at: '2026-12-26T12:00' }, base)
+    })
+    expect(result).toEqual({ ok: true, startNotApplied: true })
+    // 沒改開始時間的儲存不帶這個標記
+    await act(async () => {
+      result = await app.ctx().updateBroadcast('1', { ...base, message: '改過的文字' }, base)
+    })
+    expect(result).toEqual({ ok: true })
+  })
+
+  // spectra-scenario: broadcast-api / 電腦時間比後端快時只改文字
+  it('這台電腦的時間比後端快、已經過了結束時間，後端說還在播放：只改文字照樣交給後端，不被「結束時間需晚於現在」擋下', async () => {
+    const patch = vi.mocked(api.patchBroadcast)
+    patch.mockResolvedValue({ ok: true })
+    // 後端時間 10:00、結束時間 10:01；這台電腦是 10:02
+    fetchManage.mockResolvedValue([item('1', { status: 'live', endIn: 1 })])
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    vi.setSystemTime(new Date(NOW.getTime() + 2 * 60_000))
+    const base: BroadcastFormValues = { ...FORM, start_mode: 'scheduled', start_at: '2026-12-26T09:00', end_at: '2026-12-26T10:01' }
+
+    let result: unknown
+    await act(async () => {
+      result = await app.ctx().updateBroadcast('1', { ...base, message: '改過的文字' }, base)
+    })
+    expect(result).toEqual({ ok: true })
+    expect(patch).toHaveBeenCalledTimes(1)
+
+    // 後端判斷已經下線：照後端的結果
+    patch.mockResolvedValue({ ok: false, reason: 'not_editable' })
+    await act(async () => {
+      result = await app.ctx().updateBroadcast('1', { ...base, message: '改過的文字' }, base)
+    })
+    expect(result).toEqual({ ok: false, reason: 'not_editable' })
+
+    // 使用者自己把結束時間改成已經過了的時間：照樣先在前端提示
+    patch.mockClear()
+    expect(await app.ctx().updateBroadcast('1', { ...base, end_at: '2026-12-26T10:00' }, base)).toEqual({
+      ok: false,
+      reason: 'invalid',
+      errors: { end_at: '結束時間需晚於現在' },
+    })
+    expect(patch).not.toHaveBeenCalled()
+  })
+
   it('編輯還在排程中的廣播：改過的開始時間照樣交給後端', async () => {
     const patch = vi.mocked(api.patchBroadcast)
     patch.mockResolvedValue({ ok: true })
@@ -688,6 +764,53 @@ describe('歷史廣播的搜尋', () => {
     expect(fetchHistory).toHaveBeenLastCalledWith('abc')
     expect(app.ctx().historySearch).toBe('ready')
     expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['3'])
+  })
+
+  // spectra-scenario: broadcast-api / 搜尋失敗後改掉又改回來
+  it('搜尋失敗後 300 毫秒內改成別的字又改回來：不多讀一次，回到 error；按重試後回到 ready', async () => {
+    const { app } = await onHistory([ended('1')])
+    fetchHistory.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    await search(app, 'abc')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historySearch).toBe('error')
+    const calls = fetchHistory.mock.calls.length
+
+    await search(app, 'abcd')
+    expect(app.ctx().historySearch).toBe('searching')
+    await advance(SEARCH_DELAY_MS - 100)
+    await search(app, 'abc')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historySearch).toBe('error')
+    expect(fetchHistory).toHaveBeenCalledTimes(calls)
+
+    fetchHistory.mockResolvedValue([ended('3')])
+    await act(async () => app.ctx().reload('history'))
+    await settle()
+    expect(fetchHistory).toHaveBeenLastCalledWith('abc')
+    expect(app.ctx().historySearch).toBe('ready')
+  })
+
+  it('搜尋失敗後換成別的字並送出搜尋：上一個字的失敗不再相關，新的字照常等結果', async () => {
+    const { app } = await onHistory([ended('1')])
+    fetchHistory.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    await search(app, 'abc')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historySearch).toBe('error')
+
+    const next = deferred<Broadcast[]>()
+    fetchHistory.mockReturnValueOnce(next.promise)
+    await search(app, 'abcd')
+    await advance(SEARCH_DELAY_MS)
+    // 再改回 abc：這次會用 abc 重新讀取，等結果期間是搜尋中，不是上一次的失敗
+    const again = deferred<Broadcast[]>()
+    fetchHistory.mockReturnValueOnce(again.promise)
+    await search(app, 'abc')
+    await advance(SEARCH_DELAY_MS)
+    expect(fetchHistory).toHaveBeenLastCalledWith('abc')
+    expect(app.ctx().historySearch).toBe('searching')
+    again.resolve([ended('3')])
+    await settle()
+    expect(app.ctx().historySearch).toBe('ready')
   })
 
   it('搜尋失敗後把搜尋字改回清單原本的字：清單就是它的結果，回到 ready', async () => {

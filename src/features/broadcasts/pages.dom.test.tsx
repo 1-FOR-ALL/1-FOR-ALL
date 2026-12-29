@@ -5,7 +5,7 @@ import { ApiError } from '../../lib/api/client'
 import * as api from './api'
 import { SEARCH_DELAY_MS, TICK_MS } from './ApiBroadcastsProvider'
 import type { UpdateOutcome } from './broadcastsContext'
-import { START_LOCKED_NOTICE } from './EditBroadcastPage'
+import { NOTHING_SAVED_NOTICE, START_LOCKED_NOTICE, START_NOT_APPLIED_NOTICE } from './EditBroadcastPage'
 import { toLocalInputValue } from './format'
 import {
   broadcast,
@@ -287,6 +287,48 @@ describe('編輯廣播', () => {
     expect(sent.start_at).toBe(base.start_at)
     expect(sent.start_at).toBe(originalStart)
     expect(pageText()).toContain('✓ 廣播已更新')
+    // 文字存了，開始時間沒有套用：成功視窗要說明
+    expect(pageText()).toContain(START_NOT_APPLIED_NOTICE)
+  })
+
+  // spectra-scenario: broadcast-api / 只改了開始時間而廣播已經開始播放
+  it('排程中的廣播只改了開始時間，還沒儲存就開始播放：按儲存不送出請求、不顯示成功，表單說明沒有儲存任何變更', async () => {
+    const scheduled = { message: '尾牙報名開始', status: 'scheduled' as const, startIn: 1, endIn: 600 }
+    fetchManage.mockResolvedValue([item('7', scheduled)])
+    await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    await typeInto(
+      document.body.querySelector<HTMLInputElement>('input[aria-label="排程開始時間"]')!,
+      toLocalInputValue(new Date(NOW.getTime() + 30 * 60_000)),
+    )
+
+    fetchManage.mockResolvedValue([item('7', { ...scheduled, status: 'live' })])
+    await advance(TICK_MS * 2)
+    expect(pageText()).toContain('播放中：開始時間不可改')
+
+    await click(buttonNamed('儲存變更'))
+    expect(patchBroadcast).not.toHaveBeenCalled()
+    expect(pageText()).not.toContain('✓ 廣播已更新')
+    expect(pageText()).toContain(NOTHING_SAVED_NOTICE)
+  })
+
+  // spectra-scenario: broadcast-api / 電腦時間比後端快時只改文字
+  it('這台電腦的時間比後端快：播放中的廣播只改文字可以儲存；後端回報已下線時照樣說明沒有儲存', async () => {
+    // 後端時間 10:00、結束時間 10:01；這台電腦是 10:02
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始', status: 'live', endIn: 1 })])
+    vi.setSystemTime(new Date(NOW.getTime() + 2 * 60_000))
+    await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    expect(pageText()).toContain('播放中：開始時間不可改')
+    await typeInto(field('廣播文字 *'), '尾牙報名延長')
+
+    patchBroadcast.mockResolvedValueOnce({ ok: false, reason: 'not_editable' })
+    await click(buttonNamed('儲存變更'))
+    expect(pageText()).not.toContain('結束時間需晚於現在')
+    expect(patchBroadcast).toHaveBeenCalledTimes(1)
+    expect(patchBroadcast.mock.calls[0][1].message).toBe('尾牙報名延長')
+    expect(pageText()).toContain('這則廣播已經下線')
+    expect(pageText()).toContain('這次的變更沒有儲存')
   })
 
   // spectra-scenario: broadcast-api / 排程在編輯途中開始播放

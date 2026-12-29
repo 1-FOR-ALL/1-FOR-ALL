@@ -26,8 +26,11 @@ interface State {
   historyQuery: string
   /** 目前的歷史清單是用哪個搜尋字讀到的（去掉前後空白）；還沒讀到時是 null */
   historyListQuery: string | null
-  /** 搜尋框這個字的搜尋失敗了（清單還是上一個字的結果） */
-  historySearchFailed: boolean
+  /**
+   * 搜尋失敗的搜尋字（去掉前後空白；清單還是上一個字的結果）。搜尋框暫時改成別的字時仍留著，
+   * 改回這個字時不會重新讀取，要靠它恢復「搜尋失敗」與「重試」；重新讀取或讀到資料時清掉
+   */
+  historyFailedQuery: string | null
 }
 
 type Action =
@@ -50,7 +53,7 @@ const initialState = (at: Date): State => ({
   hasHistory: false,
   historyQuery: '',
   historyListQuery: null,
-  historySearchFailed: false,
+  historyFailedQuery: null,
 })
 
 function reducer(state: State, action: Action): State {
@@ -66,15 +69,15 @@ function reducer(state: State, action: Action): State {
         lists: { ...state.lists, [scope]: rows },
         load: { ...state.load, [scope]: 'ready' },
         hasHistory,
-        ...(scope === 'history' ? { historyListQuery: query, historySearchFailed: false } : null),
+        ...(scope === 'history' ? { historyListQuery: query, historyFailedQuery: null } : null),
       }
     }
     case 'failed':
       if (state.lists[action.scope] !== null) {
         // 讀到過資料就繼續顯示，不顯示錯誤（定時重新讀取失敗）。
         // 例外：歷史清單是另一個搜尋字的結果，這次失敗的是新搜尋字——畫面上的不是它的結果，要說明搜尋失敗
-        if (action.scope !== 'history' || action.query === state.historyListQuery || state.historySearchFailed) return state
-        return { ...state, historySearchFailed: true }
+        if (action.scope !== 'history' || action.query === state.historyListQuery || action.query === state.historyFailedQuery) return state
+        return { ...state, historyFailedQuery: action.query }
       }
       // 從未讀到才是讀取失敗；已經被後端拒絕的清單，之後連不上也維持「沒有權限」
       if (state.load[action.scope] === 'error' || state.load[action.scope] === 'forbidden') return state
@@ -85,7 +88,7 @@ function reducer(state: State, action: Action): State {
         ...state,
         lists: { ...state.lists, [action.scope]: null },
         load: { ...state.load, [action.scope]: 'forbidden' },
-        ...(action.scope === 'history' ? { hasHistory: false, historyListQuery: null, historySearchFailed: false } : null),
+        ...(action.scope === 'history' ? { hasHistory: false, historyListQuery: null, historyFailedQuery: null } : null),
       }
     case 'cleared':
       if (state.lists[action.scope] === null && state.load[action.scope] === 'loading') return state
@@ -93,10 +96,10 @@ function reducer(state: State, action: Action): State {
         ...state,
         lists: { ...state.lists, [action.scope]: null },
         load: { ...state.load, [action.scope]: 'loading' },
-        ...(action.scope === 'history' ? { historyListQuery: null, historySearchFailed: false } : null),
+        ...(action.scope === 'history' ? { historyListQuery: null, historyFailedQuery: null } : null),
       }
     case 'retrying':
-      if (action.scope === 'history' && state.historySearchFailed) return { ...state, historySearchFailed: false }
+      if (action.scope === 'history' && state.historyFailedQuery !== null) return { ...state, historyFailedQuery: null }
       if (state.load[action.scope] !== 'error' && state.load[action.scope] !== 'forbidden') return state
       return { ...state, load: { ...state.load, [action.scope]: 'loading' } }
     case 'reset':
@@ -104,11 +107,9 @@ function reducer(state: State, action: Action): State {
     case 'tick':
       return { ...state, now: action.at }
     case 'query':
-      if (action.text === state.historyQuery) return state
-      // 只多了或少了前後空白：送給後端的搜尋字沒變，不會重新讀取，失敗的狀態（與「重試」）要留著
-      if (action.text.trim() === state.historyQuery.trim()) return { ...state, historyQuery: action.text }
-      // 搜尋字換了：上一個字的失敗不再相關，新的字重新開始等結果
-      return { ...state, historyQuery: action.text, historySearchFailed: false }
+      // 只記下搜尋框的文字。失敗的搜尋字不在這裡清掉：只改前後空白、或暫時改成別的字又改回來時，
+      // 送給後端的搜尋字沒變、不會重新讀取，畫面要回到「搜尋失敗」與「重試」。真的重新讀取時才清掉（見 setHistoryQuery）
+      return action.text === state.historyQuery ? state : { ...state, historyQuery: action.text }
   }
 }
 
@@ -245,6 +246,8 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
         const next = text.trim()
         if (next === query.current) return
         query.current = next
+        // 要用新的搜尋字重新讀取：上一次失敗的搜尋字不再相關
+        dispatch({ type: 'retrying', scope: 'history' })
         if (watchers.current.history > 0) void load('history')
       }
       // 歷史廣播頁已經離開（頁面卸載時清空搜尋字）：不必等，下次進來直接用新的搜尋字
@@ -293,7 +296,7 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
     const historySearch =
       state.historyListQuery === null || state.historyQuery.trim() === state.historyListQuery
         ? 'ready'
-        : state.historySearchFailed
+        : state.historyQuery.trim() === state.historyFailedQuery
           ? 'error'
           : 'searching'
     // 找一則廣播（編輯頁與編輯頁籤用）。管理清單讀到之後只看管理清單：它已經沒有這則，就是已下線或不存在，
@@ -324,16 +327,34 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
         // 編輯頁送出前不自己檢查欄位（示範模式由資料層在寫入當下檢查）：這裡先用畫面上的資料檢查一次，
         // 空白或格式錯誤可以立即提示；通過後仍以後端的判斷為準
         const original = find(id)
+        const startChanged = values.start_mode !== base.start_mode || values.start_at !== base.start_at
         let sending = values
+        /** 草稿裡改過的開始時間因為已經開始播放而沒有送出 */
+        let startDropped = false
         if (original) {
           const originalIsLive = getBroadcastStatus(original, new Date()) === 'live'
-          const errors = validateBroadcastForm(values, { now: new Date(), mode: 'edit', original, originalIsLive })
+          const errors = validateBroadcastForm(values, {
+            now: new Date(),
+            mode: 'edit',
+            original,
+            originalIsLive,
+            // 沒改過的時間不拿來和這台電腦的時間比：電腦時間比後端快時，後端還在播放的廣播會被當成已經過了結束時間，
+            // 連只改文字都存不了。廣播還能不能改由後端判斷
+            unchanged: { start: !startChanged, end: values.end_at === base.end_at },
+          })
           if (Object.keys(errors).length > 0) return { ok: false, reason: 'invalid', errors }
           // 已經開始播放：開始時間鎖定。表單開著的期間才開始播放的話，草稿裡可能還留著改過的開始時間，
           // 換回原始值，PATCH 才不會送出 start_at（後端會以 ALREADY_STARTED 拒絕整個請求）；其他欄位的修改照送
-          if (originalIsLive) sending = { ...values, start_mode: base.start_mode, start_at: base.start_at }
+          if (originalIsLive && startChanged) {
+            sending = { ...values, start_mode: base.start_mode, start_at: base.start_at }
+            startDropped = true
+            // 只改了開始時間：沒有東西可以送。不能交給 patchBroadcast（沒有改動時它直接回報成功），要說明這次沒有儲存
+            const otherChanged = (['message', 'button_text', 'link_url', 'end_at'] as const).some((key) => values[key] !== base[key])
+            if (!otherChanged) return { ok: false, reason: 'invalid', errors: {}, startLocked: true, nothingSaved: true }
+          }
         }
-        return settleWrite(await api.patchBroadcast(id, sending, base, signal))
+        const result = settleWrite(await api.patchBroadcast(id, sending, base, signal))
+        return result.ok && startDropped ? { ok: true, startNotApplied: true } : result
       },
       endBroadcast: async (id) => {
         return settleWrite(await api.endBroadcastById(id))

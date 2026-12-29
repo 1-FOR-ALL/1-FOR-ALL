@@ -39,6 +39,8 @@ function EditForm({
     onRebase: (values, dirty, base) => rebaseDraft(tabId, values, dirty, base),
   })
   const [saved, setSaved] = useState(false)
+  /** 儲存成功，但表單裡改過的開始時間因為廣播已經開始播放而沒有套用 */
+  const [startNotApplied, setStartNotApplied] = useState(false)
   /** 無法完成（連不上後端、沒有權限等）時顯示在表單的提示；表單內容保留，可以直接再按一次 */
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -62,13 +64,15 @@ function EditForm({
     const result = await updateBroadcast(broadcast.id, form.values, form.base, controller.signal).finally(() => {
       busy.current = false
     })
-    if (result.ok) setSaved(true)
-    else if (result.reason === 'cancelled') {
+    if (result.ok) {
+      setStartNotApplied(result.startNotApplied === true)
+      setSaved(true)
+    } else if (result.reason === 'cancelled') {
       // 已離開表單，不做任何事
     } else if (result.reason === 'invalid') {
       form.showErrors(result.errors)
       // 清單重新讀取後開始時間欄位會鎖定，欄位下方的錯誤跟著看不到：在表單上另外說明
-      if (result.startLocked) setNotice(START_LOCKED_NOTICE)
+      if (result.startLocked) setNotice(result.nothingSaved ? NOTHING_SAVED_NOTICE : START_LOCKED_NOTICE)
     } else if (result.reason === 'failed') setNotice(result.message)
     else onUnavailable()
     onSaving(false)
@@ -98,6 +102,7 @@ function EditForm({
       {saved && (
         <Dialog title="✓ 廣播已更新" onClose={() => closeTab(tabId)} actions={<Button onClick={() => closeTab(tabId)}>確定</Button>}>
           <p className="text-[15px] leading-6">全站廣播列已換成新內容</p>
+          {startNotApplied && <p className="text-[15px] leading-6">{START_NOT_APPLIED_NOTICE}</p>}
         </Dialog>
       )}
     </section>
@@ -106,6 +111,11 @@ function EditForm({
 
 /** 儲存時後端回報已經開始播放：這次沒有儲存，開始時間不會再送出，其他修改再按一次就能存 */
 export const START_LOCKED_NOTICE = '這則廣播已經開始播放，開始時間不能再修改；其他變更還沒有儲存，請再按一次「儲存變更」'
+
+/** 只改了開始時間、廣播卻已經開始播放：沒有東西可以儲存，不能顯示儲存成功 */
+export const NOTHING_SAVED_NOTICE = '廣播已開始播放，開始時間無法修改，本次沒有儲存任何變更'
+/** 其他欄位已經儲存，改過的開始時間沒有套用 */
+export const START_NOT_APPLIED_NOTICE = '廣播已開始播放，開始時間沒有套用，其他變更已儲存。'
 
 /** 編輯廣播（畫板 3、3-1、3-2）；廣播不存在或已下線時關閉頁籤回到廣播管理 */
 export function EditBroadcastPage() {

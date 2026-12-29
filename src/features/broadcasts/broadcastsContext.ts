@@ -32,14 +32,17 @@ export type PublishOutcome =
 
 /** 修改的結果 */
 export type UpdateOutcome =
-  | { ok: true }
+  /** startNotApplied：其他欄位已經儲存，但表單裡改過的開始時間因為廣播已經開始播放而沒有套用 */
+  | { ok: true; startNotApplied?: true }
   /** 廣播已下線（到期、提前結束、被取代）或不存在，不能再修改 */
   | { ok: false; reason: 'not_editable' }
   /**
    * startLocked：後端回報這則廣播已經開始播放、開始時間不能再改（畫面的清單還沒更新）。
    * 清單重新讀取後開始時間欄位會鎖定、欄位錯誤跟著看不到，所以要另外在表單上說明，再按一次儲存就不會送出開始時間。
+   *
+   * nothingSaved：表單只改了開始時間，而廣播已經開始播放，沒有任何變更可以儲存（沒有送出請求）。
    */
-  | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors; startLocked?: true }
+  | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors; startLocked?: true; nothingSaved?: true }
   | Cancelled
   | Failed
 
