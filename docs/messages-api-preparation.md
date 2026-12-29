@@ -66,8 +66,13 @@
 | 全專案 Vitest（`npm run test -- --configLoader native --maxWorkers 4`） | 本機多個模組測試未能載入（0 test），已停止；此次全專案未驗證通過 |
 | 瀏覽器手動視覺驗收 | 此次修正後尚未重新驗收 |
 
+### 執行環境補驗（同一功能版本 `2e754a0`）
+
+- 追查全專案載入異常，確認 Vite 模組快取位於 Codex 暫存目錄時發生 `ENOENT`。單次調整暫存路徑後，重新執行原先載入失敗的共用模組、登入權限、帳號及通訊管理 4 個測試檔，61 項均通過。
+- 全專案測試仍未完整執行完畢；未修改程式碼、專案設定或套件。
+
 ## 5. 後續事項
 
 - M04–M25 正式 API 串接尚未開始。
-- 後端 `F2E05_projectData` 的 `src/lib/fields.ts`（`requiredText(20)`）已先 trim 並採 Unicode code point 計數；`src/routes/messages.ts` 的 `sendSchema` 則使用 `z.string().trim().max(5000).default("")`，可能按 UTF-16 code unit 限制而與前端有差異。建議後端組員改用 trim 後的 Unicode 長度驗證，例如 `z.string().trim().refine(s => [...s].length <= 5000).default("")`，保留純附件、空訊息拒絕與原有 API 錯誤格式；正式串接前須驗證含 emoji 的 5000／5001 字邊界。尚未變更後端程式或實際呼叫後端 API。
+- **R05 已查證，後端不需修改：** `F2E05_projectData`（`main`，`5182d3c`）的 [`src/lib/fields.ts`](https://github.com/1-FOR-ALL/F2E05_projectData/blob/5182d3c15b3fa9260530beb4ef64e366668ce0a9/src/lib/fields.ts) 使用 `requiredText(20)`，先 trim 並採 Unicode code point 計數；[`src/routes/messages.ts`](https://github.com/1-FOR-ALL/F2E05_projectData/blob/5182d3c15b3fa9260530beb4ef64e366668ce0a9/src/routes/messages.ts) 的 `sendSchema` 使用 `z.string().trim().max(5000).default("")`。確認後端 lockfile 及本機測試均為 Zod 4.6.7，以同版本 Schema 實測 5000 個 emoji 可通過、5001 個 emoji 正確拒絕，頭尾空白不影響上限；缺省或空字串 `content` 可通過 Schema，路由仍要求文字與附件至少有一個。字數規則與前端一致，無須另開後端 Issue 或變更驗證方式。正式串接時再補實際 HTTP API（包含純附件及錯誤回應）整合測試。
 - 審查修正後的瀏覽器手動驗收及整合測試仍需補驗；前端限制不能代替伺服器驗證。
