@@ -1,5 +1,6 @@
 import { useLocation, useRoutes, type Location } from 'react-router'
 import { approvalChildRoutes } from './approvalRoutes'
+import { ApprovalsLoadGate } from './components/LoadState'
 import { APPROVALS_PATH } from './routes'
 import { ActiveTabContext } from './tabs/activeTab'
 import { useOpenTabs } from './tabs/useOpenTabs'
@@ -23,15 +24,19 @@ export function ApprovalTabsOutlet() {
   // 剛關閉的目前頁籤在換頁完成前不在清單裡，仍顯示它，避免畫面閃成空白
   if (!entries.some((tab) => tab.key === currentKey)) entries.push({ key: currentKey, path: location.pathname })
 
-  return entries.map((tab) => {
-    const active = tab.key === currentKey
-    const tabLocation: Location = active ? location : { pathname: tab.path, search: '', hash: '', state: null, key: tab.key }
-    return (
-      <div key={tab.key} data-tab={tab.key} hidden={!active}>
-        <ActiveTabContext.Provider value={active}>
-          <TabPage location={tabLocation} />
-        </ActiveTabContext.Provider>
-      </div>
-    )
-  })
+  return (
+    <ApprovalsLoadGate>
+      {entries.map((tab) => {
+        const active = tab.key === currentKey
+        const tabLocation: Location = active ? location : { pathname: tab.path, search: '', hash: '', state: null, key: tab.key }
+        return (
+          <div key={tab.key} data-tab={tab.key} hidden={!active}>
+            <ActiveTabContext.Provider value={active}>
+              <TabPage location={tabLocation} />
+            </ActiveTabContext.Provider>
+          </div>
+        )
+      })}
+    </ApprovalsLoadGate>
+  )
 }

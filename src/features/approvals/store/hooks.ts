@@ -47,6 +47,38 @@ export function useApprovalRequest(id: string | undefined): ApprovalRequest | un
   return id ? requests.find((request) => request.id === id) : undefined
 }
 
+/** 申請不在清單裡時的狀態：loading 補讀中、error 讀不到（可重試）、notFound 不存在或看不到 */
+export type MissingRequest = 'loading' | 'error' | 'notFound'
+
+/**
+ * 單筆申請與它不在清單裡時的狀態。後端模式下，網址直接開啟、不在清單裡的申請會以 GET /api/approvals/:id 補讀；
+ * 示範模式不在清單裡就是找不到。
+ */
+export function useApprovalRequestState(id: string | undefined): {
+  request: ApprovalRequest | undefined
+  missing: MissingRequest
+  retry: () => void
+} {
+  const store = getApprovalStore()
+  const request = useApprovalRequest(id)
+  const status = useApprovalsStatus()
+  const getSingle = useCallback(() => (isApiApprovalStore(store) && id ? store.requestStatus(id) : undefined), [store, id])
+  const single = useSyncExternalStore(store.subscribe, getSingle, getSingle)
+  const api = isApiApprovalStore(store)
+
+  useEffect(() => {
+    if (api && id && !request && status === 'ready' && single === undefined) void store.loadRequest(id)
+  }, [api, store, id, request, status, single])
+
+  const retry = useCallback(() => {
+    if (isApiApprovalStore(store) && id) void store.loadRequest(id)
+  }, [store, id])
+
+  let missing: MissingRequest = 'notFound'
+  if (api) missing = status !== 'ready' || single === undefined || single === 'loading' || single === 'found' ? 'loading' : single
+  return { request, missing, retry }
+}
+
 /** 以目前使用者身分執行動作；expectedVersion 是畫面看到的申請版本（useSeenVersion），申請已被其他分頁更新時不套用 */
 export function useApprovalActions() {
   const { currentUser } = useCurrentUser()

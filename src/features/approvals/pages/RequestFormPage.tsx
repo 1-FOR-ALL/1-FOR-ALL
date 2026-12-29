@@ -29,9 +29,9 @@ import {
 } from '../domain/types'
 import { userName } from '../format'
 import { approvalPaths } from '../routes'
-import { useApprovalActions, useApprovalRequest, useSeenVersion } from '../store/hooks'
+import { useApprovalActions, useApprovalRequestState, useSeenVersion } from '../store/hooks'
 import { draftSaveFeedback, withSaveWarning } from '../store/saveFeedback'
-import { ApprovalNotFound } from './ApprovalNotFound'
+import { MissingRequestState } from '../components/LoadState'
 import { useSubmitting } from '../components/useSubmitting'
 
 type FieldErrors = Partial<Record<WorkflowErrorField, string>>
@@ -39,9 +39,9 @@ type FieldErrors = Partial<Record<WorkflowErrorField, string>>
 /** 建立申請（/approvals/new）與修改草稿、退回件（/approvals/requests/:id/edit） */
 export function RequestFormPage() {
   const { id } = useParams()
-  const request = useApprovalRequest(id)
+  const { request, missing, retry } = useApprovalRequestState(id)
 
-  if (id && !request) return <ApprovalNotFound />
+  if (id && !request) return <MissingRequestState missing={missing} onRetry={retry} />
   // key：切換到另一筆申請時重設表單狀態
   return <RequestForm key={request?.id ?? 'new'} request={request} />
 }
