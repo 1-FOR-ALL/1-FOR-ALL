@@ -1,7 +1,7 @@
 /** 匯出目前可見範圍的行程，提供 A4 預覽並使用瀏覽器列印。 */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { EVENT_SCOPE_LABELS, type CalendarEvent } from '../calendar'
+import { ALL_DAY_LABEL, EVENT_SCOPE_LABELS, type CalendarEvent } from '../calendar'
 import { getCalendarCells, getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes, getOccurrenceKey } from '../utils/calendarOccurrences'
 
@@ -253,6 +253,7 @@ function ExportPreview({
                                 {inMonth && date.getDate()}
                                 {events.slice(0, 2).map((event) => (
                                   <span key={getOccurrenceKey(event)} className={event.scope}>
+                                    {event.allDay ? `${ALL_DAY_LABEL} · ` : ''}
                                     {event.title}
                                   </span>
                                 ))}
@@ -282,9 +283,7 @@ function ExportPreview({
                     return (
                       <tr key={`${date}-${getOccurrenceKey(event)}`}>
                         <td>{date.slice(-5).replace('-', '/')}</td>
-                        <td>
-                          {start}–{end}
-                        </td>
+                        <td>{event.allDay ? ALL_DAY_LABEL : `${start}–${end}`}</td>
                         <td>{event.title}</td>
                         <td>{event.department ?? EVENT_SCOPE_LABELS[event.scope]}</td>
                       </tr>
