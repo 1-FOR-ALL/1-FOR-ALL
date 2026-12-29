@@ -3,7 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { readStorage, writeStorage } from './safeStorage'
 import type { ManageContextValue } from './manageContext'
-import { useMessageBoard } from './messageBoardContext'
+import { useLegacyMessageBoard } from './messageBoardContext'
 import * as tabsLib from './tabs'
 import type { ScopeFilter } from './types'
 import { useToast } from './useToast'
@@ -19,7 +19,7 @@ const STORAGE_KEY = 'eip.messageBoardManageTabs'
 export function ManageLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { posts, incrementView } = useMessageBoard()
+  const { posts, incrementView } = useLegacyMessageBoard()
   const [scope, setScope] = useState<ScopeFilter>('all')
   const [query, setQuery] = useState('')
   const { toast, showToast } = useToast()

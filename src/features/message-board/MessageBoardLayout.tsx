@@ -3,7 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import type { ListSearch } from './listSearchContext'
-import { useMessageBoard } from './messageBoardContext'
+import { useLegacyMessageBoard } from './messageBoardContext'
 import { readStorage, writeStorage } from './safeStorage'
 import { canSeePost } from './selectors'
 import * as tabsLib from './tabs'
@@ -22,7 +22,7 @@ export function MessageBoardLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
-  const { posts, incrementView } = useMessageBoard()
+  const { posts, incrementView } = useLegacyMessageBoard()
   const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
   const [query, setQuery] = useState('')
   const { toast, showToast } = useToast()

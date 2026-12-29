@@ -12,7 +12,7 @@ import { departmentLabels, type Department } from '../../types'
 import { formatDateTime, scopeLabel, userName } from './format'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
-import { useMessageBoard } from './messageBoardContext'
+import { useLegacyMessageBoard } from './messageBoardContext'
 import { ActionButton, Avatar, AuthorLine, PostStats } from './parts'
 import { DeletePostDialog } from './ManageDialogs'
 import { latestRepliers, latestRepliersText, listManagedPosts, visibleReplies } from './selectors'
@@ -40,7 +40,7 @@ const emptyText: Record<PostStatus, string> = {
 
 /** 管理卡片：一般留言卡的內容＋範圍標籤＋依頁籤不同的操作；已刪除的卡片不能點開 */
 function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post) => void }) {
-  const { setPinned, setStatus, restorePost } = useMessageBoard()
+  const { setPinned, setStatus, restorePost } = useLegacyMessageBoard()
   const { showToast } = useManage()
   const repliersText = latestRepliersText(post, userName)
   const openable = post.status !== 'deleted'
@@ -121,14 +121,14 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
 
 /** 留言板管理列表（畫板 1、2-1、2-2a、2-2b、2-3、3-1、5、5-1） */
 export function ManageListPage({ status }: { status: PostStatus }) {
-  const { posts, setStatus } = useMessageBoard()
+  const { posts, setStatus } = useLegacyMessageBoard()
   const { scope, setScope, query, setQuery, showToast } = useManage()
   const navigate = useNavigate()
   const [draft, setDraft] = useState(query)
   const [page, setPage] = useState(1)
   const [deleting, setDeleting] = useState<Post | null>(null)
 
-  const list = listManagedPosts(posts, { status, scope, query }, userName)
+  const list = listManagedPosts(posts, { status, scope, query }, (post) => userName(post.author_id))
   const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
   const visible = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)

@@ -9,7 +9,7 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { FieldError } from '../../components/ui/FieldError'
 import { NOT_SAVED, boardPath, formatDateTime, scopeLabel } from './format'
-import { useMessageBoard } from './messageBoardContext'
+import { useLegacyMessageBoard } from './messageBoardContext'
 import { MentionText } from './MentionText'
 import { useMentionField } from './useMentionField'
 import { AuthorLine, Avatar, BackLink, PostStats } from './parts'
@@ -39,7 +39,7 @@ export function PostNotFound() {
 
 function ReplyItem({ post, reply, onDelete }: { post: Post; reply: Reply; onDelete: () => void }) {
   const { currentUser } = useCurrentUser()
-  const { updateReply } = useMessageBoard()
+  const { updateReply } = useLegacyMessageBoard()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(reply.body)
   /** 儲存被擋下（超過字數，或寫入前重查權限沒通過）：保留編輯框與輸入的文字，並顯示提示 */
@@ -116,7 +116,7 @@ function ReplyItem({ post, reply, onDelete }: { post: Post; reply: Reply; onDele
 
 function PostDetail({ post }: { post: Post }) {
   const { currentUser } = useCurrentUser()
-  const { addReply, deletePost, deleteReply, setStatus } = useMessageBoard()
+  const { addReply, deletePost, deleteReply, setStatus } = useLegacyMessageBoard()
   const { showToast } = useListSearch()
   const navigate = useNavigate()
   const [replyText, setReplyText] = useState('')
@@ -308,7 +308,7 @@ function usePageAttended(): boolean {
 export function PostDetailPage() {
   const { id = '' } = useParams()
   const { currentUser } = useCurrentUser()
-  const { posts, markRead } = useMessageBoard()
+  const { posts, markRead } = useLegacyMessageBoard()
   const post = posts.find((item) => item.id === id)
   const visible = post !== undefined && canSeePost(currentUser, post)
   // 顯示時標為目前使用者已讀；點擊數由 MessageBoardLayout 在新開頁籤時計算。

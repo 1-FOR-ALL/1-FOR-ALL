@@ -10,7 +10,7 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels, type Department } from '../../types'
 import { NOT_SAVED, boardPath, scopeLabel } from './format'
-import { useMessageBoard } from './messageBoardContext'
+import { useLegacyMessageBoard } from './messageBoardContext'
 import { unreachableMentions } from './mentions'
 import { useMentionField } from './useMentionField'
 import { BackLink } from './parts'
@@ -182,7 +182,7 @@ function PostForm({
  */
 export function NewPostPage() {
   const { currentUser } = useCurrentUser()
-  const { createPost } = useMessageBoard()
+  const { createPost } = useLegacyMessageBoard()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const fromDept = params.get('board') === 'dept'
@@ -212,7 +212,7 @@ export function NewPostPage() {
 }
 
 function EditPostForm({ post }: { post: Post }) {
-  const { updatePost } = useMessageBoard()
+  const { updatePost } = useLegacyMessageBoard()
   const navigate = useNavigate()
   const detail = `/message-board/${post.id}`
   return (
@@ -237,7 +237,7 @@ function EditPostForm({ post }: { post: Post }) {
 export function EditPostPage() {
   const { id = '' } = useParams()
   const { currentUser } = useCurrentUser()
-  const { posts } = useMessageBoard()
+  const { posts } = useLegacyMessageBoard()
   const post = posts.find((item) => item.id === id)
   if (!post || !canSeePost(currentUser, post)) return <PostNotFound />
   if (!canEdit(currentUser, post)) return <Navigate to={`/message-board/${post.id}`} replace />

@@ -11,7 +11,7 @@ import { NOT_SAVED, formatDateTime, scopeLabel, userName } from './format'
 import { DeletePostDialog, DeleteReplyDialog } from './ManageDialogs'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
-import { useMessageBoard } from './messageBoardContext'
+import { useLegacyMessageBoard } from './messageBoardContext'
 import { MentionText } from './MentionText'
 import { useMentionField } from './useMentionField'
 import { ActionButton, AuthorLine, Avatar, BackLink, PostStats } from './parts'
@@ -49,7 +49,7 @@ function ManageReplyItem({ reply, onDelete, onRestore }: { reply: Reply; onDelet
 
 function ManagePostDetail({ post }: { post: Post }) {
   const { currentUser } = useCurrentUser()
-  const { addReply, setPinned, setStatus, setReplyDeleted } = useMessageBoard()
+  const { addReply, setPinned, setStatus, setReplyDeleted } = useLegacyMessageBoard()
   const { showToast } = useManage()
   const navigate = useNavigate()
   const [replyText, setReplyText] = useState('')
@@ -183,7 +183,7 @@ function ManagePostDetail({ post }: { post: Post }) {
 /** 管理員留言詳情（畫板 4、4-1、4-2a、4-3a、4-3b）；顯示時標為已讀，點擊數由 ManageLayout 在新開頁籤時計算 */
 export function ManagePostDetailPage() {
   const { id = '' } = useParams()
-  const { posts, markRead } = useMessageBoard()
+  const { posts, markRead } = useLegacyMessageBoard()
   const navigate = useNavigate()
   const post = posts.find((item) => item.id === id)
   const readable = post !== undefined && post.status !== 'deleted'

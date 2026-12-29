@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { FeatureNotification } from '../../app/featureModules'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { scopeLabel, userName } from './format'
-import { useMessageBoard } from './messageBoardContext'
+import { useLegacyMessageBoard } from './messageBoardContext'
 import { canSeePost, mentionEvents } from './selectors'
 
 /** 通知內文預覽最多幾個字 */
@@ -19,7 +19,7 @@ function preview(text: string): string {
  */
 export function useMessageBoardNotifications(): readonly FeatureNotification[] {
   const { currentUser } = useCurrentUser()
-  const { posts } = useMessageBoard()
+  const { posts } = useLegacyMessageBoard()
   return useMemo(
     () =>
       posts

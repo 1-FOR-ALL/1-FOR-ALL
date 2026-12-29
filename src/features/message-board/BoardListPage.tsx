@@ -11,7 +11,7 @@ import { departmentLabels } from '../../types'
 import { formatDateTime, scopeLabel, userName } from './format'
 import { BoardTabs } from './BoardTabs'
 import { useListSearch } from './listSearchContext'
-import { useMessageBoard } from './messageBoardContext'
+import { useLegacyMessageBoard } from './messageBoardContext'
 import { Avatar, AuthorLine, PostStats } from './parts'
 import {
   ALL_DEPARTMENTS,
@@ -84,7 +84,7 @@ function PostCard({
 /** 留言列表（畫板「留言板（公司留言板）」「留言板（部門留言板）」） */
 export function BoardListPage({ board }: { board: Board }) {
   const { currentUser } = useCurrentUser()
-  const { posts, readMarks } = useMessageBoard()
+  const { posts, readMarks } = useLegacyMessageBoard()
   const { query, setQuery } = useListSearch()
   const navigate = useNavigate()
   const [draft, setDraft] = useState(query)
