@@ -1,5 +1,5 @@
 import { Archive, FileQuestion, RotateCcw, Trash2 } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -7,28 +7,39 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { FieldError } from '../../components/ui/FieldError'
-import { NOT_SAVED, formatDateTime, scopeLabel, userName, userNames } from './format'
+import { formatDateTime, scopeLabel } from './format'
+import { LoadFailed, Loading } from './LoadState'
+import { CONFIRM_IDLE, type ConfirmState } from './confirmState'
 import { DeletePostDialog, DeleteReplyDialog } from './ManageDialogs'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
-import { useLegacyMessageBoard } from './messageBoardContext'
+import { useMessageBoard, usePostState, type WriteResult } from './messageBoardContext'
 import { MentionText } from './MentionText'
 import { useMentionField } from './useMentionField'
 import { ActionButton, AuthorLine, Avatar, BackLink, PostStats } from './parts'
-import { visibleReplies } from './selectors'
 import { validateReply } from './store'
-import type { Post, Reply } from './types'
+import type { PostDetail, ReplyView } from './types'
 
 /** 管理員看到的回覆：未刪除的可刪除；已刪除的依刪除者顯示「此回覆已由作者刪除／管理員刪除」並可還原 */
-function ManageReplyItem({ reply, onDelete, onRestore }: { reply: Reply; onDelete: () => void; onRestore: () => void }) {
+function ManageReplyItem({
+  reply,
+  busy,
+  onDelete,
+  onRestore,
+}: {
+  reply: ReplyView
+  busy: boolean
+  onDelete: () => void
+  onRestore: () => void
+}) {
   return (
-    <li className="flex gap-3 border-b border-line py-4" aria-label={`回覆｜${userName(reply.author_id)}`}>
-      <Avatar userId={reply.author_id} size="md" />
+    <li className="flex gap-3 border-b border-line py-4" aria-label={`回覆｜${reply.author_name}`}>
+      <Avatar name={reply.author_name} size="md" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center justify-between gap-4">
-          <AuthorLine userId={reply.author_id} time={formatDateTime(reply.created_at)} hideAvatar />
+          <AuthorLine name={reply.author_name} time={formatDateTime(reply.created_at)} hideAvatar />
           {reply.deleted ? (
-            <ActionButton icon={RotateCcw} label="還原" onClick={onRestore} />
+            <ActionButton icon={RotateCcw} label="還原" onClick={onRestore} disabled={busy} />
           ) : (
             <ActionButton icon={Trash2} label="刪除" onClick={onDelete} />
           )}
@@ -39,7 +50,7 @@ function ManageReplyItem({ reply, onDelete, onRestore }: { reply: Reply; onDelet
           </p>
         ) : (
           <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">
-            <MentionText text={reply.body} names={userNames} />
+            <MentionText text={reply.body} names={reply.mention_names} />
           </p>
         )}
       </div>
@@ -47,28 +58,58 @@ function ManageReplyItem({ reply, onDelete, onRestore }: { reply: Reply; onDelet
   )
 }
 
-function ManagePostDetail({ post }: { post: Post }) {
+function ManagePostDetail({ post }: { post: PostDetail }) {
   const { currentUser } = useCurrentUser()
-  const { addReply, setPinned, setStatus, setReplyDeleted } = useLegacyMessageBoard()
-  const { showToast } = useManage()
+  const { addReply, setPinned, setStatus, setReplyDeleted } = useMessageBoard()
+  const { showToast, showError } = useManage()
   const navigate = useNavigate()
   const [replyText, setReplyText] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [deletingReply, setDeletingReply] = useState<Reply | null>(null)
+  const [deletingReply, setDeletingReply] = useState<ReplyView | null>(null)
+  const [confirming, setConfirming] = useState<ConfirmState>(CONFIRM_IDLE)
+  /** 頁面上的按鈕（置頂、封存、還原回覆）送出後、結果回來前不能再按 */
+  const [busy, setBusy] = useState(false)
   const archived = post.status === 'archived'
   const tabPath = manageTabPath(post.status)
+  const visibleCount = post.replies.filter((reply) => !reply.deleted).length
   const replyField = useMentionField(replyText, setReplyText, post.scope)
-  /** 回覆被擋下（超過字數，或寫入前重查權限沒通過）：保留輸入的文字，並顯示提示 */
-  const [replyNotSaved, setReplyNotSaved] = useState<string | null>(null)
+  /** 回覆沒有完成（超過字數、被拒絕或無法確認）：保留輸入的文字，並顯示提示 */
+  const [replyError, setReplyError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
 
-  const sendReply = (event: FormEvent) => {
+  const sendReply = async (event: FormEvent) => {
     event.preventDefault()
-    if (!replyText.trim()) return
+    if (!replyText.trim() || sending) return
     const tooLong = validateReply(replyText)
-    if (tooLong) return setReplyNotSaved(tooLong)
-    const saved = addReply(post.id, replyText)
-    setReplyNotSaved(saved ? null : NOT_SAVED)
-    if (saved) setReplyText('')
+    if (tooLong) return setReplyError(tooLong)
+    setSending(true)
+    const result = await addReply(post.id, replyText)
+    setSending(false)
+    setReplyError(result.ok ? null : result.message)
+    if (result.ok) setReplyText('')
+  }
+
+  /** 頁面上的按鈕：成功顯示「完成」提示列，沒有完成顯示不會自動隱藏的「失敗」提示列 */
+  const run = async (action: () => Promise<WriteResult>, doneMessage: string) => {
+    if (busy) return
+    setBusy(true)
+    const result = await action()
+    setBusy(false)
+    if (result.ok) showToast(doneMessage)
+    else showError(result.message)
+  }
+  /** 確認對話框：成功時執行 onDone；沒有完成時把提示留在對話框內 */
+  const confirm = async (action: () => Promise<WriteResult>, onDone: () => void) => {
+    if (confirming.busy) return
+    setConfirming({ busy: true, error: null })
+    const result = await action()
+    setConfirming({ busy: false, error: result.ok ? null : result.message })
+    if (result.ok) onDone()
+  }
+  const closeDialogs = () => {
+    setConfirming(CONFIRM_IDLE)
+    setConfirmDelete(false)
+    setDeletingReply(null)
   }
 
   return (
@@ -86,20 +127,23 @@ function ManagePostDetail({ post }: { post: Post }) {
             {!archived && (
               <Button
                 variant="secondary"
-                onClick={() => {
-                  if (setPinned(post.id, !post.is_pinned))
-                    showToast(post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
-                }}
+                disabled={busy}
+                onClick={() =>
+                  run(() => setPinned(post.id, !post.is_pinned), post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
+                }
               >
                 {post.is_pinned ? '取消置頂' : '置頂'}
               </Button>
             )}
             <Button
               variant="secondary"
-              onClick={() => {
-                if (setStatus(post.id, archived ? 'normal' : 'archived'))
-                  showToast(archived ? `已取消封存「${post.title}」` : `已封存「${post.title}」`)
-              }}
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () => setStatus(post.id, archived ? 'normal' : 'archived'),
+                  archived ? `已取消封存「${post.title}」` : `已封存「${post.title}」`,
+                )
+              }
             >
               {archived ? '取消封存' : '封存'}
             </Button>
@@ -111,18 +155,18 @@ function ManagePostDetail({ post }: { post: Post }) {
       </div>
 
       <div className="flex items-center justify-between gap-4">
-        <AuthorLine userId={post.author_id} time={formatDateTime(post.created_at)} />
-        <PostStats replies={visibleReplies(post).length} views={post.view_count} />
+        <AuthorLine name={post.author_name} time={formatDateTime(post.created_at)} />
+        <PostStats replies={visibleCount} views={post.view_count} />
       </div>
 
       <div className="rounded-lg border border-line bg-white px-6 py-5">
         <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">
-          <MentionText text={post.body} names={userNames} />
+          <MentionText text={post.body} names={post.mention_names} />
         </p>
       </div>
 
       <div className="flex flex-col gap-4">
-        <h2 className="text-[16px] leading-6 font-bold text-ink">回覆（{visibleReplies(post).length}）</h2>
+        <h2 className="text-[16px] leading-6 font-bold text-ink">回覆（{visibleCount}）</h2>
         {archived ? (
           // 封存的留言一般使用者看不到，回覆裡的提及也不會通知，所以不開放回覆
           <p className="rounded border border-line bg-paper-soft px-4 py-3 text-[13px] leading-5 text-ink-2">
@@ -130,26 +174,25 @@ function ManagePostDetail({ post }: { post: Post }) {
           </p>
         ) : (
           <form className="flex items-center gap-3" onSubmit={sendReply}>
-            <Avatar userId={currentUser.id} size="md" />
+            <Avatar name={currentUser.name} size="md" />
             <div className="relative flex-1">
               <TextField aria-label="回覆內容" placeholder="輸入回覆，可用 @ 提及同事" {...replyField.fieldProps} />
               {replyField.menu}
             </div>
-            <Button type="submit" disabled={!replyText.trim()}>
+            <Button type="submit" disabled={!replyText.trim() || sending}>
               送出
             </Button>
           </form>
         )}
-        {replyNotSaved && !archived && <FieldError>{replyNotSaved}</FieldError>}
+        {replyError && !archived && <FieldError>{replyError}</FieldError>}
         <ul className="flex flex-col">
           {post.replies.map((reply) => (
             <ManageReplyItem
               key={reply.id}
               reply={reply}
+              busy={busy}
               onDelete={() => setDeletingReply(reply)}
-              onRestore={() => {
-                if (setReplyDeleted(post.id, reply.id, false)) showToast(`已還原${userName(reply.author_id)}的回覆`)
-              }}
+              onRestore={() => run(() => setReplyDeleted(post.id, reply.id, false), `已還原${reply.author_name}的回覆`)}
             />
           ))}
         </ul>
@@ -157,42 +200,65 @@ function ManagePostDetail({ post }: { post: Post }) {
 
       {confirmDelete && (
         <DeletePostDialog
-          onCancel={() => setConfirmDelete(false)}
-          onConfirm={() => {
-            if (setStatus(post.id, 'deleted')) {
-              navigate(tabPath)
-              showToast(`已將「${post.title}」移至已刪除區`)
-            } else setConfirmDelete(false)
-          }}
+          state={confirming}
+          onCancel={closeDialogs}
+          onConfirm={() =>
+            confirm(
+              () => setStatus(post.id, 'deleted'),
+              () => {
+                navigate(tabPath)
+                showToast(`已將「${post.title}」移至已刪除區`)
+              },
+            )
+          }
         />
       )}
 
       {deletingReply && (
         <DeleteReplyDialog
-          onCancel={() => setDeletingReply(null)}
-          onConfirm={() => {
-            if (setReplyDeleted(post.id, deletingReply.id, true)) showToast(`已刪除${userName(deletingReply.author_id)}的回覆`)
-            setDeletingReply(null)
-          }}
+          state={confirming}
+          onCancel={closeDialogs}
+          onConfirm={() =>
+            confirm(
+              () => setReplyDeleted(post.id, deletingReply.id, true),
+              () => {
+                showToast(`已刪除${deletingReply.author_name}的回覆`)
+                closeDialogs()
+              },
+            )
+          }
         />
       )}
     </section>
   )
 }
 
-/** 管理員留言詳情（畫板 4、4-1、4-2a、4-3a、4-3b）；顯示時標為已讀，點擊數由 ManageLayout 在新開頁籤時計算 */
+/**
+ * 管理員留言詳情（畫板 4、4-1、4-2a、4-3a、4-3b），包含已刪除的回覆。
+ * 標已讀與點擊數由 ManageLayout 處理（新開頁籤計一次點擊；管理員正在看這一頁時標已讀）。
+ */
 export function ManagePostDetailPage() {
   const { id = '' } = useParams()
-  const { posts, markRead } = useLegacyMessageBoard()
+  const { reloadPost } = useMessageBoard()
+  const state = usePostState(id, true)
   const navigate = useNavigate()
-  const post = posts.find((item) => item.id === id)
-  const readable = post !== undefined && post.status !== 'deleted'
-  useEffect(() => {
-    if (readable) markRead(id)
-  }, [readable, id, markRead])
 
-  if (!post || post.status === 'deleted') {
-    const deleted = post?.status === 'deleted'
+  if (state.status === 'loading') {
+    return (
+      <section className="px-8 py-8">
+        <Loading />
+      </section>
+    )
+  }
+  if (state.status === 'error') {
+    return (
+      <section className="px-8 py-8">
+        <LoadFailed onRetry={() => reloadPost(id)} />
+      </section>
+    )
+  }
+  if (state.status === 'missing' || state.post.status === 'deleted') {
+    const deleted = state.status === 'ready'
     return (
       <section className="px-8 py-8">
         <EmptyState
@@ -209,5 +275,5 @@ export function ManagePostDetailPage() {
     )
   }
   // 以留言 id 當 key：切換到另一則留言的管理頁籤時重建元件，回覆草稿與對話框不會帶過去
-  return <ManagePostDetail key={post.id} post={post} />
+  return <ManagePostDetail key={state.post.id} post={state.post} />
 }

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect } from 'react'
 import type { FeatureNotification } from '../../app/featureModules'
-import type { BoardScope, Member, Post, PostDetail, PostFormValues, PostStatus, PostSummary, ReadMarks } from './types'
+import type { BoardScope, Member, PostDetail, PostFormValues, PostStatus, PostSummary } from './types'
 
 /** 讀取狀態：讀取中、讀到了、從未讀到而失敗（讀到過之後的重讀失敗維持 ready） */
 export type LoadStatus = 'loading' | 'ready' | 'error'
@@ -119,35 +119,4 @@ export function usePostState(postId: string | null, includeDeleted = false): Pos
   const { postState, watchPost } = useMessageBoard()
   useEffect(() => (postId === null ? undefined : watchPost(postId, includeDeleted)), [watchPost, postId, includeDeleted])
   return postId === null ? NO_POST : postState(postId, includeDeleted)
-}
-
-/**
- * 舊的資料層介面（整份留言＋同步的寫入）：頁面改用新介面期間暫時保留，全部改完後移除。
- * 會回傳 boolean 的操作：寫入前用目前使用者與最新資料重查權限，true 表示真的變更了。
- */
-export interface LegacyMessageBoardContextValue {
-  posts: Post[]
-  readMarks: ReadMarks
-  createPost: (values: PostFormValues, scope: BoardScope) => Post | null
-  updatePost: (postId: string, values: PostFormValues) => boolean
-  deletePost: (postId: string) => boolean
-  addReply: (postId: string, body: string) => boolean
-  updateReply: (postId: string, replyId: string, body: string) => boolean
-  deleteReply: (postId: string, replyId: string) => boolean
-  markRead: (postId: string) => void
-  incrementView: (postId: string) => void
-  setPinned: (postId: string, pinned: boolean) => boolean
-  setStatus: (postId: string, status: PostStatus) => boolean
-  restorePost: (postId: string) => boolean
-  setReplyDeleted: (postId: string, replyId: string, deleted: boolean) => boolean
-}
-
-export const LegacyMessageBoardContext = createContext<LegacyMessageBoardContextValue | null>(null)
-
-export function useLegacyMessageBoard(): LegacyMessageBoardContextValue {
-  const value = useContext(LegacyMessageBoardContext)
-  if (!value) {
-    throw new Error('useLegacyMessageBoard 必須在 <MessageBoardProvider> 裡使用')
-  }
-  return value
 }

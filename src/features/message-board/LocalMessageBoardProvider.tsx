@@ -5,15 +5,7 @@ import { mockUsers } from '../../mocks/users'
 import { departmentLabels, type User } from '../../types'
 import { NOT_SAVED, scopeLabel, userName } from './format'
 import { filterCandidates, mentionCandidates, unreachableMentions } from './mentions'
-import {
-  LegacyMessageBoardContext,
-  MessageBoardContext,
-  type LegacyMessageBoardContextValue,
-  type ListState,
-  type MessageBoardContextValue,
-  type PostState,
-  type WriteResult,
-} from './messageBoardContext'
+import { MessageBoardContext, type ListState, type MessageBoardContextValue, type PostState, type WriteResult } from './messageBoardContext'
 import { readStorage, writeStorage } from './safeStorage'
 import { createSeed } from './seed'
 import * as store from './store'
@@ -30,7 +22,7 @@ import {
   unreadStats,
   visibleScopes,
 } from './selectors'
-import type { Post, PostStatus, ReadMarks } from './types'
+import type { BoardScope, Post, PostFormValues, PostStatus, ReadMarks } from './types'
 
 const POSTS_KEY = 'eip.messageBoard'
 const READ_KEY = 'eip.messageBoard.read'
@@ -94,6 +86,23 @@ const done = (changed: boolean): Promise<WriteResult> => Promise.resolve(changed
 const noWatch = () => () => {}
 const noReload = () => {}
 const MISSING: PostState = { status: 'missing' }
+
+/**
+ * 示範資料層內部的同步寫入：寫入前用目前使用者與最新資料重查權限，true 表示真的變更了。
+ * 對外的介面（MessageBoardContextValue）把它們包成立即完成的 Promise。
+ */
+interface LocalActions {
+  createPost: (values: PostFormValues, scope: BoardScope) => Post | null
+  updatePost: (postId: string, values: PostFormValues) => boolean
+  deletePost: (postId: string) => boolean
+  addReply: (postId: string, body: string) => boolean
+  updateReply: (postId: string, replyId: string, body: string) => boolean
+  deleteReply: (postId: string, replyId: string) => boolean
+  setPinned: (postId: string, pinned: boolean) => boolean
+  setStatus: (postId: string, status: PostStatus) => boolean
+  restorePost: (postId: string) => boolean
+  setReplyDeleted: (postId: string, replyId: string, deleted: boolean) => boolean
+}
 
 /**
  * 由整份留言算出資料層介面要的資料：列表摘要、管理列表、單則留言、未讀統計與鈴鐺通知。
@@ -224,8 +233,8 @@ export function LocalMessageBoardProvider({ children }: { children: ReactNode })
     [updatePosts],
   )
 
-  const createPost = useCallback<LegacyMessageBoardContextValue['createPost']>(
-    (values, scope) => {
+  const createPost = useCallback(
+    (values: PostFormValues, scope: BoardScope): Post | null => {
       // 只能發到自己看得到的留言板：表單開著時切換了身分，原本選的部門可能已經不在範圍內
       if (!visibleScopes(currentUser).includes(scope)) return null
       let created: Post | null = null
@@ -249,13 +258,11 @@ export function LocalMessageBoardProvider({ children }: { children: ReactNode })
     [updateReadMarks, userId],
   )
 
-  const legacy = useMemo<LegacyMessageBoardContextValue>(() => {
+  const actions = useMemo<LocalActions>(() => {
     /** 這則回覆是目前使用者寫的，而且還沒被刪除 */
     const ownsReply = (post: Post, replyId: string) =>
       post.replies.some((reply) => reply.id === replyId && !reply.deleted && canEdit(currentUser, reply))
     return {
-      posts,
-      readMarks,
       createPost,
       // 作者才能編輯、刪除自己的留言與回覆，而且留言要還在自己看得到的一般留言板
       updatePost: (postId, values) =>
@@ -288,8 +295,6 @@ export function LocalMessageBoardProvider({ children }: { children: ReactNode })
           (post) => canSeePost(currentUser, post) && ownsReply(post, replyId),
           (list) => store.setReplyDeleted(list, postId, replyId, true, 'author'),
         ),
-      markRead,
-      incrementView,
       // 置頂、還原、刪除或還原別人的回覆只有管理員能做
       setPinned: (postId, pinned) =>
         guardedUpdate(
@@ -317,9 +322,9 @@ export function LocalMessageBoardProvider({ children }: { children: ReactNode })
           (list) => store.setReplyDeleted(list, postId, replyId, deleted, 'admin'),
         ),
     }
-  }, [posts, readMarks, createPost, markRead, incrementView, guardedUpdate, currentUser, userId, isAdmin])
+  }, [createPost, guardedUpdate, currentUser, userId, isAdmin])
 
-  // ---- 新的資料層介面：由整份留言算出列表摘要、單則留言與未讀統計；寫入立即完成 ----
+  // ---- 對外的資料層介面：由整份留言算出列表摘要、單則留言與未讀統計；寫入立即完成 ----
 
   /** 由整份留言算出新介面要的資料；留言、已讀紀錄或使用者沒變時沿用同一份，頁面的 effect 才不會每次渲染都重跑 */
   const derived = useMemo(() => deriveBoardData(posts, currentUser, readMarks), [posts, currentUser, readMarks])
@@ -341,23 +346,23 @@ export function LocalMessageBoardProvider({ children }: { children: ReactNode })
       unread,
       notifications,
       createPost: (values, scope) => {
-        const created = legacy.createPost(values, scope)
+        const created = actions.createPost(values, scope)
         if (!created) return Promise.resolve(DENIED)
         return Promise.resolve({ ok: true, value: toSummary(created, currentUser, readMarksRef.current) })
       },
-      updatePost: (postId, values) => done(legacy.updatePost(postId, values)),
-      deletePost: (postId) => done(legacy.deletePost(postId)),
-      addReply: (postId, body) => done(legacy.addReply(postId, body)),
-      updateReply: (postId, replyId, body) => done(legacy.updateReply(postId, replyId, body)),
-      deleteReply: (postId, replyId) => done(legacy.deleteReply(postId, replyId)),
-      setPinned: (postId, pinned) => done(legacy.setPinned(postId, pinned)),
-      setStatus: (postId, status) => done(legacy.setStatus(postId, status)),
+      updatePost: (postId, values) => done(actions.updatePost(postId, values)),
+      deletePost: (postId) => done(actions.deletePost(postId)),
+      addReply: (postId, body) => done(actions.addReply(postId, body)),
+      updateReply: (postId, replyId, body) => done(actions.updateReply(postId, replyId, body)),
+      deleteReply: (postId, replyId) => done(actions.deleteReply(postId, replyId)),
+      setPinned: (postId, pinned) => done(actions.setPinned(postId, pinned)),
+      setStatus: (postId, status) => done(actions.setStatus(postId, status)),
       restorePost: (postId) => {
-        if (!legacy.restorePost(postId)) return Promise.resolve(DENIED)
+        if (!actions.restorePost(postId)) return Promise.resolve(DENIED)
         const restored = postsRef.current.find((post) => post.id === postId)
         return Promise.resolve({ ok: true, value: restored?.status === 'archived' ? 'archived' : 'normal' })
       },
-      setReplyDeleted: (postId, replyId, deleted) => done(legacy.setReplyDeleted(postId, replyId, deleted)),
+      setReplyDeleted: (postId, replyId, deleted) => done(actions.setReplyDeleted(postId, replyId, deleted)),
       openPost: incrementView,
       markRead,
       searchMembers: (scope, query) =>
@@ -371,12 +376,8 @@ export function LocalMessageBoardProvider({ children }: { children: ReactNode })
       findUnreachable: (scope, body) =>
         Promise.resolve({ ok: true, value: unreachableMentions(body, scope, mockUsers).map((user) => user.name) }),
     }),
-    [list, manageLists, postStates, summaryById, unread, notifications, legacy, currentUser, incrementView, markRead],
+    [list, manageLists, postStates, summaryById, unread, notifications, actions, currentUser, incrementView, markRead],
   )
 
-  return (
-    <MessageBoardContext.Provider value={value}>
-      <LegacyMessageBoardContext.Provider value={legacy}>{children}</LegacyMessageBoardContext.Provider>
-    </MessageBoardContext.Provider>
-  )
+  return <MessageBoardContext.Provider value={value}>{children}</MessageBoardContext.Provider>
 }

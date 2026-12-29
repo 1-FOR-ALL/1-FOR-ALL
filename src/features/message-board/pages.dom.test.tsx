@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ADMIN,
@@ -291,5 +292,161 @@ describe('一般留言板的讀取與寫入結果（假的資料層）', () => {
     await submitFormOf(field('編輯回覆'))
     expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
     expect(field('編輯回覆').value).toBe('改過的回覆')
+  })
+})
+
+/** 管理列表目前這一頁的卡片標題（卡片的 aria-label，不含範圍標籤） */
+const manageTitles = () => [...document.querySelectorAll('article')].map((card) => card.getAttribute('aria-label') ?? '')
+
+describe('留言板管理（示範模式）', () => {
+  it('置頂、封存、刪除與還原的提示列文字不變，筆數跟著改變', async () => {
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage')
+    const card = (title: string) => document.querySelector<HTMLElement>(`article[aria-label="${title}"]`)!
+    const inCard = (title: string, name: string) =>
+      [...card(title).querySelectorAll('button')].find((button) => button.textContent?.trim() === name)!
+
+    await mounted.navigate('/message-board/manage')
+    // 這一頁第一則還沒置頂的留言
+    const first = manageTitles().find((title) => inCard(title, '置頂'))!
+    await click(inCard(first, '置頂'))
+    expect(pageText()).toContain(`已置頂「${first}」`)
+    expect(pageText()).toContain('完成')
+
+    await click(inCard(first, '封存'))
+    expect(pageText()).toContain(`已封存「${first}」`)
+    expect(totalCount()).toBe(10)
+
+    await mounted.navigate('/message-board/manage/archived')
+    expect(totalCount()).toBe(3)
+    await click(inCard(first, '刪除'))
+    await click(buttonNamed('確定刪除'))
+    expect(pageText()).toContain(`已將「${first}」移至已刪除區`)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    await mounted.navigate('/message-board/manage/deleted')
+    expect(totalCount()).toBe(3)
+    await click(inCard(first, '還原'))
+    // 刪除前是封存，還原回封存區
+    expect(pageText()).toContain(`已還原「${first}」至封存區`)
+    expect(totalCount()).toBe(2)
+  })
+
+  it('管理詳情：已刪除的回覆顯示刪除者並可還原', async () => {
+    await mountMessageBoard(ADMIN, '/message-board/manage/seed-company-year-end-party')
+    const firstReply = document.querySelector<HTMLElement>('li[aria-label^="回覆"]')!
+    const author = firstReply.getAttribute('aria-label')!.split('｜')[1]
+    await click([...firstReply.querySelectorAll('button')].find((button) => button.textContent?.trim() === '刪除')!)
+    await click(buttonNamed('確定刪除'))
+    expect(pageText()).toContain(`已刪除${author}的回覆`)
+    expect(pageText()).toContain('此回覆已由管理員刪除')
+    await click(buttonNamed('還原'))
+    expect(pageText()).toContain(`已還原${author}的回覆`)
+    expect(pageText()).not.toContain('此回覆已由管理員刪除')
+  })
+
+  it('已刪除的留言不能打開管理詳情，也沒有頁籤', async () => {
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/seed-company-used-monitor')
+    expect(pageText()).toContain('這則留言在已刪除區')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板管理'])
+  })
+})
+
+describe('留言板管理的讀取與寫入結果（假的資料層）', () => {
+  const normal = summary('42', { title: '尾牙報名', author_id: 99, author_name: '歐陽小美' })
+  const lists = (posts = [normal]) => ({
+    manageList: (status: string) => ({ status: 'ready' as const, posts: posts.filter((post) => post.status === status) }),
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('管理列表讀到之前顯示載入中；讀取失敗時可以重新載入該狀態', async () => {
+    let status: 'loading' | 'error' = 'loading'
+    const reloadManage = vi.fn()
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/archived', () =>
+      fakeContext({ manageList: () => ({ status, posts: [] }), reloadManage }),
+    )
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('目前沒有封存的留言')
+    status = 'error'
+    await mounted.rerender()
+    expect(pageText()).toContain('留言載入失敗')
+    await click(buttonNamed('重新載入'))
+    expect(reloadManage).toHaveBeenCalledWith('archived')
+  })
+
+  it('管理詳情讀取失敗顯示留言載入失敗，不是找不到', async () => {
+    await mountMessageBoard(ADMIN, '/message-board/manage/42', () =>
+      fakeContext({ postState: () => ({ status: 'error' }), peekPost: () => undefined }),
+    )
+    expect(pageText()).toContain('留言載入失敗')
+    expect(pageText()).not.toContain('找不到這則留言')
+  })
+
+  it('管理列表可以用資料裡的作者姓名搜尋', async () => {
+    await mountMessageBoard(ADMIN, '/message-board/manage', () => fakeContext(lists([normal, summary('43', { title: '座位調整' })])))
+    await typeInto(field('搜尋留言'), '歐陽')
+    await submitFormOf(field('搜尋留言'))
+    expect(manageTitles()).toEqual(['尾牙報名'])
+  })
+
+  // spectra-scenario: message-board-api / 管理卡片的操作被拒絕
+  it('管理卡片的操作被拒絕：提示列標示失敗，超過 2 秒仍在，按關閉才消失', async () => {
+    await mountMessageBoard(ADMIN, '/message-board/manage', () => fakeContext({ ...lists(), setPinned: async () => REJECTED }))
+    vi.useFakeTimers()
+    await click(buttonNamed('置頂'))
+    const toast = () => document.querySelector('[role="alert"]')
+    expect(toast()?.textContent).toContain('失敗')
+    expect(toast()?.textContent).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(pageText()).not.toContain('已置頂')
+    await act(async () => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(toast()).not.toBeNull()
+    await click(document.querySelector<HTMLButtonElement>('button[aria-label="關閉提示"]')!)
+    expect(toast()).toBeNull()
+  })
+
+  it('完成的提示列 2 秒後自動隱藏', async () => {
+    await mountMessageBoard(ADMIN, '/message-board/manage', () => fakeContext(lists()))
+    vi.useFakeTimers()
+    await click(buttonNamed('置頂'))
+    expect(pageText()).toContain('已置頂「尾牙報名」')
+    await act(async () => {
+      vi.advanceTimersByTime(2000)
+    })
+    expect(pageText()).not.toContain('已置頂「尾牙報名」')
+  })
+
+  it('刪除留言的對話框：被拒絕時訊息留在對話框內，不顯示完成提示', async () => {
+    await mountMessageBoard(ADMIN, '/message-board/manage', () => fakeContext({ ...lists(), setStatus: async () => REJECTED }))
+    await click(buttonNamed('刪除'))
+    await click(buttonNamed('確定刪除'))
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(pageText()).not.toContain('已將「尾牙報名」移至已刪除區')
+  })
+
+  // spectra-scenario: message-board-api / 還原後的提示依後端的狀態
+  it('還原後的提示依資料層回報的狀態', async () => {
+    const deleted = summary('42', { title: '尾牙報名', status: 'deleted' })
+    await mountMessageBoard(ADMIN, '/message-board/manage/deleted', () =>
+      fakeContext({ ...lists([deleted]), restorePost: async () => ({ ok: true, value: 'archived' }) }),
+    )
+    await click(buttonNamed('還原'))
+    expect(pageText()).toContain('已還原「尾牙報名」至封存區')
+  })
+
+  it('管理詳情的按鈕被拒絕時顯示失敗提示列；封存的留言沒有置頂按鈕', async () => {
+    let post = detail('42', { title: '尾牙報名' })
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/42', () =>
+      fakeContext({ ...withPost(post), setStatus: async () => REJECTED }),
+    )
+    await click(buttonNamed('封存'))
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('失敗')
+    post = detail('42', { title: '尾牙報名', status: 'archived' })
+    await mounted.rerender()
+    expect(hasButton('置頂')).toBe(false)
+    expect(hasButton('取消封存')).toBe(true)
   })
 })

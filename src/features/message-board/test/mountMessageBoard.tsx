@@ -1,4 +1,4 @@
-import { act, type ReactNode } from 'react'
+import { act, useLayoutEffect, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { CurrentUserContext } from '../../../auth/currentUserContext'
@@ -72,7 +72,10 @@ export async function mountMessageBoard(user: User, path?: string, fake?: () => 
   let latest: MessageBoardContextValue | null = null
   let tabs: TopBarTab[] | null = null
   function Probe() {
-    latest = useMessageBoard()
+    const value = useMessageBoard()
+    useLayoutEffect(() => {
+      latest = value
+    })
     return null
   }
   const topBar = {
@@ -97,10 +100,10 @@ export async function mountMessageBoard(user: User, path?: string, fake?: () => 
     <CurrentUserContext.Provider value={{ currentUser, setCurrentUserId }}>
       <TopBarTabsContext.Provider value={topBar}>
         {fake ? (
-          <FakeProvider fake={fake}>
+          <MessageBoardContext.Provider value={fake()}>
             <Probe />
             {router && <RouterProvider router={router} />}
-          </FakeProvider>
+          </MessageBoardContext.Provider>
         ) : (
           <MessageBoardProvider>
             <Probe />
@@ -145,10 +148,6 @@ export async function mountMessageBoard(user: User, path?: string, fake?: () => 
     },
     unmount: unmountMessageBoard,
   }
-}
-
-function FakeProvider({ fake, children }: { fake: () => MessageBoardContextValue; children: ReactNode }) {
-  return <MessageBoardContext.Provider value={fake()}>{children}</MessageBoardContext.Provider>
 }
 
 /** 測試用的留言摘要（後端回傳後轉好的樣子）；預設是王小明（id 9）發在公司留言板的一般留言 */

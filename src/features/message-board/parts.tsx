@@ -1,17 +1,16 @@
 import { CircleAlert, CircleCheck, ChevronLeft, X, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { userName } from './format'
 
 /** 頭像：圓形 yellow-200 底、2px 白外框、姓名第一個字；sm＝24（列表、作者列），md＝28（回覆） */
-export function Avatar({ userId, name, size = 'sm' }: { userId?: number; name?: string; size?: 'sm' | 'md' }) {
+export function Avatar({ name, size = 'sm' }: { name: string; size?: 'sm' | 'md' }) {
   const box = size === 'sm' ? 'size-6 text-[11px]' : 'size-7 text-[13px]'
   return (
     <span
       className={`flex shrink-0 items-center justify-center rounded-full bg-yellow-200 font-bold text-ink ring-2 ring-white ${box}`}
       aria-hidden="true"
     >
-      {[...(name ?? userName(userId ?? -1))][0]}
+      {[...name][0]}
     </span>
   )
 }
@@ -27,22 +26,11 @@ export function BackLink({ to, children }: { to: string; children: ReactNode }) 
 }
 
 /** 作者列：頭像、姓名 700 13、時間 mono 500 13 ink-2 */
-export function AuthorLine({
-  userId,
-  name,
-  time,
-  hideAvatar = false,
-}: {
-  userId?: number
-  name?: string
-  time: string
-  hideAvatar?: boolean
-}) {
-  const shown = name ?? userName(userId ?? -1)
+export function AuthorLine({ name, time, hideAvatar = false }: { name: string; time: string; hideAvatar?: boolean }) {
   return (
     <div className="flex items-center gap-2">
-      {!hideAvatar && <Avatar name={shown} />}
-      <span className="text-[13px] leading-5 font-bold text-ink">{shown}</span>
+      {!hideAvatar && <Avatar name={name} />}
+      <span className="text-[13px] leading-5 font-bold text-ink">{name}</span>
       <span className="ml-1 font-mono text-[13px] leading-5 font-medium text-ink-2">{time}</span>
     </div>
   )

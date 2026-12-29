@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { FieldError } from '../../components/ui/FieldError'
+import { CONFIRM_IDLE, type ConfirmState } from './confirmState'
 import { boardPath, formatDateTime, scopeLabel } from './format'
 import { LoadFailed, Loading } from './LoadState'
 import { useMessageBoard, usePostState } from './messageBoardContext'
@@ -118,13 +119,6 @@ function ReplyItem({ post, reply, onDelete }: { post: PostDetailData; reply: Rep
   )
 }
 
-/** 確認對話框的狀態：正在送出，或上一次送出沒有完成的提示（顯示在對話框內，對話框不關閉） */
-interface Confirming {
-  busy: boolean
-  error: string | null
-}
-const IDLE: Confirming = { busy: false, error: null }
-
 function PostDetail({ post }: { post: PostDetailData }) {
   const { currentUser } = useCurrentUser()
   const { addReply, deletePost, deleteReply, setStatus } = useMessageBoard()
@@ -134,7 +128,7 @@ function PostDetail({ post }: { post: PostDetailData }) {
   const [confirmDeletePost, setConfirmDeletePost] = useState(false)
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [deletingReply, setDeletingReply] = useState<ReplyView | null>(null)
-  const [confirming, setConfirming] = useState<Confirming>(IDLE)
+  const [confirming, setConfirming] = useState<ConfirmState>(CONFIRM_IDLE)
   const replies = post.replies.filter((reply) => !reply.deleted)
   const isAuthor = canEdit(currentUser, post)
   const canArchive = canArchiveAsManager(currentUser, post)
@@ -165,7 +159,7 @@ function PostDetail({ post }: { post: PostDetailData }) {
     if (result.ok) onDone()
   }
   const closeDialogs = () => {
-    setConfirming(IDLE)
+    setConfirming(CONFIRM_IDLE)
     setConfirmDeletePost(false)
     setConfirmArchive(false)
     setDeletingReply(null)
