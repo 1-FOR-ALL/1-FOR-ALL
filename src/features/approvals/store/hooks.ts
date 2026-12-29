@@ -122,19 +122,17 @@ export function usePendingApprovalCount(userId: number): number {
  */
 export function useApprovalsPendingCount(): Record<string, number> {
   const { currentUser } = useCurrentUser()
-  const listed = usePendingApprovalCount(currentUser.id)
-  const backend = useBackendPendingCount(currentUser.id)
-  // 後端模式只看 pending-count；還沒讀到或讀不到時回報 0（不顯示紅點，也不沿用 mock 的數字）
-  return { [APPROVALS_PATH]: isApiEnabled() ? (backend ?? 0) : listed }
+  // 用哪一種模式在整個執行期間固定不變，每次 render 呼叫的 hook 都相同。
+  // 後端模式不讀三份清單（側欄在每一頁都會顯示），只讀 pending-count
+  const useCount = isApiEnabled() ? useBackendPendingCount : usePendingApprovalCount
+  return { [APPROVALS_PATH]: useCount(currentUser.id) }
 }
 
-/** 後端模式的 pending-count；登入者換人時重新讀取。示範模式固定是 null */
-function useBackendPendingCount(userId: number): number | null {
-  const api = isApiEnabled()
+/** 後端模式的 pending-count；登入者換人時重新讀取。還沒讀到或讀不到時是 0（不顯示紅點，也不沿用 mock 的數字） */
+function useBackendPendingCount(userId: number): number {
   const store = getPendingCountStore()
   useEffect(() => {
-    if (api) store.setViewer(userId)
-  }, [api, store, userId])
-  const getSnapshot = useCallback(() => (api ? store.getSnapshot() : null), [api, store])
-  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
+    store.setViewer(userId)
+  }, [store, userId])
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot) ?? 0
 }

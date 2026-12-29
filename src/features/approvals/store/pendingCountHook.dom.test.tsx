@@ -100,10 +100,24 @@ describe('Pending count in backend mode: sidebar dot', () => {
 
     const { getApprovalStore } = await import('./approvalStore')
     const store = getApprovalStore()
+    // 簽核頁面開啟時才會讀清單（側欄紅點不讀）；這裡模擬已在待簽核頁
+    const { isApiApprovalStore } = await import('./apiApprovalStore')
+    if (!isApiApprovalStore(store)) throw new Error('預期後端模式')
+    store.setViewer(8)
+    await settle()
     const result = await act(async () => store.dispatch('12', { type: 'approve', comment: '' }, 8, '3'))
     expect(result.ok).toBe(true)
     await settle()
     expect(seen.at(-1)).toEqual({ '/approvals': 2 })
+    await act(async () => root.unmount())
+  })
+
+  it('outside 文件簽核 the sidebar dot only asks for pending-count, not the three lists', async () => {
+    fetchMock.mockImplementation(async (input) => (String(input).endsWith('/pending-count') ? ok({ count: 3 }) : ok([])))
+    const seen: Record<string, number>[] = []
+    const root = await mountProbe(seen)
+    expect(seen.at(-1)).toEqual({ '/approvals': 3 })
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(['https://api.test/api/approvals/pending-count'])
     await act(async () => root.unmount())
   })
 
