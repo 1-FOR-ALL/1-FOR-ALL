@@ -45,7 +45,7 @@ export class ApiError extends Error {
 
 export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  /** 會以 JSON 送出 */
+  /** 會以 JSON 送出；FormData（上傳檔案）則以 multipart/form-data 原樣送出 */
   body?: unknown
   /** 有值時加上 Authorization: Bearer <token> */
   token?: string
@@ -97,8 +97,10 @@ async function requestPayload(path: string, options: ApiRequestOptions): Promise
   if (options.signal?.aborted) controller.abort()
   else options.signal?.addEventListener('abort', onAbort)
 
+  // FormData（上傳檔案）原樣送出，Content-Type 交給瀏覽器帶上 multipart 的 boundary；其他內容以 JSON 送出
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (options.body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   if (options.token) headers.Authorization = `Bearer ${options.token}`
 
   let response: Response
@@ -107,7 +109,7 @@ async function requestPayload(path: string, options: ApiRequestOptions): Promise
     response = await fetch(base + path, {
       method: options.method ?? 'GET',
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
       signal: controller.signal,
     })
     if (response.status !== 204) {

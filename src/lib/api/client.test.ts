@@ -59,6 +59,18 @@ describe('apiRequest', () => {
     expect(headers['Content-Type']).toBeUndefined()
   })
 
+  it('FormData 原樣送出，不加 JSON 的 Content-Type，讓瀏覽器自己帶 multipart 的 boundary', async () => {
+    fetchMock.mockResolvedValue(json(201, { message: 'ok', data: { id: '3' } }))
+    const form = new FormData()
+    form.append('file', new Blob(['%PDF-1.4'], { type: 'application/pdf' }), 'a.pdf')
+    await apiRequest('/api/upload', { method: 'POST', body: form, token: 'tok' })
+    const init = fetchMock.mock.calls[0][1]
+    expect(init?.body).toBe(form)
+    const headers = init?.headers as Record<string, string>
+    expect(headers['Content-Type']).toBeUndefined()
+    expect(headers.Authorization).toBe('Bearer tok')
+  })
+
   it('204 回傳 undefined', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
     expect(await apiRequest('/api/x', { method: 'PUT', body: {} })).toBeUndefined()
