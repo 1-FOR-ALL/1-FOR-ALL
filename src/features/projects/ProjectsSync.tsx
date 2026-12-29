@@ -2,11 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { ApiError } from '../../lib/api/client'
 import { isRemoteMode } from './mode'
-import { canSeeHistory } from './access'
+import { canSeeHistory, isArchived } from './access'
 import { clearPeople, loadPeople } from './people'
 import { getProjectStore } from './projectStore'
 import { fetchArchivedProjects, fetchProjects } from './remote'
-import { hasPendingProjectWrite, setProjectsOwner, setProjectsReloader } from './sync'
+import { hasPendingProjectWrite, setProjectsOwner, setProjectsReloader, skipProjectLoad } from './sync'
 import { forgetTabs } from './tabs'
 
 /** 定時重新讀取的間隔 */
@@ -40,20 +40,29 @@ function RemoteProjects({ children }: { children: ReactNode }) {
     const store = getProjectStore()
     const mine = ++ticket.current
     inFlight.current += 1
-    try {
-      const [active, archived] = await Promise.all([fetchProjects(), admin ? fetchArchivedProjects() : []])
-      // 有寫入還沒回來：這份清單可能是寫到一半的狀態，不套用；寫入結束後會再讀一次
-      if (mine !== ticket.current || hasPendingProjectWrite()) return
-      store.replaceAll([...active, ...archived], 'ready')
-    } catch (error) {
-      if (mine !== ticket.current) return
+    // 兩份清單分開看結果：已封存的清單讀不到時，未封存的專案照樣更新
+    const [active, archived] = await Promise.allSettled([fetchProjects(), admin ? fetchArchivedProjects() : Promise.resolve([])])
+    inFlight.current -= 1
+    if (mine !== ticket.current) return
+    // 有寫入還沒回來：這份清單可能是寫到一半的狀態，不套用；寫入結束後會再讀一次
+    if (hasPendingProjectWrite()) return skipProjectLoad()
+    const denied = (reason: unknown) => reason instanceof ApiError && reason.status === 403
+    const everLoaded = store.getStatus() === 'ready'
+    if (active.status === 'rejected') {
       // 後端說沒有權限：不能繼續顯示先前讀到的專案
-      if (error instanceof ApiError && error.status === 403) return store.replaceAll([], 'denied')
+      if (denied(active.reason)) return store.replaceAll([], 'denied')
       // 先前讀到過（ready）就保留畫面上的專案；從未讀到才顯示載入失敗
-      if (store.getStatus() !== 'ready') store.setStatus('error')
-    } finally {
-      inFlight.current -= 1
+      if (!everLoaded) store.setStatus('error')
+      return
     }
+    let history = archived.status === 'fulfilled' ? archived.value : []
+    if (archived.status === 'rejected' && !denied(archived.reason)) {
+      // 已封存的清單這次讀不到（不是沒有權限）：從未讀到時當成載入失敗，否則歷史專案會說「沒有已封存的專案」；
+      // 先前讀到過就沿用那一份，這次已經回到未封存清單的專案不重複放
+      if (!everLoaded) return store.setStatus('error')
+      history = store.getAll().filter((project) => isArchived(project) && !active.value.some((item) => item.id === project.id))
+    }
+    store.replaceAll([...active.value, ...history], 'ready')
   }, [admin])
 
   // 換人：畫面更新之前就清掉前一位的專案、人員與記憶體裡的頁籤，回到讀取中；前一位發出、還沒回來的讀取作廢

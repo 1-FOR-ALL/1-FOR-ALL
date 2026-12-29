@@ -63,7 +63,9 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
     if (!result.ok && result.cancelled) return
     setSaving(false)
     if (!result.ok) return setFailure(result.error)
-    const invited = result.project.members.map((member) => member.userId).filter((id) => !before.has(id))
+    // 只算這次送出的人：等待期間別人加進來的成員不算在這次邀請裡
+    const now = new Set(result.project.members.map((member) => member.userId))
+    const invited = selectedIds.filter((id) => now.has(id) && !before.has(id))
     // 選的人在送出前已經被別人加入（後端略過重複的人、照樣回成功）：不說「已邀請 0 位」
     if (invited.length === 0) return setFailure(ALREADY_MEMBERS)
     setInvitedIds(invited)
@@ -137,7 +139,7 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
         <div className={`flex min-h-13 flex-wrap items-center gap-2 rounded border px-3 py-2 ${error ? 'border-warning' : 'border-line'}`}>
           {selectedIds.length === 0 && <span className="text-[15px] leading-6 text-ink-3">尚未選擇成員</span>}
           {selectedIds.map((id) => (
-            <PersonChip key={id} name={userName(id)} onRemove={() => toggle(id)} />
+            <PersonChip key={id} name={userName(id)} onRemove={() => toggle(id)} disabled={saving} />
           ))}
         </div>
       </div>

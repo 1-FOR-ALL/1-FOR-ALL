@@ -1,11 +1,11 @@
 import { isRemoteMode } from './mode'
 import type { User } from '../../types'
 import { canSeeHistory } from './access'
-import { userName } from './people'
+import { loadPeople, userName } from './people'
 import { getProjectStore } from './projectStore'
 import * as remote from './remote'
 import { NO_MEMBERS_SELECTED, NOT_FOUND, validateProjectForm, type ProjectChange } from './store'
-import { beginProjectWrite, endProjectWrite, invalidateProjectLoads, reloadProjects } from './sync'
+import { beginProjectWrite, catchUpProjects, endProjectWrite, invalidateProjectLoads, isProjectWriteStale, reloadProjects } from './sync'
 import type { Project, ProjectFormValues } from './types'
 
 /**
@@ -54,7 +54,11 @@ function failure(result: remote.RemoteFailure): ProjectChange {
     return CANCELLED
   }
   if (result.reload) void reloadProjects()
+  // 沒有要重新讀取：先前若有清單因為寫入還沒回來而沒套用，這裡補讀
+  else catchUpProjects()
   const names = result.invalidMemberIds?.map(userName).join('、')
+  // 後端說有人不存在或已停用：通訊錄過期了，重讀一次，這些人不再出現在人選裡
+  if (result.invalidMemberIds) void loadPeople()
   return {
     ok: false,
     error: names ? `${result.error}：${names}` : result.error,
@@ -67,16 +71,18 @@ function failure(result: remote.RemoteFailure): ProjectChange {
  * 後端模式的一次寫入。送出前後都讓進行中的讀取作廢：較早發出的讀取帶著寫入前的清單，不能蓋掉這次的結果；
  * 等待期間讀到的清單也不套用（見 sync.ts），專案頁在結果回來前維持原本的畫面。
  * apply 把成功的結果放進 store 並回傳這次異動的專案；之後再重新讀取一次清單。
+ * 等待期間登入者換了人：這是前一位的寫入，結果不放進現在的清單，當成已取消。
  */
 async function send<T>(request: () => Promise<remote.RemoteResult<T>>, apply: (value: T) => Project): Promise<ProjectChange> {
   invalidateProjectLoads()
-  beginProjectWrite()
+  const startedIn = beginProjectWrite()
   let result: remote.RemoteResult<T>
   try {
     result = await request()
   } finally {
-    endProjectWrite()
+    endProjectWrite(startedIn)
   }
+  if (isProjectWriteStale(startedIn)) return CANCELLED
   if (!result.ok) return failure(result)
   invalidateProjectLoads()
   const project = apply(result.value)

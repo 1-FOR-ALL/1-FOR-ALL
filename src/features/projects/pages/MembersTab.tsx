@@ -18,6 +18,12 @@ const columns = 'grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)_72px]
  * 設計稿的 Email 欄改成「部門」，因為共用的 User 沒有 Email。
  */
 export function MembersTab() {
+  const { project } = useProjectPage()
+  // 每個專案各自一份：換到另一個專案時，上一個專案開著的對話框、選到的人、等待中的請求都不帶過去
+  return <Members key={project.id} />
+}
+
+function Members() {
   const { project, canManage } = useProjectPage()
   const { currentUser } = useCurrentUser()
   const [inviting, setInviting] = useState(false)

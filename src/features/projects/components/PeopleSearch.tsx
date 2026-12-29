@@ -65,6 +65,7 @@ export function PeopleSearch({
   }, [keyword, candidates.length, selectedIds.length])
 
   function pick(userId: number) {
+    if (disabled) return
     onChange([...selectedIds, userId])
     setText('')
   }
@@ -80,7 +81,12 @@ export function PeopleSearch({
       >
         {showChips &&
           selectedIds.map((userId) => (
-            <PersonChip key={userId} name={userName(userId)} onRemove={() => onChange(selectedIds.filter((other) => other !== userId))} />
+            <PersonChip
+              key={userId}
+              name={userName(userId)}
+              onRemove={() => onChange(selectedIds.filter((other) => other !== userId))}
+              disabled={disabled}
+            />
           ))}
         <input
           id={id}
@@ -115,7 +121,8 @@ export function PeopleSearch({
         </p>
       )}
       {people.status === 'loading' && <p className="text-[12px] leading-4 text-ink-3">人員名單載入中…</p>}
-      {keyword && (
+      {/* 送出中（disabled）收起人選清單：等待回應時不能再改選到的人 */}
+      {keyword && !disabled && (
         <ul
           ref={list}
           id={`${id}-list`}

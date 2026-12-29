@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isRemoteMode } from './mode'
+import { ApiError } from '../../lib/api/client'
 import { mockUsers } from '../../mocks/users'
 import { departmentLabels, type User } from '../../types'
 import { getProjectStore } from './projectStore'
@@ -30,7 +31,10 @@ function publish(next: PeopleState) {
   listeners.forEach((listener) => listener())
 }
 
-/** 後端模式：讀取通訊錄。較早發出的讀取晚回來時丟棄；重讀失敗而先前讀到過時保留名單 */
+/**
+ * 後端模式：讀取通訊錄。較早發出的讀取晚回來時丟棄；重讀失敗而先前讀到過時保留名單。
+ * 後端說沒有權限（403）時不保留：先前讀到的名單不能繼續拿來選人。
+ */
 export async function loadPeople(): Promise<void> {
   if (!isRemoteMode()) return
   const mine = ++ticket
@@ -38,8 +42,10 @@ export async function loadPeople(): Promise<void> {
   try {
     const people = await fetchDirectory()
     if (mine === ticket) publish({ status: 'ready', people })
-  } catch {
-    if (mine === ticket && state.status !== 'ready') publish({ status: 'error', people: [] })
+  } catch (error) {
+    if (mine !== ticket) return
+    const denied = error instanceof ApiError && error.status === 403
+    if (denied || state.status !== 'ready') publish({ status: 'error', people: [] })
   }
 }
 
