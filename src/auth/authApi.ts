@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, type ApiRequestOptions } from '../lib/api/client'
+import { ApiError, apiRequest, apiRequestEnvelope, type ApiRequestOptions } from '../lib/api/client'
 import type { Department, Role, User } from '../types'
 import { readApiSessionState, requestApiSessionCheck } from './apiSession'
 
@@ -160,7 +160,23 @@ export function setRequestIdentity(userId: number | null | 'checking' | undefine
  * 暫時讀不到登入憑證（瀏覽器拒絕讀取）、或載入時讀不到而 AuthProvider 還沒確認登入者時不登出，丟出狀態 0 的 ApiError，呼叫端可以稍後再試；
  * 用先前讀到的憑證送出而被拒絕（401）時先記下來，讀得到存檔後確認仍是同一份才登出（見 reportRejectedToken）。
  */
-export async function authorizedRequest<T>(path: string, options: Omit<ApiRequestOptions, 'token'> = {}): Promise<T> {
+export function authorizedRequest<T>(path: string, options: Omit<ApiRequestOptions, 'token'> = {}): Promise<T> {
+  return sendAuthorized(path, options, apiRequest<T>)
+}
+
+/**
+ * 和 authorizedRequest 相同，但回傳整個回應（data 以外的欄位也保留），
+ * 給分頁列表這類把資訊放在 data 旁邊的 API 使用，例如 { message, data, pagination }。
+ */
+export function authorizedEnvelope(path: string, options: Omit<ApiRequestOptions, 'token'> = {}): Promise<Record<string, unknown>> {
+  return sendAuthorized(path, options, apiRequestEnvelope)
+}
+
+async function sendAuthorized<T>(
+  path: string,
+  options: Omit<ApiRequestOptions, 'token'>,
+  send: (path: string, options: ApiRequestOptions) => Promise<T>,
+): Promise<T> {
   // 這個分頁未登入：不論讀不讀得到存檔都是 401，登入狀態沒有要同步的，直接拒絕
   if (pageUserId === null) throw new ApiError(401, '尚未登入，請重新登入')
   // 還不知道這個分頁有沒有登入（載入時讀不到登入憑證，還在補讀；或頁面還原後還沒對過登出標記）：
@@ -181,7 +197,7 @@ export async function authorizedRequest<T>(path: string, options: Omit<ApiReques
     throw new ApiError(401, '登入者已變更，請重新操作')
   }
   try {
-    return await apiRequest<T>(path, { ...options, token: session.token })
+    return await send(path, { ...options, token: session.token })
   } catch (error) {
     // 這期間換了別的憑證時，被拒絕的是舊的憑證，不登出新的登入；
     // 讀不到存檔（用的是先前讀到的那一份）時先記下來，讀得到後確認存檔仍是這一份才登出
