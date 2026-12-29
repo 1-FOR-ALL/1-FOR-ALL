@@ -64,6 +64,8 @@ export type RequestLoad = 'found' | 'notFound' | 'error'
 export interface ApiApprovalStore extends ApprovalStore {
   /** 目前登入者；null 代表登出。換人時清空清單並重新讀取 */
   setViewer(userId: number | null): void
+  /** 目前清單屬於哪一位登入者 */
+  getViewer(): number | null
   getStatus(): LoadStatus
   /** 讀取不在清單裡的申請；已在清單裡時直接回傳 found */
   loadRequest(id: string): Promise<RequestLoad>
@@ -268,6 +270,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     },
     ready: Promise.resolve(),
     getStatus: () => status,
+    getViewer: () => viewer,
 
     setViewer(userId) {
       if (userId === viewer) return
@@ -339,6 +342,21 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       }
     },
   }
+}
+
+export function isApiApprovalStore(store: ApprovalStore): store is ApiApprovalStore {
+  return 'setViewer' in store
+}
+
+let singleton: ApiApprovalStore | null = null
+
+/** 後端模式全站共用的 store；分頁重新顯示時重新讀取 */
+export function getApiApprovalStore(): ApiApprovalStore {
+  if (!singleton) {
+    singleton = createApiApprovalStore()
+    if (typeof document !== 'undefined') reloadWhenVisible(singleton, document)
+  }
+  return singleton
 }
 
 /** 表單上有、後端申請還沒有的附件 id（依表單的順序） */

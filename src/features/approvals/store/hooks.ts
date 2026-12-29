@@ -1,15 +1,45 @@
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { pendingFor } from '../domain/selectors'
 import type { ApprovalRequest, WorkflowAction } from '../domain/types'
 import { APPROVALS_PATH } from '../routes'
+import { isApiApprovalStore, type LoadStatus } from './apiApprovalStore'
 import { getApprovalStore, requestVersion, type DispatchResult } from './approvalStore'
 import { nextSeenVersion, type SeenVersion } from './seenVersion'
+
+const EMPTY: readonly ApprovalRequest[] = []
+
+/** 後端模式：讓 store 讀取目前登入者的清單；換人時 store 先清空再讀新的 */
+function useViewer(): number {
+  const store = getApprovalStore()
+  const { currentUser } = useCurrentUser()
+  useEffect(() => {
+    if (isApiApprovalStore(store)) store.setViewer(currentUser.id)
+  }, [store, currentUser.id])
+  return currentUser.id
+}
 
 /** 所有申請；任何頁面 dispatch 後都會重新渲染 */
 export function useApprovals(): readonly ApprovalRequest[] {
   const store = getApprovalStore()
-  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const viewer = useViewer()
+  // 換人後、store 還沒換成新登入者之前，不顯示上一位的清單
+  const getSnapshot = useCallback(
+    () => (isApiApprovalStore(store) && store.getViewer() !== viewer ? EMPTY : store.getSnapshot()),
+    [store, viewer],
+  )
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
+}
+
+/** 清單的載入狀態；示範模式一律是 ready */
+export function useApprovalsStatus(): LoadStatus {
+  const store = getApprovalStore()
+  const viewer = useViewer()
+  const getStatus = useCallback(
+    (): LoadStatus => (!isApiApprovalStore(store) ? 'ready' : store.getViewer() !== viewer ? 'loading' : store.getStatus()),
+    [store, viewer],
+  )
+  return useSyncExternalStore(store.subscribe, getStatus, getStatus)
 }
 
 export function useApprovalRequest(id: string | undefined): ApprovalRequest | undefined {

@@ -1,6 +1,8 @@
 import type { ApprovalRequest, WorkflowAction, WorkflowError } from '../domain/types'
 import { applyAction } from '../domain/workflow'
+import { isApiEnabled } from '../../../lib/api/client'
 import { buildDemoRequests } from '../mocks/demoRequests'
+import { getApiApprovalStore } from './apiApprovalStore'
 import { validateRequests } from './validateRequests'
 
 /**
@@ -424,8 +426,12 @@ export function syncAcrossTabs(
 
 let singleton: ApprovalStore | null = null
 
-/** 全站共用的 store；第一次使用時才讀取資料，並監聽其他分頁的修改 */
+/**
+ * 全站共用的 store；第一次使用時才讀取資料，並監聽其他分頁的修改。
+ * 設定了後端網址（isApiEnabled）時改用後端的 store（見 apiApprovalStore.ts），不讀寫本機的示範資料。
+ */
 export function getApprovalStore(): ApprovalStore {
+  if (isApiEnabled()) return getApiApprovalStore()
   if (!singleton) {
     const channel = typeof window === 'undefined' ? null : getBrowserChannel()
     const store = createApprovalStore(
