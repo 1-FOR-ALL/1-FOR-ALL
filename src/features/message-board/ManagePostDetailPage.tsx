@@ -79,7 +79,9 @@ function ManagePostDetail({ post, onKeep }: { post: PostDetail; onKeep: (on: boo
   const [sending, setSending] = useState(false)
   // 正在送出、或有沒送成功的回覆時留住畫面與回覆框：留言這時被別人封存或刪除，提示和打好的字才不會跟著消失
   const unsent = sending || replyError !== null
-  useEffect(() => onKeep(unsent), [onKeep, unsent])
+  // 確認對話框正在送出或有沒完成的提示時也留住畫面（對話框和提示留著；自己刪除成功時留到換頁為止）
+  const held = unsent || confirming.busy || confirming.error !== null
+  useEffect(() => onKeep(held), [onKeep, held])
 
   const sendReply = async (event: FormEvent) => {
     event.preventDefault()
@@ -107,8 +109,9 @@ function ManagePostDetail({ post, onKeep }: { post: PostDetail; onKeep: (on: boo
     if (confirming.busy) return
     setConfirming({ busy: true, error: null })
     const result = await action()
-    setConfirming({ busy: false, error: result.ok ? null : result.message })
-    if (result.ok) onDone()
+    // 成功時不先解除 busy：onDone 換頁或關閉對話框之前，畫面要一直留著
+    if (result.ok) return onDone()
+    setConfirming({ busy: false, error: result.message })
   }
   const closeDialogs = () => {
     setConfirming(CONFIRM_IDLE)

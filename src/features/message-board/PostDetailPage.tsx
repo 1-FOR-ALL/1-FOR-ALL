@@ -158,8 +158,9 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
       setUnsavedEdits((ids) => (ids.includes(replyId) === on ? ids : on ? [...ids, replyId] : ids.filter((id) => id !== replyId))),
     [],
   )
-  // 正在送出、或有沒送成功的回覆時留住畫面：留言這時被別人封存或刪除，提示和打好的字才不會跟著消失
-  const unsent = sending || replyError !== null || unsavedEdits.length > 0
+  // 正在送出、或有沒送成功的回覆或確認對話框時留住畫面：留言這時被別人封存或刪除，提示、對話框和打好的字才不會跟著消失；
+  // 自己刪除或封存成功時，也留到換頁為止，不會先閃出「找不到這則留言」
+  const unsent = sending || replyError !== null || unsavedEdits.length > 0 || confirming.busy || confirming.error !== null
   useEffect(() => onKeep(unsent), [onKeep, unsent])
 
   const sendReply = async (event: FormEvent) => {
@@ -179,8 +180,9 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
     if (confirming.busy) return
     setConfirming({ busy: true, error: null })
     const result = await action()
-    setConfirming({ busy: false, error: result.ok ? null : result.message })
-    if (result.ok) onDone()
+    // 成功時不先解除 busy：onDone 換頁或關閉對話框之前，畫面要一直留著
+    if (result.ok) return onDone()
+    setConfirming({ busy: false, error: result.message })
   }
   const closeDialogs = () => {
     setConfirming(CONFIRM_IDLE)

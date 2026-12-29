@@ -39,7 +39,7 @@ export function MessageBoardLayout() {
   /** 這則留言目前已知的狀況：看得到時是留言摘要；null＝確定不存在或看不到；undefined＝還沒讀到 */
   const known = useCallback(
     (id: string): PostSummary | null | undefined => {
-      const post = peekPost(id)
+      const post = peekPost(id, false)
       if (!post) return post
       return canSeePost(currentUser, post) ? post : null
     },

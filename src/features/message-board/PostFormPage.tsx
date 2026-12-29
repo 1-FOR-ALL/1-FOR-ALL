@@ -1,5 +1,5 @@
 import { Bold, Image, Italic, List, ListOrdered, Underline, type LucideIcon } from 'lucide-react'
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
@@ -11,6 +11,7 @@ import { departmentLabels, type Department } from '../../types'
 import { boardPath, scopeLabel } from './format'
 import { LoadFailed, Loading } from './LoadState'
 import { useMessageBoard, usePostState, type WriteResult } from './messageBoardContext'
+import { useHeldPost } from './useHeldPost'
 import { useMentionField } from './useMentionField'
 import { BackLink } from './parts'
 import { PostNotFound } from './PostDetailPage'
@@ -45,6 +46,7 @@ function PostForm({
   pickDepartment = false,
   onSubmit,
   onCancel,
+  onKeep,
 }: {
   scope: BoardScope
   heading: string
@@ -58,6 +60,8 @@ function PostForm({
   /** 寫入沒有完成（被拒絕或無法確認）時留在表單、保留內容並顯示結果裡的提示；成功時由呼叫端換頁 */
   onSubmit: (values: PostFormValues, department?: Department) => Promise<WriteResult<unknown>>
   onCancel: () => void
+  /** 正在送出或有沒解決的錯誤（true）時，請頁面留住表單 */
+  onKeep?: (on: boolean) => void
 }) {
   const { findUnreachable } = useMessageBoard()
   const bodyId = useId()
@@ -68,6 +72,8 @@ function PostForm({
   const [submitting, setSubmitting] = useState(false)
   /** 這個表單經由「@」選單插入過的同事：發布到部門前用來確認他們看得到該部門的留言 */
   const [picked, setPicked] = useState<Member[]>([])
+  const unsent = submitting || Object.values(errors).some(Boolean)
+  useEffect(() => onKeep?.(unsent), [onKeep, unsent])
 
   const change = (field: keyof PostFormValues, value: string) => {
     setValues((current) => ({ ...current, [field]: value }))
@@ -237,7 +243,7 @@ export function NewPostPage() {
   )
 }
 
-function EditPostForm({ post }: { post: PostDetail }) {
+function EditPostForm({ post, onKeep }: { post: PostDetail; onKeep: (on: boolean) => void }) {
   const { updatePost } = useMessageBoard()
   // 打開表單時的內容：之後留言在背景重讀也不變，送出時用它判斷哪些欄位改過
   const [original] = useState<PostFormValues>(() => ({ title: post.title, body: post.body }))
@@ -258,6 +264,7 @@ function EditPostForm({ post }: { post: PostDetail }) {
         return result
       }}
       onCancel={() => navigate(detail)}
+      onKeep={onKeep}
     />
   )
 }
@@ -268,6 +275,13 @@ export function EditPostPage() {
   const { currentUser } = useCurrentUser()
   const { reloadPost } = useMessageBoard()
   const state = usePostState(id)
+  // 送出中或有沒解決的錯誤時留住表單：儲存被拒絕後重讀到留言已被封存或刪除，改過的內容和提示才不會跟著消失
+  const { post, keep } = useHeldPost(id, state.status === 'ready' && canSeePost(currentUser, state.post) ? state.post : null)
+  if (post) {
+    if (!canEdit(currentUser, post)) return <Navigate to={`/message-board/${post.id}`} replace />
+    // 以留言 id 當 key：在兩則留言的編輯頁籤之間切換時重建表單，避免把 A 的內容存進 B
+    return <EditPostForm key={post.id} post={post} onKeep={keep} />
+  }
   if (state.status === 'loading') {
     return (
       <section className="px-8 py-8">
@@ -282,9 +296,5 @@ export function EditPostPage() {
       </section>
     )
   }
-  if (state.status === 'missing' || !canSeePost(currentUser, state.post)) return <PostNotFound />
-  const post = state.post
-  if (!canEdit(currentUser, post)) return <Navigate to={`/message-board/${post.id}`} replace />
-  // 以留言 id 當 key：在兩則留言的編輯頁籤之間切換時重建表單，避免把 A 的內容存進 B
-  return <EditPostForm key={post.id} post={post} />
+  return <PostNotFound />
 }

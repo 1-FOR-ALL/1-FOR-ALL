@@ -35,7 +35,7 @@ export function ManageLayout() {
   /** 這則留言目前已知的狀況：可以打開時是留言摘要；null＝確定不存在或已刪除（詳情頁顯示空狀態）；undefined＝還沒讀到 */
   const known = useCallback(
     (id: string): PostSummary | null | undefined => {
-      const post = peekPost(id)
+      const post = peekPost(id, true)
       if (!post) return post
       return post.status === 'deleted' ? null : post
     },

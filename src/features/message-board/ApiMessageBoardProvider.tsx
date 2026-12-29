@@ -68,11 +68,17 @@ function patchPost(data: Data, postId: string, change: (post: PostSummary) => Pa
 
 /**
  * 某則留言目前已知的內容：單則讀到的優先（確定不存在時為 null），其次是列表裡的摘要；都沒有時為 undefined（還沒讀到）。
+ * 一般詳情與管理詳情各存一份，離開頁面的那份不再重讀，所以：
+ * - 有指定 includeDeleted（版面問自己那種詳情）時只看那一份，不拿另一種詳情留下的舊資料來判斷；
+ * - 沒有指定時以最後讀到的為準（loadPost 把剛讀到的排到 Map 的最後）。
  */
-function peek(data: Data, postId: string): PostSummary | null | undefined {
-  const states = [data.posts.get(postKey(postId, false)), data.posts.get(postKey(postId, true))]
-  for (const state of states) if (state?.status === 'ready') return state.post
-  if (states.some((state) => state?.status === 'missing')) return null
+function peek(data: Data, postId: string, includeDeleted?: boolean): PostSummary | null | undefined {
+  let latest: PostState | undefined
+  for (const [key, state] of data.posts) {
+    if (idOfKey(key) !== postId || (state.status !== 'ready' && state.status !== 'missing')) continue
+    if (includeDeleted === undefined || key === postKey(postId, includeDeleted)) latest = state
+  }
+  if (latest) return latest.status === 'ready' ? latest.post : null
   const lists = [data.list, data.manage.normal, data.manage.archived, data.manage.deleted]
   for (const list of lists) {
     const found = list.posts.find((post) => post.id === postId)
@@ -195,7 +201,10 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
             if (before?.status === 'ready' || before?.status === 'missing') return prev
             next = { status: 'error' }
           } else next = value ? { status: 'ready', post: value } : MISSING_POST
-          return { ...prev, posts: new Map(prev.posts).set(key, next) }
+          // 先刪再放：剛讀到的排到最後，peek 才會採用它，而不是另一種詳情留下的舊資料
+          const posts = new Map(prev.posts)
+          posts.delete(key)
+          return { ...prev, posts: posts.set(key, next) }
         },
       ),
     [load],
@@ -468,7 +477,7 @@ function BoardValue({ data, identity, actions, children }: { data: Data; identit
       list: data.list,
       manageList: (status) => data.manage[status],
       postState: (postId, includeDeleted = false) => data.posts.get(postKey(postId, includeDeleted)) ?? LOADING_POST,
-      peekPost: (postId) => peek(data, postId),
+      peekPost: (postId, includeDeleted) => peek(data, postId, includeDeleted),
       unread: unreadOf(data),
       notifications: data.notifications,
     }),

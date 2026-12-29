@@ -52,8 +52,11 @@ export interface MessageBoardContextValue {
   postState: (postId: string, includeDeleted?: boolean) => PostState
   watchPost: (postId: string, includeDeleted?: boolean) => () => void
   reloadPost: (postId: string) => void
-  /** 不觸發讀取，只看目前已知的資料：留言摘要；null 表示確定不存在或看不到；undefined 表示還不知道 */
-  peekPost: (postId: string) => PostSummary | null | undefined
+  /**
+   * 不觸發讀取，只看目前已知的資料：留言摘要；null 表示確定不存在或看不到；undefined 表示還不知道。
+   * 版面傳入 includeDeleted 指定自己用的那種詳情（一般 false、管理 true），不採用另一種詳情先前讀到的內容。
+   */
+  peekPost: (postId: string, includeDeleted?: boolean) => PostSummary | null | undefined
 
   unread: UnreadSummary
   /** 給共用鈴鐺的提及通知 */

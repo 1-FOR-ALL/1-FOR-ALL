@@ -14,6 +14,7 @@ import {
   deferred,
   detail,
   field,
+  hasButton,
   linkNamed,
   mountMessageBoard,
   pageText,
@@ -330,6 +331,23 @@ describe('留言詳情依 id 向後端讀取', () => {
     await click(buttonNamed('重新載入'))
     expect(pageText()).toContain('2027 尾牙表演節目徵求')
     // 重新整理後打開的是既有頁籤，不計點擊
+    expect(viewPost).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: message-board-api / 重新整理後頁籤還在
+  it('重新整理後、後端還沒回應時：頁籤用存下的標題顯示，畫面是載入中', async () => {
+    sessionStorage.setItem(
+      'eip.messageBoardTabs',
+      JSON.stringify({ owner: `api:${WANG.id}`, postIds: ['42'], lastList: '/message-board', titles: { '42': '2027 尾牙表演節目徵求' } }),
+    )
+    const pending = deferred<PostDetail | null>()
+    fetchPost.mockReturnValue(pending.promise)
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(pageText()).toContain('載入中')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板', '2027 尾…'])
+    pending.resolve(detail('42', { title: '2027 尾牙表演節目徵求' }))
+    await settle()
+    expect(pageText()).toContain('2027 尾牙表演節目徵求')
     expect(viewPost).not.toHaveBeenCalled()
   })
 })
@@ -1064,5 +1082,126 @@ describe('驗證後補上的行為', () => {
     await click(buttonNamed('儲存'))
     expect(api.updatePost).toHaveBeenCalledWith('42', { title: '原標題', body: '原內文' }, { title: '原標題', body: '原內文' })
     expect(mounted.path()).toBe('/message-board/42')
+  })
+
+  // spectra-scenario: message-board-api / 後端拒絕後輸入的內容還在
+  it('編輯留言被拒絕、重讀時留言已經不在：表單、提示與改過的字都留著', async () => {
+    details.set('42', detail('42', { title: '原標題', body: '原內文' }))
+    vi.mocked(api.updatePost).mockImplementation(async () => {
+      details.delete('42')
+      return REJECTED
+    })
+    const mounted = await mountMessageBoard(WANG, '/message-board/42/edit')
+    await typeInto(field('標題'), '新標題')
+    await click(buttonNamed('儲存'))
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(pageText()).not.toContain('找不到這則留言')
+    expect(field('標題').value).toBe('新標題')
+    expect(mounted.path()).toBe('/message-board/42/edit')
+  })
+
+  // spectra-scenario: message-board-api / 後端拒絕後輸入的內容還在
+  it('詳情頁刪除留言被拒絕、重讀時留言已經不在：對話框與提示都留著', async () => {
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    vi.mocked(api.deletePost).mockImplementation(async () => {
+      details.delete('42')
+      return REJECTED
+    })
+    await mountMessageBoard(WANG, '/message-board/42')
+    await click(buttonNamed('刪除留言'))
+    await click(buttonNamed('確定刪除'))
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(pageText()).not.toContain('找不到這則留言')
+    expect(hasButton('確定刪除')).toBe(true)
+    // 關掉對話框後才換成找不到
+    await click(buttonNamed('取消'))
+    expect(pageText()).toContain('找不到這則留言')
+  })
+
+  // spectra-scenario: message-board-api / 後端拒絕後輸入的內容還在
+  it('管理詳情刪除留言被拒絕、重讀時留言已被別人刪除：對話框與提示都留著', async () => {
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    vi.mocked(api.deletePost).mockImplementation(async () => {
+      details.set('42', detail('42', { title: '尾牙報名', status: 'deleted' }))
+      return REJECTED
+    })
+    await mountMessageBoard(ADMIN, '/message-board/manage/42')
+    await click(buttonNamed('刪除留言'))
+    await click(buttonNamed('確定刪除'))
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(pageText()).not.toContain('這則留言在已刪除區')
+    expect(hasButton('確定刪除')).toBe(true)
+  })
+
+  it('刪除成功後、重讀還沒回來時：不會先閃出找不到這則留言', async () => {
+    posts = [summary('42', { title: '尾牙報名' })]
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    const reread = deferred<PostDetail | null>()
+    vi.mocked(api.deletePost).mockImplementation(async () => {
+      posts = []
+      fetchPost.mockReturnValue(reread.promise)
+      return OK
+    })
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    await click(buttonNamed('刪除留言'))
+    await click(buttonNamed('確定刪除'))
+    expect(pageText()).not.toContain('找不到這則留言')
+    expect(buttonNamed('確定刪除').disabled).toBe(true)
+    reread.resolve(null)
+    await settle()
+    expect(mounted.path()).toBe('/message-board')
+  })
+})
+
+describe('管理員先後在一般詳情與管理詳情打開同一則留言', () => {
+  const post = (overrides: Partial<PostSummary> = {}) =>
+    detail('42', { title: '尾牙報名', author_id: 10, author_name: '林冠宇', ...overrides })
+  const openBoth = async () => {
+    details.set('42', post())
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/42')
+    await mounted.navigate('/message-board/manage/42')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板管理', '尾牙報名'])
+    return mounted
+  }
+
+  // spectra-scenario: message-board-api / 停在詳情頁時被提及
+  it('停在管理詳情時被提及：以管理詳情剛讀到的為準，送 /read', async () => {
+    await openBoth()
+    expect(markPostRead).not.toHaveBeenCalled()
+    details.set('42', post({ is_unread: true, has_new_mention: true }))
+    await tick()
+    expect(markPostRead).toHaveBeenCalledTimes(1)
+    expect(markPostRead).toHaveBeenCalledWith('42')
+  })
+
+  // spectra-scenario: message-board-api / 留言被別人刪除後頁籤消失
+  it('停在管理詳情時留言被別人刪除：管理頁籤移除', async () => {
+    const mounted = await openBoth()
+    details.set('42', post({ status: 'deleted' }))
+    await tick()
+    expect(pageText()).toContain('這則留言在已刪除區')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板管理'])
+  })
+
+  it('一般詳情看過之後留言被刪除，再開管理詳情：不新增頁籤，也不送 /view', async () => {
+    details.set('42', post())
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/42')
+    expect(viewPost).toHaveBeenCalledTimes(1)
+    details.set('42', post({ status: 'deleted' }))
+    await mounted.navigate('/message-board/manage/42')
+    expect(pageText()).toContain('這則留言在已刪除區')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板管理'])
+    expect(viewPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('管理詳情看過之後留言被封存，再開一般詳情：找不到這則留言，不新增頁籤，也不送 /view', async () => {
+    details.set('42', post())
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/42')
+    expect(viewPost).toHaveBeenCalledTimes(1)
+    details.set('42', post({ status: 'archived' }))
+    await mounted.navigate('/message-board/42')
+    expect(pageText()).toContain('找不到這則留言')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+    expect(viewPost).toHaveBeenCalledTimes(1)
   })
 })
