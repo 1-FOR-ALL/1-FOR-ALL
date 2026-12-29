@@ -298,6 +298,7 @@ describe('Submit requires at least one stage', () => {
 })
 
 describe('Request fields and validation', () => {
+  // spectra-scenario: approval-workflow / Missing subject blocks submit
   it('missing subject blocks submit', () => {
     const result = applyAction(null, { type: 'submit', fields: fields({ subject: '  ' }) }, APPLICANT, ctx())
     expect(result).toEqual({ ok: false, error: { message: messages.subjectRequired, field: 'subject' } })
@@ -323,6 +324,7 @@ describe('Request fields and validation', () => {
     })
   })
 
+  // spectra-scenario: approval-workflow / Oversized or wrong-type attachment is rejected
   it('oversized or wrong-type attachment is rejected', () => {
     expect(validateAttachmentFile({ name: '報價單.pdf', type: 'application/pdf', size: 12 * 1024 * 1024 })).toBe(ATTACHMENT_RULE_MESSAGE)
     expect(
@@ -383,6 +385,7 @@ describe('Request fields and validation: field limits', () => {
   })
 
   // spectra-scenario: approval-workflow / Field limits / limit boundaries
+  // spectra-scenario: approval-workflow / Field limits
   it('resubmit of a returned request is refused when the subject is over the limit', () => {
     const result = applyAction(inState('returned'), { type: 'resubmit', fields: fields({ subject: chars(101) }) }, APPLICANT, ctx())
     expect(result).toEqual({ ok: false, error: { field: 'subject', message: '主旨最多 100 字' } })
