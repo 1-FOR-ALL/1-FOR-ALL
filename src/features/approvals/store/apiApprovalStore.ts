@@ -1,9 +1,10 @@
 import type { ConvertedRequest } from '../api/approvalDto'
 import * as approvalsApi from '../api/approvalsApi'
 import { failureOf, NOT_FOUND_MESSAGE, type Box } from '../api/approvalsApi'
-import type { ApprovalRequest, WorkflowAction } from '../domain/types'
+import type { ApprovalRequest, Attachment, DraftFields, FormType, Stage, WorkflowAction } from '../domain/types'
 import { applyAction } from '../domain/workflow'
 import type { ApprovalStore, DispatchResult } from './approvalStore'
+import { getAttachmentFile } from './attachmentFiles'
 import { forgetNames, rememberNames } from './personNames'
 
 /**
@@ -16,11 +17,42 @@ import { forgetNames, rememberNames } from './personNames'
  */
 
 /** store 用到的 API 函式；測試時換成假的 */
-export type ApprovalsApi = Pick<typeof approvalsApi, 'fetchBox' | 'fetchRequest' | 'reviewRequest' | 'withdrawRequest'>
+export type ApprovalsApi = Pick<
+  typeof approvalsApi,
+  | 'fetchBox'
+  | 'fetchRequest'
+  | 'reviewRequest'
+  | 'withdrawRequest'
+  | 'createDraft'
+  | 'updateDraft'
+  | 'submitRequest'
+  | 'uploadAttachment'
+  | 'deleteAttachment'
+>
 
 export interface ApiStoreOptions {
   /** 核准、退回、駁回、撤回成功後呼叫（重新讀取側欄紅點） */
   onReviewed?: () => void
+  /** 表單選取、還沒上傳的附件檔案；預設讀 attachmentFiles */
+  fileOf?: (attachmentId: string) => File | undefined
+}
+
+/** 送出途中失敗、草稿已存好時的訊息前綴（見 approval-backend 規格的 Partial failure while submitting） */
+export const SAVED_NOT_SUBMITTED = '已存成草稿，尚未送出：'
+/** 存草稿時草稿已存好、但有附件沒有上傳成功 */
+export const SAVED_WITHOUT_ALL_FILES = '已存成草稿，有附件沒有上傳成功：'
+
+const sameStages = (a: readonly Stage[], b: readonly Stage[]) =>
+  a.length === b.length && a.every((stage, index) => stage.name === b[index].name && stage.approverId === b[index].approverId)
+
+/** 和後端目前的內容比較，只留下有改的欄位（PATCH 只送有改的） */
+function changedFields(current: ApprovalRequest, fields: DraftFields): Partial<approvalsApi.DraftBody> {
+  const changes: Partial<approvalsApi.DraftBody> = {}
+  if (fields.formType && fields.formType !== current.formType) changes.formType = fields.formType
+  if (fields.subject.trim() !== current.subject) changes.subject = fields.subject.trim()
+  if (fields.description.trim() !== current.description) changes.description = fields.description.trim()
+  if (!sameStages(fields.stages, current.stages)) changes.stages = fields.stages
+  return changes
 }
 
 /** idle：還沒有登入者；loading：第一次讀取中；ready：讀到了；error：第一次讀取失敗（之後重新讀取失敗時保留已顯示的資料） */
@@ -43,6 +75,7 @@ const boxes: readonly Box[] = ['mine', 'pending', 'reviewed']
 const EMPTY: readonly ApprovalRequest[] = []
 
 export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options: ApiStoreOptions = {}): ApiApprovalStore {
+  const fileOf = options.fileOf ?? getAttachmentFile
   const listeners = new Set<() => void>()
   let viewer: number | null = null
   let requests: readonly ApprovalRequest[] = EMPTY
@@ -116,6 +149,102 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     }
   }
 
+  /** 把存好的申請放進清單並通知畫面 */
+  function keep(request: ApprovalRequest) {
+    requests = upsert(requests, [request])
+    notify()
+  }
+
+  /**
+   * 存草稿、送出、重送：建立（POST）或修改（PATCH，只送有改的欄位）→ 刪除被移除的附件 → 依加入順序上傳新附件 →（送出時）PUT submit。
+   * 任何一步失敗就停止。第一步就失敗代表什麼都沒存；之後才失敗則附上已存好的草稿與沒上傳成功的附件。
+   */
+  async function saveAndSubmit(
+    current: ApprovalRequest | null,
+    fields: DraftFields,
+    submitAfter: boolean,
+    revision: number,
+  ): Promise<DispatchResult> {
+    const started = generation
+    const stale = (): DispatchResult => ({ ok: false, error: { message: '' } })
+
+    // 1. 建立或修改草稿
+    let draft: ApprovalRequest
+    try {
+      if (current === null) {
+        const body = {
+          formType: fields.formType as FormType,
+          subject: fields.subject.trim(),
+          description: fields.description.trim(),
+          stages: fields.stages,
+        }
+        draft = (await api.createDraft(body)).request
+      } else {
+        const changes = changedFields(current, fields)
+        draft = Object.keys(changes).length > 0 ? (await api.updateDraft(current.id, revision, changes)).request : { ...current, revision }
+      }
+    } catch (error) {
+      const failure = failureOf(error)
+      if (started !== generation) return stale()
+      if ((failure.kind === 'stale' || failure.kind === 'changed') && current) {
+        const latest = await refresh(current.id)
+        if (latest) return { ok: false, error: failure.error, latest }
+      }
+      return { ok: false, error: failure.error }
+    }
+    if (started !== generation) return stale()
+
+    // 存好之後的失敗：清單放存好的內容，回傳草稿與沒上傳成功的附件
+    const partial = (error: unknown, saved: ApprovalRequest, failedAttachments: string[]): DispatchResult => {
+      const failure = failureOf(error)
+      keep(saved)
+      const prefix = submitAfter ? SAVED_NOT_SUBMITTED : SAVED_WITHOUT_ALL_FILES
+      return { ok: false, error: { ...failure.error, message: prefix + failure.reason }, savedDraft: saved, failedAttachments }
+    }
+
+    // 2. 刪除表單上已移除的附件
+    const wanted = new Set(fields.attachments.map((attachment) => attachment.id))
+    let attachments: Attachment[] = draft.attachments
+    for (const attachment of draft.attachments.filter((item) => !wanted.has(item.id))) {
+      try {
+        await api.deleteAttachment(draft.id, attachment.id)
+        attachments = attachments.filter((item) => item.id !== attachment.id)
+      } catch (error) {
+        return partial(error, { ...draft, attachments }, newAttachments(fields, attachments))
+      }
+    }
+
+    // 3. 依加入順序上傳新附件（id 不在後端申請裡的）
+    const pending = newAttachments(fields, attachments)
+    for (const [index, attachmentId] of pending.entries()) {
+      try {
+        const file = fileOf(attachmentId)
+        if (!file) throw new Error('找不到要上傳的檔案')
+        attachments = [...attachments, await api.uploadAttachment(draft.id, file)]
+      } catch (error) {
+        return partial(error, { ...draft, attachments }, pending.slice(index))
+      }
+    }
+    draft = { ...draft, attachments }
+    if (started !== generation) return stale()
+
+    // 4. 送出或重送
+    if (!submitAfter) {
+      keep(draft)
+      return { ok: true, request: draft, persisted: true }
+    }
+    try {
+      const submitted = await api.submitRequest(draft.id, draft.revision ?? revision)
+      if (started !== generation) return stale()
+      remember([submitted])
+      keep(submitted.request)
+      return { ok: true, request: submitted.request, persisted: true }
+    } catch (error) {
+      if (started !== generation) return stale()
+      return partial(error, draft, [])
+    }
+  }
+
   /** 補讀單筆最新內容並放進清單；讀不到時回傳 undefined */
   async function refresh(id: string): Promise<ApprovalRequest | undefined> {
     const started = generation
@@ -186,6 +315,9 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       if (!checked.ok) return checked
       // 畫面看到的版本（requestVersion）就是後端的 revision
       const revision = expectedVersion !== undefined ? Number(expectedVersion) : (current?.revision ?? 0)
+      if (action.type === 'saveDraft' || action.type === 'submit' || action.type === 'resubmit') {
+        return saveAndSubmit(current, action.fields, action.type !== 'saveDraft', revision)
+      }
       const started = generation
       try {
         const converted = await send(current!, action, revision)
@@ -207,6 +339,12 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       }
     },
   }
+}
+
+/** 表單上有、後端申請還沒有的附件 id（依表單的順序） */
+function newAttachments(fields: DraftFields, saved: readonly Attachment[]): string[] {
+  const existing = new Set(saved.map((attachment) => attachment.id))
+  return fields.attachments.filter((attachment) => !existing.has(attachment.id)).map((attachment) => attachment.id)
 }
 
 /** 分頁從背景切回來（重新顯示）時重新讀取；回傳取消監聽的函式 */
