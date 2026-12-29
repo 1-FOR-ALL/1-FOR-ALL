@@ -35,7 +35,11 @@ export type UpdateOutcome =
   | { ok: true }
   /** 廣播已下線（到期、提前結束、被取代）或不存在，不能再修改 */
   | { ok: false; reason: 'not_editable' }
-  | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors }
+  /**
+   * startLocked：後端回報這則廣播已經開始播放、開始時間不能再改（畫面的清單還沒更新）。
+   * 清單重新讀取後開始時間欄位會鎖定、欄位錯誤跟著看不到，所以要另外在表單上說明，再按一次儲存就不會送出開始時間。
+   */
+  | { ok: false; reason: 'invalid'; errors: BroadcastFormErrors; startLocked?: true }
   | Cancelled
   | Failed
 

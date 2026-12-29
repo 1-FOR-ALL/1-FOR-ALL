@@ -104,8 +104,11 @@ function reducer(state: State, action: Action): State {
     case 'tick':
       return { ...state, now: action.at }
     case 'query':
+      if (action.text === state.historyQuery) return state
+      // 只多了或少了前後空白：送給後端的搜尋字沒變，不會重新讀取，失敗的狀態（與「重試」）要留著
+      if (action.text.trim() === state.historyQuery.trim()) return { ...state, historyQuery: action.text }
       // 搜尋字換了：上一個字的失敗不再相關，新的字重新開始等結果
-      return action.text === state.historyQuery ? state : { ...state, historyQuery: action.text, historySearchFailed: false }
+      return { ...state, historyQuery: action.text, historySearchFailed: false }
   }
 }
 
@@ -293,10 +296,12 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
         : state.historySearchFailed
           ? 'error'
           : 'searching'
+    // 找一則廣播（編輯頁與編輯頁籤用）。管理清單讀到之後只看管理清單：它已經沒有這則，就是已下線或不存在，
+    // 不能因為另一份清單剛好讀取失敗、還留著舊資料，就當成還能編輯。管理清單還沒讀到時才看其他清單
     const find = (id: string) =>
-      lists.manage?.find((item) => item.id === id) ??
-      lists.live?.find((item) => item.id === id) ??
-      lists.history?.find((item) => item.id === id)
+      lists.manage
+        ? lists.manage.find((item) => item.id === id)
+        : (lists.live?.find((item) => item.id === id) ?? lists.history?.find((item) => item.id === id))
     return {
       now,
       activeBroadcasts: store.selectActive(lists.manage ?? [], now),
@@ -319,12 +324,16 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
         // 編輯頁送出前不自己檢查欄位（示範模式由資料層在寫入當下檢查）：這裡先用畫面上的資料檢查一次，
         // 空白或格式錯誤可以立即提示；通過後仍以後端的判斷為準
         const original = find(id)
+        let sending = values
         if (original) {
           const originalIsLive = getBroadcastStatus(original, new Date()) === 'live'
           const errors = validateBroadcastForm(values, { now: new Date(), mode: 'edit', original, originalIsLive })
           if (Object.keys(errors).length > 0) return { ok: false, reason: 'invalid', errors }
+          // 已經開始播放：開始時間鎖定。表單開著的期間才開始播放的話，草稿裡可能還留著改過的開始時間，
+          // 換回原始值，PATCH 才不會送出 start_at（後端會以 ALREADY_STARTED 拒絕整個請求）；其他欄位的修改照送
+          if (originalIsLive) sending = { ...values, start_mode: base.start_mode, start_at: base.start_at }
         }
-        return settleWrite(await api.patchBroadcast(id, values, base, signal))
+        return settleWrite(await api.patchBroadcast(id, sending, base, signal))
       },
       endBroadcast: async (id) => {
         return settleWrite(await api.endBroadcastById(id))

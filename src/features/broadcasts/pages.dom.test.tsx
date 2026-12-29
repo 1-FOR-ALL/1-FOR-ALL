@@ -5,6 +5,7 @@ import { ApiError } from '../../lib/api/client'
 import * as api from './api'
 import { SEARCH_DELAY_MS, TICK_MS } from './ApiBroadcastsProvider'
 import type { UpdateOutcome } from './broadcastsContext'
+import { START_LOCKED_NOTICE } from './EditBroadcastPage'
 import { toLocalInputValue } from './format'
 import {
   broadcast,
@@ -259,6 +260,81 @@ describe('編輯廣播', () => {
     expect(pageText()).toContain('這次的變更沒有儲存')
     await click(buttonNamed('確定'))
     expect(path(app)).toBe('/broadcasts')
+  })
+
+  // spectra-scenario: broadcast-api / 排程在編輯途中開始播放
+  it('排程中的廣播改了文字與開始時間，還沒儲存就開始播放：開始時間鎖定，儲存只送出改過的文字', async () => {
+    const scheduled = { message: '尾牙報名開始', status: 'scheduled' as const, startIn: 1, endIn: 600 }
+    fetchManage.mockResolvedValue([item('7', scheduled)])
+    await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    await typeInto(field('廣播文字 *'), '尾牙報名延長')
+    const startInput = document.body.querySelector<HTMLInputElement>('input[aria-label="排程開始時間"]')!
+    const originalStart = startInput.value
+    await typeInto(startInput, toLocalInputValue(new Date(NOW.getTime() + 30 * 60_000)))
+
+    // 到了開始時間：後端回報播放中
+    fetchManage.mockResolvedValue([item('7', { ...scheduled, status: 'live' })])
+    await advance(TICK_MS * 2)
+    expect(pageText()).toContain('播放中：開始時間不可改')
+    expect(document.body.querySelector('input[aria-label="排程開始時間"]')).toBeNull()
+
+    patchBroadcast.mockResolvedValueOnce({ ok: true })
+    await click(buttonNamed('儲存變更'))
+    const [, sent, base] = patchBroadcast.mock.calls[0]
+    expect(sent.message).toBe('尾牙報名延長')
+    expect(sent.start_mode).toBe(base.start_mode)
+    expect(sent.start_at).toBe(base.start_at)
+    expect(sent.start_at).toBe(originalStart)
+    expect(pageText()).toContain('✓ 廣播已更新')
+  })
+
+  // spectra-scenario: broadcast-api / 排程在編輯途中開始播放
+  it('畫面還是排程中、後端回報已經開始播放：表單說明開始時間不能再改，清單更新後再按一次就不送開始時間', async () => {
+    const scheduled = { message: '尾牙報名開始', status: 'scheduled' as const, startIn: 1, endIn: 600 }
+    fetchManage.mockResolvedValue([item('7', scheduled)])
+    await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    await typeInto(field('廣播文字 *'), '尾牙報名延長')
+    await typeInto(
+      document.body.querySelector<HTMLInputElement>('input[aria-label="排程開始時間"]')!,
+      toLocalInputValue(new Date(NOW.getTime() + 30 * 60_000)),
+    )
+
+    // 儲存後的重新讀取，後端回報播放中
+    fetchManage.mockResolvedValue([item('7', { ...scheduled, status: 'live' })])
+    patchBroadcast.mockResolvedValueOnce({
+      ok: false,
+      reason: 'invalid',
+      errors: { start_at: '廣播已開始播放，開始時間不能再修改' },
+      startLocked: true,
+    })
+    await click(buttonNamed('儲存變更'))
+    expect(pageText()).toContain(START_LOCKED_NOTICE)
+    expect(pageText()).toContain('播放中：開始時間不可改')
+    expect(field('廣播文字 *').value).toBe('尾牙報名延長')
+
+    patchBroadcast.mockResolvedValueOnce({ ok: true })
+    await click(buttonNamed('儲存變更'))
+    const [, sent, base] = patchBroadcast.mock.calls[1]
+    expect(sent.start_at).toBe(base.start_at)
+    expect(sent.message).toBe('尾牙報名延長')
+    expect(pageText()).toContain('✓ 廣播已更新')
+  })
+
+  // spectra-scenario: broadcast-api / 管理清單已經沒有這則廣播
+  it('管理清單讀到後已經沒有這則、播放清單這次讀取失敗還留著它：編輯頁照樣關閉，頁籤移除', async () => {
+    vi.mocked(api.fetchLive).mockResolvedValue([item('7')])
+    fetchManage.mockResolvedValue([item('7')])
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/7/edit')
+    await settle()
+    expect(path(app)).toBe('/broadcasts/7/edit')
+
+    fetchManage.mockResolvedValue([])
+    vi.mocked(api.fetchLive).mockRejectedValue(OFFLINE)
+    await advance(TICK_MS)
+    expect(path(app)).toBe('/broadcasts')
+    expect(app.tabs()?.map((tab) => tab.id)).toEqual(['main'])
   })
 
   // spectra-scenario: broadcast-api / 後端回報的欄位與狀態錯誤 / 回應與提示

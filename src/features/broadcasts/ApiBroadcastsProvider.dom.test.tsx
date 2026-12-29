@@ -475,6 +475,68 @@ describe('寫入', () => {
     expect(fetchManage).toHaveBeenCalledTimes(2)
   })
 
+  // spectra-scenario: broadcast-api / 排程在編輯途中開始播放
+  it('編輯播放中的廣播：草稿裡改過的開始時間換回原始值再交給後端，其他欄位照送', async () => {
+    const patch = vi.mocked(api.patchBroadcast)
+    patch.mockResolvedValue({ ok: true })
+    fetchManage.mockResolvedValue([item('1', { status: 'live' })])
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    const base: BroadcastFormValues = { ...FORM, start_mode: 'scheduled', start_at: '2026-12-26T09:00' }
+
+    // 還在排程時改了開始時間，之後才開始播放
+    await act(async () => {
+      await app.ctx().updateBroadcast('1', { ...base, message: '改過的文字', start_at: '2026-12-26T12:00' }, base)
+    })
+    expect(patch).toHaveBeenLastCalledWith('1', { ...base, message: '改過的文字' }, base, undefined)
+
+    // 還在排程時改成「立即上線」，之後才開始播放
+    await act(async () => {
+      await app.ctx().updateBroadcast('1', { ...base, message: '改過的文字', start_mode: 'now', start_at: '' }, base)
+    })
+    expect(patch).toHaveBeenLastCalledWith('1', { ...base, message: '改過的文字' }, base, undefined)
+  })
+
+  it('編輯還在排程中的廣播：改過的開始時間照樣交給後端', async () => {
+    const patch = vi.mocked(api.patchBroadcast)
+    patch.mockResolvedValue({ ok: true })
+    fetchManage.mockResolvedValue([item('1', { status: 'scheduled', startIn: 60, endIn: 600 })])
+    const app = await mountBroadcasts(MANAGER)
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    const base: BroadcastFormValues = { ...FORM, start_mode: 'scheduled', start_at: '2026-12-26T11:00' }
+    const values = { ...base, start_at: '2026-12-26T12:00' }
+    await act(async () => {
+      await app.ctx().updateBroadcast('1', values, base)
+    })
+    expect(patch).toHaveBeenLastCalledWith('1', values, base, undefined)
+  })
+
+  it('getBroadcast：管理清單讀到之後只看管理清單，不拿還留著的播放清單來當成還能編輯', async () => {
+    fetchLive.mockResolvedValue([item('7')])
+    fetchManage.mockResolvedValue([item('7')])
+    const app = await mountBroadcasts(MANAGER)
+    // 管理清單還沒讀到：先用播放中的清單
+    expect(app.ctx().getBroadcast('7')?.id).toBe('7')
+    await act(async () => {
+      app.ctx().watch('manage')
+    })
+    await settle()
+    expect(app.ctx().getBroadcast('7')?.id).toBe('7')
+
+    // 管理清單已經沒有這則，播放清單這次讀取失敗、還留著它
+    fetchManage.mockResolvedValue([])
+    fetchLive.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    await advance(TICK_MS)
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['7'])
+    expect(app.ctx().getBroadcast('7')).toBeUndefined()
+  })
+
   it('提前結束：把後端的結果交給頁面，並重新讀取', async () => {
     vi.mocked(api.endBroadcastById).mockResolvedValue({ ok: false, reason: 'already_ended' })
     const app = await mountBroadcasts(MANAGER)
@@ -601,6 +663,29 @@ describe('歷史廣播的搜尋', () => {
     expect(app.ctx().historySearch).toBe('searching')
     retry.resolve([ended('3')])
     await settle()
+    expect(app.ctx().historySearch).toBe('ready')
+    expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['3'])
+  })
+
+  // spectra-scenario: broadcast-api / 搜尋失敗後只改前後空白
+  it('搜尋失敗後只在前後補空白：送給後端的字沒變，維持 error、不多讀一次；按重試後回到 ready', async () => {
+    const { app } = await onHistory([ended('1')])
+    fetchHistory.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    await search(app, 'abc')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historySearch).toBe('error')
+    const calls = fetchHistory.mock.calls.length
+
+    await search(app, 'abc ')
+    await advance(SEARCH_DELAY_MS)
+    expect(app.ctx().historyQuery).toBe('abc ')
+    expect(app.ctx().historySearch).toBe('error')
+    expect(fetchHistory).toHaveBeenCalledTimes(calls)
+
+    fetchHistory.mockResolvedValue([ended('3')])
+    await act(async () => app.ctx().reload('history'))
+    await settle()
+    expect(fetchHistory).toHaveBeenLastCalledWith('abc')
     expect(app.ctx().historySearch).toBe('ready')
     expect(app.ctx().historyBroadcasts.map((b) => b.id)).toEqual(['3'])
   })

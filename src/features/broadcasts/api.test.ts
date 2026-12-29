@@ -162,7 +162,8 @@ describe('後端回報的欄位與狀態錯誤', () => {
     ['ALREADY_STARTED', 409, form(), { start_at: '廣播已開始播放，開始時間不能再修改' }],
   ])('%s（%i）顯示在對應的欄位', async (code, status, values, errors) => {
     request.mockRejectedValue(rejected(status, code))
-    const expected = { ok: false, reason: 'invalid', errors }
+    // 已經開始播放另外標記 startLocked：畫面的清單更新後開始時間欄位會鎖定，編輯頁要在表單上說明
+    const expected = { ok: false, reason: 'invalid', errors, ...(code === 'ALREADY_STARTED' ? { startLocked: true } : null) }
     expect(await createBroadcast(values)).toEqual(expected)
     expect(await patchBroadcast('7', values, form({ message: '舊的文字' }))).toEqual(expected)
   })

@@ -65,8 +65,11 @@ function EditForm({
     if (result.ok) setSaved(true)
     else if (result.reason === 'cancelled') {
       // 已離開表單，不做任何事
-    } else if (result.reason === 'invalid') form.showErrors(result.errors)
-    else if (result.reason === 'failed') setNotice(result.message)
+    } else if (result.reason === 'invalid') {
+      form.showErrors(result.errors)
+      // 清單重新讀取後開始時間欄位會鎖定，欄位下方的錯誤跟著看不到：在表單上另外說明
+      if (result.startLocked) setNotice(START_LOCKED_NOTICE)
+    } else if (result.reason === 'failed') setNotice(result.message)
     else onUnavailable()
     onSaving(false)
   }
@@ -100,6 +103,9 @@ function EditForm({
     </section>
   )
 }
+
+/** 儲存時後端回報已經開始播放：這次沒有儲存，開始時間不會再送出，其他修改再按一次就能存 */
+export const START_LOCKED_NOTICE = '這則廣播已經開始播放，開始時間不能再修改；其他變更還沒有儲存，請再按一次「儲存變更」'
 
 /** 編輯廣播（畫板 3、3-1、3-2）；廣播不存在或已下線時關閉頁籤回到廣播管理 */
 export function EditBroadcastPage() {

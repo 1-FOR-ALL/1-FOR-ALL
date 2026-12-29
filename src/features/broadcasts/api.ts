@@ -89,7 +89,11 @@ const uncertain = (cause: string): Failed => ({
 })
 /** 狀態 0 之中確定還沒送出請求的情況（訊息來自共用的 API 層） */
 const NOT_SENT = ['登入憑證', '尚未設定後端網址']
-const invalid = (errors: BroadcastFormErrors) => ({ ok: false as const, reason: 'invalid' as const, errors })
+const invalid = (errors: BroadcastFormErrors): { ok: false; reason: 'invalid'; errors: BroadcastFormErrors; startLocked?: true } => ({
+  ok: false,
+  reason: 'invalid',
+  errors,
+})
 
 const SERVER_ERROR = '伺服器發生錯誤，請稍後再試'
 /** 5xx：後端（或中間的閘道）出錯時可能已經寫入，和連線中斷一樣無法確認 */
@@ -133,7 +137,8 @@ function writeFailure(
     case 'START_IN_PAST':
       return invalid({ start_at: '開始時間不可早於現在' })
     case 'ALREADY_STARTED':
-      return invalid({ start_at: '廣播已開始播放，開始時間不能再修改' })
+      // 畫面的清單還沒更新成播放中：除了欄位錯誤，另外標記起來讓編輯頁在表單上說明
+      return { ...invalid({ start_at: '廣播已開始播放，開始時間不能再修改' }), startLocked: true }
     case 'INVALID_PERIOD': {
       // 後端用同一個代碼表示「結束時間已過」和「結束時間不晚於開始時間」
       const end = values ? parseLocalDateTime(values.end_at) : null
