@@ -7,6 +7,7 @@ import { TICK_MS } from './ApiMessageBoardProvider'
 import type { WriteResult } from './messageBoardContext'
 import {
   ADMIN,
+  SALES_MANAGER,
   WANG,
   buttonNamed,
   click,
@@ -16,6 +17,7 @@ import {
   linkNamed,
   mountMessageBoard,
   pageText,
+  pressKey,
   reply,
   settle,
   submitFormOf,
@@ -706,5 +708,190 @@ describe('管理操作寫入後端', () => {
     expect(api.deletePost).toHaveBeenCalledWith('1')
     expect(api.deleteReply).toHaveBeenCalledWith('1', '7')
     expect(api.restoreReply).toHaveBeenCalledWith('1', '7')
+  })
+})
+
+describe('提及的候選人與醒目標示來自後端', () => {
+  const fetchMembers = vi.mocked(api.fetchMembers)
+  const options = () => [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)
+  const salesPost = () => details.set('s1', detail('s1', { scope: 'sales', title: '客戶拜訪排程協調' }))
+
+  // spectra-scenario: message-board-api / 選單向後端查詢
+  it('選單向後端查詢，顯示姓名與部門，最多 6 位', async () => {
+    salesPost()
+    fetchMembers.mockResolvedValue([
+      { id: 10, name: '林冠宇', detail: '業務部' },
+      { id: 1, name: '林管理', detail: '' },
+      ...Array.from({ length: 6 }, (_, index) => ({ id: 20 + index, name: `林同事${index}`, detail: '業務部' })),
+    ])
+    await mountMessageBoard(WANG, '/message-board/s1')
+    await typeInto(field('回覆內容'), '請 @林')
+    expect(fetchMembers).toHaveBeenLastCalledWith('sales', '林')
+    expect(options()).toHaveLength(6)
+    expect(options().slice(0, 2)).toEqual(['林林冠宇業務部', '林林管理'])
+  })
+
+  // spectra-scenario: message-board-api / 較早的查詢比較晚回來
+  it('較早的查詢比較晚回來時丟棄', async () => {
+    salesPost()
+    const early = deferred<{ id: number; name: string; detail: string }[]>()
+    fetchMembers.mockImplementation((_scope, query) =>
+      query === '林' ? early.promise : Promise.resolve([{ id: 10, name: '林冠宇', detail: '業務部' }]),
+    )
+    await mountMessageBoard(WANG, '/message-board/s1')
+    await typeInto(field('回覆內容'), '@林')
+    expect(options()).toEqual([])
+    await typeInto(field('回覆內容'), '@林冠')
+    expect(options()).toEqual(['林林冠宇業務部'])
+    await act(async () => {
+      early.resolve([
+        { id: 10, name: '林冠宇', detail: '業務部' },
+        { id: 11, name: '林小華', detail: '業務部' },
+      ])
+    })
+    await settle()
+    expect(options()).toEqual(['林林冠宇業務部'])
+  })
+
+  // spectra-scenario: message-board-api / 名單讀不到
+  it('名單讀不到：顯示同事名單載入失敗，Enter 關閉選單並照常送出', async () => {
+    salesPost()
+    fetchMembers.mockRejectedValue(OFFLINE)
+    await mountMessageBoard(WANG, '/message-board/s1')
+    await typeInto(field('回覆內容'), '請 @林')
+    expect(document.querySelector('[role="listbox"]')?.textContent).toBe('同事名單載入失敗')
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    await act(async () => {
+      field('回覆內容').dispatchEvent(enter)
+    })
+    // Enter 沒有被選單攔下，瀏覽器會照常送出表單
+    expect(enter.defaultPrevented).toBe(false)
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
+    await submitFormOf(field('回覆內容'))
+    expect(api.addReply).toHaveBeenCalledWith('s1', '請 @林')
+  })
+
+  // spectra-scenario: message-board-api / 醒目標示用後端的提及名單
+  it('醒目標示用後端的提及名單', async () => {
+    details.set(
+      '42',
+      detail('42', {
+        body: '請 @王小明 和 @不存在 確認',
+        mention_names: ['王小明'],
+        replies: [reply('7', { body: '@林冠宇 收到 @陳志豪', mention_names: ['陳志豪'] })],
+      }),
+    )
+    await mountMessageBoard(WANG, '/message-board/42')
+    const highlighted = [...document.querySelectorAll('span.bg-teal-50')].map((span) => span.textContent)
+    expect(highlighted).toEqual(['@王小明', '@陳志豪'])
+  })
+
+  // spectra-scenario: message-board-api / 發布到部門前確認提及的人看得到
+  it('發布到部門前確認提及的人看得到', async () => {
+    fetchMembers.mockImplementation(async (scope) => (scope === 'company' ? [{ id: 4, name: '黃怡君', detail: '人資部' }] : []))
+    await mountMessageBoard(ADMIN, '/message-board/new?board=dept')
+    await typeInto(field('標題'), '財務公告')
+    await typeInto(field('內文'), '請 @黃')
+    // 還沒選「發布到」時用公司留言板的名單
+    expect(fetchMembers).toHaveBeenLastCalledWith('company', '黃')
+    await pressKey(field('內文'), 'Enter')
+    expect(field('內文').value).toBe('請 @黃怡君 ')
+    await click(document.querySelector<HTMLElement>('button[aria-haspopup="listbox"]')!)
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.trim() === '財務部')!)
+    await click(buttonNamed('發布'))
+    expect(fetchMembers).toHaveBeenLastCalledWith('finance', '黃怡君')
+    expect(pageText()).toContain('@黃怡君 看不到財務部的留言，請移除提及或改選部門')
+    expect(api.createPost).not.toHaveBeenCalled()
+
+    // 確認用的查詢失敗：不送出
+    fetchMembers.mockRejectedValue(OFFLINE)
+    await click(buttonNamed('發布'))
+    expect(pageText()).toContain('同事名單載入失敗，請稍後再試')
+    expect(api.createPost).not.toHaveBeenCalled()
+
+    // 提及的人看得到（或文字已經移除）時照常發布
+    fetchMembers.mockResolvedValue([{ id: 4, name: '黃怡君', detail: '人資部' }])
+    vi.mocked(api.createPost).mockResolvedValue({ ok: true, value: summary('88', { scope: 'finance' }) })
+    await click(buttonNamed('發布'))
+    expect(api.createPost).toHaveBeenCalledWith({ title: '財務公告', body: '請 @黃怡君 ' }, 'finance')
+  })
+})
+
+describe('鈴鐺的提及通知來自後端', () => {
+  const mention = { id: 'mention:15', title: '洪詩涵 在回覆中提及了你', detail: '2027 尾牙表演節目徵求', time: '2026-12-22T02:00:00.000Z' }
+
+  // spectra-scenario: message-board-api / 回覆提及時鈴鐺出現通知
+  it('登入後讀取通知，不在留言板也會每 30 秒重讀', async () => {
+    fetchMentionNotifications.mockResolvedValue([mention])
+    const mounted = await mountMessageBoard(WANG)
+    expect(mounted.ctx().notifications).toEqual([mention])
+    const second = { ...mention, id: 'mention:16' }
+    fetchMentionNotifications.mockResolvedValue([second, mention])
+    await tick()
+    expect(mounted.ctx().notifications).toEqual([second, mention])
+  })
+
+  it('讀取失敗時保留原本的通知；從未讀到時是空的清單', async () => {
+    fetchMentionNotifications.mockRejectedValueOnce(OFFLINE)
+    const mounted = await mountMessageBoard(WANG)
+    expect(mounted.ctx().notifications).toEqual([])
+    fetchMentionNotifications.mockResolvedValue([mention])
+    await tick()
+    expect(mounted.ctx().notifications).toEqual([mention])
+    fetchMentionNotifications.mockRejectedValue(OFFLINE)
+    await tick()
+    expect(mounted.ctx().notifications).toEqual([mention])
+  })
+
+  it('分頁不可見時不讀通知；換人後清掉前一位的通知', async () => {
+    fetchMentionNotifications.mockResolvedValue([mention])
+    const mounted = await mountMessageBoard(WANG)
+    await setVisibility('hidden')
+    const calls = fetchMentionNotifications.mock.calls.length
+    await tick(TICK_MS * 2)
+    expect(fetchMentionNotifications.mock.calls.length).toBe(calls)
+    fetchMentionNotifications.mockReturnValue(new Promise(() => {}))
+    await mounted.setUser(ADMIN)
+    expect(mounted.ctx().notifications).toEqual([])
+  })
+})
+
+describe('後端模式的留言頁籤', () => {
+  it('最多 6 個留言頁籤，打開第 7 則時關閉最早的', async () => {
+    for (let index = 1; index <= 7; index += 1) details.set(`p${index}`, detail(`p${index}`, { title: `留言${index}` }))
+    const mounted = await mountMessageBoard(WANG, '/message-board/p1')
+    for (let index = 2; index <= 7; index += 1) await mounted.navigate(`/message-board/p${index}`)
+    expect(mounted.tabs()?.map((tab) => tab.id)).toEqual(['board', 'post:p2', 'post:p3', 'post:p4', 'post:p5', 'post:p6', 'post:p7'])
+    const stored = JSON.parse(sessionStorage.getItem('eip.messageBoardTabs') ?? '{}') as { titles: Record<string, string> }
+    expect(Object.keys(stored.titles)).toEqual(['p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
+    expect(stored.titles.p7).toBe('留言7')
+  })
+
+  it('管理的頁籤：封存的留言可以開，讀取失敗時保留', async () => {
+    sessionStorage.setItem(
+      'eip.messageBoardManageTabs',
+      JSON.stringify({ postIds: ['42'], lastList: '/message-board/manage', titles: { '42': '封存的留言' } }),
+    )
+    fetchPost.mockRejectedValue(OFFLINE)
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/42')
+    expect(pageText()).toContain('留言載入失敗')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板管理', '封存的留言'])
+  })
+
+  it('主管封存成功後，這則留言的頁籤消失', async () => {
+    const post = summary('s1', { scope: 'sales', title: '客戶拜訪', author_id: 10, author_name: '林冠宇' })
+    posts = [post]
+    details.set('s1', { ...post, replies: [] })
+    vi.mocked(api.archivePost).mockImplementation(async () => {
+      posts = []
+      details.delete('s1')
+      return OK
+    })
+    const mounted = await mountMessageBoard(SALES_MANAGER, '/message-board/s1')
+    await click(buttonNamed('封存留言'))
+    await click(buttonNamed('確定封存'))
+    expect(mounted.path()).toBe('/message-board/dept')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+    expect(pageText()).toContain('已封存「客戶拜訪」')
   })
 })
