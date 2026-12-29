@@ -20,10 +20,12 @@ describe('TextArea 字數顯示', () => {
     root = createRoot(container)
     await act(async () => root!.render(<TextArea label="訊息" counter="0 / 5000" />))
     expect(container.querySelector('span.text-ink-2')?.textContent).toBe('0 / 5000')
+    expect(container.querySelector('span.text-ink-2')?.classList.contains('shrink-0')).toBe(true)
     expect(container.querySelector('span.text-warning')).toBeNull()
 
-    await act(async () => root!.render(<TextArea label="訊息" counter="5001 / 5000" counterOver error="超過上限" />))
+    await act(async () => root!.render(<TextArea label="訊息" counter="5001 / 5000" counterOver error="訊息不可超過 5000 字，請刪減後再送出" />))
     expect(container.querySelector('span.text-warning')?.textContent).toBe('5001 / 5000')
+    expect(container.querySelector('span.text-warning')?.classList.contains('shrink-0')).toBe(true)
     expect(container.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true')
     expect(container.querySelector('textarea')?.hasAttribute('counterOver')).toBe(false)
 
