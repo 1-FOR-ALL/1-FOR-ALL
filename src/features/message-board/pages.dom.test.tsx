@@ -1,19 +1,31 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ADMIN,
+  HR_STAFF,
+  SALES_MANAGER,
   WANG,
   buttonNamed,
+  cardTitles,
   click,
+  deferred,
+  detail,
+  fakeContext,
   field,
   hasButton,
+  linkNamed,
   mountMessageBoard,
   pageText,
+  pressKey,
+  reply,
   submitFormOf,
+  summary,
   totalCount,
   typeInto,
   unmountMessageBoard,
+  withPost,
 } from './test/mountMessageBoard'
+import type { WriteResult } from './messageBoardContext'
 
 beforeEach(() => {
   localStorage.clear()
@@ -92,5 +104,192 @@ describe('置頂只限一般留言', () => {
     expect(hasButton('置頂')).toBe(false)
     await click(buttonNamed('取消封存'))
     expect(hasButton('取消置頂')).toBe(true)
+  })
+})
+
+const REJECTED: WriteResult<never> = { ok: false, uncertain: false, message: '這則留言已被封存或刪除，無法完成這個操作' }
+
+describe('一般留言板（示範模式）', () => {
+  it('發布後打開新留言，點擊數 1，頂部列多一個頁籤', async () => {
+    const mounted = await mountMessageBoard(WANG, '/message-board/new?board=dept')
+    await typeInto(field('標題'), '客戶回饋整理')
+    await typeInto(field('內文'), '這週的客戶回饋')
+    await click(buttonNamed('發布'))
+    expect(mounted.path()).toMatch(/^\/message-board\/(?!new)/)
+    expect(pageText()).toContain('客戶回饋整理')
+    expect(pageText()).toContain('點擊數 1')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板', '客戶回饋整理'])
+    await mounted.navigate('/message-board/dept')
+    expect(totalCount()).toBe(4)
+  })
+
+  it('送出回覆後回覆出現在最後，回覆框清空', async () => {
+    await mountMessageBoard(HR_STAFF, '/message-board/seed-company-seating')
+    const before = Number(/回覆（(\d+)）/.exec(pageText())?.[1])
+    await typeInto(field('回覆內容'), '我也想報名')
+    await submitFormOf(field('回覆內容'))
+    expect(Number(/回覆（(\d+)）/.exec(pageText())?.[1])).toBe(before + 1)
+    expect(field('回覆內容').value).toBe('')
+    expect([...document.querySelectorAll('li[aria-label^="回覆"]')].at(-1)?.textContent).toContain('我也想報名')
+  })
+
+  it('只有新開頁籤才計點擊數；打開後不再算未讀', async () => {
+    const mounted = await mountMessageBoard(HR_STAFF, '/message-board')
+    const unreadBefore = mounted.ctx().unread.total
+    await click(linkNamed('辦公室座位調整意見調查'))
+    const views = Number(/點擊數 (\d+)/.exec(pageText())?.[1])
+    await mounted.navigate('/message-board')
+    await click(linkNamed('辦公室座位調整意見調查'))
+    expect(Number(/點擊數 (\d+)/.exec(pageText())?.[1])).toBe(views)
+    expect(mounted.tabs()?.filter((tab) => tab.id.startsWith('post:'))).toHaveLength(1)
+    // 自己發的留言本來就不算未讀，所以未讀數不變
+    expect(mounted.ctx().unread.total).toBe(unreadBefore)
+  })
+
+  it('打開別人的未讀留言後未讀數少 1，卡片的「未讀」消失', async () => {
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    const unreadBefore = mounted.ctx().unread.total
+    expect(linkNamed('辦公室座位調整意見調查').getAttribute('aria-label')).toContain('未讀')
+    await click(linkNamed('辦公室座位調整意見調查'))
+    await mounted.navigate('/message-board')
+    expect(mounted.ctx().unread.total).toBe(unreadBefore - 1)
+    expect(linkNamed('辦公室座位調整意見調查').getAttribute('aria-label')).not.toContain('未讀')
+  })
+
+  it('看不到的留言顯示找不到，不新增頁籤', async () => {
+    const mounted = await mountMessageBoard(HR_STAFF, '/message-board/seed-sales-client-visits')
+    expect(pageText()).toContain('找不到這則留言')
+    expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板'])
+  })
+
+  it('主管封存部門留言後回到部門列表並顯示完成提示', async () => {
+    const mounted = await mountMessageBoard(SALES_MANAGER, '/message-board/seed-sales-client-visits')
+    await click(buttonNamed('封存留言'))
+    await click(buttonNamed('確定封存'))
+    expect(mounted.path()).toBe('/message-board/dept')
+    expect(pageText()).toContain('已封存「客戶拜訪排程協調」')
+    expect(totalCount()).toBe(2)
+  })
+
+  it('示範模式的提及選單：王小明在業務部輸入「@林」只有林冠宇，Enter 插入而不送出', async () => {
+    await mountMessageBoard(WANG, '/message-board/seed-sales-client-visits')
+    const before = /回覆（(\d+)）/.exec(pageText())?.[1]
+    await typeInto(field('回覆內容'), '請 @林')
+    const options = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)
+    expect(options).toEqual(['林林冠宇業務部'])
+    await pressKey(field('回覆內容'), 'Enter')
+    expect(field('回覆內容').value).toBe('請 @林冠宇 ')
+    expect(/回覆（(\d+)）/.exec(pageText())?.[1]).toBe(before)
+  })
+})
+
+describe('一般留言板的讀取與寫入結果（假的資料層）', () => {
+  it('列表讀到之前顯示載入中，沒有筆數', async () => {
+    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ list: { status: 'loading', posts: [] } }))
+    expect(pageText()).toContain('載入中…')
+    expect(totalCount()).toBeNull()
+    expect(pageText()).not.toContain('這個留言板還沒有留言')
+  })
+
+  it('列表讀取失敗時顯示留言載入失敗，按重新載入會重讀', async () => {
+    const reloadList = vi.fn()
+    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ list: { status: 'error', posts: [] }, reloadList }))
+    expect(pageText()).toContain('留言載入失敗')
+    await click(buttonNamed('重新載入'))
+    expect(reloadList).toHaveBeenCalledTimes(1)
+  })
+
+  it('詳情讀到之前顯示載入中；讀取失敗顯示留言載入失敗而不是找不到', async () => {
+    let status: 'loading' | 'error' = 'loading'
+    const reloadPost = vi.fn()
+    const mounted = await mountMessageBoard(WANG, '/message-board/42', () =>
+      fakeContext({ postState: () => ({ status }), peekPost: () => undefined, reloadPost }),
+    )
+    expect(pageText()).toContain('載入中…')
+    status = 'error'
+    await mounted.rerender()
+    expect(pageText()).toContain('留言載入失敗')
+    expect(pageText()).not.toContain('找不到這則留言')
+    await click(buttonNamed('重新載入'))
+    expect(reloadPost).toHaveBeenCalledWith('42')
+  })
+
+  it('作者姓名、頭像與回覆者用資料裡的姓名', async () => {
+    const post = summary('42', {
+      author_id: 99,
+      author_name: '歐陽小美',
+      reply_count: 6,
+      replier_count: 5,
+      latest_repliers: [
+        { id: 71, name: '甲同事' },
+        { id: 72, name: '乙同事' },
+        { id: 73, name: '丙同事' },
+      ],
+    })
+    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ list: { status: 'ready', posts: [post] } }))
+    expect(cardTitles()).toEqual(['留言 42'])
+    expect(pageText()).toContain('歐陽小美')
+    expect(pageText()).toContain('甲同事、乙同事等 5 人已回覆')
+    expect(pageText()).toContain('回覆數 6')
+    expect(pageText()).not.toContain('未知使用者')
+  })
+
+  it('回覆被拒絕時訊息顯示在回覆框下方，輸入的文字還在', async () => {
+    const post = detail('42', { author_id: 10, author_name: '林冠宇' })
+    await mountMessageBoard(WANG, '/message-board/42', () => fakeContext({ ...withPost(post), addReply: async () => REJECTED }))
+    await typeInto(field('回覆內容'), '我也想報名')
+    await submitFormOf(field('回覆內容'))
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(field('回覆內容').value).toBe('我也想報名')
+  })
+
+  it('結果回來前送出按鈕停用，不會重複送出', async () => {
+    const pending = deferred<WriteResult>()
+    const addReply = vi.fn(() => pending.promise)
+    await mountMessageBoard(WANG, '/message-board/42', () => fakeContext({ ...withPost(detail('42')), addReply }))
+    await typeInto(field('回覆內容'), '我也想報名')
+    await submitFormOf(field('回覆內容'))
+    expect(buttonNamed('送出').disabled).toBe(true)
+    await submitFormOf(field('回覆內容'))
+    expect(addReply).toHaveBeenCalledTimes(1)
+    pending.resolve({ ok: true, value: undefined })
+    await submitFormOf(field('回覆內容'))
+    expect(field('回覆內容').value).toBe('')
+  })
+
+  it('發布被拒絕時留在表單：欄位錯誤顯示在欄位下，其他顯示在表單下方，內容保留', async () => {
+    let result: WriteResult<never> = { ok: false, uncertain: false, message: '標題不符規定', field: 'title' }
+    const mounted = await mountMessageBoard(WANG, '/message-board/new', () => fakeContext({ createPost: async () => result }))
+    await typeInto(field('標題'), '我的標題')
+    await typeInto(field('內文'), '我的內文')
+    await click(buttonNamed('發布'))
+    expect(pageText()).toContain('標題不符規定')
+    result = { ok: false, uncertain: true, message: '無法連線到伺服器，無法確認是否已經完成，請先查看目前的留言，再決定要不要重試' }
+    await click(buttonNamed('發布'))
+    expect(pageText()).toContain('無法確認是否已經完成')
+    expect(pageText()).not.toContain('標題不符規定')
+    expect(mounted.path()).toBe('/message-board/new')
+    expect(field('標題').value).toBe('我的標題')
+    expect(field('內文').value).toBe('我的內文')
+  })
+
+  it('刪除留言被拒絕時訊息顯示在對話框內，對話框不關閉', async () => {
+    const mounted = await mountMessageBoard(WANG, '/message-board/42', () =>
+      fakeContext({ ...withPost(detail('42')), deletePost: async () => REJECTED }),
+    )
+    await click(buttonNamed('刪除留言'))
+    await click(buttonNamed('確定刪除'))
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(mounted.path()).toBe('/message-board/42')
+  })
+
+  it('編輯回覆被拒絕時保留編輯框與文字', async () => {
+    const post = detail('42', { replies: [reply('7', { author_id: 9, author_name: '王小明', body: '原本的回覆' })] })
+    await mountMessageBoard(WANG, '/message-board/42', () => fakeContext({ ...withPost(post), updateReply: async () => REJECTED }))
+    await click(buttonNamed('編輯'))
+    await typeInto(field('編輯回覆'), '改過的回覆')
+    await submitFormOf(field('編輯回覆'))
+    expect(pageText()).toContain('這則留言已被封存或刪除，無法完成這個操作')
+    expect(field('編輯回覆').value).toBe('改過的回覆')
   })
 })

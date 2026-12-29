@@ -6,8 +6,9 @@ import { TopBarTabsContext, type TopBarTab } from '../../../components/topBar/to
 import { mockUsers } from '../../../mocks/users'
 import type { User } from '../../../types'
 import { MessageBoardProvider } from '../MessageBoardProvider'
-import { useMessageBoard, type MessageBoardContextValue } from '../messageBoardContext'
+import { MessageBoardContext, useMessageBoard, type MessageBoardContextValue, type WriteResult } from '../messageBoardContext'
 import { featureModule } from '../module'
+import type { PostDetail, PostSummary, ReplyView } from '../types'
 
 /*
  * 瀏覽器環境（happy-dom）的測試工具：檔案開頭加上 `// @vitest-environment happy-dom` 再使用。
@@ -40,6 +41,8 @@ export interface Mounted {
   path: () => string
   navigate: (to: string) => Promise<void>
   setUser: (user: User) => Promise<void>
+  /** 重新渲染（假的 context 值改了之後呼叫） */
+  rerender: () => Promise<void>
   unmount: () => void
 }
 
@@ -56,8 +59,9 @@ export function unmountMessageBoard() {
 /**
  * 掛載留言板資料層。path 有值時連同模組路由一起掛載；沒有時只掛資料層，相當於使用者停在其他模組的頁面。
  * 不會清除 localStorage／sessionStorage，需要乾淨的種子資料時由測試自己在 beforeEach 清除。
+ * fake 有值時不掛真的資料層，改用它回傳的 context 值（每次渲染都重新呼叫），用來測頁面在各種讀取與寫入結果下的畫面。
  */
-export async function mountMessageBoard(user: User, path?: string): Promise<Mounted> {
+export async function mountMessageBoard(user: User, path?: string, fake?: () => MessageBoardContextValue): Promise<Mounted> {
   unmountMessageBoard()
   document.body.innerHTML = ''
   const container = document.createElement('div')
@@ -92,13 +96,21 @@ export async function mountMessageBoard(user: User, path?: string): Promise<Moun
   const tree = (currentUser: User): ReactNode => (
     <CurrentUserContext.Provider value={{ currentUser, setCurrentUserId }}>
       <TopBarTabsContext.Provider value={topBar}>
-        <MessageBoardProvider>
-          <Probe />
-          {router && <RouterProvider router={router} />}
-        </MessageBoardProvider>
+        {fake ? (
+          <FakeProvider fake={fake}>
+            <Probe />
+            {router && <RouterProvider router={router} />}
+          </FakeProvider>
+        ) : (
+          <MessageBoardProvider>
+            <Probe />
+            {router && <RouterProvider router={router} />}
+          </MessageBoardProvider>
+        )}
       </TopBarTabsContext.Provider>
     </CurrentUserContext.Provider>
   )
+  let shownUser = user
   await act(async () => {
     root.render(tree(user))
   })
@@ -119,12 +131,110 @@ export async function mountMessageBoard(user: User, path?: string): Promise<Moun
       await settle()
     },
     setUser: async (next) => {
+      shownUser = next
       await act(async () => {
         root.render(tree(next))
       })
       await settle()
     },
+    rerender: async () => {
+      await act(async () => {
+        root.render(tree(shownUser))
+      })
+      await settle()
+    },
     unmount: unmountMessageBoard,
+  }
+}
+
+function FakeProvider({ fake, children }: { fake: () => MessageBoardContextValue; children: ReactNode }) {
+  return <MessageBoardContext.Provider value={fake()}>{children}</MessageBoardContext.Provider>
+}
+
+/** 測試用的留言摘要（後端回傳後轉好的樣子）；預設是王小明（id 9）發在公司留言板的一般留言 */
+export function summary(id: string, overrides: Partial<PostSummary> = {}): PostSummary {
+  return {
+    id,
+    scope: 'company',
+    title: `留言 ${id}`,
+    body: `留言 ${id} 的內文`,
+    author_id: 9,
+    author_name: '王小明',
+    created_at: '2026-12-20T02:00:00.000Z',
+    updated_at: '2026-12-20T02:00:00.000Z',
+    is_pinned: false,
+    status: 'normal',
+    view_count: 0,
+    reply_count: 0,
+    replier_count: 0,
+    latest_repliers: [],
+    is_unread: false,
+    has_new_mention: false,
+    mention_names: [],
+    ...overrides,
+  }
+}
+
+export function reply(id: string, overrides: Partial<ReplyView> = {}): ReplyView {
+  return {
+    id,
+    author_id: 10,
+    author_name: '林冠宇',
+    body: `回覆 ${id}`,
+    created_at: '2026-12-21T02:00:00.000Z',
+    deleted: false,
+    mention_names: [],
+    ...overrides,
+  }
+}
+
+export function detail(id: string, overrides: Partial<PostDetail> = {}): PostDetail {
+  const replies = overrides.replies ?? []
+  return { ...summary(id, { reply_count: replies.filter((item) => !item.deleted).length }), replies, ...overrides }
+}
+
+const OK: WriteResult = { ok: true, value: undefined }
+
+/** 假的資料層：預設列表是空的且已讀到、所有留言都不存在、所有寫入都成功；用 overrides 換掉要測的部分 */
+export function fakeContext(overrides: Partial<MessageBoardContextValue> = {}): MessageBoardContextValue {
+  const noWatch = () => () => {}
+  return {
+    identity: 'fake',
+    list: { status: 'ready', posts: [] },
+    watchList: noWatch,
+    reloadList: () => {},
+    manageList: () => ({ status: 'ready', posts: [] }),
+    watchManage: noWatch,
+    reloadManage: () => {},
+    postState: () => ({ status: 'missing' }),
+    watchPost: noWatch,
+    reloadPost: () => {},
+    peekPost: () => null,
+    unread: { total: 0, mentioned: 0, company: false, dept: false },
+    notifications: [],
+    createPost: async (_values, scope) => ({ ok: true, value: summary('new', { scope }) }),
+    updatePost: async () => OK,
+    deletePost: async () => OK,
+    addReply: async () => OK,
+    updateReply: async () => OK,
+    deleteReply: async () => OK,
+    setPinned: async () => OK,
+    setStatus: async () => OK,
+    restorePost: async () => ({ ok: true, value: 'normal' }),
+    setReplyDeleted: async () => OK,
+    openPost: () => {},
+    markRead: () => {},
+    searchMembers: async () => [],
+    findUnreachable: async () => ({ ok: true, value: [] }),
+    ...overrides,
+  }
+}
+
+/** 假的資料層裡「讀到了這則留言」：postState 與 peekPost 都回傳它 */
+export function withPost(post: PostDetail): Pick<MessageBoardContextValue, 'postState' | 'peekPost'> {
+  return {
+    postState: (postId) => (postId === post.id ? { status: 'ready', post } : { status: 'missing' }),
+    peekPost: (postId) => (postId === post.id ? post : null),
   }
 }
 

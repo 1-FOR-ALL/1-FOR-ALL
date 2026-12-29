@@ -7,7 +7,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { FieldError } from '../../components/ui/FieldError'
-import { NOT_SAVED, formatDateTime, scopeLabel, userName } from './format'
+import { NOT_SAVED, formatDateTime, scopeLabel, userName, userNames } from './format'
 import { DeletePostDialog, DeleteReplyDialog } from './ManageDialogs'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
@@ -39,7 +39,7 @@ function ManageReplyItem({ reply, onDelete, onRestore }: { reply: Reply; onDelet
           </p>
         ) : (
           <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">
-            <MentionText text={reply.body} />
+            <MentionText text={reply.body} names={userNames} />
           </p>
         )}
       </div>
@@ -117,7 +117,7 @@ function ManagePostDetail({ post }: { post: Post }) {
 
       <div className="rounded-lg border border-line bg-white px-6 py-5">
         <p className="text-[15px] leading-6 whitespace-pre-wrap text-ink">
-          <MentionText text={post.body} />
+          <MentionText text={post.body} names={userNames} />
         </p>
       </div>
 

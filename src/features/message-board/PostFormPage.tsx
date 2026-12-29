@@ -2,22 +2,21 @@ import { Bold, Image, Italic, List, ListOrdered, Underline, type LucideIcon } fr
 import { useId, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useCurrentUser } from '../../auth/currentUserContext'
-import { mockUsers } from '../../mocks/users'
 import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels, type Department } from '../../types'
-import { NOT_SAVED, boardPath, scopeLabel } from './format'
-import { useLegacyMessageBoard } from './messageBoardContext'
-import { unreachableMentions } from './mentions'
+import { boardPath, scopeLabel } from './format'
+import { LoadFailed, Loading } from './LoadState'
+import { useMessageBoard, usePostState, type WriteResult } from './messageBoardContext'
 import { useMentionField } from './useMentionField'
 import { BackLink } from './parts'
 import { PostNotFound } from './PostDetailPage'
 import { ALL_DEPARTMENTS, canEdit, canSeePost } from './selectors'
 import { validatePostForm } from './store'
-import type { BoardScope, Post, PostFormValues } from './types'
+import type { BoardScope, Member, PostDetail, PostFormValues } from './types'
 
 const COMING_SOON = '即將推出'
 
@@ -56,14 +55,19 @@ function PostForm({
   initial: PostFormValues
   /** 管理員從「所有部門」新增時，顯示必填的「發布到」下拉 */
   pickDepartment?: boolean
-  /** 回傳 false 表示寫入被擋下（寫入前重查權限沒通過）：留在表單、保留內容並顯示提示 */
-  onSubmit: (values: PostFormValues, department?: Department) => boolean | void
+  /** 寫入沒有完成（被拒絕或無法確認）時留在表單、保留內容並顯示結果裡的提示；成功時由呼叫端換頁 */
+  onSubmit: (values: PostFormValues, department?: Department) => Promise<WriteResult<unknown>>
   onCancel: () => void
 }) {
+  const { findUnreachable } = useMessageBoard()
   const bodyId = useId()
   const [values, setValues] = useState(initial)
   const [errors, setErrors] = useState<Errors>({})
   const [department, setDepartment] = useState<Department | ''>('')
+  /** 結果回來前不能重複送出 */
+  const [submitting, setSubmitting] = useState(false)
+  /** 這個表單經由「@」選單插入過的同事：發布到部門前用來確認他們看得到該部門的留言 */
+  const [picked, setPicked] = useState<Member[]>([])
 
   const change = (field: keyof PostFormValues, value: string) => {
     setValues((current) => ({ ...current, [field]: value }))
@@ -71,23 +75,43 @@ function PostForm({
   }
   // 管理員從「所有部門」發文：選了部門後，只能提及該部門成員與管理員；還沒選時可提及所有人
   const mentionScope: BoardScope = pickDepartment && department ? department : scope
-  const body = useMentionField(values.body, (value) => change('body', value), mentionScope)
+  const body = useMentionField(
+    values.body,
+    (value) => change('body', value),
+    mentionScope,
+    (member) => setPicked((current) => (current.some((item) => item.id === member.id) ? current : [...current, member])),
+  )
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (submitting) return
     const found: Errors = validatePostForm(values)
     if (pickDepartment && !department) found.department = '請選擇要發布的部門'
-    // 先 @ 再選部門時，可能提及了看不到該部門留言的人：擋下並請使用者移除或改選部門
-    if (pickDepartment && department && !found.body) {
-      const unreachable = unreachableMentions(values.body, department, mockUsers)
-      if (unreachable.length > 0) {
-        found.body = `${unreachable.map((user) => `@${user.name}`).join('、')} 看不到${departmentLabels[department]}的留言，請移除提及或改選部門`
-      }
-    }
     setErrors(found)
+    if (Object.keys(found).length > 0) return
     // 「發布到」只在顯示下拉時採用：表單開著時切換成非管理員，下拉會隱藏，先前選的部門不能再用
     const target = pickDepartment && department ? department : undefined
-    if (Object.keys(found).length === 0 && onSubmit(values, target) === false) setErrors({ form: NOT_SAVED })
+    setSubmitting(true)
+    const failure = await send(target)
+    setSubmitting(false)
+    if (failure) setErrors(failure)
+  }
+
+  /** 送出；沒有完成時回傳要顯示的錯誤 */
+  const send = async (target: Department | undefined): Promise<Errors | null> => {
+    // 先 @ 再選部門時，可能提及了看不到該部門留言的人：擋下並請使用者移除或改選部門
+    if (target) {
+      const checked = await findUnreachable(target, values.body, picked)
+      if (!checked.ok) return { form: checked.message }
+      if (checked.value.length > 0) {
+        return {
+          body: `${checked.value.map((name) => `@${name}`).join('、')} 看不到${departmentLabels[target]}的留言，請移除提及或改選部門`,
+        }
+      }
+    }
+    const result = await onSubmit(values, target)
+    if (result.ok) return null
+    return result.field ? { [result.field]: result.message } : { form: result.message }
   }
 
   return (
@@ -169,7 +193,9 @@ function PostForm({
           <Button variant="secondary" onClick={onCancel}>
             取消
           </Button>
-          <Button type="submit">{submitLabel}</Button>
+          <Button type="submit" disabled={submitting}>
+            {submitLabel}
+          </Button>
         </div>
       </div>
     </form>
@@ -182,7 +208,7 @@ function PostForm({
  */
 export function NewPostPage() {
   const { currentUser } = useCurrentUser()
-  const { createPost } = useLegacyMessageBoard()
+  const { createPost } = useMessageBoard()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const fromDept = params.get('board') === 'dept'
@@ -201,18 +227,18 @@ export function NewPostPage() {
       submitLabel="發布"
       initial={{ title: '', body: '' }}
       pickDepartment={pickDepartment}
-      onSubmit={(values, department) => {
-        const created = createPost(values, department ?? scope)
-        if (!created) return false
-        void navigate(`/message-board/${created.id}`)
+      onSubmit={async (values, department) => {
+        const result = await createPost(values, department ?? scope)
+        if (result.ok) void navigate(`/message-board/${encodeURIComponent(result.value.id)}`)
+        return result
       }}
       onCancel={() => navigate(back)}
     />
   )
 }
 
-function EditPostForm({ post }: { post: Post }) {
-  const { updatePost } = useLegacyMessageBoard()
+function EditPostForm({ post }: { post: PostDetail }) {
+  const { updatePost } = useMessageBoard()
   const navigate = useNavigate()
   const detail = `/message-board/${post.id}`
   return (
@@ -224,9 +250,10 @@ function EditPostForm({ post }: { post: Post }) {
       backLabel={post.title}
       submitLabel="儲存"
       initial={{ title: post.title, body: post.body }}
-      onSubmit={(values) => {
-        if (!updatePost(post.id, values)) return false
-        navigate(detail)
+      onSubmit={async (values) => {
+        const result = await updatePost(post.id, values)
+        if (result.ok) void navigate(detail)
+        return result
       }}
       onCancel={() => navigate(detail)}
     />
@@ -237,9 +264,24 @@ function EditPostForm({ post }: { post: Post }) {
 export function EditPostPage() {
   const { id = '' } = useParams()
   const { currentUser } = useCurrentUser()
-  const { posts } = useLegacyMessageBoard()
-  const post = posts.find((item) => item.id === id)
-  if (!post || !canSeePost(currentUser, post)) return <PostNotFound />
+  const { reloadPost } = useMessageBoard()
+  const state = usePostState(id)
+  if (state.status === 'loading') {
+    return (
+      <section className="px-8 py-8">
+        <Loading />
+      </section>
+    )
+  }
+  if (state.status === 'error') {
+    return (
+      <section className="px-8 py-8">
+        <LoadFailed onRetry={() => reloadPost(id)} />
+      </section>
+    )
+  }
+  if (state.status === 'missing' || !canSeePost(currentUser, state.post)) return <PostNotFound />
+  const post = state.post
   if (!canEdit(currentUser, post)) return <Navigate to={`/message-board/${post.id}`} replace />
   // 以留言 id 當 key：在兩則留言的編輯頁籤之間切換時重建表單，避免把 A 的內容存進 B
   return <EditPostForm key={post.id} post={post} />

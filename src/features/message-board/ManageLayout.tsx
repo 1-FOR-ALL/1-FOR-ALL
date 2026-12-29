@@ -22,7 +22,7 @@ export function ManageLayout() {
   const { posts, incrementView } = useLegacyMessageBoard()
   const [scope, setScope] = useState<ScopeFilter>('all')
   const [query, setQuery] = useState('')
-  const { toast, showToast } = useToast()
+  const { toast, showToast, showError } = useToast()
   const [state, setState] = useState(() => tabsLib.parseManageTabsState(readStorage('sessionStorage', STORAGE_KEY)))
 
   const postId = tabsLib.managePostIdFromPath(pathname)
@@ -84,7 +84,7 @@ export function ManageLayout() {
   }, [state, openablePost, postId, navigate, close])
   useTopBarTabs(topBarTabs)
 
-  const context: ManageContextValue = { scope, setScope, query, setQuery, showToast }
+  const context: ManageContextValue = { scope, setScope, query, setQuery, showToast, showError }
 
   return (
     <div className="relative">
