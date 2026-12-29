@@ -38,10 +38,12 @@ export type DispatchResult =
   | { ok: false; error: WorkflowError; /** 申請已被其他分頁更新時附上最新的申請，頁面用它記下新的版本 */ latest?: ApprovalRequest }
 
 /**
- * 申請的版本：每個動作都會更新 updatedAt，核准、退回等也會新增歷程。
+ * 申請的版本：每個動作都會更新 updatedAt，核准、退回等也會新增歷程；後端資料改用 revision。
  * 頁面記下使用者看到的版本，送出時交給 dispatch 比對。
  */
 export function requestVersion(request: ApprovalRequest): string {
+  // 後端資料的版本就是 revision（每次異動加 1），送出時原樣帶回
+  if (request.revision !== undefined) return String(request.revision)
   return `${request.updatedAt}|${request.history.length}|${request.status}|${request.currentStageIndex}`
 }
 

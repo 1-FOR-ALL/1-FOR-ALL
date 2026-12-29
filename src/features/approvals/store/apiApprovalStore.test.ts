@@ -3,6 +3,7 @@ import type { ConvertedRequest } from '../api/approvalDto'
 import type { Box } from '../api/approvalsApi'
 import { ApiError } from '../../../lib/api/client'
 import type { ApprovalRequest } from '../domain/types'
+import { requestVersion } from './approvalStore'
 import { createApiApprovalStore, reloadWhenVisible, type ApprovalsApi } from './apiApprovalStore'
 import { nameOf } from './personNames'
 
@@ -185,5 +186,97 @@ describe('reloadWhenVisible', () => {
     stop()
     target.dispatchEvent(new Event('visibilitychange'))
     expect(store.reload).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Approval actions call the backend: review and withdraw', () => {
+  /** 已讀到清單的 store：申請 12 在第一關（簽核人 8），revision 3 */
+  async function storeWith(overrides: Partial<ApprovalRequest> = {}) {
+    const api = fakeApi({ 8: { pending: [request('12', { revision: 3, ...overrides })] } }, () => 8)
+    const reviewed = request('12', { revision: 4, status: 'approved', currentStageIndex: null })
+    Object.assign(api, {
+      reviewRequest: vi.fn(async () => reviewed),
+      withdrawRequest: vi.fn(async () => request('12', { revision: 4, status: 'withdrawn', currentStageIndex: null })),
+    })
+    const onChanged = vi.fn()
+    const store = createApiApprovalStore(api, { onReviewed: onChanged })
+    store.setViewer(8)
+    await flush()
+    return {
+      api: api as typeof api & { reviewRequest: ReturnType<typeof vi.fn>; withdrawRequest: ReturnType<typeof vi.fn> },
+      store,
+      onChanged,
+    }
+  }
+
+  // spectra-scenario: approval-backend / Approving the last stage
+  it('approving the last stage sends PUT review with action approve and the revision, and the request shows 已核准', async () => {
+    const { api, store, onChanged } = await storeWith()
+    const result = await store.dispatch('12', { type: 'approve', comment: '' }, 8, '3')
+    expect(api.reviewRequest).toHaveBeenCalledWith('12', 3, { action: 'approve', comment: '', notifyApplicant: false })
+    expect(result).toMatchObject({ ok: true, persisted: true, request: { status: 'approved', revision: 4 } })
+    expect(store.getSnapshot().find((item) => item.id === '12')?.status).toBe('approved')
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('return trims the comment and sends notify_applicant', async () => {
+    const { api, store } = await storeWith()
+    await store.dispatch('12', { type: 'return', comment: '  請補件 ', notifyApplicant: true }, 8, '3')
+    expect(api.reviewRequest).toHaveBeenCalledWith('12', 3, { action: 'return', comment: '請補件', notifyApplicant: true })
+  })
+
+  it('a return without a comment is refused before calling the backend, with the usual field message', async () => {
+    const { api, store } = await storeWith()
+    const result = await store.dispatch('12', { type: 'return', comment: ' ', notifyApplicant: false }, 8, '3')
+    expect(result).toEqual({ ok: false, error: { message: '請填寫退回原因', field: 'comment' } })
+    expect(api.reviewRequest).not.toHaveBeenCalled()
+  })
+
+  it('withdraw sends PUT withdraw with the revision and reloads the pending count', async () => {
+    const { api, store, onChanged } = await storeWith({ applicantId: 8, stages: [{ id: 's', name: '部門主管', approverId: 3 }] })
+    const result = await store.dispatch('12', { type: 'withdraw' }, 8, '3')
+    expect(api.withdrawRequest).toHaveBeenCalledWith('12', 3)
+    expect(result).toMatchObject({ ok: true, request: { status: 'withdrawn' } })
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: approval-backend / Another approver acted first
+  it('409 STALE_DATA shows the update message with the request at revision 4, and approving again sends revision 4', async () => {
+    const { api, store } = await storeWith()
+    const latest = request('12', { revision: 4, currentStageIndex: 0 })
+    api.reviewRequest.mockRejectedValueOnce(new ApiError(409, 'The request has been updated by someone else', 'STALE_DATA'))
+    api.fetchRequest.mockResolvedValueOnce(latest)
+
+    const first = await store.dispatch('12', { type: 'approve', comment: '同意' }, 8, '3')
+    expect(first).toEqual({
+      ok: false,
+      error: { message: '這筆申請已在其他分頁更新，這次的操作沒有送出，請確認最新內容後再操作' },
+      latest: latest.request,
+    })
+    expect(store.getSnapshot().find((item) => item.id === '12')?.revision).toBe(4)
+
+    const version = requestVersion(first.ok ? first.request : first.latest!)
+    expect(version).toBe('4')
+    await store.dispatch('12', { type: 'approve', comment: '同意' }, 8, version)
+    expect(api.reviewRequest).toHaveBeenLastCalledWith('12', 4, { action: 'approve', comment: '同意', notifyApplicant: false })
+  })
+
+  it('NOT_CURRENT_APPROVER shows that the status changed and loads the latest request', async () => {
+    const { api, store } = await storeWith()
+    const latest = request('12', { revision: 5, status: 'rejected', currentStageIndex: null })
+    api.reviewRequest.mockRejectedValueOnce(new ApiError(403, 'You are not the approver', 'NOT_CURRENT_APPROVER'))
+    api.fetchRequest.mockResolvedValueOnce(latest)
+    const result = await store.dispatch('12', { type: 'approve', comment: '' }, 8, '3')
+    expect(result).toMatchObject({ ok: false, error: { message: '這筆申請的狀態已改變，請確認最新內容後再操作' }, latest: { revision: 5 } })
+  })
+
+  // spectra-scenario: approval-backend / Server cannot be reached while rejecting
+  it('a reject that cannot reach the server is not applied and the list stays as it was', async () => {
+    const { api, store } = await storeWith()
+    api.reviewRequest.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    const before = store.getSnapshot()
+    const result = await store.dispatch('12', { type: 'reject', comment: '不同意', notifyApplicant: false }, 8, '3')
+    expect(result).toEqual({ ok: false, error: { message: '無法連線到伺服器，這次的操作沒有送出，請稍後再試' } })
+    expect(store.getSnapshot()).toBe(before)
   })
 })

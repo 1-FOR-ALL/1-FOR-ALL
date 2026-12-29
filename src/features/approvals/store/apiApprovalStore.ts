@@ -1,7 +1,8 @@
 import type { ConvertedRequest } from '../api/approvalDto'
 import * as approvalsApi from '../api/approvalsApi'
-import { failureOf, FAILED_MESSAGE, type Box } from '../api/approvalsApi'
-import type { ApprovalRequest } from '../domain/types'
+import { failureOf, NOT_FOUND_MESSAGE, type Box } from '../api/approvalsApi'
+import type { ApprovalRequest, WorkflowAction } from '../domain/types'
+import { applyAction } from '../domain/workflow'
 import type { ApprovalStore, DispatchResult } from './approvalStore'
 import { forgetNames, rememberNames } from './personNames'
 
@@ -15,7 +16,12 @@ import { forgetNames, rememberNames } from './personNames'
  */
 
 /** store 用到的 API 函式；測試時換成假的 */
-export type ApprovalsApi = Pick<typeof approvalsApi, 'fetchBox' | 'fetchRequest'>
+export type ApprovalsApi = Pick<typeof approvalsApi, 'fetchBox' | 'fetchRequest' | 'reviewRequest' | 'withdrawRequest'>
+
+export interface ApiStoreOptions {
+  /** 核准、退回、駁回、撤回成功後呼叫（重新讀取側欄紅點） */
+  onReviewed?: () => void
+}
 
 /** idle：還沒有登入者；loading：第一次讀取中；ready：讀到了；error：第一次讀取失敗（之後重新讀取失敗時保留已顯示的資料） */
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -36,7 +42,7 @@ export interface ApiApprovalStore extends ApprovalStore {
 const boxes: readonly Box[] = ['mine', 'pending', 'reviewed']
 const EMPTY: readonly ApprovalRequest[] = []
 
-export function createApiApprovalStore(api: ApprovalsApi = approvalsApi): ApiApprovalStore {
+export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options: ApiStoreOptions = {}): ApiApprovalStore {
   const listeners = new Set<() => void>()
   let viewer: number | null = null
   let requests: readonly ApprovalRequest[] = EMPTY
@@ -91,6 +97,40 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi): ApiApp
     }
   }
 
+  /** 送出一個簽核或撤回動作；草稿、送出由 saveDraft／submit 流程處理 */
+  async function send(current: ApprovalRequest, action: WorkflowAction, revision: number): Promise<ConvertedRequest> {
+    switch (action.type) {
+      case 'approve':
+        return api.reviewRequest(current.id, revision, { action: 'approve', comment: action.comment.trim(), notifyApplicant: false })
+      case 'return':
+      case 'reject':
+        return api.reviewRequest(current.id, revision, {
+          action: action.type,
+          comment: action.comment.trim(),
+          notifyApplicant: action.notifyApplicant,
+        })
+      case 'withdraw':
+        return api.withdrawRequest(current.id, revision)
+      default:
+        throw new Error(`尚未支援的動作：${action.type}`)
+    }
+  }
+
+  /** 補讀單筆最新內容並放進清單；讀不到時回傳 undefined */
+  async function refresh(id: string): Promise<ApprovalRequest | undefined> {
+    const started = generation
+    try {
+      const converted = await api.fetchRequest(id)
+      if (started !== generation) return undefined
+      remember([converted])
+      requests = upsert(requests, [converted.request])
+      notify()
+      return converted.request
+    } catch {
+      return undefined
+    }
+  }
+
   return {
     getSnapshot: () => requests,
     subscribe(listener) {
@@ -138,8 +178,33 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi): ApiApp
 
     requestStatus: (id) => singles.get(id),
 
-    async dispatch(): Promise<DispatchResult> {
-      return { ok: false, error: { message: FAILED_MESSAGE } }
+    async dispatch(requestId, action, actorId, expectedVersion): Promise<DispatchResult> {
+      const current = requestId === null ? null : requests.find((item) => item.id === requestId)
+      if (current === undefined) return { ok: false, error: { message: NOT_FOUND_MESSAGE } }
+      // 先用前端的規則檢查（必填意見、欄位上限、是不是輪到自己），訊息和示範模式一致，也不白送請求
+      const checked = applyAction(current, action, actorId, { now: new Date(), existingNumbers: [], makeId: () => '' })
+      if (!checked.ok) return checked
+      // 畫面看到的版本（requestVersion）就是後端的 revision
+      const revision = expectedVersion !== undefined ? Number(expectedVersion) : (current?.revision ?? 0)
+      const started = generation
+      try {
+        const converted = await send(current!, action, revision)
+        if (started !== generation) return { ok: false, error: { message: '' } }
+        remember([converted])
+        requests = upsert(requests, [converted.request])
+        notify()
+        options.onReviewed?.()
+        return { ok: true, request: converted.request, persisted: true }
+      } catch (error) {
+        const failure = failureOf(error)
+        if (started !== generation) return { ok: false, error: failure.error }
+        // 版本不同或狀態已改變：補讀最新的申請，頁面記下新版本，使用者確認後再操作一次
+        if ((failure.kind === 'stale' || failure.kind === 'changed') && requestId !== null) {
+          const latest = await refresh(requestId)
+          if (latest) return { ok: false, error: failure.error, latest }
+        }
+        return { ok: false, error: failure.error }
+      }
     },
   }
 }
