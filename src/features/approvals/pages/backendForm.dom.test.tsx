@@ -97,3 +97,149 @@ describe('Approver directory and default stages in backend mode: form', () => {
     expect(document.querySelectorAll('[role="dialog"] select option')).toHaveLength(4)
   })
 })
+
+/** 模擬後端的草稿：依送來的內容建立，revision 每次異動加 1 */
+function fakeBackend() {
+  let draft: Record<string, unknown> | null = null
+  let nextAttachment = 41
+  const calls: string[] = []
+  const dto = () => ({ ...draft })
+  const handle = async (url: string, init: RequestInit | undefined): Promise<Response> => {
+    const method = init?.method ?? 'GET'
+    calls.push(`${method} ${url.replace('https://api.test', '')}`)
+    if (url.endsWith('/api/directory')) return ok(directory)
+    if (method === 'POST' && url.endsWith('/api/approvals')) {
+      const body = JSON.parse(init!.body as string)
+      draft = {
+        id: '12',
+        revision: 1,
+        number: null,
+        form_type: body.form_type,
+        subject: body.subject,
+        description: body.description,
+        status: 'draft',
+        applicant_id: '109',
+        applicant_name: '後端員工',
+        current_stage_index: null,
+        stages: body.stages.map((stage: { name: string; approver_id: number }, index: number) => ({
+          id: String(31 + index),
+          name: stage.name,
+          approver_id: String(stage.approver_id),
+          approver_name: '',
+        })),
+        attachments: [],
+        history: [],
+        can_review: false,
+        submitted_at: null,
+        finished_at: null,
+        created_at: '2026-12-29T01:00:00.000Z',
+        updated_at: '2026-12-29T01:00:00.000Z',
+      }
+      return json(201, { message: 'ok', data: dto() })
+    }
+    if (method === 'POST' && url.endsWith('/attachments')) {
+      const file = (init!.body as FormData).get('file') as File
+      const attachment = { id: String(nextAttachment++), file_name: file.name, mime_type: file.type, file_size: file.size }
+      draft = { ...draft, attachments: [...(draft!.attachments as unknown[]), attachment] }
+      return json(201, { message: 'ok', data: attachment })
+    }
+    if (method === 'PUT' && url.endsWith('/submit')) {
+      draft = {
+        ...draft,
+        revision: (draft!.revision as number) + 1,
+        status: 'in_review',
+        current_stage_index: 0,
+        number: 'SF-20261229-001',
+      }
+      return ok(dto())
+    }
+    if (method === 'GET' && url.endsWith('/api/approvals/12')) return ok(dto())
+    return ok([])
+  }
+  return { handle, calls }
+}
+
+async function chooseFiles(names: string[]) {
+  const input = page.visible().querySelector<HTMLInputElement>('input[type="file"]')!
+  const files = names.map((name) => new File(['%PDF'], name, { type: 'application/pdf' }))
+  Object.defineProperty(input, 'files', { configurable: true, value: files })
+  const { act } = await import('react')
+  await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+  await page.settle()
+}
+
+async function fillNewRequest() {
+  await page.fill('select', 'purchase')
+  await page.fill('input[placeholder="請輸入主旨"]', '採購筆電')
+  await page.fill('textarea', '新進人員使用')
+}
+
+describe('Partial failure while submitting: form', () => {
+  beforeEach(() => {
+    URL.createObjectURL = () => 'blob:test'
+  })
+
+  // spectra-scenario: approval-backend / Upload fails after the draft is created
+  it('the second upload failing shows 已存成草稿，尚未送出, keeps editing the saved draft, and submitting again uploads only the second file', async () => {
+    const backend = fakeBackend()
+    let failNextUpload = false
+    page.respond = async (url, init) => {
+      if (init?.method === 'POST' && url.endsWith('/attachments')) {
+        if (failNextUpload) throw new TypeError('Failed to fetch')
+        failNextUpload = true
+      }
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await chooseFiles(['報價單.pdf', '規格.pdf'])
+    await page.clickButton('送出申請')
+
+    expect(page.visible().querySelector('[role="alert"]')?.textContent).toBe('已存成草稿，尚未送出：無法連線到伺服器')
+    expect(page.path()).toBe('/approvals/requests/12/edit')
+    expect(page.visible().textContent).toContain('報價單.pdf')
+    expect(page.visible().textContent).toContain('規格.pdf')
+    expect((page.visible().querySelector('input[placeholder="請輸入主旨"]') as HTMLInputElement).value).toBe('採購筆電')
+
+    failNextUpload = false
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.calls.filter((call) => call.startsWith('POST'))).toEqual(['POST /api/approvals/12/attachments'])
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('申請已送出')
+  })
+
+  // spectra-scenario: approval-backend / A disabled approver blocks submit
+  it('INVALID_APPROVER shows the message under the stages and marks the stage whose approver is 108', async () => {
+    const backend = fakeBackend()
+    page.respond = async (url, init) => {
+      if (init?.method === 'PUT' && url.endsWith('/submit')) {
+        return json(400, { message: 'Approvers must be active', code: 'INVALID_APPROVER', data: { employee_ids: ['108'] } })
+      }
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await page.clickButton('送出申請')
+
+    const alerts = [...page.visible().querySelectorAll('[role="alert"]')].map((element) => element.textContent)
+    expect(alerts).toContain('簽核人帳號已停用或不符合資格，請重新選擇')
+    const marked = [...page.visible().querySelectorAll('li[aria-invalid="true"]')].map((item) => item.textContent)
+    expect(marked).toHaveLength(1)
+    expect(marked[0]).toContain('業務主管甲')
+  })
+
+  it('INCOMPLETE from the backend shows the required message under each listed field', async () => {
+    const backend = fakeBackend()
+    page.respond = async (url, init) => {
+      if (init?.method === 'PUT' && url.endsWith('/submit')) {
+        return json(400, { message: 'Some fields are required', code: 'INCOMPLETE', data: { fields: ['subject', 'description'] } })
+      }
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await page.clickButton('送出申請')
+    const alerts = [...page.visible().querySelectorAll('[role="alert"]')].map((element) => element.textContent)
+    expect(alerts).toEqual(expect.arrayContaining(['請填寫主旨', '請填寫內容說明']))
+  })
+})

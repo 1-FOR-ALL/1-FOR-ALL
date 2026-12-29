@@ -24,6 +24,7 @@ import {
   type DraftFields,
   type FormType,
   type Stage,
+  type WorkflowError,
   type WorkflowErrorField,
 } from '../domain/types'
 import { userName } from '../format'
@@ -35,6 +36,21 @@ import { MissingRequestState } from '../components/LoadState'
 import { useSubmitting } from '../components/useSubmitting'
 
 type FieldErrors = Partial<Record<WorkflowErrorField, string>>
+
+/** 新申請送出途中失敗、草稿已存好時換到草稿的修改頁，訊息、欄位錯誤與還沒上傳的附件透過 location.state 帶過去 */
+interface CarriedState {
+  notice?: string | null
+  error?: string | null
+  fieldErrors?: FieldErrors
+  invalidApproverIds?: number[]
+  pendingAttachments?: Attachment[]
+}
+
+/** 錯誤要顯示在哪些欄位下方 */
+function fieldErrorsOf(error: WorkflowError): FieldErrors {
+  if (error.fieldErrors) return error.fieldErrors
+  return error.field ? { [error.field]: error.message } : {}
+}
 
 /** 建立申請（/approvals/new）與修改草稿、退回件（/approvals/requests/:id/edit） */
 export function RequestFormPage() {
@@ -57,10 +73,14 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   const tabs = useOpenTabs({ track: false })
   const ids = { formType: useId(), subject: useId(), description: useId() }
 
-  const [fields, setFields] = useState<DraftFields>(() => initialFields(request))
-  const [errors, setErrors] = useState<FieldErrors>({})
   // 新申請存草稿後會換到修改網址、表單重新建立，提示透過 location.state 帶過來
-  const carried = location.state as { notice?: string | null; error?: string | null } | null
+  const carried = location.state as CarriedState | null
+  const [fields, setFields] = useState<DraftFields>(() => {
+    const initial = initialFields(request)
+    return { ...initial, attachments: [...initial.attachments, ...(carried?.pendingAttachments ?? [])] }
+  })
+  const [errors, setErrors] = useState<FieldErrors>(carried?.fieldErrors ?? {})
+  const [invalidApproverIds, setInvalidApproverIds] = useState<number[]>(carried?.invalidApproverIds ?? [])
   const [formError, setFormError] = useState<string | null>(carried?.error ?? null)
   const [notice, setNotice] = useState<string | null>(carried?.notice ?? null)
   const [addingStage, setAddingStage] = useState(false)
@@ -111,6 +131,29 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   async function save(type: 'saveDraft' | 'submit' | 'resubmit') {
     const result = await dispatch(request?.id ?? null, { type, fields }, request ? seenVersion : undefined)
     trackVersion(result)
+    setInvalidApproverIds(result.ok ? [] : (result.error.invalidApproverIds ?? []))
+    if (!result.ok && result.savedDraft) {
+      // 後端模式送出途中失敗，但草稿已存好：接著編輯這份草稿，沒上傳成功的附件留在表單上，重試時再上傳
+      const saved = result.savedDraft
+      const failed = new Set(result.failedAttachments ?? [])
+      const pendingAttachments = fields.attachments.filter((attachment) => failed.has(attachment.id))
+      const fieldErrors = fieldErrorsOf({ ...result.error, message: '' })
+      if (!request) {
+        locked.current = true
+        const state: CarriedState = {
+          error: result.error.message,
+          fieldErrors,
+          invalidApproverIds: result.error.invalidApproverIds,
+          pendingAttachments,
+        }
+        navigate(approvalPaths.edit(saved.id), { replace: true, state })
+        return
+      }
+      setFields((current) => ({ ...current, attachments: [...saved.attachments, ...pendingAttachments] }))
+      setErrors(fieldErrors)
+      setFormError(result.error.message)
+      return
+    }
     if (!result.ok && result.latest) {
       // 申請已在其他分頁更新：表單換成最新內容，避免再按一次儲存時蓋掉其他分頁存的欄位
       const stale = staleDraftState(result.latest)
@@ -120,7 +163,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
       return
     }
     if (!result.ok) {
-      if (result.error.field) setErrors({ [result.error.field]: result.error.message })
+      if (result.error.field) setErrors(fieldErrorsOf(result.error))
       else setFormError(result.error.message)
       return
     }
@@ -222,6 +265,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
           <SectionTitle>簽核關卡設定</SectionTitle>
           <StageList
             stages={fields.stages}
+            invalidApproverIds={invalidApproverIds}
             onRemove={(stageId) => update({ stages: fields.stages.filter((stage) => stage.id !== stageId) })}
           />
           {errors.stages && (

@@ -103,7 +103,8 @@ export function useSeenVersion(
   const current = nextSeenVersion(seen, request)
   if (current !== seen) setSeen(current)
   const track = useCallback((result: DispatchResult) => {
-    const shown = result.ok ? result.request : result.latest
+    // 送出途中失敗但草稿已存好時，記下存好的版本，重試時用它
+    const shown = result.ok ? result.request : (result.savedDraft ?? result.latest)
     if (shown) setSeen({ id: shown.id, version: requestVersion(shown) })
   }, [])
   return [request && current?.id === request.id ? current.version : undefined, track]

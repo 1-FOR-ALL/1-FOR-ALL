@@ -201,7 +201,14 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       const failure = failureOf(error)
       keep(saved)
       const prefix = submitAfter ? SAVED_NOT_SUBMITTED : SAVED_WITHOUT_ALL_FILES
-      return { ok: false, error: { ...failure.error, message: prefix + failure.reason }, savedDraft: saved, failedAttachments }
+      // 欄位錯誤的訊息維持原本的原因（例如請填寫內容說明），整頁訊息加上「已存成草稿，尚未送出：」
+      const { field, fieldErrors } = failure.error
+      const shown = {
+        ...failure.error,
+        message: prefix + failure.reason,
+        ...(fieldErrors || !field ? {} : { fieldErrors: { [field]: failure.error.message } }),
+      }
+      return { ok: false, error: shown, savedDraft: saved, failedAttachments }
     }
 
     // 2. 刪除表單上已移除的附件
