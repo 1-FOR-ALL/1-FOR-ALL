@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { unreadByScope, unreadStats } from './selectors'
-import { ADMIN, HR_STAFF, WANG, mountMessageBoard, settle, unmountMessageBoard } from './test/mountMessageBoard'
+import { ADMIN, HR_STAFF, WANG, mountMessageBoard, pageText, settle, unmountMessageBoard } from './test/mountMessageBoard'
 import type { Post } from './types'
 
 const POSTS_KEY = 'eip.messageBoard'
@@ -183,3 +183,18 @@ describe('被提及時的鈴鐺通知（示範模式）', () => {
 function userOfHong() {
   return { id: 15, name: '洪詩涵', role: 'employee' as const, department: 'it' as const }
 }
+
+describe('依後端網址選擇留言板的資料來源', () => {
+  // spectra-scenario: message-board-api / 沒有設定後端網址時維持示範模式
+  it('沒有設定後端網址時維持示範模式，不發出任何請求', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const { ctx } = await mountMessageBoard(WANG, '/message-board')
+    expect(ctx().identity).toBe('local')
+    expect(pageText()).toContain('共 4 則留言')
+    await act(async () => {
+      ctx().openPost('seed-company-seating')
+      await ctx().searchMembers('company', '林')
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})

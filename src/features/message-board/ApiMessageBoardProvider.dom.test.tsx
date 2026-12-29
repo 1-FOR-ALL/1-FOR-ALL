@@ -141,13 +141,31 @@ afterEach(() => {
 
 describe('依後端網址選擇留言板的資料來源', () => {
   // spectra-scenario: message-board-api / 設定後端網址時讀後端
-  it('設定後端網址時讀後端，不使用瀏覽器的留言資料', async () => {
+  it('設定後端網址時讀後端，不寫入瀏覽器的留言資料', async () => {
     posts = company(2)
     await mountMessageBoard(WANG, '/message-board')
     expect(totalCount()).toBe(2)
     expect(pageText()).toContain('公司留言 1')
     expect(localStorage.getItem('eip.messageBoard')).toBeNull()
     expect(localStorage.getItem('eip.messageBoard.read')).toBeNull()
+  })
+
+  // spectra-scenario: message-board / 設定後端網址時不使用瀏覽器的留言資料
+  it('設定後端網址時不使用瀏覽器的留言資料：不顯示也不改動', async () => {
+    const leftover = JSON.stringify([{ ...detail('old', { title: '示範模式留下的留言' }), replies: [] }])
+    const marks = JSON.stringify({ [WANG.id]: { old: '2026-12-01T00:00:00.000Z' } })
+    localStorage.setItem('eip.messageBoard', leftover)
+    localStorage.setItem('eip.messageBoard.read', marks)
+    posts = company(1)
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    expect(pageText()).not.toContain('示範模式留下的留言')
+    expect(totalCount()).toBe(1)
+    await act(async () => {
+      mounted.ctx().openPost('c1')
+      mounted.ctx().markRead('c1')
+    })
+    expect(localStorage.getItem('eip.messageBoard')).toBe(leftover)
+    expect(localStorage.getItem('eip.messageBoard.read')).toBe(marks)
   })
 })
 

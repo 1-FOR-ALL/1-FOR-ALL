@@ -181,6 +181,8 @@ describe('未讀數、同事名單與通知', () => {
     expect(lastCall()[0]).toBe('/api/message-board/boards/sales/members?q=%E6%9E%97%20%E5%86%A0')
   })
 
+  // spectra-scenario: message-board-api / 回覆提及時鈴鐺出現通知
+  // spectra-scenario: message-board-api / 其他類型的通知不顯示
   it('通知只留 message_board_mentioned，依 data.reply_id 決定標題', async () => {
     const base = { type: 'message_board_mentioned', title: '2027 尾牙表演節目徵求', created_at: '2026-12-22T02:00:00.000Z', is_read: false }
     request.mockResolvedValue([

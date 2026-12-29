@@ -344,10 +344,54 @@ describe('留言板管理（示範模式）', () => {
     expect(pageText()).not.toContain('此回覆已由管理員刪除')
   })
 
+  // spectra-scenario: message-board-management / 已刪除留言的網址
   it('已刪除的留言不能打開管理詳情，也沒有頁籤', async () => {
     const mounted = await mountMessageBoard(ADMIN, '/message-board/manage/seed-company-used-monitor')
     expect(pageText()).toContain('這則留言在已刪除區')
+    expect(hasButton('前往已刪除區')).toBe(true)
     expect(mounted.tabs()?.map((tab) => tab.label)).toEqual(['留言板管理'])
+  })
+})
+
+describe('留言板管理的置頂與詳情（示範模式）', () => {
+  const card = (title: string) => document.querySelector<HTMLElement>(`article[aria-label="${title}"]`)
+  const inCard = (title: string, name: string) =>
+    [...card(title)!.querySelectorAll('button')].find((button) => button.textContent?.trim() === name)
+
+  // spectra-scenario: message-board-management / 從列表置頂
+  it('從列表置頂：卡片顯示圖釘與取消置頂，移到置頂群組，出現提示列', async () => {
+    const title = '測試環境部署時段調整'
+    await mountMessageBoard(ADMIN, '/message-board/manage')
+    await typeInto(field('搜尋留言'), '部署')
+    await submitFormOf(field('搜尋留言'))
+    await click(inCard(title, '置頂')!)
+    expect(pageText()).toContain(`已置頂「${title}」`)
+    expect(inCard(title, '取消置頂')).toBeTruthy()
+    expect(card(title)?.querySelector('[aria-label="置頂"]')).not.toBeNull()
+    // 清掉搜尋後，置頂的留言排在第一頁（置頂群組在前）
+    await typeInto(field('搜尋留言'), '')
+    await submitFormOf(field('搜尋留言'))
+    expect(card(title)).not.toBeNull()
+  })
+
+  // spectra-scenario: message-board-management / 詳情的計數和一般留言板相同
+  it('詳情的計數和一般留言板相同：點擊數只加 1，未讀數不再包含這則', async () => {
+    const title = '業務部 12 月業績目標討論'
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/manage')
+    const unreadBefore = mounted.ctx().unread.total
+    const post = mounted
+      .ctx()
+      .manageList('normal')
+      .posts.find((item) => item.title === title)!
+    expect(post.is_unread).toBe(true)
+    await mounted.navigate(`/message-board/manage/${post.id}`)
+    expect(pageText()).toContain(`點擊數 ${post.view_count + 1}`)
+    // 重新整理（頁籤還在），再從列表打開一次
+    const again = await mountMessageBoard(ADMIN, `/message-board/manage/${post.id}`)
+    await again.navigate('/message-board/manage')
+    await again.navigate(`/message-board/manage/${post.id}`)
+    expect(pageText()).toContain(`點擊數 ${post.view_count + 1}`)
+    expect(again.ctx().unread.total).toBe(unreadBefore - 1)
   })
 })
 
