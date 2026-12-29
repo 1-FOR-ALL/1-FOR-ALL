@@ -59,6 +59,8 @@ export interface HistoryEntry {
 
 export interface ApprovalRequest {
   id: string
+  /** 後端的版本號，每次異動加 1；只有後端模式的資料有，本機示範資料沒有這個欄位 */
+  revision?: number
   /** SF-YYYYMMDD-NNN；草稿為 null */
   number: string | null
   applicantId: number
