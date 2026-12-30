@@ -54,7 +54,7 @@ export function RequestSummary({ request, viewerId }: { request: ApprovalRequest
           ) : (
             <div className="flex flex-wrap gap-3">
               {request.attachments.map((attachment) => (
-                <AttachmentChip key={attachment.id} attachment={attachment} />
+                <AttachmentChip key={attachment.id} attachment={attachment} requestId={request.id} />
               ))}
             </div>
           )}

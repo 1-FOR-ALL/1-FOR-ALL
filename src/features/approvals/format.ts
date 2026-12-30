@@ -1,19 +1,21 @@
-import { mockUsers } from '../../mocks/users'
 import { departmentLabels, roleLabels, type User } from '../../types'
+import { knownPeople } from './store/directory'
+import { nameOf } from './store/personNames'
 
-/** 依 id 取得 mock 使用者；後端完成後改由使用者 API 取得 */
+/** 依 id 取得人員：示範模式是 mock 使用者，後端模式是通訊錄（見 store/directory.ts） */
 export function findUser(id: number): User | undefined {
-  return mockUsers.find((user) => user.id === id)
+  return knownPeople().find((user) => user.id === id)
 }
 
+/** 姓名：先用申請回應裡的姓名（停用帳號不在通訊錄也查得到），再查通訊錄或 mock 使用者 */
 export function userName(id: number): string {
-  return findUser(id)?.name ?? '未知使用者'
+  return nameOf(id) ?? findUser(id)?.name ?? '未知使用者'
 }
 
 /** 姓名（部門）；管理員沒有部門時顯示角色 */
 export function userWithDepartment(id: number): string {
   const user = findUser(id)
-  if (!user) return '未知使用者'
+  if (!user) return userName(id)
   const unit = user.department ? departmentLabels[user.department] : roleLabels[user.role]
   return `${user.name}（${unit}）`
 }
