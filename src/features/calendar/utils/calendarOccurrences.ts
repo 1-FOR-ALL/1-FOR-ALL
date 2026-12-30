@@ -56,14 +56,18 @@ export function getCalendarOccurrences(events: CalendarEvent[], from: string, to
     }
   }
   for (const [date, daily] of Object.entries(grouped)) {
-    daily.sort((a, b) => getEventDayTimes(a, date).start.localeCompare(getEventDayTimes(b, date).start))
+    daily.sort(
+      (a, b) =>
+        Number(Boolean(b.allDay)) - Number(Boolean(a.allDay)) ||
+        getEventDayTimes(a, date).start.localeCompare(getEventDayTimes(b, date).start),
+    )
   }
   return grouped
 }
 
 // 在單日時間軸顯示跨日行程落在當天的時段。
 export function getEventDayTimes(event: CalendarEvent, date: string) {
-  if (event.allDay) return { start: event.time, end: event.endTime }
+  if (event.allDay) return { start: '00:00', end: '24:00' }
   return {
     start: date === event.date ? event.time : '00:00',
     end: date === (event.endDate ?? event.date) ? event.endTime : '24:00',

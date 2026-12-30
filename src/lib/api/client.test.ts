@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiBaseUrl, apiRequest, isApiEnabled } from './client'
+import { ApiError, apiBaseUrl, apiRequest, apiRequestEnvelope, isApiEnabled } from './client'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -57,6 +57,18 @@ describe('apiRequest', () => {
     const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>
     expect(headers.Authorization).toBeUndefined()
     expect(headers['Content-Type']).toBeUndefined()
+  })
+
+  it('FormData 原樣送出，不加 JSON 的 Content-Type，讓瀏覽器自己帶 multipart 的 boundary', async () => {
+    fetchMock.mockResolvedValue(json(201, { message: 'ok', data: { id: '3' } }))
+    const form = new FormData()
+    form.append('file', new Blob(['%PDF-1.4'], { type: 'application/pdf' }), 'a.pdf')
+    await apiRequest('/api/upload', { method: 'POST', body: form, token: 'tok' })
+    const init = fetchMock.mock.calls[0][1]
+    expect(init?.body).toBe(form)
+    const headers = init?.headers as Record<string, string>
+    expect(headers['Content-Type']).toBeUndefined()
+    expect(headers.Authorization).toBe('Bearer tok')
   })
 
   it('204 回傳 undefined', async () => {
@@ -136,5 +148,30 @@ describe('apiRequest', () => {
     const pending = apiRequest('/api/x', { signal: controller.signal })
     controller.abort()
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+describe('apiRequestEnvelope', () => {
+  it('回傳整個回應，data 旁邊的 pagination 也保留', async () => {
+    const body = { message: 'ok', data: [{ id: '7' }], pagination: { page: 2, page_size: 15, total: 31, total_pages: 3 } }
+    fetchMock.mockResolvedValue(json(200, body))
+    expect(await apiRequestEnvelope('/api/x?page=2', { token: 'tok' })).toEqual(body)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://api.test/api/x?page=2')
+    expect(init?.headers).toMatchObject({ Authorization: 'Bearer tok' })
+  })
+
+  it('失敗時和 apiRequest 一樣丟 ApiError', async () => {
+    fetchMock.mockResolvedValue(json(403, { message: 'Forbidden', code: 'NOT_AUTHOR' }))
+    const error = await failure(apiRequestEnvelope('/api/x'))
+    expect(error.status).toBe(403)
+    expect(error.code).toBe('NOT_AUTHOR')
+  })
+
+  it('回應沒有 data 或是 204 時視為格式錯誤', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { message: 'ok' }))
+    expect((await failure(apiRequestEnvelope('/api/x'))).status).toBe(0)
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    expect((await failure(apiRequestEnvelope('/api/x'))).message).toBe('伺服器回應的格式不正確')
   })
 })

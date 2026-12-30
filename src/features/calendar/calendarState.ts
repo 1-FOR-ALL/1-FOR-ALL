@@ -1,6 +1,6 @@
 import { mockUsers } from '../../mocks/users'
 import type { User } from '../../types'
-import { canEditEvent, type CalendarEvent, type CalendarEventDraft } from './calendar'
+import { canChangeEventScope, canEditEvent, type CalendarEvent, type CalendarEventDraft } from './calendar'
 import { canReceiveCalendarInvitation } from './utils/calendarInvitations'
 
 type NoticeKind = 'created' | 'updated' | 'added' | 'removed' | 'cancelled'
@@ -40,8 +40,7 @@ export function hasImportantEventChange(before: CalendarEvent, after: CalendarEv
   return (
     before.date !== after.date ||
     (before.endDate ?? before.date) !== (after.endDate ?? after.date) ||
-    before.time !== after.time ||
-    before.endTime !== after.endTime ||
+    (!(before.allDay && after.allDay) && (before.time !== after.time || before.endTime !== after.endTime)) ||
     Boolean(before.allDay) !== Boolean(after.allDay) ||
     before.repeat?.frequency !== after.repeat?.frequency ||
     before.repeat?.interval !== after.repeat?.interval ||
@@ -91,6 +90,7 @@ export function calendarReducer(state: CalendarState, action: CalendarAction): C
     }
   }
 
+  if (!canChangeEventScope(before, action.actor, action.draft.scope)) return state
   const after = { ...before, ...action.draft }
   const afterIds = recipientIds(after, includeCreator)
   const important = hasImportantEventChange(before, after)
