@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { ApprovalNotFound } from '../pages/ApprovalNotFound'
 import { getApprovalStore } from '../store/approvalStore'
-import { useApprovalsStatus, type MissingRequest } from '../store/hooks'
+import { useApprovalsSkipped, useApprovalsStatus, type MissingRequest } from '../store/hooks'
 
 function Loading() {
   return (
@@ -27,12 +27,27 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-/** 後端模式第一次讀取清單時顯示載入中，讀不到時顯示錯誤與重新載入；讀到之後（以及示範模式）直接顯示內容 */
+/** 清單有申請格式不正確、略過沒顯示時的提示 */
+export const SKIPPED_MESSAGE = '有申請的資料格式不正確，暫時無法顯示；其他申請照常顯示，請稍後重新載入或聯絡系統管理員'
+
+/**
+ * 後端模式第一次讀取清單時顯示載入中，讀不到時顯示錯誤與重新載入；讀到之後（以及示範模式）直接顯示內容。
+ * 有申請因格式不正確被略過時，在內容上方提示
+ */
 export function ApprovalsLoadGate({ children }: { children: ReactNode }) {
   const status = useApprovalsStatus()
+  const skipped = useApprovalsSkipped()
   if (status === 'loading' || status === 'idle') return <Loading />
   if (status === 'error') return <LoadFailed onRetry={() => void getApprovalStore().reload()} />
-  return children
+  if (!skipped) return children
+  return (
+    <>
+      <p role="status" className="mx-8 mt-6 rounded border border-line bg-paper-soft px-4 py-3 text-[15px] text-warning">
+        {SKIPPED_MESSAGE}
+      </p>
+      {children}
+    </>
+  )
 }
 
 /** 申請不在清單裡時：補讀中、讀不到（可重試）或確定找不到 */

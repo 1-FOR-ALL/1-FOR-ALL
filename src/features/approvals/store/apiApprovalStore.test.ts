@@ -336,8 +336,8 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     return api as typeof api & typeof extra
   }
 
-  async function open(api: ReturnType<typeof draftApi>, files: Record<string, File> = {}) {
-    const store = createApiApprovalStore(api, { fileOf: (id) => files[id] })
+  async function open(api: ReturnType<typeof draftApi>, files: Record<string, File> = {}, release: (id: string) => void = () => {}) {
+    const store = createApiApprovalStore(api, { fileOf: (id) => files[id], release })
     store.setViewer(5)
     await flush()
     return store
@@ -675,6 +675,17 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     })
   })
 
+  // 審查：附件檔案缺少記憶體釋放機制
+  it('each uploaded file is released once the backend has it; a file that failed to upload is kept for the retry', async () => {
+    const api = draftApi()
+    const released: string[] = []
+    const store = await open(api, { a: file('a.pdf'), b: file('b.pdf') }, (id) => released.push(id))
+    api.uploadAttachment.mockImplementationOnce(api.uploadAttachment.getMockImplementation()!)
+    api.uploadAttachment.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    await store.dispatch(null, { type: 'submit', fields: fields({ attachments: [local('a', 'a.pdf'), local('b', 'b.pdf')] }) }, 5)
+    expect(released).toEqual(['a'])
+  })
+
   // 審查：清單重新載入期間建立的草稿被舊清單移除
   it('a draft created while a list reload is pending stays in the list when the older list answers', async () => {
     const api = draftApi()
@@ -686,6 +697,20 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     for (const answer of answers) answer([])
     await reloading
     expect(ids(store.getSnapshot())).toEqual(['12'])
+  })
+})
+
+describe('Requests in the wrong format', () => {
+  it('a box with a skipped request is reported, and the next clean load clears it', async () => {
+    const api = fakeApi({ 5: { mine: [request('1')] } }, () => 5)
+    api.fetchBox.mockImplementationOnce(async () => Object.assign([request('1')], { skipped: 1 }))
+    const store = createApiApprovalStore(api)
+    store.setViewer(5)
+    await flush()
+    expect(ids(store.getSnapshot())).toEqual(['1'])
+    expect(store.hasSkipped()).toBe(true)
+    await store.reload()
+    expect(store.hasSkipped()).toBe(false)
   })
 })
 

@@ -34,10 +34,38 @@ function requestDto(status: 'draft' | 'in_review') {
 let page: BackendPage
 let opened: string[]
 
+/** 點下載時先開的空白分頁：記下顯示的文字、導向的網址與是否被關閉 */
+interface FakeTab {
+  opener: unknown
+  closed: boolean
+  document: { title: string; body: { textContent: string } }
+  location: { replace(url: string): void }
+  close(): void
+}
+let tabs: FakeTab[]
+/** false：瀏覽器不允許開新分頁（window.open 回傳 null） */
+let canOpen: boolean
+
 beforeEach(() => {
   page = setupBackendPage()
   opened = []
-  // 下載用 <a target="_blank"> 開啟；記下開啟的網址，不真的換頁
+  tabs = []
+  canOpen = true
+  vi.spyOn(window, 'open').mockImplementation(() => {
+    if (!canOpen) return null
+    const tab: FakeTab = {
+      opener: window,
+      closed: false,
+      document: { title: '', body: { textContent: '' } },
+      location: { replace: (url) => opened.push(url) },
+      close() {
+        tab.closed = true
+      },
+    }
+    tabs.push(tab)
+    return tab as unknown as Window
+  })
+  // 不能先開分頁時改用 <a target="_blank"> 開啟；記下開啟的網址，不真的換頁
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
     opened.push(this.href)
   })
@@ -65,6 +93,49 @@ describe('Attachments in backend mode', () => {
     await page.settle()
     expect(page.fetchMock.mock.calls.map(([url]) => String(url))).toContain('https://api.test/api/approvals/12/attachments/41/download')
     expect(opened).toEqual(['https://files.test/signed/41'])
+    expect(tabs).toHaveLength(1)
+    expect(tabs[0].opener).toBeNull()
+  })
+
+  // 審查：後端剛喚醒時下載可能被當成彈出視窗擋下
+  it('the tab opens as soon as 下載 is clicked and shows 準備下載中… until the backend answers, then goes to the file', async () => {
+    let answer: () => void = () => {}
+    page.respond = async (url) => {
+      if (url.endsWith('/download')) {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return ok({ url: 'https://files.test/signed/41' })
+      }
+      if (url.includes('box=mine')) return ok([requestDto('in_review')])
+      return ok([])
+    }
+    await page.open('/approvals/requests/12', applicant)
+    await act(async () => downloadButton('報價單.pdf')!.click())
+    await page.settle()
+    // 還在等後端：分頁已在點擊當下開好，按鈕顯示準備中並停用，不會重複送出
+    expect(tabs).toHaveLength(1)
+    expect(tabs[0].document.body.textContent).toBe('準備下載中…')
+    const button = downloadButton('報價單.pdf')!
+    expect(button.textContent).toBe('準備下載中…')
+    expect(button.disabled).toBe(true)
+    expect(opened).toEqual([])
+
+    answer()
+    await page.settle()
+    expect(opened).toEqual(['https://files.test/signed/41'])
+    expect(downloadButton('報價單.pdf')!.textContent).toBe('下載')
+  })
+
+  it('when the browser does not allow opening the tab first, the file is opened with a link once the URL arrives', async () => {
+    canOpen = false
+    page.respond = async (url) => {
+      if (url.endsWith('/api/approvals/12/attachments/41/download')) return ok({ url: 'https://files.test/signed/41' })
+      if (url.includes('box=mine')) return ok([requestDto('in_review')])
+      return ok([])
+    }
+    await page.open('/approvals/requests/12', applicant)
+    await act(async () => downloadButton('報價單.pdf')!.click())
+    await page.settle()
+    expect(opened).toEqual(['https://files.test/signed/41'])
   })
 
   it('a failed download URL request shows 無法下載附件，請稍後再試 and opens nothing', async () => {
@@ -78,6 +149,8 @@ describe('Attachments in backend mode', () => {
     await page.settle()
     expect(page.visible().querySelector('[role="alert"]')?.textContent).toBe('無法下載附件，請稍後再試')
     expect(opened).toEqual([])
+    // 先開的空白分頁關掉，不留下空白頁
+    expect(tabs.map((tab) => tab.closed)).toEqual([true])
   })
 
   // spectra-scenario: approval-backend / Removing an attachment from a draft

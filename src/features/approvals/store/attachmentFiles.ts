@@ -25,6 +25,17 @@ export function getAttachmentFile(attachmentId: string): File | undefined {
   return files.get(attachmentId)
 }
 
+/**
+ * 釋放不再需要的附件檔案：撤銷 object URL（URL.revokeObjectURL），並刪除記住的檔案。
+ * 表單移除還沒存的附件、關閉表單時還沒存的附件、後端模式上傳成功（表單改用後端的附件）後呼叫；id 不存在時不做事。
+ */
+export function releaseAttachmentFile(attachmentId: string): void {
+  const url = fileUrls.get(attachmentId)
+  if (url !== undefined) URL.revokeObjectURL(url)
+  fileUrls.delete(attachmentId)
+  files.delete(attachmentId)
+}
+
 /** 可下載時回傳 object URL；示範資料或先前工作階段的附件回傳 undefined */
 export function getAttachmentUrl(attachmentId: string): string | undefined {
   return fileUrls.get(attachmentId)

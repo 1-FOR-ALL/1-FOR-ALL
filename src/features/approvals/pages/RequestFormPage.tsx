@@ -30,7 +30,7 @@ import {
 import { userName } from '../format'
 import { approvalPaths } from '../routes'
 import { missingFileMessage } from '../store/apiApprovalStore'
-import { getAttachmentFile } from '../store/attachmentFiles'
+import { getAttachmentFile, releaseAttachmentFile } from '../store/attachmentFiles'
 import { useApproverDirectory } from '../store/directory'
 import { useApprovalActions, useApprovalRequestState, useSeenVersion } from '../store/hooks'
 import { draftSaveFeedback, withSaveWarning } from '../store/saveFeedback'
@@ -104,6 +104,31 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
   const [invalidApproverIds, setInvalidApproverIds] = useState<number[]>(carried?.invalidApproverIds ?? [])
   const [formError, setFormError] = useState<string | null>(carried?.error ?? null)
   const [notice, setNotice] = useState<string | null>(carried?.notice ?? null)
+  // 這個表單加入、還沒存進申請的附件：移除時與關閉表單時釋放檔案與 object URL（存進申請的由申請使用，不釋放）
+  const added = useRef(new Set(carriedFiles.attachments.map((attachment) => attachment.id)))
+  /** 存檔後整理：owned 已存進申請或交給下一個表單，不再由這個表單負責；keep 仍留在表單上；其他已不在表單上的就釋放 */
+  function settleAdded(owned: readonly string[], keep: readonly string[] = []) {
+    const ownedIds = new Set(owned)
+    const kept = new Set(keep)
+    for (const id of [...added.current]) {
+      if (kept.has(id)) continue
+      added.current.delete(id)
+      if (!ownedIds.has(id)) releaseAttachmentFile(id)
+    }
+  }
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    const pending = added.current
+    return () => {
+      mounted.current = false
+      // 延到下一輪才釋放：開發模式（StrictMode）會先卸載再立刻重新掛載同一個表單，那時不能釋放
+      setTimeout(() => {
+        if (!mounted.current) for (const id of pending) releaseAttachmentFile(id)
+      }, 0)
+    }
+  }, [])
+
   // 帶過來的提示只顯示這一次：讀進表單後清掉 history state，重新整理時不再出現
   const hasCarried = carried !== null
   useEffect(() => {
@@ -177,9 +202,15 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
           invalidApproverIds: result.error.invalidApproverIds,
           pendingAttachments,
         }
+        // 沒上傳的附件交給修改頁的表單
+        settleAdded([...saved.attachments, ...pendingAttachments].map((item) => item.id))
         navigate(approvalPaths.edit(saved.id), { replace: true, state })
         return
       }
+      settleAdded(
+        saved.attachments.map((item) => item.id),
+        pendingAttachments.map((item) => item.id),
+      )
       setFields((current) => ({ ...current, attachments: [...saved.attachments, ...pendingAttachments] }))
       setKnownAttachmentIds(saved.attachments.map((item) => item.id))
       setErrors(fieldErrors)
@@ -189,6 +220,8 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
     if (!result.ok && result.latest) {
       // 申請已在其他分頁更新：表單換成最新內容，避免再按一次儲存時蓋掉其他分頁存的欄位
       const stale = staleDraftState(result.latest)
+      // 這次加入的附件不在最新內容裡，一併釋放
+      settleAdded(result.latest.attachments.map((item) => item.id))
       setFields(stale.fields)
       setKnownAttachmentIds(result.latest.attachments.map((item) => item.id))
       setErrors({})
@@ -203,6 +236,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
     setErrors({})
     // 表單的附件換成存好的內容：後端模式新附件換成後端的附件 id，再存一次時不會先刪掉再重新上傳
     const saved = result.request.attachments
+    settleAdded(saved.map((item) => item.id))
     setFields((current) => ({ ...current, attachments: saved }))
     setKnownAttachmentIds(saved.map((item) => item.id))
     if (type === 'saveDraft') {
@@ -293,6 +327,14 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
               disabled={submitting}
               attachments={fields.attachments}
               onChange={(attachments: Attachment[]) => {
+                const next = new Set(attachments.map((item) => item.id))
+                for (const item of fields.attachments) {
+                  // 移除還沒存的附件：檔案與 object URL 用不到了
+                  if (!next.has(item.id) && added.current.delete(item.id)) releaseAttachmentFile(item.id)
+                }
+                for (const item of attachments) {
+                  if (!fields.attachments.some((current) => current.id === item.id)) added.current.add(item.id)
+                }
                 update({ attachments })
                 setErrors((current) => ({ ...current, attachments: undefined }))
               }}

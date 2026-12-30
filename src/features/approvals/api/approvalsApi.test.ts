@@ -77,6 +77,21 @@ describe('Approval actions call the backend: request shapes', () => {
     expect(result.map((item) => item.request.id)).toEqual(['12'])
   })
 
+  // 審查：fetchBox 只要有一筆格式不符就整份清單失敗
+  it('fetchBox skips a request in the wrong format, keeps the others and counts the skipped one', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, { message: 'ok', data: [draftDto, { ...draftDto, id: '13', revision: 'x' }, { ...draftDto, id: '14' }] }),
+    )
+    const result = await fetchBox('mine')
+    expect(result.map((item) => item.request.id)).toEqual(['12', '14'])
+    expect(result.skipped).toBe(1)
+  })
+
+  it('fetchBox fails when the response is not a list', async () => {
+    fetchMock.mockResolvedValue(json(200, { message: 'ok', data: { id: '12' } }))
+    await expect(fetchBox('mine')).rejects.toMatchObject({ status: 0, message: '伺服器回應的格式不正確' })
+  })
+
   it('fetchRequest reads one request by id', async () => {
     fetchMock.mockResolvedValue(json(200, { message: 'ok', data: draftDto }))
     const { request } = await fetchRequest('12')

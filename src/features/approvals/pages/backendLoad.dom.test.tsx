@@ -57,6 +57,15 @@ describe('Loading approval lists from the backend: page states', () => {
     expect(page.visible().textContent).toContain('後端的草稿')
   })
 
+  // 審查：fetchBox 只要有一筆格式不符就整份清單失敗
+  it('a request in the wrong format is left out with a notice, and the other requests are shown', async () => {
+    page.respond = async (url) => (url.includes('box=mine') ? ok([draftDto, { ...draftDto, id: '13', stages: null }]) : ok([]))
+    await page.open('/approvals/mine', user)
+    expect(page.visible().querySelector('[role="alert"]')).toBeNull()
+    expect(page.visible().textContent).toContain('後端的草稿')
+    expect(document.querySelector('main')?.textContent).toContain('有申請的資料格式不正確，暫時無法顯示')
+  })
+
   // spectra-scenario: approval-backend / Opening an unknown request id
   it('opening /approvals/requests/999 that the backend answers with 404 shows the not-found page', async () => {
     page.respond = async (url) => (url.endsWith('/api/approvals/999') ? json(404, { message: 'Approval request not found' }) : ok([]))

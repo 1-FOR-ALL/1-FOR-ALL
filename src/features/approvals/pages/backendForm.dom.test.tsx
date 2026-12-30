@@ -356,3 +356,53 @@ describe('Saving and submitting a saved draft again: form', () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('申請已送出')
   })
 })
+
+// 審查：附件檔案缺少記憶體釋放機制
+describe('Releasing attachment files: form', () => {
+  let revoked: string[]
+  beforeEach(async () => {
+    // 上一個案例關閉表單時排定的釋放（下一輪才執行）先跑完，不算進這個案例
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    let next = 0
+    revoked = []
+    URL.createObjectURL = () => `blob:test-${++next}`
+    URL.revokeObjectURL = (url: string) => void revoked.push(url)
+  })
+
+  it('removing an attachment that was not saved yet releases its object URL', async () => {
+    page.respond = fakeBackend().handle
+    await page.open('/approvals/new', applicant)
+    await chooseFiles(['報價單.pdf', '規格.pdf'])
+    const remove = page.visible().querySelector<HTMLButtonElement>('button[aria-label="移除 規格.pdf"]')!
+    const { act } = await import('react')
+    await act(async () => remove.click())
+    await page.settle()
+    expect(revoked).toEqual(['blob:test-2'])
+    expect(removeLabels()).toEqual(['移除 報價單.pdf'])
+  })
+
+  it('closing the form releases the attachments that were never saved', async () => {
+    page.respond = fakeBackend().handle
+    await page.open('/approvals/new', applicant)
+    await chooseFiles(['報價單.pdf'])
+    await page.cleanup()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(revoked).toEqual(['blob:test-1'])
+    // afterEach 會再呼叫一次 cleanup
+    page = setupBackendPage()
+  })
+
+  it('after saving, the uploaded files are released and leaving the form releases nothing more', async () => {
+    page.respond = fakeBackend().handle
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await chooseFiles(['報價單.pdf'])
+    await page.clickButton('存草稿')
+    expect(page.path()).toBe('/approvals/requests/12/edit')
+    expect(revoked).toEqual(['blob:test-1'])
+    await page.cleanup()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(revoked).toEqual(['blob:test-1'])
+    page = setupBackendPage()
+  })
+})

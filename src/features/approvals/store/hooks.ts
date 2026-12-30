@@ -44,6 +44,14 @@ export function useApprovalsStatus(): LoadStatus {
   return useSyncExternalStore(store.subscribe, getStatus, getStatus)
 }
 
+/** 後端模式：上次讀到的清單裡有格式不正確、略過沒顯示的申請；示範模式一律 false */
+export function useApprovalsSkipped(): boolean {
+  const store = getApprovalStore()
+  const viewer = useViewer()
+  const get = useCallback(() => isApiApprovalStore(store) && store.getViewer() === viewer && store.hasSkipped(), [store, viewer])
+  return useSyncExternalStore(store.subscribe, get, get)
+}
+
 export function useApprovalRequest(id: string | undefined): ApprovalRequest | undefined {
   const requests = useApprovals()
   return id ? requests.find((request) => request.id === id) : undefined

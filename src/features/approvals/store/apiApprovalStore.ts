@@ -4,7 +4,7 @@ import { failureOf, NOT_FOUND_MESSAGE, type ApiFailure, type Box } from '../api/
 import type { ApprovalRequest, Attachment, DraftFields, FormType, Stage, WorkflowAction } from '../domain/types'
 import { applyAction } from '../domain/workflow'
 import { STALE_MESSAGE, type ApprovalStore, type DispatchResult } from './approvalStore'
-import { getAttachmentFile } from './attachmentFiles'
+import { getAttachmentFile, releaseAttachmentFile } from './attachmentFiles'
 import { getPendingCountStore } from './pendingCount'
 import { forgetNames, rememberNames } from './personNames'
 
@@ -37,6 +37,8 @@ export interface ApiStoreOptions {
   onReviewed?: () => void
   /** 表單選取、還沒上傳的附件檔案；預設讀 attachmentFiles */
   fileOf?: (attachmentId: string) => File | undefined
+  /** 上傳成功、表單改用後端附件後釋放本機檔案；預設 releaseAttachmentFile */
+  release?: (attachmentId: string) => void
 }
 
 /** 送出途中失敗、草稿已存好時的訊息前綴（見 approval-backend 規格的 Partial failure while submitting） */
@@ -96,6 +98,8 @@ export interface ApiApprovalStore extends ApprovalStore {
   /** 目前清單屬於哪一位登入者 */
   getViewer(): number | null
   getStatus(): LoadStatus
+  /** 上次讀到的清單裡是否有格式不正確、略過沒顯示的申請 */
+  hasSkipped(): boolean
   /** 讀取不在清單裡的申請；已在清單裡時直接回傳 found */
   loadRequest(id: string): Promise<RequestLoad>
   /** 單筆補讀的狀態；沒有補讀過時為 undefined */
@@ -107,10 +111,12 @@ const EMPTY: readonly ApprovalRequest[] = []
 
 export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options: ApiStoreOptions = {}): ApiApprovalStore {
   const fileOf = options.fileOf ?? getAttachmentFile
+  const release = options.release ?? releaseAttachmentFile
   const listeners = new Set<() => void>()
   let viewer: number | null = null
   let requests: readonly ApprovalRequest[] = EMPTY
   let status: LoadStatus = 'idle'
+  let skipped = false
   const singles = new Map<string, RequestLoad | 'loading'>()
   /** 每次換人加 1；讀取完成時登入者已換人就丟棄結果 */
   let generation = 0
@@ -151,6 +157,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     requests = EMPTY
     singles.clear()
     writes.clear()
+    skipped = false
     forgetNames()
     status = userId === null ? 'idle' : 'loading'
     notify()
@@ -170,6 +177,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       ])
       // 已換人，或之後又開始了新的讀取：這次的結果比較舊，丟棄
       if (started !== generation || seq !== loadSeq) return
+      skipped = results.some((list) => (list.skipped ?? 0) > 0)
       const converted = results.flat()
       remember(converted)
       const fetched = upsert(
@@ -357,6 +365,8 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       } catch (error) {
         return partial(uploadFailure(error), { ...draft, attachments }, pending.slice(index))
       }
+      // 已上傳：表單之後改用後端的附件，本機的檔案與 object URL 用不到了
+      release(attachmentId)
       if (gone()) return stale()
       attachments = [...attachments, uploaded]
     }
@@ -405,6 +415,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     },
     ready: Promise.resolve(),
     getStatus: () => status,
+    hasSkipped: () => skipped,
     getViewer: () => viewer,
 
     setViewer(userId) {

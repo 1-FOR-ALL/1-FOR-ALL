@@ -16,10 +16,26 @@ export type Box = 'mine' | 'pending' | 'reviewed'
 const formatError = () => new ApiError(0, '伺服器回應的格式不正確')
 const path = (id: string, rest = '') => `/api/approvals/${encodeURIComponent(id)}${rest}`
 
-export async function fetchBox(box: Box): Promise<ConvertedRequest[]> {
+/** 一份清單；skipped 是格式不正確、略過沒放進清單的筆數 */
+export type BoxList = ConvertedRequest[] & { skipped?: number }
+
+/**
+ * 讀取一份清單。單筆格式不正確時略過那一筆、其他照常顯示（記在 skipped），不讓一筆壞資料擋住整份清單；
+ * 回應本身不是陣列時整份失敗
+ */
+export async function fetchBox(box: Box): Promise<BoxList> {
   const data = await authorizedRequest<unknown>(`/api/approvals?box=${box}`)
   if (!Array.isArray(data)) throw formatError()
-  return data.map((item) => toApprovalRequest(item as ApprovalRequestDto))
+  const list: ConvertedRequest[] = []
+  let skipped = 0
+  for (const item of data) {
+    try {
+      list.push(toApprovalRequest(item as ApprovalRequestDto))
+    } catch {
+      skipped++
+    }
+  }
+  return Object.assign(list, { skipped })
 }
 
 export async function fetchRequest(id: string): Promise<ConvertedRequest> {
