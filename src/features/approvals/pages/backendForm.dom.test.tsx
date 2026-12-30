@@ -158,14 +158,27 @@ function fakeBackend() {
       draft = { ...draft, ...body, revision: (draft!.revision as number) + 1 }
       return ok(dto())
     }
-    if (method === 'GET' && url.endsWith('/api/approvals/12')) return ok(dto())
+    if (method === 'DELETE' && url.includes('/api/approvals/12/attachments/')) {
+      const attachmentId = url.split('/').pop()
+      draft = { ...draft, attachments: (draft!.attachments as { id: string }[]).filter((item) => item.id !== attachmentId) }
+      return new Response(null, { status: 204 })
+    }
+    if (method === 'GET' && url.endsWith('/api/approvals/12')) {
+      if (failures.get > 0) {
+        failures.get -= 1
+        throw new TypeError('Failed to fetch')
+      }
+      return ok(dto())
+    }
     return ok([])
   }
   /** 其他分頁刪掉附件：後端的附件異動不增加 revision */
   const deleteElsewhere = (attachmentId: string) => {
     draft = { ...draft, attachments: (draft!.attachments as { id: string }[]).filter((item) => item.id !== attachmentId) }
   }
-  return { handle, calls, deleteElsewhere }
+  /** 接下來幾次讀單筆申請連不上 */
+  const failures = { get: 0 }
+  return { handle, calls, deleteElsewhere, failures }
 }
 
 async function chooseFiles(names: string[]) {
@@ -549,5 +562,95 @@ describe('An attachment deleted in another tab: form', () => {
     expect(attachmentCalls(backend.calls)).toEqual(['POST /api/approvals/12/attachments'])
     expect(backend.calls.some((call) => call.startsWith('DELETE'))).toBe(false)
     expect(document.querySelector('[role=dialog]')?.textContent).toContain('申請已送出')
+  })
+})
+
+// 審查（cc284a8 andy）：沒改內容直接送出漏查附件；兩個分頁各刪一份附件後，表單放回使用者剛移除的附件
+describe('Checking attachments before submitting, and attachments removed in two tabs: form', () => {
+  beforeEach(() => {
+    URL.createObjectURL = () => 'blob:test'
+  })
+
+  const alerts = () => [...page.visible().querySelectorAll('[role=alert]')].map((element) => element.textContent)
+  const submitted = () => document.querySelector('[role=dialog]')?.textContent?.includes('申請已送出') ?? false
+  async function removeAttachment(name: string) {
+    const remove = page.visible().querySelector<HTMLButtonElement>(`button[aria-label="移除 ${name}"]`)!
+    const { act } = await import('react')
+    await act(async () => remove.click())
+    await page.settle()
+  }
+
+  /** 存好附件 41、42（a.pdf、b.pdf）的草稿 */
+  async function openSavedDraft(names: string[]) {
+    const backend = fakeBackend()
+    page.respond = backend.handle
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await chooseFiles(names)
+    await page.clickButton('存草稿')
+    expect(page.path()).toBe('/approvals/requests/12/edit')
+    backend.calls.length = 0
+    return backend
+  }
+
+  // spectra-scenario: approval-backend / Submitting unchanged after another tab deleted an attachment
+  it('submitting without any change after another tab deleted the only attachment: reads only, says so, and submits once after confirming', async () => {
+    const backend = await openSavedDraft(['quote.pdf'])
+    backend.deleteElsewhere('41')
+    await page.clickButton('送出申請')
+    expect(alerts()).toContain('附件「quote.pdf」已在其他地方刪除，表單已移除。這次沒有異動附件，也沒有送出，請確認後再操作一次')
+    expect(backend.calls).toEqual(['GET /api/approvals/12'])
+    expect(removeLabels()).toEqual([])
+    expect(submitted()).toBe(false)
+
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.calls.filter((call) => call.endsWith('/submit'))).toEqual(['PUT /api/approvals/12/submit'])
+    expect(submitted()).toBe(true)
+  })
+
+  it('submitting without any change when the latest request cannot be read: nothing is submitted, and trying again works', async () => {
+    const backend = await openSavedDraft(['quote.pdf'])
+    backend.failures.get = 1
+    await page.clickButton('送出申請')
+    expect(alerts().some((text) => text?.startsWith('無法確認這筆申請的最新內容'))).toBe(true)
+    expect(backend.calls.some((call) => call.endsWith('/submit'))).toBe(false)
+    expect(removeLabels()).toEqual(['移除 quote.pdf'])
+
+    await page.clickButton('送出申請')
+    expect(backend.calls.filter((call) => call.endsWith('/submit'))).toEqual(['PUT /api/approvals/12/submit'])
+    expect(submitted()).toBe(true)
+  })
+
+  // spectra-scenario: approval-backend / Each tab removed a different attachment
+  it('this form removed b.pdf while another tab deleted a.pdf: neither comes back, and saving again deletes only b.pdf', async () => {
+    const backend = await openSavedDraft(['a.pdf', 'b.pdf'])
+    backend.deleteElsewhere('41')
+    await removeAttachment('b.pdf')
+    await page.clickButton('存草稿')
+    expect(alerts()).toContain('附件「a.pdf」已在其他地方刪除，表單已移除。這次沒有異動附件，請確認後再操作一次')
+    expect(removeLabels()).toEqual([])
+    expect(backend.calls.some((call) => call.startsWith('DELETE'))).toBe(false)
+
+    backend.calls.length = 0
+    await page.clickButton('存草稿')
+    expect(backend.calls.filter((call) => call.startsWith('DELETE'))).toEqual(['DELETE /api/approvals/12/attachments/42'])
+    expect(removeLabels()).toEqual([])
+  })
+
+  it('the same with a new c.pdf: c.pdf stays for the retry and is uploaded once', async () => {
+    const backend = await openSavedDraft(['a.pdf', 'b.pdf'])
+    backend.deleteElsewhere('41')
+    await removeAttachment('b.pdf')
+    await chooseFiles(['c.pdf'])
+    await page.clickButton('送出申請')
+    expect(removeLabels()).toEqual(['移除 c.pdf'])
+    expect(backend.calls.some((call) => call.startsWith('DELETE') || call.includes('/attachments'))).toBe(false)
+
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.calls.filter((call) => call.startsWith('DELETE'))).toEqual(['DELETE /api/approvals/12/attachments/42'])
+    expect(backend.calls.filter((call) => call.startsWith('POST') && call.includes('/attachments'))).toHaveLength(1)
+    expect(submitted()).toBe(true)
   })
 })

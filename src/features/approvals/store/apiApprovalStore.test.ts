@@ -8,6 +8,7 @@ import {
   attachmentsGoneMessage,
   createApiApprovalStore,
   LATEST_UNAVAILABLE,
+  latestCheckFailedMessage,
   missingFileMessage,
   reloadWhenVisible,
   SAVED_NOT_SUBMITTED,
@@ -583,9 +584,9 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     const api = draftApi([existing])
     const store = await open(api)
     api.submitRequest.mockRejectedValueOnce(new ApiError(409, 'The request has changed', 'STALE_DATA'))
-    api.fetchRequest.mockResolvedValueOnce(
-      request('12', { revision: 4, status: 'draft', currentStageIndex: null, subject: '採購桌機', stages: [stage] }),
-    )
+    // 送出前先讀一次最新的申請（仍是第 3 版）；送出遇到 409 後補讀到第 4 版，再送一次前讀到的也是第 4 版
+    const newer = () => request('12', { revision: 4, status: 'draft', currentStageIndex: null, subject: '採購桌機', stages: [stage] })
+    api.fetchRequest.mockResolvedValueOnce(existing).mockResolvedValueOnce(newer()).mockResolvedValueOnce(newer())
 
     const first = await store.dispatch('12', { type: 'submit', fields: fields({ description: '說明' }) }, 5, '3')
     expect(first).toMatchObject({ ok: false, error: { message: STALE_MESSAGE }, latest: { revision: 4, subject: '採購桌機' } })
@@ -602,7 +603,8 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     const api = draftApi([existing])
     const store = await open(api)
     api.submitRequest.mockRejectedValueOnce(new ApiError(409, 'The request has changed', 'STALE_DATA'))
-    api.fetchRequest.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    // 送出前的讀取成功（仍是第 3 版），送出遇到 409 後的補讀失敗
+    api.fetchRequest.mockResolvedValueOnce(existing).mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
     const result = await store.dispatch('12', { type: 'submit', fields: fields({ description: '說明' }) }, 5, '3')
     expect(result).toEqual({ ok: false, error: { message: LATEST_UNAVAILABLE } })
   })
@@ -782,6 +784,126 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
       '4',
     )
     expect(retried).toMatchObject({ ok: true, request: { status: 'in_review', attachments: [{ name: 'new.pdf' }] } })
+    expect(api.uploadAttachment).toHaveBeenCalledTimes(1)
+    expect(api.submitRequest).toHaveBeenCalledTimes(1)
+  })
+
+  // 審查（cc284a8 andy 1）：沒改內容直接送出時沒有讀最新的申請，缺了附件也照樣送簽
+  it('submitting an unchanged draft whose attachment another tab deleted: only reads the latest request, says so, and submits once after confirming', async () => {
+    const { api, store } = await deletedElsewhere()
+    api.fetchRequest.mockClear()
+    const kept = fields({ attachments: [local('41', 'old.pdf')] })
+    const result = await store.dispatch('12', { type: 'submit', fields: kept, knownAttachmentIds: ['41'] }, 5, '3')
+    expect(api.fetchRequest).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: attachmentsGoneMessage(['old.pdf'], false, true) },
+      savedDraft: { revision: 3, attachments: [] },
+      removedElsewhereIds: ['41'],
+    })
+    expect(api.updateDraft).not.toHaveBeenCalled()
+    expect(api.deleteAttachment).not.toHaveBeenCalled()
+    expect(api.uploadAttachment).not.toHaveBeenCalled()
+    expect(api.submitRequest).not.toHaveBeenCalled()
+
+    const retried = await store.dispatch('12', { type: 'submit', fields: fields(), knownAttachmentIds: [] }, 5, '3')
+    expect(retried).toMatchObject({ ok: true, request: { status: 'in_review', attachments: [] } })
+    expect(api.submitRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it('reading the latest request fails before submitting an unchanged draft: nothing is submitted and it can be tried again', async () => {
+    const { api, store } = await deletedElsewhere()
+    api.fetchRequest.mockRejectedValueOnce(new ApiError(0, '無法連線'))
+    const kept = fields({ attachments: [local('41', 'old.pdf')] })
+    const result = await store.dispatch('12', { type: 'submit', fields: kept, knownAttachmentIds: ['41'] }, 5, '3')
+    expect(result).toMatchObject({ ok: false, error: { message: latestCheckFailedMessage(true, '無法連線到伺服器') } })
+    expect(result).not.toHaveProperty('savedDraft')
+    expect(api.submitRequest).not.toHaveBeenCalled()
+    expect(api.deleteAttachment).not.toHaveBeenCalled()
+
+    const again = await store.dispatch('12', { type: 'submit', fields: kept, knownAttachmentIds: ['41'] }, 5, '3')
+    expect(again).toMatchObject({ ok: false, removedElsewhereIds: ['41'] })
+    expect(api.submitRequest).not.toHaveBeenCalled()
+  })
+
+  it('resubmitting an unchanged returned request whose attachment another tab deleted: stops before the submit', async () => {
+    const existing = request('12', {
+      revision: 3,
+      status: 'returned',
+      subject: '採購筆電',
+      description: '新進人員使用',
+      stages: [stage],
+      attachments: [local('41', 'old.pdf')],
+    })
+    const api = draftApi([existing])
+    const store = await open(api)
+    await api.deleteAttachment('12', '41')
+    api.deleteAttachment.mockClear()
+    const result = await store.dispatch(
+      '12',
+      { type: 'resubmit', fields: fields({ attachments: [local('41', 'old.pdf')] }), knownAttachmentIds: ['41'] },
+      5,
+      '3',
+    )
+    expect(result).toMatchObject({ ok: false, removedElsewhereIds: ['41'], savedDraft: { attachments: [] } })
+    expect(api.submitRequest).not.toHaveBeenCalled()
+  })
+
+  // 審查（cc284a8 andy 2）：兩個分頁各刪一份附件，衝突後不能把使用者剛移除的附件放回表單
+  /** 草稿有 41、42；這個表單移除了 42，另一個分頁刪掉了 41 */
+  async function eachDeletedOne() {
+    const existing = request('12', {
+      revision: 3,
+      status: 'draft',
+      currentStageIndex: null,
+      subject: '採購筆電',
+      description: '新進人員使用',
+      stages: [stage],
+      attachments: [local('41', 'a.pdf'), local('42', 'b.pdf')],
+    })
+    const api = draftApi([existing])
+    const store = await open(api, { c: file('c.pdf') })
+    await api.deleteAttachment('12', '41')
+    api.deleteAttachment.mockClear()
+    return { api, store }
+  }
+
+  it('each tab deleted one attachment: the first try changes nothing, and retrying deletes only the one this form removed', async () => {
+    const { api, store } = await eachDeletedOne()
+    const result = await store.dispatch(
+      '12',
+      { type: 'saveDraft', fields: fields({ attachments: [local('41', 'a.pdf')] }), knownAttachmentIds: ['41', '42'] },
+      5,
+      '3',
+    )
+    expect(result).toMatchObject({ ok: false, removedElsewhereIds: ['41'], savedDraft: { attachments: [{ id: '42' }] } })
+    expect(api.deleteAttachment).not.toHaveBeenCalled()
+
+    // 表單照 RequestFormPage 的做法：不放回 42，但仍把 42 記為已知附件
+    const retried = await store.dispatch('12', { type: 'saveDraft', fields: fields(), knownAttachmentIds: ['42'] }, 5, '3')
+    expect(retried).toMatchObject({ ok: true, request: { attachments: [] } })
+    expect(api.deleteAttachment.mock.calls).toEqual([['12', '42']])
+  })
+
+  it('each tab deleted one attachment, with a new file: the new file is kept for the retry and uploaded once', async () => {
+    const { api, store } = await eachDeletedOne()
+    const result = await store.dispatch(
+      '12',
+      { type: 'submit', fields: fields({ attachments: [local('41', 'a.pdf'), local('c', 'c.pdf')] }), knownAttachmentIds: ['41', '42'] },
+      5,
+      '3',
+    )
+    expect(result).toMatchObject({ ok: false, removedElsewhereIds: ['41'], failedAttachments: ['c'] })
+    expect(api.uploadAttachment).not.toHaveBeenCalled()
+
+    const retried = await store.dispatch(
+      '12',
+      { type: 'submit', fields: fields({ attachments: [local('c', 'c.pdf')] }), knownAttachmentIds: ['42'] },
+      5,
+      '3',
+    )
+    expect(retried).toMatchObject({ ok: true, request: { status: 'in_review', attachments: [{ name: 'c.pdf' }] } })
+    expect(api.deleteAttachment.mock.calls).toEqual([['12', '42']])
     expect(api.uploadAttachment).toHaveBeenCalledTimes(1)
     expect(api.submitRequest).toHaveBeenCalledTimes(1)
   })

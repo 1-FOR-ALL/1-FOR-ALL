@@ -214,8 +214,14 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
         saved.attachments.map((item) => item.id),
         pendingAttachments.map((item) => item.id),
       )
-      setFields((current) => ({ ...current, attachments: [...saved.attachments, ...pendingAttachments] }))
-      setKnownAttachmentIds(saved.attachments.map((item) => item.id))
+      // 這次打算刪除的後端附件（表單載入時有、這次送出時已被使用者移除）還沒刪掉時，表單不放回去；
+      // 仍記為已知的附件，重試時才會刪除它。其他分頁刪掉的附件（removedElsewhereIds）本來就不在存好的草稿裡
+      const kept = new Set(fields.attachments.map((attachment) => attachment.id))
+      const removing = new Set(knownAttachmentIds.filter((id) => !kept.has(id)))
+      const gone = new Set(result.removedElsewhereIds ?? [])
+      const shown = saved.attachments.filter((item) => !removing.has(item.id) && !gone.has(item.id))
+      setFields((current) => ({ ...current, attachments: [...shown, ...pendingAttachments] }))
+      setKnownAttachmentIds(saved.attachments.filter((item) => !gone.has(item.id)).map((item) => item.id))
       setErrors(fieldErrors)
       setFormError(result.error.message)
       return

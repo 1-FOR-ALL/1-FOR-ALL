@@ -58,6 +58,11 @@ export function attachmentsGoneMessage(names: readonly string[], fieldsSaved: bo
   return `附件${list}已在其他地方刪除，表單已移除。${saved}這次沒有異動附件${submitAfter ? '，也沒有送出' : ''}，請確認後再操作一次`
 }
 
+/** 異動附件或送出前讀不到最新的申請：什麼都沒做 */
+export function latestCheckFailedMessage(submitAfter: boolean, reason: string): string {
+  return `無法確認這筆申請的最新內容（${reason}），這次沒有異動附件${submitAfter ? '，也沒有送出' : ''}，請稍後再操作一次`
+}
+
 /** 要上傳的附件找不到檔案時的訊息（例如重新整理後，先前選取的檔案已不在） */
 export const missingFileMessage = (name: string) => `找不到「${name}」的檔案，請移除後重新選擇`
 
@@ -327,19 +332,23 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     const removedFrom = (list: readonly Attachment[]) =>
       list.filter((item) => !wanted.has(item.id) && (known === null || known.has(item.id)))
 
-    // 沒有改欄位就不會 PATCH，後端不會檢查版本：要異動附件前先確認表單看到的仍是最新版本，
-    // 否則可能依舊內容刪掉附件，之後送出才發現版本不同
+    // 沒有改欄位就不會 PATCH，後端不會檢查版本，草稿也只是清單裡的舊內容：
+    // 要異動附件或送出前先讀最新的申請，確認表單看到的仍是最新版本，並用最新的附件清單檢查有沒有被其他分頁刪掉的附件。
+    // 否則可能依舊內容刪掉附件，或缺了附件就送簽（附件異動不增加 revision，送出時也不會 409）
     if (
       current !== null &&
       !patched &&
-      (removedFrom(draft.attachments).length > 0 || newAttachments(fields, draft.attachments, known).length > 0)
+      (submitAfter || removedFrom(draft.attachments).length > 0 || newAttachments(fields, draft.attachments, known).length > 0)
     ) {
       let latest: ConvertedRequest
       try {
         latest = await api.fetchRequest(current.id)
       } catch (error) {
         if (gone()) return stale()
-        return { ok: false, error: failureOf(error).error }
+        const failure = failureOf(error)
+        // 登入失效交給共用登入流程；其他失敗說清楚這次什麼都沒做，可以再按一次
+        if (failure.kind === 'signedOut') return { ok: false, error: failure.error }
+        return { ok: false, error: { message: latestCheckFailedMessage(submitAfter, failure.reason) } }
       }
       if (gone()) return stale()
       remember([latest])
@@ -368,6 +377,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
         },
         savedDraft: draft,
         failedAttachments: newAttachments(fields, draft.attachments, known),
+        removedElsewhereIds: vanished.map((item) => item.id),
       }
     }
 

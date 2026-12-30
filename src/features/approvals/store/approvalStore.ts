@@ -46,6 +46,8 @@ export type DispatchResult =
       savedDraft?: ApprovalRequest
       /** 沒有上傳成功的附件（表單上的附件 id），重試時再上傳 */
       failedAttachments?: string[]
+      /** 表單仍保留、但已在其他地方刪掉的後端附件 id：這次沒有異動附件，也沒有送出，表單移除它們後請使用者確認 */
+      removedElsewhereIds?: string[]
     }
 
 /**

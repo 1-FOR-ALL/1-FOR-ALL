@@ -197,7 +197,7 @@ A 401 answer SHALL be left to the shared sign-in handling and SHALL NOT show an 
 
 ### Requirement: Attachments in backend mode
 
-In backend mode a file chosen in the form SHALL be kept in the browser until the draft is saved, and SHALL then be uploaded with `POST /api/approvals/:id/attachments` as multipart form data with the field `file`, one file per call in the order the files were added. An attachment removed in the form SHALL be deleted with `DELETE /api/approvals/:id/attachments/:attachmentId` when the draft is saved. Only attachments that the form showed when it was opened or last saved SHALL be deleted, so an attachment added in another tab afterwards is kept. Because the attachment calls do not check the revision, when no field changed (so no `PATCH` is sent) and attachments are to be deleted or uploaded, the module SHALL first load the request with `GET /api/approvals/:id`; when its revision differs from the form's, no attachment SHALL be changed and the version conflict handling SHALL apply. An attachment the form showed that is no longer in the latest request (from that `GET` or from the `PATCH` response, because another tab deleted it) SHALL NOT be treated as a file to upload: no attachment SHALL be deleted or uploaded and nothing SHALL be submitted, the page SHALL show 附件「<file name>」已在其他地方刪除，表單已移除。這次沒有異動附件，請確認後再操作一次 (with 其他修改已存成草稿， when changed fields were saved, and ，也沒有送出 for submit), and the form SHALL remove that attachment while keeping the files not uploaded yet and the other edits.
+In backend mode a file chosen in the form SHALL be kept in the browser until the draft is saved, and SHALL then be uploaded with `POST /api/approvals/:id/attachments` as multipart form data with the field `file`, one file per call in the order the files were added. An attachment removed in the form SHALL be deleted with `DELETE /api/approvals/:id/attachments/:attachmentId` when the draft is saved. Only attachments that the form showed when it was opened or last saved SHALL be deleted, so an attachment added in another tab afterwards is kept. Because the attachment calls do not check the revision, when no field changed (so no `PATCH` is sent) and attachments are to be deleted or uploaded, or the request is to be submitted or resubmitted, the module SHALL first load the request with `GET /api/approvals/:id`; when that load fails, nothing SHALL be changed or submitted and the page SHALL show 無法確認這筆申請的最新內容（<reason>），這次沒有異動附件，也沒有送出，請稍後再操作一次 (without ，也沒有送出 when saving a draft); when its revision differs from the form's, no attachment SHALL be changed and the version conflict handling SHALL apply. An attachment the form showed that is no longer in the latest request (from that `GET` or from the `PATCH` response, because another tab deleted it) SHALL NOT be treated as a file to upload: no attachment SHALL be deleted or uploaded and nothing SHALL be submitted, the page SHALL show 附件「<file name>」已在其他地方刪除，表單已移除。這次沒有異動附件，請確認後再操作一次 (with 其他修改已存成草稿， when changed fields were saved, and ，也沒有送出 for submit), and the form SHALL remove that attachment while keeping the files not uploaded yet and the other edits. An attachment the applicant removed in the form that is still in the latest request SHALL NOT be put back on the form, and SHALL still be deleted when the applicant saves or submits again.
 
 A chosen file and its object URL SHALL be released (`URL.revokeObjectURL`) when the attachment is removed from the form before it was saved, when it has been uploaded, and when the form closes with attachments that were never saved; files of attachments saved in the local demo data SHALL be kept for download.
 
@@ -227,6 +227,16 @@ Downloading an attachment SHALL request `GET /api/approvals/:id/attachments/:att
 
 - **WHEN** a draft at revision 3 had attachment 41, another tab deleted 41, and the applicant keeps 41 on the form, adds new.pdf and saves
 - **THEN** nothing is uploaded or deleted, the page says 41 was deleted, the form shows only new.pdf, and saving again uploads new.pdf once
+
+#### Scenario: Submitting unchanged after another tab deleted an attachment
+
+- **WHEN** a draft at revision 3 shows attachment 41, another tab deleted 41, and the applicant submits without changing anything
+- **THEN** only `GET /api/approvals/:id` is sent, nothing is deleted, uploaded or submitted, the page says 41 was deleted, and submitting again submits once
+
+#### Scenario: Each tab removed a different attachment
+
+- **WHEN** a draft has attachments 41 and 42, the applicant removes 42 in this form, another tab deleted 41, and the applicant saves
+- **THEN** nothing is deleted, the form shows neither 41 nor 42, and saving again sends only `DELETE /api/approvals/:id/attachments/42`
 
 #### Scenario: Download while the backend wakes up
 
