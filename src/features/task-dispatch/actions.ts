@@ -1,5 +1,5 @@
 import type { Department } from '../../types.ts'
-import { isSubmissionProof, type Proof } from './proof.ts'
+import { isSubmissionProof, PROOF_LIMIT_MIB, type Proof } from './proof.ts'
 import { assignedTask, managerDepartment } from './access.ts'
 import { ARCHIVED_TASK_NOTICE, assignableEmployees, canManageTask, departmentProjects, findTaskUser, taskLocked } from './directory.ts'
 import {
@@ -208,7 +208,7 @@ export async function submitTask(
 ): Promise<TaskActionResult> {
   if ('execute' in store) {
     if (!description.trim()) return invalid('description', '請填寫成果說明。')
-    if (attachment && !(await isSubmissionProof(attachment))) return invalid('attachment', '請選擇有效的成果附件。')
+    if (attachment && !(await isSubmissionProof(attachment, 'api'))) return invalid('attachment', '請選擇有效的成果附件。')
     return store.execute({ action: 'submit', target, description, attachment }, signal)
   }
   const current = assigneeTarget(store, actorId, target)
@@ -218,7 +218,7 @@ export async function submitTask(
   const resultDescription = description.trim()
   if (!resultDescription) return invalid('description', '請填寫成果說明。')
   if (attachment !== null && !(await isSubmissionProof(attachment))) {
-    return invalid('attachment', '請選擇有效且不超過 1 MiB 的 PDF、PNG 或 JPEG。')
+    return invalid('attachment', `請選擇有效且不超過 ${PROOF_LIMIT_MIB.demo} MiB 的 PDF、PNG 或 JPEG。`)
   }
   const latest = assigneeTarget(store, actorId, target)
   if (!latest.ok) return latest

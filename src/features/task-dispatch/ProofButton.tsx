@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { downloadTaskProof } from './taskApi'
-import { previewProof, type Proof } from './proof'
+import { previewProof, type Proof, type ProofMode } from './proof'
 
-export function ProofButton({ proof }: { proof: Proof | { name: string; downloadPath: string } }) {
+export function ProofButton({ proof, mode }: { mode?: ProofMode; proof: Proof | { name: string; downloadPath: string } }) {
   const [failed, setFailed] = useState(false)
   return (
     <>
@@ -17,7 +17,7 @@ export function ProofButton({ proof }: { proof: Proof | { name: string; download
             } catch {
               setFailed(true)
             }
-          } else previewProof(proof)
+          } else previewProof(proof, mode)
         }}
         className="max-w-full text-left text-sm font-bold wrap-anywhere text-ink underline decoration-ink/40 underline-offset-2 hover:decoration-ink"
       >

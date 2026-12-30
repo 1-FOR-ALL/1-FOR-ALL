@@ -1,7 +1,7 @@
 import { useContext, useId, useRef, useState } from 'react'
 import { TextArea } from '../../components/ui/TextArea'
 import { ProofButton } from './ProofButton'
-import { PROOF_TYPES, readProof, type Proof } from './proof'
+import { PROOF_LIMIT_MIB, PROOF_TYPES, readProof, type Proof } from './proof'
 import type { TaskActionResult } from './actions'
 import { TASK_STATUS_LABELS, type Task } from './model'
 import { ARCHIVED_TASK_NOTICE, taskLocked } from './directory'
@@ -46,6 +46,7 @@ export function TaskSubmissionForm({
   const lostAccess = !currentTask
   const unavailable = archived || lostAccess
   const canRefresh = changedTask?.status === 'inProgress' || changedTask?.status === 'returned'
+  const proofMode = task.remote ? 'api' : 'demo'
   const retry = task.status === 'returned'
   const unconfirmed = error?.code === 'unconfirmed'
 
@@ -56,7 +57,7 @@ export function TaskSubmissionForm({
     setAttachmentError('')
     if (!unconfirmed) setError(undefined)
     try {
-      const proof = await readProof(file)
+      const proof = await readProof(file, proofMode)
       if (generation.current === attempt) setAttachment(proof)
     } catch (failure) {
       if (generation.current === attempt) {
@@ -184,7 +185,7 @@ export function TaskSubmissionForm({
             className={`${taskInputClass} file:mr-3 file:rounded-sm file:border-0 file:bg-paper-soft file:px-2 file:py-1 file:font-semibold`}
           />
         </TaskField>
-        <p className="text-xs text-ink-2">PDF、PNG 或 JPEG，單一檔案上限 1 MiB。</p>
+        <p className="text-xs text-ink-2">PDF、PNG 或 JPEG，單一檔案上限 {PROOF_LIMIT_MIB[proofMode]} MiB。</p>
         {reading && (
           <p role="status" className="text-sm text-ink-2">
             正在讀取附件。
@@ -192,7 +193,7 @@ export function TaskSubmissionForm({
         )}
         {(attachment || attachmentError) && (
           <div className="flex flex-wrap items-center gap-2">
-            {attachment && <ProofButton proof={attachment} />}
+            {attachment && <ProofButton proof={attachment} mode={proofMode} />}
             <TaskButton onClick={removeAttachment}>移除附件</TaskButton>
           </div>
         )}

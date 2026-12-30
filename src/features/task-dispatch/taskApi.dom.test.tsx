@@ -9,6 +9,7 @@ import type { User } from '../../types'
 import { createApiTaskStore } from './apiStore'
 import { downloadTaskProof, taskOptions } from './taskApi'
 import { pendingTaskSubmission } from './model'
+import { isProof, isSubmissionProof, readProof } from './proof'
 import { TaskDispatchPage } from './TaskDispatchPage'
 import { indexedTaskStorage } from './indexedTaskStorage'
 
@@ -1045,6 +1046,57 @@ async function chooseImage(name = 'first.png') {
   await chooseAttachment(new File([bytes], name, { type: 'image/png' }))
   expect(document.querySelector('[role=dialog]')?.textContent).toContain(name)
 }
+
+function sizedImage(size: number) {
+  const bytes = new Uint8Array(size)
+  bytes.set([0xff, 0xd8, 0xff])
+  bytes.set([0xff, 0xd9], size - 2)
+  return new File([bytes], 'result.jpg', { type: 'image/jpeg' })
+}
+
+it('API 送審允許恰好 5 MiB 的附件預覽與上傳，多 1 byte 時阻擋送出', async () => {
+  const { click, fetchMock } = await openSubmission()
+  const limit = 5 * 1024 * 1024
+  const dialog = document.querySelector('[role=dialog]')!
+  expect(dialog.textContent).toContain('單一檔案上限 5 MiB')
+  await chooseAttachment(sizedImage(limit + 1))
+  expect(dialog.textContent).toContain('5 MiB 以下')
+  expect(dialogButton('送出審核').disabled).toBe(true)
+  expect(fetchMock.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false)
+
+  vi.stubGlobal('createImageBitmap', async () => ({ close: vi.fn() }))
+  await chooseAttachment(sizedImage(limit))
+  const preview = vi.spyOn(window, 'open').mockReturnValue(null)
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:task-result')
+  await click('result.jpg')
+  expect(preview).toHaveBeenCalledWith('blob:task-result', '_blank', 'noopener,noreferrer')
+  expect(dialogButton('送出審核').disabled).toBe(false)
+  await click('送出審核')
+  const writes = fetchMock.mock.calls.filter(([, init]) => init.method === 'POST')
+  expect(writes).toHaveLength(1)
+  const form = writes[0][1].body as FormData
+  const uploaded = form.get('file') as File
+  expect(uploaded.size).toBe(limit)
+  expect(uploaded.type).toBe('image/jpeg')
+
+  // 5 MiB 與多一個位元組的 Base64 長度相同，差別在最後的填補字元。
+  const proof = await readProof(uploaded, 'api')
+  expect(proof.data.endsWith('=')).toBe(true)
+  expect(await isSubmissionProof({ ...proof, data: proof.data.slice(0, -1) + 'A' }, 'api')).toBe(false)
+})
+
+it('示範模式只接受最多 1 MiB，已編碼的附件也套用相同上限', async () => {
+  const limit = 1024 * 1024
+  vi.stubGlobal('createImageBitmap', async () => ({ close: vi.fn() }))
+  const proof = await readProof(sizedImage(limit))
+  expect(await isSubmissionProof(proof)).toBe(true)
+  const larger = sizedImage(limit + 1)
+  await expect(readProof(larger)).rejects.toThrow('1 MiB')
+  const apiProof = await readProof(larger, 'api')
+  expect(await isSubmissionProof(apiProof)).toBe(false)
+  expect(isProof(apiProof)).toBe(false)
+  expect(await isSubmissionProof(apiProof, 'api')).toBe(true)
+})
 
 it.each([413, 415])('伺服器以 %i 拒收附件後必須移除或更換才可再送審', async (status) => {
   const { click, fetchMock } = await openSubmission()

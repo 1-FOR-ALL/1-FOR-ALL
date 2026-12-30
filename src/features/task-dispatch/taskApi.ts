@@ -4,7 +4,7 @@ import { ApiError } from '../../lib/api/client'
 import type { Department, User } from '../../types'
 import type { ManagerStatusChange } from './actions'
 import type { ReviewOutcome, Task, TaskDraft, TaskOptions, TaskStatus, TaskSubmission } from './model'
-import type { Proof } from './proof'
+import { decodeProof, type Proof } from './proof'
 
 const tasks = '/api/tasks'
 const statuses = {
@@ -142,7 +142,7 @@ function submissionBody(request: Extract<TaskRequest, { action: 'submit' }>) {
   form.set('description', request.description.trim())
   const file = request.attachment
   if (file) {
-    const bytes = Uint8Array.from(atob(file.data), (char) => char.charCodeAt(0))
+    const bytes = decodeProof(file.data)
     form.set('file', new File([bytes], file.name, { type: file.type }))
   }
   return form
