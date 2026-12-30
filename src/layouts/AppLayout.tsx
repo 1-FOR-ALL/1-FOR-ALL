@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Outlet } from 'react-router'
+import { Outlet, useLocation } from 'react-router'
 import { featureModules } from '../app/featureModules'
 import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
 import { isApiEnabled } from '../lib/api/client'
@@ -7,23 +7,18 @@ import { TopBar } from '../components/TopBar'
 import { TopBarTabsContext, type TopBarTab } from '../components/topBar/topBarTabsContext'
 import { ExpandSidebarButton } from '../components/sidebar/ExpandSidebarButton'
 import { Sidebar } from '../components/sidebar/Sidebar'
-import { readLocalPreference, writeLocalPreference } from '../lib/localPreferences'
-
-const STORAGE_KEY = 'eip.sidebarCollapsed'
+import { useSidebarOpen } from '../components/sidebar/useSidebarOpen'
 
 /**
  * 全站共用版面：最上方為各模組的橫幅（Banner），下方左側為導覽列（可收合），右側為頂部列與目前路由的頁面。
+ * 窄螢幕（小於 640px）時導覽列預設收合，展開時浮在內容上方、換頁後自動收合（見 useSidebarOpen）。
  * 模組透過 useTopBarTabs 提供頂部列頁籤、透過 module.tsx 提供 Banner，不需要修改這個檔案。
  */
 export function AppLayout() {
-  const [collapsed, setCollapsed] = useState(() => readLocalPreference(STORAGE_KEY) === 'true')
+  const { pathname } = useLocation()
+  const sidebar = useSidebarOpen(pathname)
   const [tabs, setTabs] = useState<TopBarTab[] | null>(null)
   const topBarTabs = useMemo(() => ({ tabs, setTabs }), [tabs])
-
-  const setAndStore = (next: boolean) => {
-    writeLocalPreference(STORAGE_KEY, String(next))
-    setCollapsed(next)
-  }
 
   return (
     <TopBarTabsContext.Provider value={topBarTabs}>
@@ -31,10 +26,11 @@ export function AppLayout() {
       <div className="[--bar-h:0px] has-[[data-app-banner]]:[--bar-h:var(--spacing-banner)]">
         {featureModules.map(({ name, Banner }) => Banner && <Banner key={name} />)}
         <div className="flex min-h-[calc(100vh-var(--bar-h))] bg-white">
-          {!collapsed && <Sidebar onCollapse={() => setAndStore(true)} />}
+          {sidebar.open && <Sidebar onCollapse={sidebar.collapse} overlay={sidebar.overlay} />}
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex">
-              {collapsed && <ExpandSidebarButton onExpand={() => setAndStore(false)} />}
+              {/* 浮動模式的側欄不佔位置，展開鈕留在原位，頂部列才不會左右跳動 */}
+              {(!sidebar.open || sidebar.overlay) && <ExpandSidebarButton onExpand={sidebar.expand} />}
               <div className="min-w-0 flex-1">
                 <TopBar />
               </div>
