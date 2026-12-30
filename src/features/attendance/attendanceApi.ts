@@ -228,6 +228,8 @@ function attendanceLoaders(user: User) {
   return loaders
 }
 
+const correctionPendingMessage = '這次打卡已有待審核的補登申請，請勿重複送件。若申請已審核完成，請重新整理頁面。'
+
 export function attendanceError(error: unknown) {
   if (!(error instanceof ApiError)) return '無法連線至出缺勤服務，請稍後再試。'
   const messages: Record<string, string> = {
@@ -245,7 +247,7 @@ export function attendanceError(error: unknown) {
     TOO_MANY_ATTACHMENTS: '每張假單最多可上傳 5 個附件，請先移除多餘的檔案。',
     CLOCK_IN_REQUIRED: '請先核准同一天的上班補登，再核准下班補登。',
     CORRECTION_INVALID: '下班時間不能早於上班時間，請確認當日打卡和補登時間。',
-    CORRECTION_PENDING: '這次打卡已有待審核的補登申請，請勿重複送件。',
+    CORRECTION_PENDING: correctionPendingMessage,
     ALREADY_CORRECTED: '這次打卡已完成補登，請重新確認出勤紀錄。',
     ALREADY_REVIEWED: '這筆申請已經審核，請返回清單查看結果。',
     ATTACHMENT_REQUIRED: '請等申請人補傳必要的證明文件後再核准。',
@@ -655,7 +657,7 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
         if (application.type === 'correction') {
           const punches = correctionTimes(application).map(([punch]) => punch)
           if (punches.some((punch) => pendingConflicts.get(application.date)?.has(punch))) {
-            return '這次打卡已有待審核的補登申請，請勿重複送件。'
+            return correctionPendingMessage
           }
           if (punches.some((punch) => completedCorrections.get(application.date)?.has(punch))) {
             return '這次打卡已完成補登，請重新確認出勤紀錄。'
