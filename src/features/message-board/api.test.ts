@@ -135,6 +135,15 @@ describe('管理列表與單則留言', () => {
     expect(lastCall()[0]).toBe(path)
   })
 
+  // spectra-scenario: message-board-api / 搜尋字超過上限
+  it('搜尋字超過 100 個字元（後端的上限）時只送前 100 個字元', async () => {
+    request.mockResolvedValue([])
+    await fetchPosts('company', 'a'.repeat(101))
+    expect(lastCall()[0]).toBe(`/api/message-board/posts?scope=company&q=${'a'.repeat(100)}`)
+    await fetchManagedPosts('deleted', 'all', ` ${'b'.repeat(150)} `)
+    expect(lastCall()[0]).toBe(`/api/message-board/manage?status=deleted&q=${'b'.repeat(100)}`)
+  })
+
   it('單則留言連同回覆一起轉換', async () => {
     request.mockResolvedValue(raw({ replies: [rawReply(), rawReply({ id: '8', deleted: true, deleted_by: 'author' })] }))
     const post = await fetchPost('42')

@@ -25,16 +25,19 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-/** 畫面上是留住的舊內容、留言其實已經不能使用時的提示（見 useHeldPost） */
-/** 列表讀到的則數到了後端一次回傳的上限：說明畫面上不是全部，以及怎麼找到較舊的留言 */
-export function ListTruncatedNotice({ hint }: { hint: string }) {
+/**
+ * 列表讀到的則數到了後端一次回傳的上限：說明畫面上不是全部，以及怎麼找到較舊的留言。
+ * merged：畫面是幾個留言板各讀一次再合併的（管理員的「所有部門」），上限是每個留言板各自算，畫面上可以超過 200 則，所以不說「這裡只顯示 200 則」
+ */
+export function ListTruncatedNotice({ hint, merged = false }: { hint: string; merged?: boolean }) {
   return (
     <p role="status" className="-mb-2 text-[13px] leading-5 text-ink-2">
-      留言較多，這裡只顯示最近 200 則；要找較舊的留言，{hint}。
+      留言較多，{merged ? '部分部門留言板' : '這裡'}只顯示最近 200 則；要找較舊的留言，{hint}。
     </p>
   )
 }
 
+/** 畫面上是留住的舊內容、留言其實已經不能使用時的提示（見 useHeldPost） */
 export function PostGoneNotice() {
   return (
     <p role="status" className="rounded border border-warning bg-white px-4 py-3 text-[13px] leading-5 text-warning-strong">

@@ -2,6 +2,7 @@ import type { FeatureNotification } from '../../app/featureModules'
 import { authorizedRequest } from '../../auth/authApi'
 import { ApiError } from '../../lib/api/client'
 import { departmentLabels, type Department } from '../../types'
+import { clipSearch } from './format'
 import type { WriteResult } from './messageBoardContext'
 import type { BoardScope, Member, Person, PostDetail, PostFormValues, PostStatus, PostSummary, ReplyView, ScopeFilter } from './types'
 
@@ -130,12 +131,13 @@ function toSummaries(raw: unknown): PostSummary[] {
 /** 後端的列表一次最多回傳的則數（沒有分頁）；剛好回這麼多時，可能還有更舊的留言沒有回來 */
 export const LIST_LIMIT = 200
 
-/** 列表的查詢參數：範圍與搜尋字交給後端篩選，才不會被 LIST_LIMIT 擋在外面 */
+/** 列表的查詢參數：範圍與搜尋字交給後端篩選，才不會被 LIST_LIMIT 擋在外面；搜尋字超過後端上限的部分不送（否則整個列表讀取失敗） */
 function listParams(scope: ScopeFilter, query: string, status?: PostStatus): string {
   const params = new URLSearchParams()
   if (status) params.set('status', status)
   if (scope !== 'all') params.set('scope', scope)
-  if (query) params.set('q', query)
+  const q = clipSearch(query)
+  if (q) params.set('q', q)
   return params.toString()
 }
 

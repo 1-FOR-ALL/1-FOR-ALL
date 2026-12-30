@@ -186,10 +186,12 @@ function PostDetail({ post, gone, onKeep }: { post: PostDetailData; gone: boolea
     const tooLong = validateReply(replyText)
     if (tooLong) return setReplyError(tooLong)
     setSending(true)
-    const result = await addReply(post.id, replyText)
+    // 送出的是按下時的文字；等結果的期間使用者可能已經開始打下一則，成功時只在文字沒再改過才清空
+    const submitted = replyText
+    const result = await addReply(post.id, submitted)
     setSending(false)
     setReplyError(result.ok ? null : result.message)
-    if (result.ok) setReplyText('')
+    if (result.ok) setReplyText((current) => (current === submitted ? '' : current))
   }
 
   /** 交給對話框的 Esc：送出期間不能關閉 */

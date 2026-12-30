@@ -1732,3 +1732,132 @@ describe('列表依範圍與搜尋字向後端讀取（後端一次最多回 200
     expect(totalCount()).toBe(1)
   })
 })
+
+describe('第三次審查後補上的行為', () => {
+  const unread = () => summary('42', { title: '尾牙報名', is_unread: true, has_new_mention: true })
+  const serve = (post: PostSummary) => {
+    posts = [post]
+    details.set(post.id, { ...post, replies: [] })
+  }
+  /** 和後端一樣：搜尋字超過 100 個字元（UTF-16 長度）時拒絕 */
+  const rejectLongQuery = () => {
+    const tooLong = new ApiError(400, 'Validation failed')
+    const readPosts = fetchPosts.getMockImplementation()!
+    const readManaged = fetchManagedPosts.getMockImplementation()!
+    fetchPosts.mockImplementation(async (scope, query = '', signal) => {
+      if (query.length > 100) throw tooLong
+      return readPosts(scope, query, signal)
+    })
+    fetchManagedPosts.mockImplementation(async (status, scope, query = '', signal) => {
+      if (query.length > 100) throw tooLong
+      return readManaged(status, scope, query, signal)
+    })
+  }
+
+  // spectra-scenario: message-board-api / 搜尋字超過上限
+  it('搜尋 101 個字元：送給後端的搜尋字截到 100 個字元，畫面是查無結果而不是載入失敗', async () => {
+    posts = company(2)
+    rejectLongQuery()
+    await mountMessageBoard(WANG, '/message-board')
+    expect((field('搜尋留言') as HTMLInputElement).maxLength).toBe(100)
+    await search('尾'.repeat(101))
+    expect(listReads()).toContain(`company|${'尾'.repeat(100)}`)
+    expect(fetchPosts.mock.calls.every(([, query = '']) => query.length <= 100)).toBe(true)
+    expect(pageText()).toContain('查無符合')
+    expect(pageText()).not.toContain('留言載入失敗')
+    expect(field('搜尋留言').value).toBe('尾'.repeat(100))
+  })
+
+  it('管理列表搜尋 101 個字元：一樣截到 100 個字元，不顯示載入失敗', async () => {
+    posts = company(2)
+    rejectLongQuery()
+    await mountMessageBoard(ADMIN, '/message-board/manage')
+    expect((field('搜尋留言') as HTMLInputElement).maxLength).toBe(100)
+    await search(`${'尾'.repeat(99)}😀`)
+    expect(fetchManagedPosts.mock.calls.every(([, , query = '']) => query.length <= 100)).toBe(true)
+    expect(pageText()).toContain('查無符合')
+    expect(pageText()).not.toContain('留言載入失敗')
+  })
+
+  it('管理員的「所有部門」有部門讀到 200 則：提示說部分部門留言板，不說這裡只顯示 200 則', async () => {
+    posts = [
+      ...Array.from({ length: 200 }, (_, index) => summary(`s${index + 1}`, { scope: 'sales', title: `業務留言 ${index + 1}` })),
+      summary('h1', { scope: 'hr', title: '人資留言' }),
+    ]
+    await mountMessageBoard(ADMIN, '/message-board/dept')
+    expect(totalCount()).toBe(201)
+    expect(pageText()).toContain('部分部門留言板只顯示最近 200 則')
+    expect(pageText()).not.toContain('這裡只顯示最近 200 則')
+  })
+
+  it.each([
+    ['一般詳情', WANG, '/message-board/42'],
+    ['管理詳情', ADMIN, '/message-board/manage/42'],
+  ])('%s：上一則回覆送出成功時，不清掉之後才打的下一則草稿', async (_name, user, path) => {
+    details.set('42', detail('42'))
+    const pending = deferred<WriteResult>()
+    vi.mocked(api.addReply).mockReturnValue(pending.promise)
+    await mountMessageBoard(user, path)
+    await typeInto(field('回覆內容'), '第一則')
+    await submitFormOf(field('回覆內容'))
+    await typeInto(field('回覆內容'), '第二則草稿')
+    await act(async () => pending.resolve(OK))
+    await settle()
+    expect(api.addReply).toHaveBeenCalledTimes(1)
+    expect(api.addReply).toHaveBeenCalledWith('42', '第一則')
+    expect(field('回覆內容').value).toBe('第二則草稿')
+  })
+
+  it.each([
+    ['一般詳情', WANG, '/message-board/42'],
+    ['管理詳情', ADMIN, '/message-board/manage/42'],
+  ])('%s：送出後沒有再改，成功時清空；沒有完成時保留文字', async (_name, user, path) => {
+    details.set('42', detail('42'))
+    vi.mocked(api.addReply).mockResolvedValueOnce({ ok: false, uncertain: true, message: '無法確認回覆是否送出' })
+    await mountMessageBoard(user, path)
+    await typeInto(field('回覆內容'), '第一則')
+    await submitFormOf(field('回覆內容'))
+    expect(field('回覆內容').value).toBe('第一則')
+    await submitFormOf(field('回覆內容'))
+    expect(field('回覆內容').value).toBe('')
+  })
+
+  // spectra-scenario: message-board-api / 離開詳情後不補送已讀
+  it('/view 還沒回來就離開詳情，之後才失敗：不改送 /read，留言維持未讀', async () => {
+    serve(unread())
+    const pending = deferred<number>()
+    viewPost.mockReturnValue(pending.promise)
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(viewPost).toHaveBeenCalledTimes(1)
+    await mounted.navigate('/message-board')
+    await act(async () => pending.reject(OFFLINE))
+    await settle()
+    expect(markPostRead).not.toHaveBeenCalled()
+    expect(cardLabel('尾牙報名')).toContain('未讀')
+  })
+
+  // spectra-scenario: message-board-api / 離開詳情後不補送已讀
+  it('視窗沒有焦點時打開留言、離開詳情後才取得焦點：不送 /view；之後切回留言頁籤仍會標已讀', async () => {
+    serve(unread())
+    focused = false
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(pageText()).toContain('尾牙報名')
+    await mounted.navigate('/message-board')
+    await setFocused(true)
+    expect(viewPost).not.toHaveBeenCalled()
+    expect(markPostRead).not.toHaveBeenCalled()
+    await mounted.navigate('/message-board/42')
+    expect(viewPost).not.toHaveBeenCalled()
+    expect(markPostRead).toHaveBeenCalledTimes(1)
+    expect(markPostRead).toHaveBeenCalledWith('42')
+  })
+
+  it('管理員從一般詳情換到同一則的管理詳情：還沒送的 /view 留著，取得焦點後送一次', async () => {
+    serve(unread())
+    focused = false
+    const mounted = await mountMessageBoard(ADMIN, '/message-board/42')
+    await mounted.navigate('/message-board/manage/42')
+    await setFocused(true)
+    expect(viewPost).toHaveBeenCalledTimes(1)
+  })
+})

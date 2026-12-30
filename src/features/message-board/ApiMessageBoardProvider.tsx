@@ -266,6 +266,12 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
     [loadCounts, loadNotifications, loadByKey],
   )
 
+  /** 一般或管理詳情還有頁面在用這則留言（使用者還停在它的詳情） */
+  const inDetail = useCallback(
+    (postId: string) => watching.current.has(postKey(postId, false)) || watching.current.has(postKey(postId, true)),
+    [],
+  )
+
   /** 登記有頁面在用這個資源：立即讀一次，之後跟著定時重讀；回傳取消登記的函式 */
   const watch = useCallback(
     (key: string) => {
@@ -293,6 +299,8 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
           })
           return
         }
+        // 一般與管理詳情都離開了：還沒送的 /view 不送（使用者已經沒在看，之後才取得焦點也不算打開過）
+        if (!inDetail(idOfKey(key))) pendingViews.current.delete(idOfKey(key))
         // 沒有頁面在用這則留言了：留下的內容之後只當舊資料顯示；「找不到」和讀取失敗不留，下次打開重新讀
         setData((prev) => {
           const state = prev.posts.get(key)
@@ -306,7 +314,7 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
         })
       }
     },
-    [loadByKey],
+    [loadByKey, inDetail],
   )
   /** 一次登記幾個資源；回傳全部取消登記的函式 */
   const watchAll = useCallback(
@@ -377,16 +385,20 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
   const retryReads = useCallback(() => {
     for (const postId of [...unreadRetries.current]) {
       unreadRetries.current.delete(postId)
-      if (watching.current.has(postKey(postId, false)) || watching.current.has(postKey(postId, true))) markRead(postId)
+      if (inDetail(postId)) markRead(postId)
     }
-  }, [markRead])
+  }, [markRead, inDetail])
 
-  /** 送出還沒送的 /view：只在分頁可見而且視窗有焦點時送，否則等到符合時再送 */
+  /**
+   * 送出還沒送的 /view：只在分頁可見而且視窗有焦點時送，否則等到符合時再送。
+   * 使用者已經離開這則留言的詳情時不送，/view 失敗後也不改送 /read：離開之後才出現的提及他並沒有看過
+   */
   const flushViews = useCallback(() => {
     if (!isPageAttended()) return
     for (const postId of [...pendingViews.current]) {
       const from = epoch.current
       pendingViews.current.delete(postId)
+      if (!inDetail(postId)) continue
       viewing.current.add(postId)
       api.viewPost(postId).then(
         (viewCount) => {
@@ -396,11 +408,11 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
         () => {
           viewing.current.delete(postId)
           // 點擊數這次沒有計到，不重送（避免重複計算）；未讀的話改用 /read 標已讀
-          if (from === epoch.current) markRead(postId)
+          if (from === epoch.current && inDetail(postId)) markRead(postId)
         },
       )
     }
-  }, [markedRead, markRead])
+  }, [markedRead, markRead, inDetail])
 
   const openPost = useCallback(
     (postId: string) => {

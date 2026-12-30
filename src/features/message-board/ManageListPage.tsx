@@ -9,7 +9,7 @@ import { Select, type SelectOption } from '../../components/ui/Select'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels, type Department } from '../../types'
-import { formatDateTime, scopeLabel } from './format'
+import { SEARCH_MAX, clipSearch, formatDateTime, scopeLabel } from './format'
 import { ListTruncatedNotice, LoadFailed, Loading } from './LoadState'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
@@ -160,8 +160,10 @@ export function ManageListPage({ status }: { status: PostStatus }) {
     setDeleting(null)
   }
   const applySearch = (text: string) => {
-    setDraft(text)
-    setQuery(text.trim())
+    const clipped = clipSearch(text)
+    // 超過上限被截掉時，搜尋框也改成實際拿去搜尋的文字
+    setDraft(clipped === text.trim() ? text : clipped)
+    setQuery(clipped)
     setPage(1)
   }
   const onSubmit = (event: FormEvent) => {
@@ -190,6 +192,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
             className="w-80 min-w-0 shrink"
             placeholder="搜尋留言標題、內容或發文者"
             aria-label="搜尋留言"
+            maxLength={SEARCH_MAX}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />
