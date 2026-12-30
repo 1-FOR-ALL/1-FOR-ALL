@@ -66,7 +66,10 @@ interface AreaState {
   items: FileItem[]
   /** 每次讀取加一；回應晚到且號碼已換時丟棄 */
   request: number
-  /** 最新一次讀取還沒回來 */
+  /**
+   * 最新一次讀取還沒有可用的結果：還沒回來，或回來時登入憑證已換、回應被丟掉。
+   * 換憑證時（adoptToken）用新憑證重讀這些檔案區
+   */
   inFlight: boolean
 }
 
@@ -141,17 +144,18 @@ export function createApiFileStore(): ApiFileStore {
     if (!state) return
     if (foreignCredential()) return
     const request = ++state.request
+    const token = readApiSession()?.token
     state.inFlight = true
     try {
-      await read(key, state, request)
+      await read(key, state, request, token)
     } finally {
-      if (state.request === request) state.inFlight = false
+      // 回來時憑證已換（其他分頁重新登入，這個分頁可能還沒收到通知）：回應已丟掉，保留記錄，等換憑證時重讀
+      if (state.request === request && readApiSession()?.token === token) state.inFlight = false
     }
   }
 
-  async function read(key: string, state: AreaState, request: number): Promise<void> {
+  async function read(key: string, state: AreaState, request: number, token: string | undefined): Promise<void> {
     const mine = generation
-    const token = readApiSession()?.token
     // 每個 await 回來後都確認：沒換人、沒重新讀取，登入憑證也還是送出時那一份（登出、換人、同帳號重新登入都算換了）
     const current = () =>
       mine === generation &&

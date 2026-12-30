@@ -107,7 +107,7 @@ function renderItems(user: User) {
   return { seen, render: () => render(user), switchTo: render, unmount: () => act(() => root.unmount()) }
 }
 
-const { writeApiSession, clearApiSession } = await import('../../../auth/apiSession')
+const { writeApiSession, clearApiSession, readApiSession, API_SESSION_KEY } = await import('../../../auth/apiSession')
 const { createApiFileStore } = await import('./apiFileStore')
 const signIn = (user: User, token: string) => writeApiSession({ token, expiresAt: Date.now() + 60_000, user })
 const hrSecret = () => ({ ...backendItem('李美玲的私人檔案'), id: '777', uploader_id: '4', uploader_name: '李美玲' })
@@ -408,6 +408,88 @@ describe('後端模式：同一個帳號換了登入憑證', () => {
     await settle()
     expect(calls).toEqual(['/api/files?area=personal'])
     expect(latest(again).map((item) => item.name)).toEqual(['新憑證讀到的報告'])
+  })
+})
+
+// 審查（#152 ke、andy 複查 ec8f00a）：舊回應比換憑證的通知早到時，首次讀取仍可能一直停在「載入中」
+describe('後端模式：其他分頁換了憑證，舊回應比通知早到', () => {
+  const personal = { type: 'personal', ownerId: 3 } as const
+
+  /** 其他分頁用同一個帳號重新登入：共用儲存已是新憑證，這個分頁還沒收到 storage 通知 */
+  function otherTabSignsIn(token: string) {
+    const session = JSON.parse(localStorage.getItem(API_SESSION_KEY)!)
+    localStorage.setItem(API_SESSION_KEY, JSON.stringify({ ...session, token }))
+    expect(readApiSession()?.token).toBe(token)
+  }
+  const notify = () => window.dispatchEvent(new StorageEvent('storage', { key: API_SESSION_KEY }))
+
+  async function oldResponseFirst(next: unknown) {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+    signIn(sales, 'token-a')
+    const old = deferred<unknown>()
+    routes['/api/files?area=personal'] = old.promise
+    const view = renderItems(sales)
+    await view.render()
+    await settle()
+    calls.length = 0
+    routes['/api/files?area=personal'] = next
+    otherTabSignsIn('token-a2')
+    old.resolve(listing(backendItem('舊憑證讀到的報告')))
+    await settle()
+    expect(calls).toEqual([])
+    notify()
+    await settle()
+    return view
+  }
+
+  // spectra-scenario: file-backend / Signing in again as the same user during the first load
+  it('收到通知後只用新憑證補讀個人區一次，部門區不重送，顯示新清單；同樣的通知再來一次不重送', async () => {
+    const view = await oldResponseFirst(listing(backendItem('新憑證讀到的報告')))
+    expect(calls).toEqual(['/api/files?area=personal'])
+    expect(getApiFileStoreForTest().areaStatus(personal)).toBe('ready')
+    expect(latest(view).map((item) => item.name)).toEqual(['新憑證讀到的報告'])
+
+    notify()
+    await settle()
+    expect(calls).toEqual(['/api/files?area=personal'])
+  })
+
+  it('同樣的順序下新的讀取失敗時是 failed，按重新載入可以讀到新清單', async () => {
+    await oldResponseFirst(new ApiError(0, '無法連線'))
+    expect(getApiFileStoreForTest().areaStatus(personal)).toBe('failed')
+
+    routes['/api/files?area=personal'] = listing(backendItem('重試讀到的報告'))
+    await getApiFileStoreForTest().reloadArea(personal)
+    await settle()
+    expect(getApiFileStoreForTest().areaStatus(personal)).toBe('ready')
+    expect(
+      getApiFileStoreForTest()
+        .getSnapshot()
+        .map((item) => item.name),
+    ).toEqual(['重試讀到的報告'])
+  })
+
+  it('已有資料的背景重讀也一樣：舊回應被丟掉後，收到通知時用新憑證補讀，不會一直顯示舊清單', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+    signIn(sales, 'token-a')
+    routes['/api/files?area=personal'] = listing(backendItem('第一次讀到的報告'))
+    const view = renderItems(sales)
+    await view.render()
+    await settle()
+    const old = deferred<unknown>()
+    routes['/api/files?area=personal'] = old.promise
+    becomeVisible()
+    await settle()
+
+    calls.length = 0
+    routes['/api/files?area=personal'] = listing(backendItem('同事改過的報告'))
+    otherTabSignsIn('token-a2')
+    old.resolve(listing(backendItem('舊憑證讀到的報告')))
+    await settle()
+    notify()
+    await settle()
+    expect(calls).toEqual(['/api/files?area=personal'])
+    expect(latest(view).map((item) => item.name)).toEqual(['同事改過的報告'])
   })
 })
 
