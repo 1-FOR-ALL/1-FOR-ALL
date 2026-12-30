@@ -1,3 +1,4 @@
+import { dateOutOfRange, DATE_OUT_OF_RANGE, NAME_TOO_LONG, nameTooLong } from './limits'
 import { formatSizeCompact, sameName, splitFileName } from './format'
 import { FILE_NAME_TAKEN } from './messages'
 import { fileNameTaken } from './listing'
@@ -12,8 +13,9 @@ export const CARD_PAGE_SIZE = 3
 /** 上傳時可選的分類 */
 export const UPLOAD_CATEGORIES = ['企劃', '報告', '報表', '會議記錄', '合約', '簡報', '規格', '手冊', '範本', '文件', '其他']
 
-export const VERSION_HINT = '格式：v主版本.次版本，例：v1.0、v2.1'
-const VERSION_PATTERN = /^v\d+\.\d+$/
+export const VERSION_HINT = '格式：v主版本.次版本（每段最多 4 位數），例：v1.0、v2.1'
+// 和後端相同：每段 1–4 位數
+const VERSION_PATTERN = /^v\d{1,4}\.\d{1,4}$/
 
 export function validVersion(version: string): boolean {
   return VERSION_PATTERN.test(version.trim())
@@ -78,6 +80,7 @@ export function validateForms(
     const ext = splitFileName(fileNames[index]).ext
     const location = locations.find((option) => option.key === form.locationKey)
     if (!form.name.trim()) errors.name = '請輸入檔案名稱'
+    else if (nameTooLong(form.name)) errors.name = NAME_TOO_LONG
     else if (location) {
       const taken = fileNameTaken(items, location.area, location.parentId, form.name.trim(), ext)
       const takenInBatch = forms.some(
@@ -94,6 +97,7 @@ export function validateForms(
     // 版本號選填：有填才檢查格式
     if (form.version.trim() && !validVersion(form.version)) errors.version = VERSION_HINT
     if (!form.date) errors.date = '請選擇日期'
+    else if (dateOutOfRange(form.date)) errors.date = DATE_OUT_OF_RANGE
     return errors
   })
 }

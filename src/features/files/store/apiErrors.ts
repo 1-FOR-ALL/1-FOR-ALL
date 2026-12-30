@@ -10,6 +10,22 @@ export const ITEM_NOT_FOUND = '找不到此項目，可能已被刪除'
 export const NO_CONNECTION = '無法連線到伺服器，請稍後再試'
 export const ACTION_FAILED = '操作失敗，請稍後再試'
 
+/** 後端欄位驗證失敗時的欄位名稱（後端的訊息是英文，不直接顯示） */
+const FIELD_LABELS: Record<string, string> = {
+  name: '名稱',
+  title: '主題名稱',
+  body: '內文',
+  date: '日期',
+  version: '版本號',
+  category: '分類',
+}
+
+/** 400 欄位驗證失敗：顯示是哪個欄位，不顯示後端的英文訊息 */
+export function invalidFieldMessage(field: string): string {
+  const label = FIELD_LABELS[field]
+  return label ? `資料格式不正確：${label}不符合規定，請檢查後再試` : '資料格式不正確，請檢查後再試'
+}
+
 export interface ErrorContext {
   /** 同名衝突時用來選訊息：資料夾或檔案（含文件） */
   target?: 'folder' | 'file'
@@ -43,6 +59,6 @@ export function fileErrorMessage(error: unknown, context: ErrorContext = {}): st
       return INVALID_RECIPIENT
   }
   if (error.status === 404) return context.during === 'dispatch' ? MISSING_SOURCE : ITEM_NOT_FOUND
-  if (error.status === 400 && error.errors.length > 0) return `資料格式不正確：${error.errors[0].message}`
+  if (error.status === 400 && error.errors.length > 0) return invalidFieldMessage(error.errors[0].field)
   return ACTION_FAILED
 }

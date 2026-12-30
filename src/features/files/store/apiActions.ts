@@ -5,7 +5,8 @@ import * as api from './apiCalls'
 import { fileErrorMessage, ITEM_NOT_FOUND, type ErrorContext } from './apiErrors'
 import type { ApiFileStore } from './apiFileStore'
 import { fileItemOf } from './apiFiles'
-import { DOC_CONFLICT } from '../domain/messages'
+import { PROJECT_NOT_CONNECTED } from '../domain/areaStatus'
+import { DOC_CONFLICT, MISSING_SOURCE } from '../domain/messages'
 import type { ActionResult, DocumentInput } from './actions'
 import type { UploadEntry, UploadOutcome } from './upload'
 
@@ -18,8 +19,6 @@ import type { UploadEntry, UploadOutcome } from './upload'
 export const MAX_DISPATCH_FILES = 20
 export const MAX_DISPATCH_RECIPIENTS = 200
 export const DISPATCH_LIMIT = '一次最多派發 20 個檔案、200 位對象'
-
-import { PROJECT_NOT_CONNECTED } from '../domain/areaStatus'
 
 export { PROJECT_NOT_CONNECTED }
 
@@ -35,20 +34,42 @@ async function remoteOf(store: ApiFileStore, area: FileArea): Promise<api.Remote
   return remote
 }
 
-/** 執行請求；錯誤轉成訊息。專案還沒接後端時直接回傳原因 */
+/** 操作開始後已登出、換人或重新登入：停止，不顯示訊息（畫面已屬於新的登入） */
+class SignedOutError extends Error {}
+
+/**
+ * 這次操作開始時的登入識別（ApiFileStore.writeSession）。每個請求送出前與回應回來後呼叫 check：
+ * 已不是同一次登入就丟出 SignedOutError，停止後續請求、丟棄回應
+ */
+function sessionOf(store: ApiFileStore) {
+  const session = store.writeSession()
+  return {
+    session,
+    live: () => store.writeSession() === session,
+    check() {
+      if (store.writeSession() !== session) throw new SignedOutError()
+    },
+  }
+}
+
+type Session = ReturnType<typeof sessionOf>
+
+/** 執行請求；錯誤轉成訊息。專案還沒接後端時直接回傳原因；登入已改變時回傳空訊息 */
 async function attempt<T>(run: () => Promise<T>, context: ErrorContext = {}): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await run() }
   } catch (error) {
+    if (error instanceof SignedOutError) return { ok: false, error: '' }
     if (error instanceof Error && error.message === PROJECT_NOT_CONNECTED) return { ok: false, error: PROJECT_NOT_CONNECTED }
     return failed(error, context)
   }
 }
 
 /** 新增的項目：先放進清單，背景重讀 */
-function added(store: ApiFileStore, area: FileArea, value: unknown): FileItem {
+function added(store: ApiFileStore, current: Session, area: FileArea, value: unknown): FileItem {
+  current.check()
   const { item, uploaderName } = fileItemOf(value, area)
-  void store.applyWrite(area, (list) => [...list.filter((other) => other.id !== item.id), item], {
+  void store.applyWrite(current.session, area, (list) => [...list.filter((other) => other.id !== item.id), item], {
     id: item.uploaderId,
     name: uploaderName,
   })
@@ -56,10 +77,19 @@ function added(store: ApiFileStore, area: FileArea, value: unknown): FileItem {
 }
 
 /** 改動的項目：先換掉清單裡的同一項，背景重讀 */
-function replaced(store: ApiFileStore, area: FileArea, value: unknown): FileItem {
+function replaced(store: ApiFileStore, current: Session, area: FileArea, value: unknown): FileItem {
+  current.check()
   const { item } = fileItemOf(value, area)
-  void store.applyWrite(area, (list) => list.map((other) => (other.id === item.id ? item : other)))
+  void store.applyWrite(current.session, area, (list) => list.map((other) => (other.id === item.id ? item : other)))
   return item
+}
+
+/** 檔案區還沒換成後端的區域前確認登入沒變（部門 id 可能要先讀 GET /api/departments） */
+async function remoteFor(store: ApiFileStore, current: Session, area: FileArea): Promise<api.RemoteArea> {
+  current.check()
+  const remote = await remoteOf(store, area)
+  current.check()
+  return remote
 }
 
 const findItem = (store: ApiFileStore, id: string) => store.getSnapshot().find((item) => item.id === id)
@@ -70,10 +100,11 @@ export function remoteCreateFolder(
   parentId: string | null,
   name: string,
 ): Promise<ActionResult<FileItem>> {
+  const current = sessionOf(store)
   return attempt(
     async () => {
-      const created = await api.createFolder(await remoteOf(store, area), parentId, name)
-      return added(store, area, created)
+      const created = await api.createFolder(await remoteFor(store, current, area), parentId, name)
+      return added(store, current, area, created)
     },
     { target: 'folder' },
   )
@@ -82,10 +113,11 @@ export function remoteCreateFolder(
 export async function remoteRename(store: ApiFileStore, id: string, name: string): Promise<ActionResult<FileItem>> {
   const target = findItem(store, id)
   if (!target) return { ok: false, error: ITEM_NOT_FOUND }
+  const current = sessionOf(store)
   return attempt(
     async () => {
       const renamed = await api.renameItem(id, name)
-      return replaced(store, target.area, renamed)
+      return replaced(store, current, target.area, renamed)
     },
     { target: target.kind === 'folder' ? 'folder' : 'file' },
   )
@@ -95,7 +127,8 @@ export async function remoteRename(store: ApiFileStore, id: string, name: string
 export async function remoteCopy(store: ApiFileStore, id: string): Promise<ActionResult<FileItem>> {
   const target = findItem(store, id)
   if (!target) return { ok: false, error: ITEM_NOT_FOUND }
-  return attempt(async () => added(store, target.area, await api.copyItem(id)), { target: 'file' })
+  const current = sessionOf(store)
+  return attempt(async () => added(store, current, target.area, await api.copyItem(id)), { target: 'file' })
 }
 
 export async function remoteDelete(store: ApiFileStore, id: string): Promise<ActionResult<number>> {
@@ -104,10 +137,12 @@ export async function remoteDelete(store: ApiFileStore, id: string): Promise<Act
   if (!target) return { ok: false, error: ITEM_NOT_FOUND }
   // 後端回 204 沒有數量：依目前清單計算資料夾連同內容的項目數
   const count = 1 + (target.kind === 'folder' ? descendantsOf(items, id).length : 0)
+  const current = sessionOf(store)
   return attempt(async () => {
     await api.deleteItem(id)
+    current.check()
     const gone = new Set([id, ...descendantsOf(items, id).map((item) => item.id)])
-    void store.applyWrite(target.area, (list) => list.filter((item) => !gone.has(item.id)))
+    void store.applyWrite(current.session, target.area, (list) => list.filter((item) => !gone.has(item.id)))
     return count
   })
 }
@@ -118,10 +153,11 @@ export function remoteCreateDocument(
   parentId: string | null,
   input: DocumentInput,
 ): Promise<ActionResult<FileItem>> {
+  const current = sessionOf(store)
   return attempt(
     async () => {
-      const created = await api.createDocument(await remoteOf(store, area), parentId, { ...input, title: input.title.trim() })
-      return added(store, area, created)
+      const created = await api.createDocument(await remoteFor(store, current, area), parentId, { ...input, title: input.title.trim() })
+      return added(store, current, area, created)
     },
     { target: 'file' },
   )
@@ -135,15 +171,16 @@ export async function remoteSaveDocument(
 ): Promise<ActionResult<FileItem>> {
   const target = findItem(store, id)
   if (!target || target.kind !== 'doc') return { ok: false, error: '找不到此文件' }
+  const current = sessionOf(store)
   const result = await attempt(
     async () => {
       const saved = await api.saveDocument(id, { ...input, title: input.title.trim() }, baseVersion)
-      return replaced(store, target.area, saved)
+      return replaced(store, current, target.area, saved)
     },
     { target: 'file' },
   )
-  // 別人先存了新版：重讀清單，取得新的版本（「重新載入」才讀得到最新內容）
-  if (!result.ok && result.error === DOC_CONFLICT) await store.reloadArea(target.area)
+  // 別人先存了新版：重讀清單，取得新的版本（編輯頁的「重新載入」另外讀最新內文）
+  if (!result.ok && result.error === DOC_CONFLICT && current.live()) await store.reloadArea(target.area)
   return result
 }
 
@@ -155,6 +192,7 @@ export async function remoteDispatch(
   notify: boolean,
 ): Promise<ActionResult<FileItem[]>> {
   if (fileIds.length > MAX_DISPATCH_FILES || recipientIds.length > MAX_DISPATCH_RECIPIENTS) return { ok: false, error: DISPATCH_LIMIT }
+  const current = sessionOf(store)
   const result = await attempt(
     async () => {
       await api.dispatchFiles(fileIds, recipientIds, notify)
@@ -162,8 +200,13 @@ export async function remoteDispatch(
     },
     { during: 'dispatch' },
   )
-  // 來源已被刪除：重讀後頁面用 keepExisting 拿掉不存在的勾選
-  if (!result.ok) await store.reload()
+  // 來源已被刪除：只重讀來源所在的檔案區，頁面再用 keepExisting 拿掉不存在的勾選。
+  // 其他失敗（權限、對象無效、連線失敗）不重讀，錯誤訊息不必等所有檔案區讀完
+  if (!result.ok && result.error === MISSING_SOURCE && current.live()) {
+    const sources = store.getSnapshot().filter((item) => fileIds.includes(item.id))
+    const areas = new Map(sources.map((item) => [JSON.stringify(item.area), item.area]))
+    await Promise.all([...areas.values()].map((area) => store.reloadArea(area)))
+  }
   return result
 }
 
@@ -177,19 +220,26 @@ export async function remoteUpload(store: ApiFileStore, entries: readonly Upload
   const failedEntries: UploadEntry[] = []
   const conflicts: UploadEntry[] = []
   let reason: string | null = null
-  for (const entry of entries) {
+  const current = sessionOf(store)
+  for (const [index, entry] of entries.entries()) {
     const { area, parentId } = entry.location
+    // 登出、換人或重新登入：停止，不用新登入者的憑證送出剩下的檔案；剩下的都算沒上傳
+    if (!current.live()) {
+      failedEntries.push(...entries.slice(index))
+      break
+    }
     try {
-      const created = await api.uploadFile(await remoteOf(store, area), parentId, {
+      const created = await api.uploadFile(await remoteFor(store, current, area), parentId, {
         file: entry.file,
         name: entry.form.name.trim(),
         category: entry.form.category,
         version: entry.form.version.trim(),
         date: entry.form.date,
       })
-      succeeded.push(added(store, area, created))
+      succeeded.push(added(store, current, area, created))
     } catch (error) {
       failedEntries.push(entry)
+      if (error instanceof SignedOutError) continue
       if (error instanceof ApiError && error.code === 'NAME_TAKEN') {
         conflicts.push(entry)
         continue

@@ -105,6 +105,28 @@ describe('Fill in information per file', () => {
     expect(validateForms([{ ...base, version: '1.0' }], ['a.pdf'], items, locations)[0].version).toBeDefined()
   })
 
+  // 審查（#152 zxc 建議 2）：後端的上限先在前端檢查，不顯示英文的驗證訊息
+  it.each([
+    ['v9999.9999', true],
+    ['v10000.0', false],
+    ['v1.10000', false],
+  ])('version %s within the backend limit of 4 digits per part: %s', (input, valid) => {
+    expect(validVersion(input)).toBe(valid)
+  })
+
+  it('a name over 100 characters and a date outside 1900–2100 are rejected with the limit', () => {
+    const base = { ...initialForm('a.pdf', personal, '2026-12-06'), category: '報告' }
+    expect(validateForms([{ ...base, name: 'a'.repeat(100) }], ['a.pdf'], items, locations)[0]).toEqual({})
+    expect(validateForms([{ ...base, name: 'a'.repeat(101) }], ['a.pdf'], items, locations)[0].name).toBe('名稱最多 100 字')
+    expect(validateForms([{ ...base, date: '1899-12-31' }], ['a.pdf'], items, locations)[0].date).toBe(
+      '日期需介於 1900-01-01 到 2100-12-31',
+    )
+    expect(validateForms([{ ...base, date: '2101-01-01' }], ['a.pdf'], items, locations)[0].date).toBe(
+      '日期需介於 1900-01-01 到 2100-12-31',
+    )
+    expect(validateForms([{ ...base, date: '2100-12-31' }], ['a.pdf'], items, locations)[0]).toEqual({})
+  })
+
   it('a name existing in the chosen location is rejected', () => {
     const forms = [{ ...initialForm('年度企劃書_草稿.docx', personal, '2026-12-06'), category: '企劃' }]
     expect(validateForms(forms, ['年度企劃書_草稿.docx'], items, locations)[0].name).toBe('檔名已存在，請改用其他名稱')

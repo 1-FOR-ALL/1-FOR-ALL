@@ -131,7 +131,8 @@ export async function dispatchFiles(fileIds: readonly string[], recipientIds: re
   })
 }
 
-const DEPARTMENTS: readonly Department[] = ['hr', 'finance', 'sales', 'marketing', 'it']
+/** 前端的部門代號（後端部門名稱轉小寫後對應） */
+export const DEPARTMENTS: readonly Department[] = ['hr', 'finance', 'sales', 'marketing', 'it']
 
 /** GET /api/departments —— 前端部門代號 → 後端部門 id；前端不認得的部門略過 */
 export async function listDepartments(): Promise<Map<Department, number>> {

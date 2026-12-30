@@ -149,3 +149,43 @@ describe('後端模式的上傳', () => {
     expect(calls[calls.length - 1].path).toBe('/api/files?area=personal')
   })
 })
+
+// 審查（#152 andy 1）：換帳號後不能用新登入者的憑證送出前一位的檔案
+describe('上傳途中換人', () => {
+  const other: User = { id: 7, name: '李小華', role: 'employee', department: 'sales' }
+
+  it.each([
+    ['成功', () => created('61', '第一份')],
+    ['失敗', () => new ApiError(0, '無法連線')],
+  ])('第一個檔案的回應在 B 登入後才到（%s）：只送出一次上傳，B 的清單沒有 A 的檔案', async (_label, answer) => {
+    const { getApiFileStore } = await import('./fileStore')
+    let release: () => void = () => {}
+    uploads['第一份.pdf'] = new Promise((resolve) => (release = () => resolve(answer())))
+    uploads['第二份.pdf'] = created('62', '第二份')
+    const uploading = uploadEntries([entry('第一份'), entry('第二份')], 3)
+    await settle()
+    getApiFileStore()!.setViewer(other, [])
+    await settle()
+
+    release()
+    const outcome = await uploading
+    await settle()
+    expect(uploadCalls()).toHaveLength(1)
+    expect(outcome.failed.map((item) => item.id)).toContain('sel-第二份')
+    expect(getApiFileStore()!.getSnapshot()).toEqual([])
+  })
+
+  it('A 登出（登入憑證清除）後不再送出剩下的檔案', async () => {
+    const { writeApiSession, clearApiSession } = await import('../../../auth/apiSession')
+    writeApiSession({ token: 'a', expiresAt: Date.now() + 60_000, user: sales })
+    let release: () => void = () => {}
+    uploads['第一份.pdf'] = new Promise((resolve) => (release = () => resolve(created('61', '第一份'))))
+    uploads['第二份.pdf'] = created('62', '第二份')
+    const uploading = uploadEntries([entry('第一份'), entry('第二份')], 3)
+    await settle()
+    clearApiSession()
+    release()
+    await uploading
+    expect(uploadCalls()).toHaveLength(1)
+  })
+})

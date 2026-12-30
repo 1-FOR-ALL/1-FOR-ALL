@@ -11,12 +11,21 @@ import { templateInfo } from '../domain/docs'
 import { locationLabel } from '../domain/locations'
 import { can } from '../domain/permissions'
 import type { FileItem } from '../domain/types'
-import { DOC_CONFLICT, PROJECT_ARCHIVED, saveDocumentEdit, validateDocument, type DocumentInput } from '../store/actions'
+import { LATEST_UNAVAILABLE } from '../domain/messages'
+import {
+  DOC_CONFLICT,
+  PROJECT_ARCHIVED,
+  saveDocumentEdit,
+  validateDocument,
+  hasDocumentErrors,
+  type DocumentErrors,
+  type DocumentInput,
+} from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { FILES_PATH, locationHref } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
 import { useSubmitting } from '../components/useSubmitting'
-import { useDocContent } from '../store/docContent'
+import { loadLatestDocContent, useDocContent } from '../store/docContent'
 
 /** 編輯文件（Edit a document）：只有 DOCS 且有編輯權限時才能進入 */
 export function EditDocumentPage() {
@@ -82,7 +91,7 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
     setSavedTitle(doc.title)
     if (form.title === savedTitle) setForm({ ...form, title: doc.title })
   }
-  const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
+  const [errors, setErrors] = useState<DocumentErrors>({})
   // 開始編輯時的版本：儲存時用來確認文件沒有在別處（例如另一個分頁）存成新版本
   const [baseVersion, setBaseVersion] = useState(item.version)
   const [result, setResult] = useState<
@@ -101,7 +110,7 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
     run(async () => {
       const validation = validateDocument(form)
       setErrors(validation)
-      if (validation.title || validation.date) return
+      if (hasDocumentErrors(validation)) return
       const saved = await saveDocumentEdit(item.id, form, baseVersion, currentUser.id)
       if (saved.ok) return setResult({ type: 'saved', saved: saved.value })
       if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
@@ -110,11 +119,31 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
       setErrors({ title: saved.error })
     })
 
+  // 後端模式「重新載入」讀最新內文中；讀取失敗的訊息
+  const [reloading, setReloading] = useState(false)
+  const [reloadError, setReloadError] = useState<string | null>(null)
+
   /** 放棄目前的修改，改用別處存好的最新內容 */
-  function reloadLatest() {
-    setForm({ template: doc.template, title: doc.title, date: doc.date, body: doc.body })
-    setSavedTitle(doc.title)
-    setBaseVersion(item.version)
+  async function reloadLatest() {
+    let latest = { doc, version: item.version }
+    if (item.remote) {
+      // 後端模式：清單可能還沒讀到新版、或新版內文還沒讀到，直接向後端讀最新的內文與版本；
+      // 讀到之前表單與版本都不換，失敗時保留草稿，可以再按一次
+      if (reloading) return
+      setReloading(true)
+      setReloadError(null)
+      try {
+        latest = await loadLatestDocContent(item)
+      } catch {
+        setReloadError(LATEST_UNAVAILABLE)
+        return
+      } finally {
+        setReloading(false)
+      }
+    }
+    setForm({ template: latest.doc.template, title: latest.doc.title, date: latest.doc.date, body: latest.doc.body })
+    setSavedTitle(latest.doc.title)
+    setBaseVersion(latest.version)
     setErrors({})
     setResult(null)
   }
@@ -172,16 +201,33 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
       {result?.type === 'conflict' && (
         <MessageDialog
           title="文件已被更新"
-          onClose={() => setResult(null)}
+          onClose={() => {
+            setReloadError(null)
+            setResult(null)
+          }}
           actions={
             <>
-              <Button variant="secondary" onClick={() => setResult(null)}>
+              <Button
+                variant="secondary"
+                disabled={reloading}
+                onClick={() => {
+                  setReloadError(null)
+                  setResult(null)
+                }}
+              >
                 繼續編輯
               </Button>
-              <Button onClick={reloadLatest}>重新載入</Button>
+              <Button disabled={reloading} onClick={() => void reloadLatest()}>
+                {reloading ? '載入中…' : '重新載入'}
+              </Button>
             </>
           }
         >
+          {reloadError && (
+            <p role="alert" className="text-warning">
+              {reloadError}
+            </p>
+          )}
           {item.remote ? (
             <p>{DOC_CONFLICT}，這次的修改尚未儲存。</p>
           ) : (

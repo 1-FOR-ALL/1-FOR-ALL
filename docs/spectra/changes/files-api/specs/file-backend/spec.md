@@ -34,12 +34,22 @@ In backend mode the module SHALL load, for the signed-in user, the personal area
 
 ### Requirement: Switching users clears loaded files
 
-When the signed-in user changes, the module SHALL clear every loaded item, status and uploader name before loading the areas of the new user. A response to a request sent for the previous user SHALL be discarded.
+When the signed-in user changes, the module SHALL clear every loaded item, status and uploader name before loading the areas of the new user. A response to a request sent for the previous user SHALL be discarded. Every write (new folder, rename, copy, delete, new document, edit document, dispatch, upload) SHALL record the sign-in it started under (the user whose files are loaded and the current access token) and SHALL check it before each request and when each response arrives: after signing out, switching users or signing in again (also as the same user), it SHALL send no further request, SHALL NOT put the response into the list, record uploader names or reload any area, and SHALL show no message. An upload batch SHALL stop at that point and count the remaining files as not uploaded.
 
 #### Scenario: Late response of the previous user
 
 - **WHEN** user A opens `/files`, signs out before the personal area response arrives, and user B signs in
 - **THEN** the late response for user A is discarded and only user B's items are shown
+
+#### Scenario: Upload batch when the user changes
+
+- **WHEN** user A uploads two files, and user B signs in on the same tab while the first request is pending, and that request then succeeds or fails
+- **THEN** the second file is not sent and user B's list does not contain user A's file
+
+#### Scenario: Late write response of the previous user
+
+- **WHEN** user A creates a document, and user B signs in and opens `/files` before the response arrives
+- **THEN** user B's list and uploader names contain nothing from that response and no area is reloaded for it
 
 ### Requirement: Mapping backend items
 
@@ -72,7 +82,7 @@ In backend mode, a project whose id is not a decimal positive integer SHALL have
 
 ### Requirement: Write actions call the backend
 
-In backend mode, new folder, rename, delete, new document, edit document and dispatch SHALL call `POST /api/files/folders`, `PATCH /api/files/:id`, `DELETE /api/files/:id`, `POST /api/files/documents`, `PUT /api/files/documents/:id` and `POST /api/files/dispatch` respectively. Area-scoped requests SHALL carry `area` and `department_id` or `project_id`, and `parent_id` for the target folder. On success the list SHALL show the result at once from the response (the created or changed item, or the removed items gone), the existing success notices SHALL be shown, and the affected areas SHALL be reloaded in the background without delaying the notice; delete SHALL report the number of removed items counted from the loaded list. On failure the list SHALL stay unchanged and the message SHALL follow Backend error messages. Dispatch SHALL send `notify` as chosen and SHALL be blocked before sending, with 「一次最多派發 20 個檔案、200 位對象」, when more than 20 files or 200 recipients are selected.
+In backend mode, new folder, rename, delete, new document, edit document and dispatch SHALL call `POST /api/files/folders`, `PATCH /api/files/:id`, `DELETE /api/files/:id`, `POST /api/files/documents`, `PUT /api/files/documents/:id` and `POST /api/files/dispatch` respectively. Area-scoped requests SHALL carry `area` and `department_id` or `project_id`, and `parent_id` for the target folder. On success the list SHALL show the result at once from the response (the created or changed item, or the removed items gone), the existing success notices SHALL be shown, and the affected areas SHALL be reloaded in the background without delaying the notice; delete SHALL report the number of removed items counted from the loaded list. On failure the list SHALL stay unchanged and the message SHALL follow Backend error messages. Dispatch SHALL send `notify` as chosen and SHALL be blocked before sending, with 「一次最多派發 20 個檔案、200 位對象」, when more than 20 files or 200 recipients are selected. When dispatch fails because a source file no longer exists (404), only the areas of the selected source files SHALL be reloaded before the message is shown; other failures SHALL show the message without reloading.
 
 #### Scenario: Rename conflict
 
@@ -113,7 +123,7 @@ Backend errors SHALL be shown with these messages; a 401 SHALL produce no file m
 | 400 `INVALID_RECIPIENT` | 部分對象已停用或不存在，請重新選擇派發對象 |
 | 404 other, during dispatch | 部分檔案已不存在，請重新選取要派發的檔案 |
 | 404 other | 找不到此項目，可能已被刪除 |
-| 400 with field errors | 資料格式不正確：<first field message> |
+| 400 with field errors | 資料格式不正確：<field label>不符合規定，請檢查後再試 (資料格式不正確，請檢查後再試 for an unknown field) |
 | status 0 (no connection, timeout, bad response) | 無法連線到伺服器，請稍後再試 |
 | any other | 操作失敗，請稍後再試 |
 
@@ -128,12 +138,31 @@ In backend mode each selected file SHALL be uploaded with its own `POST /api/fil
 
 ### Requirement: Document content on demand
 
-In backend mode the document body SHALL be read with `GET /api/files/:id` only when the edit page, preview, Word download or print needs it, and SHALL be cached per item id and version. The edit page SHALL show 「載入中…」 while reading and 「無法載入文件」 with 「重新載入」 when reading fails. Saving SHALL send the version the editing started from; a 409 `STALE_DATA` SHALL show 「這份文件已在其他地方儲存了新版本」 and SHALL keep the form content.
+In backend mode the document body SHALL be read with `GET /api/files/:id` only when the edit page, preview, Word download or print needs it, and SHALL be cached per item id and version. The edit page SHALL show 「載入中…」 while reading and 「無法載入文件」 with 「重新載入」 when reading fails. Saving SHALL send the version the editing started from; a 409 `STALE_DATA` SHALL show 「這份文件已在其他地方儲存了新版本」 and SHALL keep the form content. 「重新載入」 in that dialog SHALL read the latest body and version with `GET /api/files/:id` and SHALL replace the form and the version to save from only when that read succeeds; while reading, both buttons SHALL be disabled and 「重新載入」 SHALL show 「載入中…」; when the read fails, the dialog SHALL show 「無法載入最新內容，您填寫的內容仍保留，請稍後再按「重新載入」」 and keep the form. 「繼續編輯」 SHALL keep the typed content and the version. Because renaming does not change the version, the document title used by the edit page, preview, Word download and print SHALL be the current item name, not the name read with the cached body.
 
 #### Scenario: Someone else saved first
 
 - **WHEN** two users open the same document at v1.0, the first saves (v1.1) and the second then saves
 - **THEN** the second user sees 「這份文件已在其他地方儲存了新版本」 and the typed content remains in the form
+
+#### Scenario: Reloading after a conflict while the new body is still loading
+
+- **WHEN** the list already shows v1.1 but the v1.1 body has not arrived, and the user presses 「重新載入」
+- **THEN** the typed content stays until the body arrives, then the form shows the v1.1 body and the next save sends v1.1
+
+#### Scenario: Renamed after the body was read
+
+- **WHEN** the body of 週會 was read, the document is renamed to 週會紀錄 (version unchanged), and the user opens the edit page and saves
+- **THEN** the title field shows 週會紀錄 and the save sends 週會紀錄 as the title
+
+### Requirement: Field limits checked before sending
+
+Both modes SHALL check the backend limits before sending: a file, folder or document name longer than 100 characters SHALL show 「名稱最多 100 字」, a document body longer than 20,000 characters SHALL show 「內文最多 20,000 字」 under 內文, a date outside 1900-01-01 to 2100-12-31 SHALL show 「日期需介於 1900-01-01 到 2100-12-31」, and a version SHALL have 1–4 digits in each part (格式：v主版本.次版本（每段最多 4 位數），例：v1.0、v2.1).
+
+#### Scenario: Body over the limit
+
+- **WHEN** the user types 20,001 characters into 內文 and saves
+- **THEN** 「內文最多 20,000 字」 is shown under 內文 and nothing is sent
 
 ### Requirement: Download, preview and print in backend mode
 

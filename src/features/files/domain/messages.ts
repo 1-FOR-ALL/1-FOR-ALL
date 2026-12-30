@@ -40,3 +40,6 @@ export function dispatchSummary(count: number, recipients: readonly User[]): str
       : recipients.map(personLabel).join('、')
   return `已將 ${count} 個檔案派發給${names}。`
 }
+
+/** 文件儲存遇到版本衝突，按「重新載入」卻讀不到最新內文 */
+export const LATEST_UNAVAILABLE = '無法載入最新內容，您填寫的內容仍保留，請稍後再按「重新載入」'

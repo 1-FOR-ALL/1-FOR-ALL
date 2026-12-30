@@ -161,3 +161,106 @@ describe('編輯頁讀取內文', () => {
     expect(body().value).toBe('我改的內容')
   })
 })
+
+// 審查（#152 andy 3）：版本衝突後「重新載入」要等最新內文讀到才換掉草稿
+describe('版本衝突後重新載入', () => {
+  /** 開啟編輯頁、改內文、儲存遇到 409；之後讀內文的回應由 answerBody 決定 */
+  async function conflict(answerBody: () => unknown) {
+    routes['GET /api/files/40'] = doc('v1.0', { body: '原本的內容' })
+    await openEditor()
+    await typeBody('我改的內容')
+    routes['PUT /api/files/documents/40'] = new ApiError(409, 'stale', 'STALE_DATA')
+    routes['GET /api/files?area=personal'] = listing(doc('v1.1'))
+    routes['GET /api/files/40'] = answerBody
+    await act(async () => button('儲存').click())
+    await settle()
+    await settle()
+    expect(text()).toContain('這份文件已在其他地方儲存了新版本')
+  }
+
+  async function saveAgain() {
+    routes['PUT /api/files/documents/40'] = doc('v1.2', { body: '別人的內容' })
+    calls.length = 0
+    await act(async () => button('儲存').click())
+    await settle()
+    return calls.find((call) => call.key === 'PUT /api/files/documents/40')!
+  }
+
+  it('新版內文還在下載時，按重新載入會等它讀到才換掉草稿，之後儲存帶 v1.1', async () => {
+    let answer: (value: unknown) => void = () => {}
+    await conflict(() => new Promise((resolve) => (answer = resolve)))
+    await act(async () => button('重新載入').click())
+    await settle()
+    expect(button('載入中…').disabled).toBe(true)
+    expect(body().value).toBe('我改的內容')
+
+    await act(async () => answer(doc('v1.1', { body: '別人的內容' })))
+    await settle()
+    await settle()
+    expect(body().value).toBe('別人的內容')
+    expect((await saveAgain()).body).toMatchObject({ version: 'v1.1' })
+  })
+
+  it('讀不到新版內文時保留草稿並提示，再按一次讀到後換成新版', async () => {
+    await conflict(() => new ApiError(0, '無法連線'))
+    await act(async () => button('重新載入').click())
+    await settle()
+    expect(text()).toContain('無法載入最新內容，您填寫的內容仍保留')
+    expect(body().value).toBe('我改的內容')
+
+    routes['GET /api/files/40'] = doc('v1.1', { body: '別人的內容' })
+    await act(async () => button('重新載入').click())
+    await settle()
+    await settle()
+    expect(body().value).toBe('別人的內容')
+    expect((await saveAgain()).body).toMatchObject({ version: 'v1.1' })
+  })
+})
+
+// 審查（#152 zxc 1）：重新命名不改版本，內文快取的標題不能沿用舊名
+describe('讀到內文後才重新命名', () => {
+  const titleInput = () => [...document.querySelectorAll('input')].find((input) => input.value.startsWith('週會'))!
+
+  it('編輯頁的主題名稱換成新名稱，儲存送出新名稱', async () => {
+    routes['GET /api/files/40'] = doc('v1.0', { body: '原本的內容' })
+    await openEditor()
+    expect(titleInput().value).toBe('週會')
+
+    // 在別處改名：版本仍是 v1.0，清單重讀後是新名稱
+    routes['GET /api/files?area=personal'] = listing(doc('v1.0', { name: '週會紀錄' }))
+    const { getFileStore } = await import('../store/fileStore')
+    await act(async () => getFileStore().reload())
+    await settle()
+    expect(titleInput().value).toBe('週會紀錄')
+    // 版本沒變：沒有因為改名重讀內文
+    expect(calls.filter((call) => call.key === 'GET /api/files/40')).toHaveLength(1)
+
+    routes['PUT /api/files/documents/40'] = doc('v1.1', { name: '週會紀錄' })
+    await act(async () => button('儲存').click())
+    await settle()
+    expect(calls.find((call) => call.key === 'PUT /api/files/documents/40')!.body).toMatchObject({ title: '週會紀錄' })
+  })
+
+  it('預覽、列印、Word 讀內文時標題也是新名稱', async () => {
+    const { loadDocContent } = await import('../store/docContent')
+    routes['GET /api/files/40'] = doc('v1.0', { body: '' })
+    const item = { id: '40', version: 'v1.0', name: '週會', date: '2026-12-30', remote: true } as Parameters<typeof loadDocContent>[0]
+    expect((await loadDocContent(item)).title).toBe('週會')
+    expect((await loadDocContent({ ...item, name: '週會紀錄' })).title).toBe('週會紀錄')
+    expect(calls.filter((call) => call.key === 'GET /api/files/40')).toHaveLength(1)
+  })
+})
+
+describe('內文超過上限', () => {
+  it('內文超過 20,000 字時顯示在內文下方，不送出', async () => {
+    routes['GET /api/files/40'] = doc('v1.0', { body: '原本的內容' })
+    await openEditor()
+    await typeBody('a'.repeat(20_001))
+    calls.length = 0
+    await act(async () => button('儲存').click())
+    await settle()
+    expect(calls.some((call) => call.key.startsWith('PUT'))).toBe(false)
+    const field = body().closest('label, div')!.parentElement!
+    expect(field.textContent).toContain('內文最多 20,000 字')
+  })
+})

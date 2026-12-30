@@ -1,3 +1,4 @@
+import { dateOutOfRange, DATE_OUT_OF_RANGE, DOC_BODY_MAX, DOC_BODY_TOO_LONG, NAME_TOO_LONG, nameTooLong } from '../domain/limits'
 import { today } from '../domain/format'
 import { copyName, descendantsOf, fileNameTaken, folderNameTaken, freeName } from '../domain/listing'
 import { bumpVersion, templateInfo, utf8Size } from '../domain/docs'
@@ -78,11 +79,13 @@ export function createFolder(area: FileArea, parentId: string | null, rawName: s
   if (remote) {
     const name = rawName.trim()
     if (!name) return Promise.resolve({ ok: false, error: '請輸入資料夾名稱' })
+    if (nameTooLong(name)) return Promise.resolve({ ok: false, error: NAME_TOO_LONG })
     return remoteCreateFolder(remote, area, parentId, name)
   }
   return change((items) => {
     const name = rawName.trim()
     if (!name) return { ok: false, error: '請輸入資料夾名稱' }
+    if (nameTooLong(name)) return { ok: false, error: NAME_TOO_LONG }
     if (writesArchived(area)) return archivedWrite
     if (writesAsOutsider(userId, area)) return outsiderWrite
     // 上層必須是這個檔案區裡還存在的資料夾（例如換帳號後打開前一個帳號的資料夾連結）
@@ -112,6 +115,7 @@ export function renameItem(id: string, rawName: string, userId: number): Promise
     const name = rawName.trim()
     const target = remote.getSnapshot().find((item) => item.id === id)
     if (target && !name) return Promise.resolve({ ok: false, error: target.kind === 'folder' ? '請輸入資料夾名稱' : '請輸入檔案名稱' })
+    if (nameTooLong(name)) return Promise.resolve({ ok: false, error: NAME_TOO_LONG })
     return remoteRename(remote, id, name)
   }
   return change((items) => {
@@ -121,6 +125,7 @@ export function renameItem(id: string, rawName: string, userId: number): Promise
     if (writesAsOutsider(userId, target.area)) return outsiderWrite
     const name = rawName.trim()
     if (!name) return { ok: false, error: target.kind === 'folder' ? '請輸入資料夾名稱' : '請輸入檔案名稱' }
+    if (nameTooLong(name)) return { ok: false, error: NAME_TOO_LONG }
     const taken =
       target.kind === 'folder'
         ? folderNameTaken(items, target.area, target.parentId, name, id)
@@ -286,13 +291,21 @@ export interface DocumentInput {
   body: string
 }
 
-/** 文件表單驗證：主題名稱、日期必填 */
-export function validateDocument(input: DocumentInput): { title?: string; date?: string } {
-  const errors: { title?: string; date?: string } = {}
+export type DocumentErrors = { title?: string; date?: string; body?: string }
+
+/** 文件表單驗證：主題名稱、日期必填；主題名稱、內文字數與日期範圍不超過後端的上限 */
+export function validateDocument(input: DocumentInput): DocumentErrors {
+  const errors: DocumentErrors = {}
   if (!input.title.trim()) errors.title = '請輸入主題名稱'
+  else if (nameTooLong(input.title)) errors.title = NAME_TOO_LONG
   if (!input.date) errors.date = '請選擇日期'
+  else if (dateOutOfRange(input.date)) errors.date = DATE_OUT_OF_RANGE
+  if (input.body.length > DOC_BODY_MAX) errors.body = DOC_BODY_TOO_LONG
   return errors
 }
+
+/** 有任何一項錯誤 */
+export const hasDocumentErrors = (errors: DocumentErrors) => Boolean(errors.title || errors.date || errors.body)
 
 /** 新增文件：建立 .docx 的 DOCS 項目，分類為模板名稱、版本 v1.0、大小為內文 UTF-8 位元組數 */
 export function createDocument(

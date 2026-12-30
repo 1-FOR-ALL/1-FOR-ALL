@@ -23,7 +23,7 @@ export function contentKind(item: FileItem): ContentKind {
 
 /**
  * 與權限無關的停用原因（DOCS 下載與預覽、Browser print）：
- * 示範資料沒有內容不能下載與列印；只有 DOCS、圖片、PDF 可以列印；。
+ * 示範資料沒有內容不能下載與列印；只有 DOCS、圖片、PDF 可以列印。
  */
 export function availability(item: FileItem, action: MenuAction): string | null {
   const kind = contentKind(item)

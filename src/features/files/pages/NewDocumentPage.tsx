@@ -12,7 +12,14 @@ import { templateInfo } from '../domain/docs'
 import { today } from '../domain/format'
 import { defaultLocationKey, storageLocations, type StorageLocation } from '../domain/locations'
 import type { DocTemplate } from '../domain/types'
-import { createDocument, MISSING_FOLDER, validateDocument, type DocumentInput } from '../store/actions'
+import {
+  createDocument,
+  MISSING_FOLDER,
+  validateDocument,
+  hasDocumentErrors,
+  type DocumentErrors,
+  type DocumentInput,
+} from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { homeHref, locationHref, parseLocation, resolveArea } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
@@ -45,7 +52,7 @@ export function NewDocumentPage() {
   const [step, setStep] = useState<1 | 2>(1)
   const [template, setTemplate] = useState<DocTemplate>('blank')
   const [form, setForm] = useState<DocumentInput>({ template: 'blank', title: '', date: today(), body: '' })
-  const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
+  const [errors, setErrors] = useState<DocumentErrors>({})
   const [result, setResult] = useState<Result | null>(null)
 
   const location =
@@ -68,7 +75,7 @@ export function NewDocumentPage() {
     run(async () => {
       const validation = validateDocument(form)
       setErrors(validation)
-      if (validation.title || validation.date) return
+      if (hasDocumentErrors(validation)) return
       if (!chosenNow) return setResult({ type: 'missing', label: chosen.label })
       const saved = await createDocument(chosenNow.area, chosenNow.parentId, form, currentUser.id)
       if (saved.ok) return setResult({ type: 'saved', title: saved.value.name, location: chosenNow })

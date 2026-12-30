@@ -280,3 +280,104 @@ describe('先用回應更新清單，背景重讀', () => {
     expect(names()).toContain('計畫')
   })
 })
+
+// 審查（#152 andy 2）：前一個帳號晚到的寫入回應不能放進新帳號的清單
+describe('換人後才回來的寫入回應', () => {
+  const other: User = { id: 7, name: '李小華', role: 'employee', department: 'sales' }
+  const listReads = () => calls.filter((call) => call.path.startsWith('/api/files?'))
+
+  /** A 新增文件、回應先停住；回傳放行的函式 */
+  function pendingCreate() {
+    let release: () => void = () => {}
+    routes['POST /api/files/documents'] = new Promise((resolve) => {
+      release = () =>
+        resolve(dto('50', '晚到的文件', { kind: 'doc', ext: '', category: '文件', uploader_id: '3', uploader_name: '王小明' }))
+    })
+    const result = actions.createDocument(personal, null, { template: 'blank', title: '晚到的文件', date: '2026-12-30', body: '' }, 3)
+    return { result, release: () => release() }
+  }
+
+  it('A 新增文件的回應在 B 讀完清單後才到：B 的清單與上傳者姓名都沒有 A 的資料，也不多送重讀', async () => {
+    const { result, release } = pendingCreate()
+    await settle()
+    // B 在同一個分頁登入、打開檔案管理：B 的個人區是空的
+    routes['GET /api/files?area=personal'] = listing()
+    store.setViewer(other, [])
+    await settle()
+    expect(store.getSnapshot()).toEqual([])
+    calls.length = 0
+
+    release()
+    expect(await result).toEqual({ ok: false, error: '' })
+    await settle()
+    expect(store.getSnapshot()).toEqual([])
+    expect(store.uploaderName(3)).toBeUndefined()
+    expect(listReads()).toEqual([])
+  })
+
+  it('同一位使用者登出再登入（換了登入憑證）：舊的回應也丟棄', async () => {
+    const { writeApiSession, clearApiSession } = await import('../../../auth/apiSession')
+    writeApiSession({ token: 'first', expiresAt: Date.now() + 60_000, user: sales })
+    try {
+      const { result, release } = pendingCreate()
+      await settle()
+      writeApiSession({ token: 'second', expiresAt: Date.now() + 60_000, user: sales })
+      calls.length = 0
+      release()
+      expect(await result).toEqual({ ok: false, error: '' })
+      await settle()
+      expect(store.getSnapshot().some((item) => item.id === '50')).toBe(false)
+      expect(listReads()).toEqual([])
+    } finally {
+      clearApiSession()
+    }
+  })
+
+  it('同一次登入時照常放進清單', async () => {
+    const { result, release } = pendingCreate()
+    release()
+    expect(await result).toMatchObject({ ok: true, value: { id: '50' } })
+    expect(store.getSnapshot().some((item) => item.id === '50')).toBe(true)
+  })
+})
+
+// 審查（#152 zxc 建議 3）：派發失敗時不必等所有檔案區重讀
+describe('派發失敗後的重讀', () => {
+  const listReads = () => calls.filter((call) => call.path.startsWith('/api/files?')).map((call) => call.path)
+
+  it('對象無效、連線失敗時不重讀，直接回傳訊息', async () => {
+    routes['POST /api/files/dispatch'] = new ApiError(400, 'invalid', 'INVALID_RECIPIENT')
+    expect(await actions.dispatchFiles(['11'], [7], 3)).toEqual({ ok: false, error: '部分對象已停用或不存在，請重新選擇派發對象' })
+    routes['POST /api/files/dispatch'] = new ApiError(0, '無法連線')
+    expect((await actions.dispatchFiles(['11'], [7], 3)).ok).toBe(false)
+    expect(listReads()).toEqual([])
+  })
+
+  it('來源已不存在時只重讀來源所在的檔案區', async () => {
+    routes['POST /api/files/dispatch'] = new ApiError(404, 'File not found')
+    await actions.dispatchFiles(['11', '21'], [7], 3)
+    expect(listReads()).toEqual(['/api/files?area=personal'])
+  })
+})
+
+// 審查（#152 zxc 建議 2）：超過後端上限時先在前端擋下，不送出
+describe('欄位上限', () => {
+  const long = '名'.repeat(101)
+
+  it('資料夾、重新命名的名稱超過 100 字時不送出', async () => {
+    expect(await actions.createFolder(personal, null, long, 3)).toEqual({ ok: false, error: '名稱最多 100 字' })
+    expect(await actions.renameItem('11', long, 3)).toEqual({ ok: false, error: '名稱最多 100 字' })
+    expect(writes()).toEqual([])
+  })
+
+  it('文件的主題名稱、內文字數與日期超過上限時列出原因', () => {
+    expect(actions.validateDocument({ template: 'blank', title: long, date: '2101-01-01', body: 'a'.repeat(20_001) })).toEqual({
+      title: '名稱最多 100 字',
+      date: '日期需介於 1900-01-01 到 2100-12-31',
+      body: '內文最多 20,000 字',
+    })
+    expect(actions.validateDocument({ template: 'blank', title: '名'.repeat(100), date: '2100-12-31', body: 'a'.repeat(20_000) })).toEqual(
+      {},
+    )
+  })
+})

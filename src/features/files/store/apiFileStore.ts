@@ -1,6 +1,7 @@
+import { readApiSession } from '../../../auth/apiSession'
 import type { Department, User } from '../../../types'
 import type { FileArea, FileItem } from '../domain/types'
-import { listArea, listDepartments, type RemoteArea } from './apiCalls'
+import { DEPARTMENTS, listArea, listDepartments, type RemoteArea } from './apiCalls'
 import { fileItemOf, positiveId } from './apiFiles'
 import type { FileStore } from './fileStore'
 
@@ -29,17 +30,23 @@ export interface ApiFileStore extends FileStore {
   /** FileArea → 後端的檔案區；專案還沒接後端（id 不是數字）時為 null；部門 id 讀不到時丟出錯誤 */
   remoteArea(area: FileArea): Promise<RemoteArea | null>
   /**
+   * 目前的登入識別：檔案清單換人（setViewer）或登入憑證改變（登出、換人、同帳號重新登入）後就不同。
+   * 寫入開始前記下，送出下一個請求、套用回應、觸發重讀前比對；不同就停止並丟棄回應，
+   * 不用新登入者的憑證送出前一位的請求，也不把前一位的結果放進新登入者的清單
+   */
+  writeSession(): string
+  /**
    * 寫入成功後：先用後端回應改清單（update 回傳新的項目清單）並通知畫面，再在背景重讀這個檔案區。
    * 回傳背景重讀的 Promise（呼叫端不必等）。較早送出、還沒回來的讀取會被丟棄，不會蓋掉剛改好的內容。
+   * session 是寫入開始時的 writeSession()；已不是目前的登入識別時什麼都不做。
    */
   applyWrite(
+    session: string,
     area: FileArea,
     update: (items: readonly FileItem[]) => FileItem[],
     uploader?: { id: number; name: string | null },
   ): Promise<void>
 }
-
-const DEPARTMENTS: readonly Department[] = ['hr', 'finance', 'sales', 'marketing', 'it']
 
 interface AreaState {
   area: FileArea
@@ -133,6 +140,10 @@ export function createApiFileStore(): ApiFileStore {
     notify()
   }
 
+  function writeSession(): string {
+    return `${generation}:${readApiSession()?.token ?? ''}`
+  }
+
   function track(area: FileArea): string {
     const key = areaKey(area)
     if (!areas.has(key)) areas.set(key, { area, status: 'loading', items: [], request: 0 })
@@ -207,8 +218,9 @@ export function createApiFileStore(): ApiFileStore {
       }
       await load(key)
     },
-    applyWrite(area, update, uploader) {
-      if (!viewer) return Promise.resolve()
+    writeSession,
+    applyWrite(session, area, update, uploader) {
+      if (!viewer || session !== writeSession()) return Promise.resolve()
       const key = track(area)
       const state = areas.get(key)!
       state.items = update(state.items)
