@@ -18,10 +18,13 @@ export function useFileItems(): readonly FileItem[] {
   const projects = useFileProjects(currentUser)
   const projectKey = projects.map((project) => project.id).join('\n')
   const api = getApiFileStore()
+  // 登出、換人時 store 會自己清空（syncSession）；頁面還開著時依目前的登入者重新設定
+  const readViewer = () => api?.viewerId() ?? null
+  const viewerId = useSyncExternalStore(api ? api.subscribe : noopSubscribe, readViewer, readViewer)
 
   useEffect(() => {
     api?.setViewer(currentUser, projectKey ? projectKey.split('\n') : [])
-  }, [api, currentUser, projectKey])
+  }, [api, currentUser, projectKey, viewerId])
 
   const items = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   if (api && api.viewerId() !== currentUser.id) return EMPTY

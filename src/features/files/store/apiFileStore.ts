@@ -36,6 +36,13 @@ export interface ApiFileStore extends FileStore {
    */
   writeSession(): string
   /**
+   * 登入憑證改變時呼叫（fileStore 訂閱 subscribeApiSession）：憑證已清除，或屬於另一位使用者時清空清單，
+   * 不必等檔案頁重新掛載；之後由 useFileItems 依當次的登入者重新讀取。
+   */
+  syncSession(): void
+  /** 有沒有畫面在使用清單；沒有時分頁重新顯示不重讀 */
+  watched(): boolean
+  /**
    * 寫入成功後：先用後端回應改清單（update 回傳新的項目清單）並通知畫面，再在背景重讀這個檔案區。
    * 回傳背景重讀的 Promise（呼叫端不必等）。較早送出、還沒回來的讀取會被丟棄，不會蓋掉剛改好的內容。
    * session 是寫入開始時的 writeSession()；已不是目前的登入識別時什麼都不做。
@@ -77,6 +84,7 @@ export function createApiFileStore(): ApiFileStore {
   let departments: Promise<Map<Department, number>> | null = null
   let snapshot: readonly FileItem[] = []
   let firstLoad: Promise<void> = Promise.resolve()
+  let foreignCount = 0
 
   function notify() {
     snapshot = [...areas.values()].flatMap((state) => state.items)
@@ -107,12 +115,30 @@ export function createApiFileStore(): ApiFileStore {
     return { area: 'department', department_id: id }
   }
 
+  /**
+   * 登入憑證屬於另一位使用者（清單還是前一位的）：不能用這份憑證讀寫，
+   * 否則讀到的是新登入者的檔案、卻記成前一位的（例如 B 的個人檔案列在 A 的個人區）。
+   * 沒有憑證時交給 authorizedRequest 處理（回 401，交回共用登入流程）。
+   */
+  function foreignCredential(): boolean {
+    const session = readApiSession()
+    return session !== null && session.user.id !== viewer?.id
+  }
+
   async function load(key: string): Promise<void> {
     const state = areas.get(key)
     if (!state) return
+    if (foreignCredential()) return
     const mine = generation
     const request = ++state.request
-    const current = () => mine === generation && areas.get(key) === state && state.request === request
+    const token = readApiSession()?.token
+    // 每個 await 回來後都確認：沒換人、沒重新讀取，登入憑證也還是送出時那一份（登出、換人、同帳號重新登入都算換了）
+    const current = () =>
+      mine === generation &&
+      areas.get(key) === state &&
+      state.request === request &&
+      readApiSession()?.token === token &&
+      !foreignCredential()
     if (state.area.type === 'project' && positiveId(state.area.projectId) === null) {
       state.status = 'unavailable'
       notify()
@@ -141,7 +167,19 @@ export function createApiFileStore(): ApiFileStore {
   }
 
   function writeSession(): string {
+    // 憑證屬於另一位使用者時每次都回傳不同的值：寫入開始時就對不上，第一個請求前就停止
+    if (foreignCredential()) return `foreign:${++foreignCount}`
     return `${generation}:${readApiSession()?.token ?? ''}`
+  }
+
+  /** 換人或登出：丟掉前一位的清單與還沒回來的讀取 */
+  function reset(user: User | null) {
+    generation += 1
+    viewer = user
+    areas = new Map()
+    names = new Map()
+    departments = null
+    notify()
   }
 
   function track(area: FileArea): string {
@@ -178,14 +216,7 @@ export function createApiFileStore(): ApiFileStore {
       await Promise.all([...areas.keys()].map(load))
     },
     setViewer(user, projectIds) {
-      if (user?.id !== viewer?.id) {
-        generation += 1
-        viewer = user
-        areas = new Map()
-        names = new Map()
-        departments = null
-        notify()
-      }
+      if (user?.id !== viewer?.id) reset(user)
       if (!user) return
       const wanted = viewerAreas(user, projectIds)
       const wantedKeys = new Set(wanted.map(areaKey))
@@ -219,6 +250,10 @@ export function createApiFileStore(): ApiFileStore {
       await load(key)
     },
     writeSession,
+    syncSession() {
+      if (viewer && (readApiSession() === null || foreignCredential())) reset(null)
+    },
+    watched: () => listeners.size > 0,
     applyWrite(session, area, update, uploader) {
       if (!viewer || session !== writeSession()) return Promise.resolve()
       const key = track(area)

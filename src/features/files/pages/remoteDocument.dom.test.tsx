@@ -215,6 +215,44 @@ describe('版本衝突後重新載入', () => {
     expect(body().value).toBe('別人的內容')
     expect((await saveAgain()).body).toMatchObject({ version: 'v1.1' })
   })
+
+  const pressEscape = () => act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+
+  // 審查（#152 andy 第二輪 2）：讀最新內文中按 Esc 關掉視窗，晚到的內容會蓋掉關閉後繼續輸入的文字
+  it('讀最新內文中按 Esc 不關閉視窗，讀到後才一起換成新版', async () => {
+    let answer: (value: unknown) => void = () => {}
+    await conflict(() => new Promise((resolve) => (answer = resolve)))
+    await act(async () => button('重新載入').click())
+    await settle()
+    await pressEscape()
+    expect(text()).toContain('這份文件已在其他地方儲存了新版本')
+    expect(button('載入中…').disabled).toBe(true)
+    expect(body().value).toBe('我改的內容')
+
+    await act(async () => answer(doc('v1.1', { body: '別人的內容' })))
+    await settle()
+    await settle()
+    expect(text()).not.toContain('這份文件已在其他地方儲存了新版本')
+    expect(body().value).toBe('別人的內容')
+    expect((await saveAgain()).body).toMatchObject({ version: 'v1.1' })
+  })
+
+  it('還沒按重新載入時，按 Esc 關閉視窗並保留草稿', async () => {
+    await conflict(() => doc('v1.1', { body: '別人的內容' }))
+    await pressEscape()
+    expect(text()).not.toContain('這份文件已在其他地方儲存了新版本')
+    expect(body().value).toBe('我改的內容')
+  })
+
+  it('讀取失敗後按 Esc 可以關閉視窗，草稿仍在', async () => {
+    await conflict(() => new ApiError(0, '無法連線'))
+    await act(async () => button('重新載入').click())
+    await settle()
+    expect(text()).toContain('無法載入最新內容，您填寫的內容仍保留')
+    await pressEscape()
+    expect(text()).not.toContain('這份文件已在其他地方儲存了新版本')
+    expect(body().value).toBe('我改的內容')
+  })
 })
 
 // 審查（#152 zxc 1）：重新命名不改版本，內文快取的標題不能沿用舊名

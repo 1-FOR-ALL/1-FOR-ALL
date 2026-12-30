@@ -1,3 +1,4 @@
+import { subscribeApiSession } from '../../../auth/apiSession'
 import { isApiEnabled } from '../../../lib/api/client'
 import { createDemoItems } from '../domain/demoData'
 import type { FileItem } from '../domain/types'
@@ -302,9 +303,16 @@ export function getFileStore(): FileStore {
     const store = createApiFileStore()
     singleton = store
     if (typeof document !== 'undefined') {
-      // 分頁重新顯示時重讀（其他人可能改了部門或專案的檔案）
+      // 分頁重新顯示時重讀（其他人可能改了部門或專案的檔案）；
+      // 沒有畫面在用清單時不讀，等重新進入檔案管理時依當次的登入者讀取
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && singleton === store) void store.reload()
+        if (document.visibilityState === 'visible' && singleton === store && store.watched()) void store.reload()
+      })
+    }
+    if (typeof window !== 'undefined') {
+      // 登出、換人時清空清單：離開檔案頁之後才登出或換人也一樣，不必等檔案頁重新掛載
+      subscribeApiSession(() => {
+        if (singleton === store) store.syncSession()
       })
     }
   }

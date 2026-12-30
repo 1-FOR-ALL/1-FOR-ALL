@@ -202,6 +202,8 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
         <MessageDialog
           title="文件已被更新"
           onClose={() => {
+            // 讀最新內文中按 Esc 也不關閉（和兩個停用的按鈕一致），晚到的內容才不會蓋掉關閉後繼續輸入的文字
+            if (reloading) return
             setReloadError(null)
             setResult(null)
           }}

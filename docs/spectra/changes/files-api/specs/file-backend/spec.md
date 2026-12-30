@@ -36,6 +36,18 @@ In backend mode the module SHALL load, for the signed-in user, the personal area
 
 When the signed-in user changes, the module SHALL clear every loaded item, status and uploader name before loading the areas of the new user. A response to a request sent for the previous user SHALL be discarded. Every write (new folder, rename, copy, delete, new document, edit document, dispatch, upload) SHALL record the sign-in it started under (the user whose files are loaded and the current access token) and SHALL check it before each request and when each response arrives: after signing out, switching users or signing in again (also as the same user), it SHALL send no further request, SHALL NOT put the response into the list, record uploader names or reload any area, and SHALL show no message. An upload batch SHALL stop at that point and count the remaining files as not uploaded.
 
+The loaded list SHALL be cleared as soon as the access token is removed or belongs to another user, also when no `/files` page is open. While the access token belongs to a user other than the one whose files are loaded, the module SHALL send no area request and every write SHALL stop before its first request. A read SHALL be discarded when the access token changes before its response arrives. Reloading when the tab becomes visible SHALL only happen while a page shows the file list.
+
+#### Scenario: Background reload after switching users off the files page
+
+- **WHEN** user A opens `/files`, leaves for another module and signs out, user B signs in on the same tab and stays in another module, the tab becomes visible again, then user B signs out and user A signs in and opens `/files`
+- **THEN** no area request is sent while user B is signed in, and user A's list and uploader names contain none of user B's personal files
+
+#### Scenario: Read response after the access token changed
+
+- **WHEN** the personal area request was sent with user A's access token, and user B signs in (or user A signs in again) before the response arrives
+- **THEN** the response is discarded
+
 #### Scenario: Late response of the previous user
 
 - **WHEN** user A opens `/files`, signs out before the personal area response arrives, and user B signs in
@@ -138,7 +150,7 @@ In backend mode each selected file SHALL be uploaded with its own `POST /api/fil
 
 ### Requirement: Document content on demand
 
-In backend mode the document body SHALL be read with `GET /api/files/:id` only when the edit page, preview, Word download or print needs it, and SHALL be cached per item id and version. The edit page SHALL show 「載入中…」 while reading and 「無法載入文件」 with 「重新載入」 when reading fails. Saving SHALL send the version the editing started from; a 409 `STALE_DATA` SHALL show 「這份文件已在其他地方儲存了新版本」 and SHALL keep the form content. 「重新載入」 in that dialog SHALL read the latest body and version with `GET /api/files/:id` and SHALL replace the form and the version to save from only when that read succeeds; while reading, both buttons SHALL be disabled and 「重新載入」 SHALL show 「載入中…」; when the read fails, the dialog SHALL show 「無法載入最新內容，您填寫的內容仍保留，請稍後再按「重新載入」」 and keep the form. 「繼續編輯」 SHALL keep the typed content and the version. Because renaming does not change the version, the document title used by the edit page, preview, Word download and print SHALL be the current item name, not the name read with the cached body.
+In backend mode the document body SHALL be read with `GET /api/files/:id` only when the edit page, preview, Word download or print needs it, and SHALL be cached per item id and version. The edit page SHALL show 「載入中…」 while reading and 「無法載入文件」 with 「重新載入」 when reading fails. Saving SHALL send the version the editing started from; a 409 `STALE_DATA` SHALL show 「這份文件已在其他地方儲存了新版本」 and SHALL keep the form content. 「重新載入」 in that dialog SHALL read the latest body and version with `GET /api/files/:id` and SHALL replace the form and the version to save from only when that read succeeds; while reading, both buttons SHALL be disabled, 「重新載入」 SHALL show 「載入中…」 and pressing Esc SHALL NOT close the dialog; when the read fails, the dialog SHALL show 「無法載入最新內容，您填寫的內容仍保留，請稍後再按「重新載入」」 and keep the form. 「繼續編輯」 SHALL keep the typed content and the version. Because renaming does not change the version, the document title used by the edit page, preview, Word download and print SHALL be the current item name, not the name read with the cached body.
 
 #### Scenario: Someone else saved first
 
