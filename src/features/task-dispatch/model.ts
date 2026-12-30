@@ -1,4 +1,4 @@
-import type { Department } from '../../types.ts'
+import type { Department, User } from '../../types.ts'
 import type { Proof } from './proof.ts'
 
 export const TASK_STATUS_LABELS = {
@@ -30,13 +30,20 @@ export interface TaskSubmission {
   assigneeId: number
   submittedAt: string
   description: string
-  attachment: Proof | null
+  assigneeName?: string
+  attachment: Proof | { name: string; downloadPath: string } | null
   review: TaskReview | null
 }
 
 export interface Task {
   id: string
   revision: number
+  remote?: {
+    assigneeName: string
+    projectName: string | null
+    archived: boolean
+    canManage: boolean
+  }
   department: Department
   title: string
   description: string
@@ -50,7 +57,14 @@ export interface Task {
   submissions: TaskSubmission[]
 }
 
+export interface TaskOptions {
+  employees: User[]
+  projects: { id: string; name: string; members: User[]; department: Department }[]
+}
+
 export interface TaskSnapshot {
+  actor?: Pick<User, 'id' | 'role' | 'department'>
+  options?: TaskOptions
   version: 1
   tasks: Task[]
 }
