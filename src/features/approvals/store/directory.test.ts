@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../../lib/api/client'
 import type { User } from '../../../types'
 import { userName, userWithDepartment } from '../format'
-import { createDirectoryStore, getDirectoryStore } from './directory'
+import { createDirectoryStore, getDirectoryStore, MAX_AGE_MS } from './directory'
 import { forgetNames, rememberNames } from './personNames'
 
 const salesManager: User = { id: 8, name: '陳志豪', role: 'manager', department: 'sales' }
@@ -36,6 +36,40 @@ describe('Approver directory and default stages in backend mode: directory store
     expect(store.getSnapshot().status).toBe('error')
     await store.load()
     expect(store.getSnapshot()).toEqual({ status: 'ready', users: [salesManager] })
+  })
+
+  // 審查：簽核人員名單缺少更新及失效機制
+  it('a directory older than five minutes is read again in the background, keeping the old list while it loads', async () => {
+    let time = 0
+    const fetchDirectory = vi.fn<() => Promise<User[]>>()
+    fetchDirectory.mockResolvedValueOnce([salesManager, financeManager])
+    fetchDirectory.mockResolvedValueOnce([salesManager])
+    const store = createDirectoryStore(fetchDirectory, () => time)
+    await store.load()
+    time = MAX_AGE_MS - 1
+    await store.load()
+    expect(fetchDirectory).toHaveBeenCalledTimes(1)
+
+    time = MAX_AGE_MS + 1
+    const reading = store.load()
+    expect(store.getSnapshot()).toEqual({ status: 'ready', users: [salesManager, financeManager] })
+    await reading
+    expect(fetchDirectory).toHaveBeenCalledTimes(2)
+    expect(store.getSnapshot()).toEqual({ status: 'ready', users: [salesManager] })
+  })
+
+  it('refresh reads the directory again right away; a failed refresh keeps the list shown', async () => {
+    const fetchDirectory = vi.fn<() => Promise<User[]>>()
+    fetchDirectory.mockResolvedValueOnce([salesManager, financeManager])
+    fetchDirectory.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    fetchDirectory.mockResolvedValueOnce([financeManager])
+    const store = createDirectoryStore(fetchDirectory)
+    await store.load()
+    await store.refresh()
+    expect(store.getSnapshot()).toEqual({ status: 'ready', users: [salesManager, financeManager] })
+    await store.refresh()
+    expect(store.getSnapshot()).toEqual({ status: 'ready', users: [financeManager] })
+    expect(fetchDirectory).toHaveBeenCalledTimes(3)
   })
 })
 

@@ -133,4 +133,54 @@ describe('Pending count in backend mode: sidebar dot', () => {
     expect(seen.at(-1)).toEqual({ '/approvals': 0 })
     await act(async () => root.unmount())
   })
+
+  // 審查：登出再登入時，簽核資料沒有完整清除
+  it('when another user signs in without opening 文件簽核, the previous user’s approval lists are cleared and not read again', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/pending-count')) return ok({ count: 1 })
+      return ok(url.includes('box=pending') ? [reviewing] : [])
+    })
+    const { writeApiSession } = await import('../../../auth/apiSession')
+    writeApiSession({ token: 'tok', expiresAt: Date.now() + 60_000, user: approver })
+    const { CurrentUserContext } = await import('../../../auth/currentUserContext')
+    const { useApprovalsPendingCount } = await import('./hooks')
+    const { getApprovalStore } = await import('./approvalStore')
+    const { isApiApprovalStore } = await import('./apiApprovalStore')
+    const store = getApprovalStore()
+    if (!isApiApprovalStore(store)) throw new Error('預期後端模式')
+    // 8 號在待簽核頁讀過清單
+    store.setViewer(8)
+    await settle()
+    expect(store.getSnapshot().map((item) => item.id)).toEqual(['12'])
+
+    function Probe() {
+      useApprovalsPendingCount()
+      return null
+    }
+    const other = { id: 9, name: '王小明', role: 'employee', department: 'sales' } as const
+    const root = createRoot(document.createElement('div'))
+    const render = (user: typeof approver | typeof other) =>
+      act(async () =>
+        root.render(
+          <CurrentUserContext.Provider value={{ currentUser: user, setCurrentUserId: () => {} }}>
+            <Probe />
+          </CurrentUserContext.Provider>,
+        ),
+      )
+    await render(approver)
+    await settle()
+    expect(store.getSnapshot().map((item) => item.id)).toEqual(['12'])
+
+    fetchMock.mockClear()
+    // 9 號登入、停在其他模組
+    await render(other)
+    await settle()
+    expect(store.getSnapshot()).toEqual([])
+    expect(store.getViewer()).toBeNull()
+    // 分頁重新顯示時的重新讀取不會用 9 號的憑證讀進標成 8 號的清單
+    await act(async () => store.reload())
+    expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('box='))).toEqual([])
+    await act(async () => root.unmount())
+  })
 })

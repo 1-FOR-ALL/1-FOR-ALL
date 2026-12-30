@@ -5,14 +5,22 @@ import type { Attachment } from '../domain/types'
 import { addAttachmentFile } from '../store/attachmentFiles'
 import { AttachmentChip } from './AttachmentChip'
 
-/** 附件上傳：拖曳或選擇檔案；不符合規則的檔案不加入並顯示錯誤 */
-export function UploadArea({ attachments, onChange }: { attachments: Attachment[]; onChange: (attachments: Attachment[]) => void }) {
+/** 附件上傳：拖曳或選擇檔案；不符合規則的檔案不加入並顯示錯誤。disabled 時（存檔中）不接受拖曳；按鈕由外層 fieldset 停用 */
+export function UploadArea({
+  attachments,
+  onChange,
+  disabled = false,
+}: {
+  attachments: Attachment[]
+  onChange: (attachments: Attachment[]) => void
+  disabled?: boolean
+}) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function addFiles(files: FileList | null) {
-    if (!files) return
+    if (!files || disabled) return
     // 每筆申請最多 10 個附件：超過的檔案不加入
     const { accepted, error: limitError } = withinAttachmentLimit(attachments.length, Array.from(files))
     const added: Attachment[] = []
@@ -31,7 +39,7 @@ export function UploadArea({ attachments, onChange }: { attachments: Attachment[
       <div
         onDragOver={(event) => {
           event.preventDefault()
-          setDragging(true)
+          if (!disabled) setDragging(true)
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={(event) => {

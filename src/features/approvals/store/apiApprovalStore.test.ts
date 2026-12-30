@@ -3,8 +3,15 @@ import type { ConvertedRequest } from '../api/approvalDto'
 import type { Box } from '../api/approvalsApi'
 import { ApiError } from '../../../lib/api/client'
 import type { ApprovalRequest, DraftFields } from '../domain/types'
-import { requestVersion } from './approvalStore'
-import { createApiApprovalStore, reloadWhenVisible, type ApprovalsApi } from './apiApprovalStore'
+import { requestVersion, STALE_MESSAGE } from './approvalStore'
+import {
+  createApiApprovalStore,
+  LATEST_UNAVAILABLE,
+  missingFileMessage,
+  reloadWhenVisible,
+  SAVED_NOT_SUBMITTED,
+  type ApprovalsApi,
+} from './apiApprovalStore'
 import { nameOf } from './personNames'
 
 function request(id: string, overrides: Partial<ApprovalRequest> = {}): ConvertedRequest {
@@ -293,6 +300,7 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     const reply = () => ({ request: structuredClone(saved!), names: [] as [number, string][] })
     const api = fakeApi({ 5: { mine: existing } }, () => 5)
     const extra = {
+      fetchRequest: vi.fn(async (): Promise<ConvertedRequest> => reply()),
       createDraft: vi.fn(async (fields: { formType: string; subject: string; description: string; stages: unknown[] }) => {
         saved = request('12', {
           revision: 1,
@@ -434,12 +442,8 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
   it('second upload failing: 已存成草稿，尚未送出 with the reason, the draft is listed with the first attachment, and retrying uploads only the second', async () => {
     const api = draftApi()
     const store = await open(api, { a: file('a.pdf'), b: file('b.pdf') })
-    api.uploadAttachment.mockImplementationOnce(async (_id, uploaded) => ({
-      id: '41',
-      name: uploaded.name,
-      mimeType: uploaded.type,
-      size: 4,
-    }))
+    // 第一個照常上傳（後端記下附件 41），第二個連不上
+    api.uploadAttachment.mockImplementationOnce(api.uploadAttachment.getMockImplementation()!)
     api.uploadAttachment.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
 
     const first = await store.dispatch(
@@ -510,6 +514,279 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     const result = await store.dispatch(null, { type: 'submit', fields: fields({ subject: ' ' }) }, 5)
     expect(result).toEqual({ ok: false, error: { message: '請填寫主旨', field: 'subject' } })
     expect(api.createDraft).not.toHaveBeenCalled()
+  })
+
+  // 審查：切換帳號後，舊帳號的附件失敗會寫回草稿
+  it('switching users while an upload is pending: the upload failing afterwards does not put the previous user’s draft into the new list', async () => {
+    const api = draftApi()
+    let failUpload: (error: unknown) => void = () => {}
+    api.uploadAttachment.mockImplementationOnce(() => new Promise((_, reject) => (failUpload = reject)))
+    const store = await open(api, { a: file('a.pdf'), b: file('b.pdf') })
+    const pending = store.dispatch(null, { type: 'submit', fields: fields({ attachments: [local('a', 'a.pdf'), local('b', 'b.pdf')] }) }, 5)
+    await flush()
+    expect(api.uploadAttachment).toHaveBeenCalledTimes(1)
+
+    store.setViewer(6)
+    await flush()
+    failUpload(new ApiError(0, '無法連線到伺服器'))
+    expect(await pending).toEqual({ ok: false, error: { message: '' } })
+    expect(store.getViewer()).toBe(6)
+    expect(store.getSnapshot()).toEqual([])
+  })
+
+  it('switching users while an upload is pending: the upload succeeding afterwards sends neither the next file nor the submit', async () => {
+    const api = draftApi()
+    let finishUpload: (attachment: ApprovalRequest['attachments'][number]) => void = () => {}
+    api.uploadAttachment.mockImplementationOnce(() => new Promise((resolve) => (finishUpload = resolve)))
+    const store = await open(api, { a: file('a.pdf'), b: file('b.pdf') })
+    const pending = store.dispatch(null, { type: 'submit', fields: fields({ attachments: [local('a', 'a.pdf'), local('b', 'b.pdf')] }) }, 5)
+    await flush()
+
+    store.setViewer(6)
+    await flush()
+    finishUpload(local('41', 'a.pdf'))
+    expect(await pending).toEqual({ ok: false, error: { message: '' } })
+    expect(api.uploadAttachment).toHaveBeenCalledTimes(1)
+    expect(api.submitRequest).not.toHaveBeenCalled()
+    expect(store.getSnapshot()).toEqual([])
+  })
+
+  it('switching users while deleting an attachment: the delete failing afterwards does not put the draft into the new list', async () => {
+    const existing = request('12', {
+      revision: 3,
+      status: 'draft',
+      currentStageIndex: null,
+      subject: '採購筆電',
+      stages: [stage],
+      attachments: [local('41', 'a.pdf')],
+    })
+    const api = draftApi([existing])
+    let failDelete: (error: unknown) => void = () => {}
+    api.deleteAttachment.mockImplementationOnce(() => new Promise((_, reject) => (failDelete = reject)))
+    const store = await open(api)
+    const pending = store.dispatch('12', { type: 'saveDraft', fields: fields({ description: '說明', attachments: [] }) }, 5, '3')
+    await flush()
+    expect(api.deleteAttachment).toHaveBeenCalledTimes(1)
+
+    api.fetchBox.mockImplementation(async () => [])
+    store.setViewer(6)
+    await flush()
+    failDelete(new ApiError(0, '無法連線到伺服器'))
+    expect(await pending).toEqual({ ok: false, error: { message: '' } })
+    expect(store.getSnapshot()).toEqual([])
+  })
+
+  // 審查：送出遇到版本衝突，重試一直用舊版本
+  it('submitting an unchanged draft gets 409 STALE_DATA: the result carries revision 4 from the backend, not a saved draft, and submitting again sends revision 4', async () => {
+    const existing = request('12', { revision: 3, status: 'draft', currentStageIndex: null, subject: '採購筆電', stages: [stage] })
+    const api = draftApi([existing])
+    const store = await open(api)
+    api.submitRequest.mockRejectedValueOnce(new ApiError(409, 'The request has changed', 'STALE_DATA'))
+    api.fetchRequest.mockResolvedValueOnce(
+      request('12', { revision: 4, status: 'draft', currentStageIndex: null, subject: '採購桌機', stages: [stage] }),
+    )
+
+    const first = await store.dispatch('12', { type: 'submit', fields: fields({ description: '說明' }) }, 5, '3')
+    expect(first).toMatchObject({ ok: false, error: { message: STALE_MESSAGE }, latest: { revision: 4, subject: '採購桌機' } })
+    expect(first).not.toHaveProperty('savedDraft')
+    expect(store.getSnapshot().find((item) => item.id === '12')).toMatchObject({ revision: 4, subject: '採購桌機' })
+
+    const latest = first.ok ? first.request : first.latest!
+    await store.dispatch('12', { type: 'submit', fields: fields({ subject: '採購桌機', description: '說明' }) }, 5, requestVersion(latest))
+    expect(api.submitRequest).toHaveBeenLastCalledWith('12', 4)
+  })
+
+  it('409 from submit when the latest request cannot be read: says so and does not report the draft as saved', async () => {
+    const existing = request('12', { revision: 3, status: 'draft', currentStageIndex: null, subject: '採購筆電', stages: [stage] })
+    const api = draftApi([existing])
+    const store = await open(api)
+    api.submitRequest.mockRejectedValueOnce(new ApiError(409, 'The request has changed', 'STALE_DATA'))
+    api.fetchRequest.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    const result = await store.dispatch('12', { type: 'submit', fields: fields({ description: '說明' }) }, 5, '3')
+    expect(result).toEqual({ ok: false, error: { message: LATEST_UNAVAILABLE } })
+  })
+
+  // 審查：用舊版本表單操作時，可能誤刪其他分頁新上傳的附件
+  it('an attachment another tab added after this form loaded is not deleted', async () => {
+    const existing = request('12', {
+      revision: 3,
+      status: 'draft',
+      currentStageIndex: null,
+      subject: '採購筆電',
+      stages: [stage],
+      attachments: [local('41', 'a.pdf'), local('42', '其他分頁.pdf')],
+    })
+    const api = draftApi([existing])
+    const store = await open(api)
+    const result = await store.dispatch(
+      '12',
+      { type: 'submit', fields: fields({ description: '說明', attachments: [local('41', 'a.pdf')] }), knownAttachmentIds: ['41'] },
+      5,
+      '3',
+    )
+    expect(api.deleteAttachment).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ ok: true, request: { attachments: [{ id: '41' }, { id: '42' }] } })
+  })
+
+  it('removing an attachment from a form that is out of date deletes nothing and gives the latest request', async () => {
+    const existing = request('12', {
+      revision: 3,
+      status: 'draft',
+      currentStageIndex: null,
+      subject: '採購筆電',
+      stages: [stage],
+      attachments: [local('41', 'a.pdf')],
+    })
+    const api = draftApi([existing])
+    const store = await open(api)
+    // 其他分頁已改過（revision 4），這個表單仍是第 3 版
+    api.fetchRequest.mockResolvedValueOnce(
+      request('12', {
+        revision: 4,
+        status: 'draft',
+        currentStageIndex: null,
+        subject: '採購筆電',
+        stages: [stage],
+        attachments: [local('41', 'a.pdf')],
+      }),
+    )
+    const result = await store.dispatch(
+      '12',
+      { type: 'saveDraft', fields: fields({ description: '說明', attachments: [] }), knownAttachmentIds: ['41'] },
+      5,
+      '3',
+    )
+    expect(api.deleteAttachment).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ ok: false, error: { message: STALE_MESSAGE }, latest: { revision: 4 } })
+  })
+
+  // 審查：重新整理後，表單留著傳不上去的附件
+  it('an attachment whose file is no longer available names the file under 附件 and asks to choose it again', async () => {
+    const api = draftApi()
+    const store = await open(api, {})
+    const result = await store.dispatch(null, { type: 'submit', fields: fields({ attachments: [local('gone', '規格.pdf')] }) }, 5)
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        message: SAVED_NOT_SUBMITTED + missingFileMessage('規格.pdf'),
+        fieldErrors: { attachments: '找不到「規格.pdf」的檔案，請移除後重新選擇' },
+      },
+      failedAttachments: ['gone'],
+    })
+  })
+
+  // 審查：清單重新載入期間建立的草稿被舊清單移除
+  it('a draft created while a list reload is pending stays in the list when the older list answers', async () => {
+    const api = draftApi()
+    const store = await open(api)
+    const answers: ((list: ConvertedRequest[]) => void)[] = []
+    api.fetchBox.mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    const reloading = store.reload()
+    expect((await store.dispatch(null, { type: 'saveDraft', fields: fields() }, 5)).ok).toBe(true)
+    for (const answer of answers) answer([])
+    await reloading
+    expect(ids(store.getSnapshot())).toEqual(['12'])
+  })
+})
+
+describe('Signing in as someone else without opening approvals', () => {
+  it('forgetUnless clears the previous user’s lists without loading, and a reload reads nothing until approvals is opened', async () => {
+    const api = fakeApi({ 5: { mine: [request('1')] } }, () => 5)
+    const store = createApiApprovalStore(api)
+    store.setViewer(5)
+    await flush()
+    store.forgetUnless(5)
+    expect(ids(store.getSnapshot())).toEqual(['1'])
+
+    api.fetchBox.mockClear()
+    store.forgetUnless(6)
+    expect(store.getSnapshot()).toEqual([])
+    expect(store.getViewer()).toBeNull()
+    expect(store.getStatus()).toBe('idle')
+    // 分頁重新顯示時不會用新登入者的憑證讀進標成上一位的清單
+    await store.reload()
+    expect(api.fetchBox).not.toHaveBeenCalled()
+  })
+
+  it('a reload in flight when another user signs in is discarded', async () => {
+    const api = fakeApi({ 5: { mine: [request('1')] } }, () => 5)
+    const store = createApiApprovalStore(api)
+    store.setViewer(5)
+    await flush()
+    let answer: (list: ConvertedRequest[]) => void = () => {}
+    api.fetchBox.mockImplementation((box: Box) => (box === 'mine' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve([])))
+    const reloading = store.reload()
+    store.forgetUnless(6)
+    answer([request('2', { applicantId: 6 })])
+    await reloading
+    expect(store.getSnapshot()).toEqual([])
+  })
+
+  it('signing back in as the first user after someone else loads that user’s lists again', async () => {
+    const api = fakeApi({ 5: { mine: [request('1')] } }, () => 5)
+    const store = createApiApprovalStore(api)
+    store.setViewer(5)
+    await flush()
+    store.forgetUnless(6)
+    api.fetchBox.mockClear()
+    store.setViewer(5)
+    expect(store.getStatus()).toBe('loading')
+    await flush()
+    expect(api.fetchBox).toHaveBeenCalledTimes(3)
+    expect(ids(store.getSnapshot())).toEqual(['1'])
+  })
+})
+
+describe('Reloading in order and requests opened by URL', () => {
+  // 審查：同一帳號多次 reload 的回應順序
+  it('of two reloads, the earlier one answering last is discarded and does not bring back a request that left the lists', async () => {
+    const api = fakeApi({ 8: { pending: [request('12', { revision: 3 })] } }, () => 8)
+    const store = createApiApprovalStore(api)
+    store.setViewer(8)
+    await flush()
+    let answerFirst: (list: ConvertedRequest[]) => void = () => {}
+    api.fetchBox.mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)))
+    const first = store.reload()
+    // 申請人在其他地方撤回後，這筆已不在 8 號的任何清單
+    api.fetchBox.mockImplementation(async () => [])
+    await store.reload()
+    expect(store.getSnapshot()).toEqual([])
+    // 較早開始的讀取帶著撤回前的內容晚到
+    answerFirst([])
+    await first
+    expect(store.getSnapshot()).toEqual([])
+  })
+
+  // 審查：網址開啟的單筆申請重新載入時不會更新
+  it('a request opened by URL is read again on reload; a 404 then removes it and reports it as not found', async () => {
+    const api = fakeApi({ 5: {} }, () => 5)
+    const store = createApiApprovalStore(api)
+    store.setViewer(5)
+    await flush()
+    api.fetchRequest.mockResolvedValueOnce(request('30', { revision: 1 }))
+    expect(await store.loadRequest('30')).toBe('found')
+
+    api.fetchRequest.mockResolvedValueOnce(request('30', { revision: 2, subject: '主旨已改' }))
+    await store.reload()
+    expect(store.getSnapshot()).toMatchObject([{ id: '30', revision: 2, subject: '主旨已改' }])
+
+    api.fetchRequest.mockRejectedValueOnce(new ApiError(404, 'Approval request not found'))
+    await store.reload()
+    expect(store.getSnapshot()).toEqual([])
+    expect(store.requestStatus('30')).toBe('notFound')
+  })
+
+  it('a request opened by URL keeps the copy shown when reading it again fails for another reason', async () => {
+    const api = fakeApi({ 5: {} }, () => 5)
+    const store = createApiApprovalStore(api)
+    store.setViewer(5)
+    await flush()
+    api.fetchRequest.mockResolvedValueOnce(request('30', { revision: 1 }))
+    await store.loadRequest('30')
+    api.fetchRequest.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    await store.reload()
+    expect(store.getSnapshot()).toMatchObject([{ id: '30', revision: 1 }])
+    expect(store.requestStatus('30')).toBe('found')
   })
 })
 

@@ -243,3 +243,116 @@ describe('Partial failure while submitting: form', () => {
     expect(alerts).toEqual(expect.arrayContaining(['請填寫主旨', '請填寫內容說明']))
   })
 })
+
+const removeLabels = () =>
+  [...page.visible().querySelectorAll('button[aria-label^="移除 "]')].map((button) => button.getAttribute('aria-label'))
+
+describe('Saving and submitting a saved draft again: form', () => {
+  beforeEach(() => {
+    URL.createObjectURL = () => 'blob:test'
+  })
+
+  // 審查：既有草稿第二次存檔會刪掉剛上傳的附件再重傳
+  it('adding a PDF to a saved draft and saving twice uploads it once and deletes nothing; submitting keeps attachment 41', async () => {
+    const backend = fakeBackend()
+    page.respond = backend.handle
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await page.clickButton('存草稿')
+    expect(page.path()).toBe('/approvals/requests/12/edit')
+
+    await chooseFiles(['報價單.pdf'])
+    backend.calls.length = 0
+    await page.clickButton('存草稿')
+    await page.clickButton('存草稿')
+    expect(backend.calls.filter((call) => call.includes('/attachments'))).toEqual(['POST /api/approvals/12/attachments'])
+
+    await page.clickButton('送出申請')
+    expect(backend.calls.some((call) => call.startsWith('DELETE'))).toBe(false)
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('申請已送出')
+  })
+
+  // 審查：儲存或送出期間仍可修改表單
+  it('while saving, the form fields, attachments and stage buttons are locked, and unlocked when it finishes', async () => {
+    const backend = fakeBackend()
+    let release: () => void = () => {}
+    page.respond = async (url, init) => {
+      if (init?.method === 'POST' && url.endsWith('/api/approvals')) await new Promise<void>((resolve) => (release = resolve))
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await page.clickButton('存草稿')
+
+    const subject = page.visible().querySelector<HTMLInputElement>('input[placeholder="請輸入主旨"]')!
+    const fieldset = subject.closest('fieldset')!
+    expect(fieldset.disabled).toBe(true)
+    for (const text of ['選擇檔案', '新增關卡']) {
+      const button = [...fieldset.querySelectorAll('button')].find((element) => element.textContent?.trim() === text)
+      expect(button?.closest('fieldset')).toBe(fieldset)
+    }
+
+    release()
+    await page.settle()
+    expect(page.path()).toBe('/approvals/requests/12/edit')
+    expect(page.visible().querySelector('input[placeholder="請輸入主旨"]')!.closest('fieldset')!.disabled).toBe(false)
+  })
+
+  // 審查：收到 INVALID_APPROVER 時重新取得人員名單
+  it('INVALID_APPROVER reads the directory again', async () => {
+    const backend = fakeBackend()
+    page.respond = async (url, init) => {
+      if (init?.method === 'PUT' && url.endsWith('/submit')) {
+        return json(400, { message: 'Approvers must be active', code: 'INVALID_APPROVER', data: { employee_ids: ['108'] } })
+      }
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    const reads = () => backend.calls.filter((call) => call === 'GET /api/directory').length
+    const before = reads()
+    await page.clickButton('送出申請')
+    expect(reads()).toBe(before + 1)
+  })
+
+  // 審查：送出途中失敗後重新整理頁面，表單會留著傳不上去的附件
+  it('after a partial failure the carried notice is cleared from history; reopening with a file that is gone asks to choose it again and does not upload it', async () => {
+    const backend = fakeBackend()
+    let failNextUpload = false
+    page.respond = async (url, init) => {
+      if (init?.method === 'POST' && url.endsWith('/attachments')) {
+        if (failNextUpload) throw new TypeError('Failed to fetch')
+        failNextUpload = true
+      }
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await chooseFiles(['報價單.pdf', '規格.pdf'])
+    await page.clickButton('送出申請')
+    expect(page.path()).toBe('/approvals/requests/12/edit')
+    expect(page.visible().querySelector('[role="alert"]')?.textContent).toBe('已存成草稿，尚未送出：無法連線到伺服器')
+    // 提示已讀進表單，history state 清掉，重新整理時不會再出現
+    expect(page.locationState()).toBeNull()
+
+    // 重新整理：模組重新載入，先前選取的檔案已不在記憶體；舊瀏覽器的 history state 仍帶著沒上傳的附件
+    await page.cleanup()
+    page = setupBackendPage()
+    page.respond = backend.handle
+    await page.open(
+      {
+        pathname: '/approvals/requests/12/edit',
+        state: { pendingAttachments: [{ id: 'gone', name: '規格.pdf', mimeType: 'application/pdf', size: 4 }] },
+      },
+      applicant,
+    )
+    const alerts = [...page.visible().querySelectorAll('[role="alert"]')].map((element) => element.textContent)
+    expect(alerts).toContain('找不到「規格.pdf」的檔案，請移除後重新選擇')
+    expect(removeLabels()).toEqual(['移除 報價單.pdf'])
+
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.calls.some((call) => call.includes('/attachments'))).toBe(false)
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('申請已送出')
+  })
+})

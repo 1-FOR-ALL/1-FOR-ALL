@@ -4,7 +4,7 @@ import { pendingFor } from '../domain/selectors'
 import type { ApprovalRequest, WorkflowAction } from '../domain/types'
 import { APPROVALS_PATH } from '../routes'
 import { isApiEnabled } from '../../../lib/api/client'
-import { isApiApprovalStore, type LoadStatus } from './apiApprovalStore'
+import { isApiApprovalStore, peekApiApprovalStore, type LoadStatus } from './apiApprovalStore'
 import { getPendingCountStore } from './pendingCount'
 import { getApprovalStore, requestVersion, type DispatchResult } from './approvalStore'
 import { nextSeenVersion, type SeenVersion } from './seenVersion'
@@ -128,11 +128,16 @@ export function useApprovalsPendingCount(): Record<string, number> {
   return { [APPROVALS_PATH]: useCount(currentUser.id) }
 }
 
-/** 後端模式的 pending-count；登入者換人時重新讀取。還沒讀到或讀不到時是 0（不顯示紅點，也不沿用 mock 的數字） */
+/**
+ * 後端模式的 pending-count；登入者換人時重新讀取。還沒讀到或讀不到時是 0（不顯示紅點，也不沿用 mock 的數字）。
+ * 側欄在每一頁都會執行：換人時也清空簽核清單（不讀取），沒進簽核頁面就換人時，上一位的清單不會留著，
+ * 分頁重新顯示時也不會用新登入者的憑證讀進標成上一位的清單
+ */
 function useBackendPendingCount(userId: number): number {
   const store = getPendingCountStore()
   useEffect(() => {
     store.setViewer(userId)
+    peekApiApprovalStore()?.forgetUnless(userId)
   }, [store, userId])
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot) ?? 0
 }

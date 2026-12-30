@@ -32,7 +32,8 @@ export interface BackendPage {
   fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
   /** 回應 /api/approvals、/api/directory 的請求；其他模組的請求一律回空清單 */
   respond: (url: string, init: RequestInit | undefined) => Promise<Response>
-  open(path: string, user: User): Promise<void>
+  /** path 可帶 history state（例如送出途中失敗時換到修改頁帶的提示） */
+  open(path: string | { pathname: string; state: unknown }, user: User): Promise<void>
   settle(): Promise<void>
   /** 目前顯示的頁籤（略過保持掛載的背景頁籤） */
   visible(): HTMLElement
@@ -40,6 +41,8 @@ export interface BackendPage {
   fill(selector: string, value: string): Promise<void>
   cleanup(): Promise<void>
   path(): string
+  /** 目前網址的 history state */
+  locationState(): unknown
 }
 
 export function setupBackendPage(): BackendPage {
@@ -53,7 +56,7 @@ export function setupBackendPage(): BackendPage {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root: Root = createRoot(container)
-  let router: { state: { location: { pathname: string } } } | null = null
+  let router: { state: { location: { pathname: string; state: unknown } } } | null = null
 
   const page: BackendPage = {
     fetchMock,
@@ -116,6 +119,7 @@ export function setupBackendPage(): BackendPage {
       vi.unstubAllGlobals()
     },
     path: () => router?.state.location.pathname ?? '',
+    locationState: () => router?.state.location.state,
   }
   return page
 }

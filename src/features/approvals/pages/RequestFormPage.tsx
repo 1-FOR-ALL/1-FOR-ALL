@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { useIsActiveTab } from '../tabs/activeTab'
@@ -29,6 +29,8 @@ import {
 } from '../domain/types'
 import { userName } from '../format'
 import { approvalPaths } from '../routes'
+import { missingFileMessage } from '../store/apiApprovalStore'
+import { getAttachmentFile } from '../store/attachmentFiles'
 import { useApproverDirectory } from '../store/directory'
 import { useApprovalActions, useApprovalRequestState, useSeenVersion } from '../store/hooks'
 import { draftSaveFeedback, withSaveWarning } from '../store/saveFeedback'
@@ -44,6 +46,20 @@ interface CarriedState {
   fieldErrors?: FieldErrors
   invalidApproverIds?: number[]
   pendingAttachments?: Attachment[]
+}
+
+/**
+ * 帶過來、還沒上傳的附件：只留下這次瀏覽還找得到檔案的。
+ * 重新整理後 history state 還在、選取的檔案已不在記憶體，這些附件不放回表單，改提示重新選擇
+ */
+function carriedAttachments(carried: CarriedState | null): { attachments: Attachment[]; missingError: string | null } {
+  const pending = carried?.pendingAttachments ?? []
+  const attachments = pending.filter((attachment) => getAttachmentFile(attachment.id) !== undefined)
+  const missing = pending.filter((attachment) => getAttachmentFile(attachment.id) === undefined)
+  return {
+    attachments,
+    missingError: missing.length > 0 ? missing.map((attachment) => missingFileMessage(attachment.name)).join('；') : null,
+  }
 }
 
 /** 錯誤要顯示在哪些欄位下方 */
@@ -75,14 +91,26 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
 
   // 新申請存草稿後會換到修改網址、表單重新建立，提示透過 location.state 帶過來
   const carried = location.state as CarriedState | null
+  const [carriedFiles] = useState(() => carriedAttachments(carried))
   const [fields, setFields] = useState<DraftFields>(() => {
     const initial = initialFields(request)
-    return { ...initial, attachments: [...initial.attachments, ...(carried?.pendingAttachments ?? [])] }
+    return { ...initial, attachments: [...initial.attachments, ...carriedFiles.attachments] }
   })
-  const [errors, setErrors] = useState<FieldErrors>(carried?.fieldErrors ?? {})
+  // 表單看過的已存附件：存檔時只刪除其中被移除的，其他分頁之後新增的附件不會被刪掉
+  const [knownAttachmentIds, setKnownAttachmentIds] = useState<string[]>(() => (request?.attachments ?? []).map((item) => item.id))
+  const [errors, setErrors] = useState<FieldErrors>(() =>
+    carriedFiles.missingError ? { ...carried?.fieldErrors, attachments: carriedFiles.missingError } : (carried?.fieldErrors ?? {}),
+  )
   const [invalidApproverIds, setInvalidApproverIds] = useState<number[]>(carried?.invalidApproverIds ?? [])
   const [formError, setFormError] = useState<string | null>(carried?.error ?? null)
   const [notice, setNotice] = useState<string | null>(carried?.notice ?? null)
+  // 帶過來的提示只顯示這一次：讀進表單後清掉 history state，重新整理時不再出現
+  const hasCarried = carried !== null
+  useEffect(() => {
+    if (hasCarried) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
+    // 只在第一次掛載時清除
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [addingStage, setAddingStage] = useState(false)
   const [submitted, setSubmitted] = useState<ApprovalRequest | null>(null)
   const [submitPersisted, setSubmitPersisted] = useState(true)
@@ -129,9 +157,12 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
     })
 
   async function save(type: 'saveDraft' | 'submit' | 'resubmit') {
-    const result = await dispatch(request?.id ?? null, { type, fields }, request ? seenVersion : undefined)
+    const result = await dispatch(request?.id ?? null, { type, fields, knownAttachmentIds }, request ? seenVersion : undefined)
     trackVersion(result)
-    setInvalidApproverIds(result.ok ? [] : (result.error.invalidApproverIds ?? []))
+    const invalid = result.ok ? [] : (result.error.invalidApproverIds ?? [])
+    setInvalidApproverIds(invalid)
+    // 後端說簽核人已停用或不符合資格：重新讀取人員名單，新增關卡時不會再選到失效的人
+    if (invalid.length > 0) directory.refresh()
     if (!result.ok && result.savedDraft) {
       // 後端模式送出途中失敗，但草稿已存好：接著編輯這份草稿，沒上傳成功的附件留在表單上，重試時再上傳
       const saved = result.savedDraft
@@ -150,6 +181,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
         return
       }
       setFields((current) => ({ ...current, attachments: [...saved.attachments, ...pendingAttachments] }))
+      setKnownAttachmentIds(saved.attachments.map((item) => item.id))
       setErrors(fieldErrors)
       setFormError(result.error.message)
       return
@@ -158,6 +190,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
       // 申請已在其他分頁更新：表單換成最新內容，避免再按一次儲存時蓋掉其他分頁存的欄位
       const stale = staleDraftState(result.latest)
       setFields(stale.fields)
+      setKnownAttachmentIds(result.latest.attachments.map((item) => item.id))
       setErrors({})
       setFormError(stale.error)
       return
@@ -168,6 +201,10 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
       return
     }
     setErrors({})
+    // 表單的附件換成存好的內容：後端模式新附件換成後端的附件 id，再存一次時不會先刪掉再重新上傳
+    const saved = result.request.attachments
+    setFields((current) => ({ ...current, attachments: saved }))
+    setKnownAttachmentIds(saved.map((item) => item.id))
     if (type === 'saveDraft') {
       const feedback = draftSaveFeedback(result.persisted)
       setNotice(feedback.notice)
@@ -210,7 +247,8 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
       {request && <DecisionBanner request={request} />}
 
       {/* 申請內容占剩下的寬度（至少 320，內容區更窄時縮到同寬）、簽核關卡設定 368；內容區放不下並排時，簽核關卡設定換到申請內容下方 */}
-      <div className="flex flex-wrap gap-6">
+      {/* 存檔或送出期間鎖住表單：等待期間的修改不會在存好後被蓋掉，新申請換到修改頁時也不會遺失 */}
+      <fieldset disabled={submitting} className="m-0 flex min-w-0 flex-wrap gap-6 border-0 p-0">
         <div className="flex min-w-[min(20rem,100%)] flex-1 flex-col gap-6">
           <SectionTitle>申請內容</SectionTitle>
 
@@ -252,6 +290,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
 
           <Field label="附件上傳" error={errors.attachments}>
             <UploadArea
+              disabled={submitting}
               attachments={fields.attachments}
               onChange={(attachments: Attachment[]) => {
                 update({ attachments })
@@ -278,7 +317,7 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
             新增關卡
           </Button>
         </div>
-      </div>
+      </fieldset>
 
       {/* 訊息和按鈕同一列放不下時，按鈕換到訊息下方 */}
       <div className="flex flex-wrap items-center justify-end gap-3">

@@ -1,9 +1,9 @@
 import type { ConvertedRequest } from '../api/approvalDto'
 import * as approvalsApi from '../api/approvalsApi'
-import { failureOf, NOT_FOUND_MESSAGE, type Box } from '../api/approvalsApi'
+import { failureOf, NOT_FOUND_MESSAGE, type ApiFailure, type Box } from '../api/approvalsApi'
 import type { ApprovalRequest, Attachment, DraftFields, FormType, Stage, WorkflowAction } from '../domain/types'
 import { applyAction } from '../domain/workflow'
-import type { ApprovalStore, DispatchResult } from './approvalStore'
+import { STALE_MESSAGE, type ApprovalStore, type DispatchResult } from './approvalStore'
 import { getAttachmentFile } from './attachmentFiles'
 import { getPendingCountStore } from './pendingCount'
 import { forgetNames, rememberNames } from './personNames'
@@ -14,7 +14,8 @@ import { forgetNames, rememberNames } from './personNames'
  *   首頁、我的申請、待簽核頁沿用 domain/selectors 從這份清單篩出各自的資料。
  * - 不讀寫 localStorage、IndexedDB，也不載入示範資料。
  * - 換人登入（setViewer）時先清空，再讀新登入者的清單；上一位的回應晚到時丟棄。
- * - 網址直接開啟、不在清單裡的申請，以 GET /api/approvals/:id 補讀（loadRequest）。
+ *   側欄每一頁都會呼叫 forgetUnless，沒進簽核頁面就換人時也會清空。
+ * - 網址直接開啟、不在清單裡的申請，以 GET /api/approvals/:id 補讀（loadRequest），重新讀取清單時一起重新讀取。
  */
 
 /** store 用到的 API 函式；測試時換成假的 */
@@ -42,6 +43,20 @@ export interface ApiStoreOptions {
 export const SAVED_NOT_SUBMITTED = '已存成草稿，尚未送出：'
 /** 存草稿時草稿已存好、但有附件沒有上傳成功 */
 export const SAVED_WITHOUT_ALL_FILES = '已存成草稿，有附件沒有上傳成功：'
+/** 送出遇到版本或狀態衝突、又讀不到最新內容時的訊息 */
+export const LATEST_UNAVAILABLE = '這筆申請已在其他地方更新，但目前讀不到最新內容，這次的操作沒有送出，請稍後重新載入再操作'
+
+/** 要上傳的附件找不到檔案時的訊息（例如重新整理後，先前選取的檔案已不在） */
+export const missingFileMessage = (name: string) => `找不到「${name}」的檔案，請移除後重新選擇`
+
+/** 表單上的附件找不到檔案 */
+class MissingFileError extends Error {
+  readonly attachmentName: string
+  constructor(attachmentName: string) {
+    super(missingFileMessage(attachmentName))
+    this.attachmentName = attachmentName
+  }
+}
 
 const sameStages = (a: readonly Stage[], b: readonly Stage[]) =>
   a.length === b.length && a.every((stage, index) => stage.name === b[index].name && stage.approverId === b[index].approverId)
@@ -56,6 +71,14 @@ function changedFields(current: ApprovalRequest, fields: DraftFields): Partial<a
   return changes
 }
 
+/** 上傳附件失敗的原因；找不到檔案時標在附件欄位 */
+function uploadFailure(error: unknown): ApiFailure {
+  if (error instanceof MissingFileError) {
+    return { kind: 'other', error: { message: error.message, field: 'attachments' }, reason: error.message }
+  }
+  return failureOf(error)
+}
+
 /** idle：還沒有登入者；loading：第一次讀取中；ready：讀到了；error：第一次讀取失敗（之後重新讀取失敗時保留已顯示的資料） */
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -65,6 +88,11 @@ export type RequestLoad = 'found' | 'notFound' | 'error'
 export interface ApiApprovalStore extends ApprovalStore {
   /** 目前登入者；null 代表登出。換人時清空清單並重新讀取 */
   setViewer(userId: number | null): void
+  /**
+   * 登入者已不是 userId 時清空清單、作廢進行中的請求，但不讀取（側欄每一頁都會呼叫，不必每頁讀三份清單）。
+   * 之後進入簽核頁面時 setViewer 才讀新登入者的清單。
+   */
+  forgetUnless(userId: number | null): void
   /** 目前清單屬於哪一位登入者 */
   getViewer(): number | null
   getStatus(): LoadStatus
@@ -86,6 +114,11 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
   const singles = new Map<string, RequestLoad | 'loading'>()
   /** 每次換人加 1；讀取完成時登入者已換人就丟棄結果 */
   let generation = 0
+  /** 每次開始讀取清單加 1；較早開始的讀取晚回來時丟棄 */
+  let loadSeq = 0
+  /** 每次把動作或單筆讀取的結果放進清單加 1；清單讀取開始後才寫入的申請，以寫入的內容為準 */
+  let writeTick = 0
+  const writes = new Map<string, number>()
 
   function notify() {
     for (const listener of listeners) listener()
@@ -105,32 +138,77 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     return [...byId.values()]
   }
 
+  /** 把動作或單筆讀取的結果放進清單，並記下寫入的時間點 */
+  function put(incoming: readonly ApprovalRequest[]) {
+    requests = upsert(requests, incoming)
+    for (const item of incoming) writes.set(item.id, ++writeTick)
+  }
+
+  /** 清空清單與補讀狀態；進行中的請求回來時丟棄 */
+  function reset(userId: number | null) {
+    generation++
+    viewer = userId
+    requests = EMPTY
+    singles.clear()
+    writes.clear()
+    forgetNames()
+    status = userId === null ? 'idle' : 'loading'
+    notify()
+  }
+
   async function load(): Promise<void> {
     if (viewer === null) return
     const started = generation
+    const seq = ++loadSeq
+    const tickAtStart = writeTick
+    // 先前以網址單筆讀取、不在任何清單裡的申請也一起重新讀取，避免一直顯示舊內容
+    const singleIds = [...singles].filter(([, state]) => state === 'found').map(([id]) => id)
     try {
-      const results = await Promise.all(boxes.map((box) => api.fetchBox(box)))
-      if (started !== generation) return
+      const [results, singleResults] = await Promise.all([
+        Promise.all(boxes.map((box) => api.fetchBox(box))),
+        Promise.allSettled(singleIds.map((id) => api.fetchRequest(id))),
+      ])
+      // 已換人，或之後又開始了新的讀取：這次的結果比較舊，丟棄
+      if (started !== generation || seq !== loadSeq) return
       const converted = results.flat()
       remember(converted)
-      // 清單以這次讀到的為準；先前單筆補讀、不在任何 box 裡的申請（例如未來關卡才輪到的）保留
-      // 讀取期間完成的動作（核准、存草稿等）已放進清單，回應比這次讀到的新；同一筆保留 revision 較新的
       const fetched = upsert(
         EMPTY,
         converted.map((item) => item.request),
       )
-      const newer = new Map(requests.map((item) => [item.id, item]))
+      const current = new Map(requests.map((item) => [item.id, item]))
+      // 讀取開始後才寫入的申請（核准、存草稿、建立草稿等），內容比這次讀到的新
+      const writtenSince = (id: string) => (writes.get(id) ?? 0) > tickAtStart
+      const newer = (kept: ApprovalRequest | undefined, fresh: ApprovalRequest) =>
+        kept !== undefined && (writtenSince(fresh.id) || (kept.revision ?? 0) > (fresh.revision ?? 0))
       const listed = fetched.map((item) => {
-        const current = newer.get(item.id)
-        return current && (current.revision ?? 0) > (item.revision ?? 0) ? current : item
+        const kept = current.get(item.id)
+        return newer(kept, item) ? kept! : item
       })
       const listedIds = new Set(listed.map((item) => item.id))
-      const extras = requests.filter((item) => !listedIds.has(item.id) && singles.get(item.id) === 'found')
-      requests = [...listed, ...extras]
+      const extras: ApprovalRequest[] = []
+      singleIds.forEach((id, index) => {
+        if (listedIds.has(id)) return
+        listedIds.add(id)
+        const result = singleResults[index]
+        const kept = current.get(id)
+        if (result.status === 'fulfilled') {
+          remember([result.value])
+          extras.push(newer(kept, result.value.request) ? kept! : result.value.request)
+        } else if (failureOf(result.reason).kind === 'notFound' && !writtenSince(id)) {
+          // 已刪除或沒有權限再看：從清單移除，頁面顯示找不到
+          singles.set(id, 'notFound')
+        } else if (kept) {
+          extras.push(kept)
+        }
+      })
+      // 讀取期間才建立、這次清單還沒有的申請（例如剛建立的草稿）保留
+      const created = requests.filter((item) => !listedIds.has(item.id) && writtenSince(item.id))
+      requests = [...listed, ...extras, ...created]
       status = 'ready'
       notify()
     } catch {
-      if (started !== generation) return
+      if (started !== generation || seq !== loadSeq) return
       // 第一次就讀不到：顯示錯誤與重新載入；之後重新讀取失敗時保留已顯示的資料
       if (status !== 'ready') {
         status = 'error'
@@ -160,25 +238,37 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
 
   /** 把存好的申請放進清單並通知畫面 */
   function keep(request: ApprovalRequest) {
-    requests = upsert(requests, [request])
+    put([request])
     notify()
   }
 
   /**
    * 存草稿、送出、重送：建立（POST）或修改（PATCH，只送有改的欄位）→ 刪除被移除的附件 → 依加入順序上傳新附件 →（送出時）PUT submit。
    * 任何一步失敗就停止。第一步就失敗代表什麼都沒存；之後才失敗則附上已存好的草稿與沒上傳成功的附件。
+   * knownAttachmentIds 是表單載入或上次存檔時看到的後端附件：只刪除其中被使用者移除的，其他分頁之後新增的附件不會被刪掉。
+   * 每次請求完成後都確認登入者沒有換人；換人了就停止，不把上一位的草稿放回清單，也不送下一個請求。
    */
   async function saveAndSubmit(
     current: ApprovalRequest | null,
     fields: DraftFields,
     submitAfter: boolean,
     revision: number,
+    knownAttachmentIds: readonly string[] | undefined,
   ): Promise<DispatchResult> {
     const started = generation
+    const gone = () => started !== generation
     const stale = (): DispatchResult => ({ ok: false, error: { message: '' } })
+    /** 版本不同或狀態已改變：補讀最新的申請，表單換成最新內容，使用者確認後再操作 */
+    const conflict = async (failure: ApiFailure, id: string): Promise<DispatchResult> => {
+      const latest = await refresh(id)
+      if (gone()) return stale()
+      if (latest) return { ok: false, error: failure.error, latest }
+      return { ok: false, error: { message: LATEST_UNAVAILABLE } }
+    }
 
     // 1. 建立或修改草稿
     let draft: ApprovalRequest
+    let patched = false
     try {
       if (current === null) {
         const body = {
@@ -190,22 +280,48 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
         draft = (await api.createDraft(body)).request
       } else {
         const changes = changedFields(current, fields)
-        draft = Object.keys(changes).length > 0 ? (await api.updateDraft(current.id, revision, changes)).request : { ...current, revision }
+        patched = Object.keys(changes).length > 0
+        draft = patched ? (await api.updateDraft(current.id, revision, changes)).request : { ...current, revision }
       }
     } catch (error) {
+      if (gone()) return stale()
       const failure = failureOf(error)
-      if (started !== generation) return stale()
-      if ((failure.kind === 'stale' || failure.kind === 'changed') && current) {
-        const latest = await refresh(current.id)
-        if (latest) return { ok: false, error: failure.error, latest }
-      }
+      if ((failure.kind === 'stale' || failure.kind === 'changed') && current) return conflict(failure, current.id)
       return { ok: false, error: failure.error }
     }
-    if (started !== generation) return stale()
+    if (gone()) return stale()
+
+    const known = knownAttachmentIds ? new Set(knownAttachmentIds) : null
+    const wanted = new Set(fields.attachments.map((attachment) => attachment.id))
+    const removedFrom = (list: readonly Attachment[]) =>
+      list.filter((item) => !wanted.has(item.id) && (known === null || known.has(item.id)))
+
+    // 沒有改欄位就不會 PATCH，後端不會檢查版本：要異動附件前先確認表單看到的仍是最新版本，
+    // 否則可能依舊內容刪掉附件，之後送出才發現版本不同
+    if (
+      current !== null &&
+      !patched &&
+      (removedFrom(draft.attachments).length > 0 || newAttachments(fields, draft.attachments).length > 0)
+    ) {
+      let latest: ConvertedRequest
+      try {
+        latest = await api.fetchRequest(current.id)
+      } catch (error) {
+        if (gone()) return stale()
+        return { ok: false, error: failureOf(error).error }
+      }
+      if (gone()) return stale()
+      remember([latest])
+      if ((latest.request.revision ?? 0) !== revision) {
+        keep(latest.request)
+        return { ok: false, error: { message: STALE_MESSAGE }, latest: latest.request }
+      }
+      draft = latest.request
+    }
 
     // 存好之後的失敗：清單放存好的內容，回傳草稿與沒上傳成功的附件
-    const partial = (error: unknown, saved: ApprovalRequest, failedAttachments: string[]): DispatchResult => {
-      const failure = failureOf(error)
+    const partial = (failure: ApiFailure, saved: ApprovalRequest, failedAttachments: string[]): DispatchResult => {
+      if (gone()) return stale()
       keep(saved)
       const prefix = submitAfter ? SAVED_NOT_SUBMITTED : SAVED_WITHOUT_ALL_FILES
       // 欄位錯誤的訊息維持原本的原因（例如請填寫內容說明），整頁訊息加上「已存成草稿，尚未送出：」
@@ -219,30 +335,32 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     }
 
     // 2. 刪除表單上已移除的附件
-    const wanted = new Set(fields.attachments.map((attachment) => attachment.id))
     let attachments: Attachment[] = draft.attachments
-    for (const attachment of draft.attachments.filter((item) => !wanted.has(item.id))) {
+    for (const attachment of removedFrom(draft.attachments)) {
       try {
         await api.deleteAttachment(draft.id, attachment.id)
-        attachments = attachments.filter((item) => item.id !== attachment.id)
       } catch (error) {
-        return partial(error, { ...draft, attachments }, newAttachments(fields, attachments))
+        return partial(failureOf(error), { ...draft, attachments }, newAttachments(fields, attachments))
       }
+      if (gone()) return stale()
+      attachments = attachments.filter((item) => item.id !== attachment.id)
     }
 
     // 3. 依加入順序上傳新附件（id 不在後端申請裡的）
     const pending = newAttachments(fields, attachments)
     for (const [index, attachmentId] of pending.entries()) {
+      let uploaded: Attachment
       try {
         const file = fileOf(attachmentId)
-        if (!file) throw new Error('找不到要上傳的檔案')
-        attachments = [...attachments, await api.uploadAttachment(draft.id, file)]
+        if (!file) throw new MissingFileError(fields.attachments.find((item) => item.id === attachmentId)?.name ?? '')
+        uploaded = await api.uploadAttachment(draft.id, file)
       } catch (error) {
-        return partial(error, { ...draft, attachments }, pending.slice(index))
+        return partial(uploadFailure(error), { ...draft, attachments }, pending.slice(index))
       }
+      if (gone()) return stale()
+      attachments = [...attachments, uploaded]
     }
     draft = { ...draft, attachments }
-    if (started !== generation) return stale()
 
     // 4. 送出或重送
     if (!submitAfter) {
@@ -251,13 +369,16 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     }
     try {
       const submitted = await api.submitRequest(draft.id, draft.revision ?? revision)
-      if (started !== generation) return stale()
+      if (gone()) return stale()
       remember([submitted])
       keep(submitted.request)
       return { ok: true, request: submitted.request, persisted: true }
     } catch (error) {
-      if (started !== generation) return stale()
-      return partial(error, draft, [])
+      if (gone()) return stale()
+      const failure = failureOf(error)
+      // 版本不同或狀態已改變：不把這份草稿當成已存妥，改讀最新內容，避免重試時一直帶舊版本
+      if ((failure.kind === 'stale' || failure.kind === 'changed') && current) return conflict(failure, draft.id)
+      return partial(failure, draft, [])
     }
   }
 
@@ -268,7 +389,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       const converted = await api.fetchRequest(id)
       if (started !== generation) return undefined
       remember([converted])
-      requests = upsert(requests, [converted.request])
+      put([converted.request])
       notify()
       return converted.request
     } catch {
@@ -288,14 +409,12 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
 
     setViewer(userId) {
       if (userId === viewer) return
-      generation++
-      viewer = userId
-      requests = EMPTY
-      singles.clear()
-      forgetNames()
-      status = userId === null ? 'idle' : 'loading'
-      notify()
+      reset(userId)
       void load()
+    },
+
+    forgetUnless(userId) {
+      if (viewer !== null && viewer !== userId) reset(null)
     },
 
     reload: load,
@@ -311,7 +430,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
         const converted = await api.fetchRequest(id)
         if (started !== generation) return 'error'
         remember([converted])
-        requests = upsert(requests, [converted.request])
+        put([converted.request])
         result = 'found'
       } catch (error) {
         if (started !== generation) return 'error'
@@ -333,14 +452,14 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       // 畫面看到的版本（requestVersion）就是後端的 revision
       const revision = expectedVersion !== undefined ? Number(expectedVersion) : (current?.revision ?? 0)
       if (action.type === 'saveDraft' || action.type === 'submit' || action.type === 'resubmit') {
-        return saveAndSubmit(current, action.fields, action.type !== 'saveDraft', revision)
+        return saveAndSubmit(current, action.fields, action.type !== 'saveDraft', revision, action.knownAttachmentIds)
       }
       const started = generation
       try {
         const converted = await send(current!, action, revision)
         if (started !== generation) return { ok: false, error: { message: '' } }
         remember([converted])
-        requests = upsert(requests, [converted.request])
+        put([converted.request])
         notify()
         options.onReviewed?.()
         return { ok: true, request: converted.request, persisted: true }
@@ -375,6 +494,11 @@ export function getApiApprovalStore(): ApiApprovalStore {
       reloadWhenVisible({ reload: async () => count.reload() }, document)
     }
   }
+  return singleton
+}
+
+/** 已建立的共用 store；還沒建立（沒進過簽核頁面）時回傳 null，不會因此建立 */
+export function peekApiApprovalStore(): ApiApprovalStore | null {
   return singleton
 }
 
