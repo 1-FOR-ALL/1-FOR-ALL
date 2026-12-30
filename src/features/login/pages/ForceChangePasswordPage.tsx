@@ -150,7 +150,7 @@ function ForceChangeFlow({ ticket }: { ticket: string }) {
       navigate(loginPaths.signIn, { replace: true })
     })
 
-  // 密碼紀錄這次讀不到時是預設值：和送出時讀不到一樣提示、停用送出，「不可與前 3 次密碼相同」顯示中性
+  // 密碼紀錄這次讀不到時是預設值：和送出時讀不到一樣提示、停用送出，「不可與目前密碼相同」顯示中性
   const history = service.passwordStatus(userId, new Date())
   const formUnreadable = dueDate === null && (history.unreadable || saveUnreadable)
 

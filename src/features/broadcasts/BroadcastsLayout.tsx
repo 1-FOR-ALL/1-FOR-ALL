@@ -1,26 +1,40 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
+import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { BroadcastTabsContext, type BroadcastTabsContextValue } from './broadcastTabsContext'
 import { useBroadcasts } from './broadcastsContext'
-import { readStorage, writeStorage } from './safeStorage'
+import { readStorage, removeStorage, writeStorage } from './safeStorage'
+import { getBroadcastStatus } from './status'
 import * as tabsLib from './tabs'
 
-const STORAGE_KEY = 'eip.broadcastTabs'
+/** 舊版不分登入者的儲存鍵：裡面可能有別人的草稿，不再讀取，進入模組時清掉 */
+const LEGACY_STORAGE_KEY = 'eip.broadcastTabs'
+/** 頁籤與草稿依登入者分開存：同一個分頁換人登入時，看不到前一位還沒發布的內容 */
+const storageKey = (userId: number) => `eip.broadcastTabs.${userId}`
 
 const fixedLabels = { main: '廣播管理', new: '建立廣播', history: '歷史廣播' } as const
 
 /**
  * 廣播模組版面：管理模組頁籤（存在 sessionStorage，離開模組或重新整理都保留），
  * 並把頁籤提供給頂部列顯示。
+ * 登入者換人時整個版面重新掛載：頁籤與草稿換成這位登入者自己的，前一位還沒完成的寫入一併取消。
  */
 export function BroadcastsLayout() {
+  const { currentUser } = useCurrentUser()
+  return <UserBroadcastsLayout key={currentUser.id} userId={currentUser.id} />
+}
+
+function UserBroadcastsLayout({ userId }: { userId: number }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { getBroadcast, now } = useBroadcasts()
-  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
+  const { getBroadcast, now, watch, loadState } = useBroadcasts()
+  // 廣播管理的頁面都會用到管理清單（頁籤標題、編輯頁、取代視窗）：在模組內期間持續讀取
+  useEffect(() => watch('manage'), [watch])
+  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', storageKey(userId))))
+  useEffect(() => removeStorage('sessionStorage', LEGACY_STORAGE_KEY), [])
   const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
   const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
 
@@ -33,8 +47,8 @@ export function BroadcastsLayout() {
   }
 
   useEffect(() => {
-    writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
-  }, [state])
+    writeStorage('sessionStorage', storageKey(userId), JSON.stringify(state))
+  }, [state, userId])
 
   /** 各頁籤還在排隊的寫入；關閉頁籤的當下同步取消 */
   const [pendingWrites] = useState(() => new Map<tabsLib.TabId, AbortController>())
@@ -84,11 +98,13 @@ export function BroadcastsLayout() {
       const broadcast = getBroadcast(id.slice('edit:'.length))
       return broadcast ? tabsLib.editTabLabel(broadcast.message) : '編輯廣播'
     }
-    // 已下線或不存在的廣播不再顯示編輯頁籤（例如在管理頁結束了正在編輯的廣播）
+    // 已下線或不存在的廣播不再顯示編輯頁籤（例如在管理頁結束了正在編輯的廣播）；
+    // 管理清單還沒讀到（後端模式剛進來、或讀取失敗）時不能斷定不存在，頁籤先保留
+    const listLoaded = loadState.manage === 'ready'
     const stillEditable = (id: tabsLib.TabId) => {
-      if (!id.startsWith('edit:') || id === current) return true
+      if (!id.startsWith('edit:') || id === current || !listLoaded) return true
       const broadcast = getBroadcast(id.slice('edit:'.length))
-      return !!broadcast && !broadcast.ended_at && Date.parse(broadcast.end_at) > now.getTime()
+      return !!broadcast && getBroadcastStatus(broadcast, now) !== 'ended'
     }
     const ids: tabsLib.TabId[] = ['main', ...state.tabs.map((tab) => tab.id).filter(stillEditable)]
     return ids.map((id) => ({
@@ -98,7 +114,7 @@ export function BroadcastsLayout() {
       onSelect: () => navigate(tabsLib.tabPath(id)),
       onClose: id === 'main' ? undefined : () => requestClose(id),
     }))
-  }, [state.tabs, current, getBroadcast, now, navigate, requestClose])
+  }, [state.tabs, current, getBroadcast, now, loadState.manage, navigate, requestClose])
 
   useTopBarTabs(topBarTabs)
 
