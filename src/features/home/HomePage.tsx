@@ -1,3 +1,4 @@
+import { Button } from '../../components/ui/Button'
 import { ArrowRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -19,7 +20,7 @@ import {
 import { pendingLeavePath, pendingPersonalLeavePath } from '../attendance/routes'
 import { canViewEvent, EVENT_SCOPE_LABELS } from '../calendar/calendar'
 import { useCalendarEvents } from '../calendar/calendarEventsContext'
-import { getDateKey } from '../calendar/utils/calendarDates'
+import { currentDay } from '../attendance/attendanceApi'
 import { getCalendarOccurrences } from '../calendar/utils/calendarOccurrences'
 import { useProjects } from '../projects/api'
 import { useTaskStats } from '../projects/useTaskStats'
@@ -111,7 +112,7 @@ export function HomePage() {
   const { events, remote } = useCalendarEvents()
   const home = remote?.home
   const { snapshot, loading: attendanceLoading, error: attendanceError, issues, limited } = useAttendance()
-  const day = remote?.today ?? getDateKey(new Date())
+  const day = remote?.today ?? currentDay()
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const index = attendance.records.indexOf(day)
   const today = index >= 0 ? attendance.records.slice(index, 1)[0] : undefined
@@ -199,13 +200,12 @@ export function HomePage() {
 
           <Section id="home-schedule" title="今日行程">
             {home?.loading ? (
-              <p role="status">載入行程中…</p>
+              <p role="status" className="p-3 text-sm text-ink-2">載入行程中…</p>
             ) : home?.error ? (
-              <p role="alert">
+              <p role="alert" className="flex flex-wrap items-center gap-3 rounded border border-line p-3 text-sm">
                 {home.error}{' '}
-                <button type="button" onClick={home.retry}>
-                  重新載入
-                </button>
+                <Button variant="secondary" onClick={home.retry}>
+                  重新載入</Button>
               </p>
             ) : (
               <Link

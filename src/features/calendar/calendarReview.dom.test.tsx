@@ -201,3 +201,45 @@ it('shows the day empty hint only after an empty successful response', async () 
     },
   )
 })
+// spectra-scenario: calendar-api / Day rollover / Midnight
+it('refreshes the open second meeting at midnight and closes it if removed', async () => {
+  let row: CalendarEvent = { ...meeting('2026-05-13'), repeat: { frequency: 'weekly', interval: 1 } }
+  await mount(
+    '/calendar?day=' + target,
+    async () => [row],
+    async (host) => {
+      await click(host, '.timeline-event')
+      const detail = () => host.querySelector('.calendar-detail')?.textContent
+      expect(detail()).toContain('2026/05/20')
+      const rollover = async (day: number) => {
+        vi.setSystemTime(new Date(Date.UTC(2026, 4, day, 16)))
+        await act(async () => window.dispatchEvent(new Event('focus')))
+      }
+      row = { ...row, title: '會議新版', location: '討論室', time: '13:00', endTime: '14:00' }
+      await rollover(29)
+      for (const value of ['會議新版', '討論室', '13:00', '2026/05/20']) expect(detail()).toContain(value)
+      row = { ...row, repeat: undefined }
+      await rollover(30)
+      expect(detail()).toBeUndefined()
+    },
+  )
+})
+// spectra-scenario: calendar-api / Read failure / Retry
+it('uses a visible retry action and distinguishes a filtered month', async () => {
+  let failed = true
+  await mount(
+    '/calendar',
+    async () => {
+      if (failed) throw Error('500')
+      return [meeting(today)]
+    },
+    async (host) => {
+      const retry = host.querySelector<HTMLButtonElement>('.calendar-page [role=alert] button')!
+      expect(retry.className).not.toBe('')
+      failed = false
+      await click(host, '.calendar-page [role=alert] button')
+      await click(host, 'button[data-scope=company]')
+      expect(host.textContent).toContain('沒有符合篩選的行程')
+    },
+  )
+})

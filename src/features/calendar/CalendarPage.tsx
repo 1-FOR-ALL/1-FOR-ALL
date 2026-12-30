@@ -1,3 +1,4 @@
+import { Button } from '../../components/ui/Button'
 /** EIP 行事曆，提供月／週／日導覽、範圍篩選與示範行程。 */
 import { CalendarHolidayLabel } from './components/CalendarHolidayLabel'
 import { queryRange } from './calendarApi'
@@ -53,7 +54,12 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   const [selectedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
   const visibleEvents = events.filter((event) => canViewEvent(event, currentUser))
   const originalEvent = visibleEvents.find((event) => event.id === selectedEvent?.id)
-  const openedEvent = originalEvent ? selectedEvent : null
+  let openedEvent = originalEvent ? selectedEvent : null
+  if (remote && originalEvent && selectedEvent) {
+    const { date } = selectedEvent
+    openedEvent = getCalendarOccurrences([originalEvent], date, date)[date]?.find((item) => item.date === date) ?? null
+  }
+  if (remote && selectedEvent && !openedEvent && !remote.loading && !remote.error) setOpenedEvent(null)
   const editableEvent = allowWrite && originalEvent && canEditEvent(originalEvent, currentUser) ? originalEvent : undefined
   const [returnFocusKey, setReturnFocusKey] = useState<string | null>(null)
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(requestedDay ?? null)
@@ -272,17 +278,23 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
 
   return (
     <div className="calendar-page">
-      {remote?.loading && <p role="status">載入行程中…</p>}
+      {remote?.loading && (
+        <p role="status" className="p-3 text-sm text-ink-2">
+          載入行程中…
+        </p>
+      )}
       {remote?.error && (
-        <p role="alert">
+        <p role="alert" className="flex items-center gap-3 rounded border border-line p-3 text-sm">
           {remote.error}{' '}
-          <button type="button" onClick={remote.retry}>
+          <Button variant="secondary" onClick={remote.retry}>
             重新載入
-          </button>
+          </Button>
         </p>
       )}
       {remote && view !== 'day' && !remote.loading && !remote.error && !Object.values(eventsByDate).some((day) => day.length) && (
-        <p role="status">此區間沒有行程</p>
+        <p role="status" className="p-3 text-sm text-ink-2">
+          {filter === 'all' ? '此區間沒有行程' : '此區間沒有符合篩選的行程'}
+        </p>
       )}
       {allowWrite && isCreateTabOpen && (
         <div hidden={activeTab !== 'create'}>
