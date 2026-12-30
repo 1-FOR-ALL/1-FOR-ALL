@@ -340,7 +340,7 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     return [...unique.values()]
   }
 
-  function resolvePendingConflicts(rows: AttendanceRequest[], previous: AttendanceRequest[]) {
+  function resolvePendingConflicts(rows: AttendanceRequest[]) {
     // 清單尚未同步時，409 是唯一可用的待審資訊。取得該次補登後交由實際單據控制。
     for (const item of rows) {
       const { application } = item
@@ -351,11 +351,11 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       for (const [punch] of correctionTimes(application)) {
         const conflict = pending.get(punch)
         if (!conflict || conflict.earlier.has(item.id)) continue
-        // 員工電腦可能走得比伺服器快。時間無法確認時，等兩次成功查詢都讀到同一張新單的結案結果。
+        // 409 沒有提供衝突單號。反覆讀到同一筆舊駁回或撤回紀錄，仍不能證明這次待審的補登已結案。
+        // 讀到待審單後交由該單狀態控制；直接讀到結案時，須有本次送件以後的審核或撤回時間。
         const decision = item.decision
         const resolvedSinceSubmit = decision?.decidedAt && Date.parse(decision.decidedAt) >= conflict.submittedAt
-        const confirmed = previous.some((row) => row.id === item.id && row.decision?.status === decision?.status)
-        if (!decision || decision.status === 'approved' || resolvedSinceSubmit || confirmed) {
+        if (!decision || decision.status === 'approved' || resolvedSinceSubmit) {
           pending.delete(punch)
         }
       }
@@ -397,8 +397,8 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     if (source === 'personalLeaves' || source === 'personalCorrections') {
       // 個人申請及歷史紀錄連續兩次成功讀取都缺少才移除，避免一次漏列讓撤回時間消失。
       const previous = lastPersonalRows.get(source) ?? []
-      // 先處理實際回傳的補登，避免把下方補回的舊資料當作第二次確認。
-      if (source === 'personalCorrections' && pendingConflicts.size) resolvePendingConflicts(rows, previous)
+      // 只採用這次清單實際回傳的補登，不採用下方補回的歷史紀錄。
+      if (source === 'personalCorrections' && pendingConflicts.size) resolvePendingConflicts(rows)
       const present = new Set(rows.map((row) => row.id))
       lastPersonalRows.set(source, rows.slice())
       for (const row of previous) {
