@@ -7,7 +7,15 @@ import { CalendarEventDetail } from './components/CalendarEventDetail'
 import { CalendarEventForm } from './components/CalendarEventForm'
 import { CalendarExport } from './components/CalendarExport'
 import { CalendarTimeline } from './components/CalendarTimeline'
-import { canEditEvent, canViewEvent, WORKDAY_LABEL, type CalendarEvent, type CalendarEventDraft, type EventScope } from './calendar'
+import {
+  ALL_DAY_LABEL,
+  canChangeEventScope,
+  canEditEvent,
+  canViewEvent,
+  type CalendarEvent,
+  type CalendarEventDraft,
+  type EventScope,
+} from './calendar'
 import { useCalendarEvents } from './calendarEventsContext'
 import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes, getOccurrenceKey } from './utils/calendarOccurrences'
@@ -196,7 +204,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
 
   // 覆寫同一筆本機行程，並移到修改後的開始日期。
   function updateEvent(draft: CalendarEventDraft) {
-    if (!editingEvent || !canEditDraft) return
+    if (!editingEvent || !canEditDraft || !canChangeEventScope(editingEvent, currentUser, draft.scope)) return
     const updated = { ...editingEvent, ...draft }
     dispatch({
       type: 'update',
@@ -267,6 +275,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
             key={editingEvent.id}
             initialDate={editingEvent.date}
             editingEvent={editingEvent}
+            disablePersonal={!canChangeEventScope(editingEvent, currentUser, 'personal')}
             onSave={updateEvent}
             onCancel={closeEditTab}
           />
@@ -424,10 +433,14 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
                               type="button"
                               className={`event-card ${event.scope}`}
                               key={`${event.id}-${event.date}`}
-                              title={event.allDay ? `${event.title} · ${WORKDAY_LABEL}（${event.time}–${event.endTime}）` : event.title}
+                              title={event.allDay ? `${event.title} · ${ALL_DAY_LABEL}` : event.title}
                               onClick={() => openDay(date)}
                             >
-                              <time>{getEventDayTimes(event, dateKey).start}</time>
+                              {event.allDay ? (
+                                <span className="event-card-all-day">{ALL_DAY_LABEL}</span>
+                              ) : (
+                                <time>{getEventDayTimes(event, dateKey).start}</time>
+                              )}
                               <span>{event.title}</span>
                             </button>
                           ))}

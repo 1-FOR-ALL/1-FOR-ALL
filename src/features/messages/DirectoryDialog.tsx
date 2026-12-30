@@ -6,6 +6,7 @@ import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
 import { TextField } from '../../components/ui/TextField'
 import { GroupAvatarField } from './GroupAvatarField'
+import { characterCount, groupNameLengthError, groupNameMaxLength } from './messageLimits'
 import { useMessages } from './messagesContext'
 import type { DirectoryContact } from './messagesData'
 
@@ -28,6 +29,7 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
   const [avatar, setAvatar] = useState<File>()
   const [editingAvatar, setEditingAvatar] = useState(false)
   const creatingGroup = props.mode === 'group'
+  const nameError = groupNameLengthError(name)
   const selectingMembers = props.mode !== 'friend'
   const joined = props.mode === 'friend' ? props.friends : props.mode === 'invite' ? props.members : undefined
   const departments = [...new Set(props.contacts.map((contact) => contact.department))]
@@ -58,7 +60,9 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving) return
-    if (props.mode === 'group' && name.trim() && selected.length && !editingAvatar) props.onCreateGroup(name.trim(), selected, avatar)
+    if (props.mode === 'group' && name.trim() && !nameError && selected.length && !editingAvatar) {
+      props.onCreateGroup(name.trim(), selected, avatar)
+    }
     if (props.mode === 'friend' && selected.length && !props.friends.has(selected[0])) props.onAddFriend(selected[0])
     if (props.mode === 'invite' && selected.length) props.onInvite(selected)
   }
@@ -72,7 +76,11 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
           <Button variant="secondary" onClick={props.onClose} disabled={saving}>
             取消
           </Button>
-          <Button type="submit" form={formId} disabled={saving || !selected.length || (creatingGroup && (!name.trim() || editingAvatar))}>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={saving || !selected.length || (creatingGroup && (!name.trim() || !!nameError || editingAvatar))}
+          >
             {creatingGroup ? '建立群組' : props.mode === 'invite' ? '邀請成員' : '加入好友'}
           </Button>
         </>
@@ -86,6 +94,9 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
             label="群組名稱"
             placeholder="輸入群組名稱"
             value={name}
+            error={nameError}
+            counter={`${characterCount(name)} / ${groupNameMaxLength}`}
+            counterOver={!!nameError}
             onChange={(event) => setName(event.target.value)}
             required
           />

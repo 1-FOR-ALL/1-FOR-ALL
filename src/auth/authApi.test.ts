@@ -2,7 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../lib/api/client'
 import { clearApiSession, forgetApiSessionInPage, subscribeApiSession, writeApiSession } from './apiSession'
-import { authorizedRequest, changeOwnPassword, login, onSessionRejected, userOfEmployee, type EmployeeDto } from './authApi'
+import {
+  authorizedEnvelope,
+  authorizedRequest,
+  changeOwnPassword,
+  login,
+  onSessionRejected,
+  userOfEmployee,
+  type EmployeeDto,
+} from './authApi'
 
 const employee = (overrides: Partial<EmployeeDto> = {}): EmployeeDto => ({
   id: '21',
@@ -128,5 +136,39 @@ describe('authorizedRequest', () => {
     fetchMock.mockResolvedValue(json(403, { message: 'Insufficient permissions' }))
     await expect(authorizedRequest('/api/employees')).rejects.toMatchObject({ status: 403 })
     expect(rejected).not.toHaveBeenCalled()
+  })
+})
+
+describe('authorizedEnvelope', () => {
+  const user = { id: 21, name: '測試員', role: 'manager', department: 'hr' } as const
+  const rejected = vi.fn()
+  let unsubscribe: () => void
+
+  beforeEach(() => {
+    rejected.mockReset()
+    unsubscribe = onSessionRejected(rejected)
+  })
+
+  afterEach(() => unsubscribe())
+
+  it('帶上登入憑證的 token，回傳整個回應（含 pagination）', async () => {
+    writeApiSession({ token: 'tok', expiresAt: Date.now() + 60_000, user })
+    const body = { message: 'ok', data: [], pagination: { page: 1, page_size: 15, total: 0, total_pages: 0 } }
+    fetchMock.mockResolvedValue(json(200, body))
+    expect(await authorizedEnvelope('/api/announcements/manage?page=1')).toEqual(body)
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer tok' })
+  })
+
+  it('登入憑證已被清掉時不發出請求', async () => {
+    clearApiSession()
+    await expect(authorizedEnvelope('/api/announcements/manage')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('後端回 401 時和 authorizedRequest 一樣通知登出', async () => {
+    writeApiSession({ token: 'tok', expiresAt: Date.now() + 60_000, user })
+    fetchMock.mockResolvedValue(json(401, { message: 'Invalid or expired access token' }))
+    await expect(authorizedEnvelope('/api/announcements/manage')).rejects.toMatchObject({ status: 401 })
+    expect(rejected).toHaveBeenCalledWith('tok')
   })
 })

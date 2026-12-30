@@ -1,6 +1,6 @@
 /** 依 Penpot 顯示行程詳情，並提供建立者操作與刪除確認。 */
 import { useEffect, useRef, useState } from 'react'
-import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calendar'
+import { EVENT_SCOPE_LABELS, ALL_DAY_LABEL, type CalendarEvent } from '../calendar'
 import { Button } from '../../../components/ui/Button'
 import { Dialog } from '../../../components/ui/Dialog'
 import { getCalendarDepartments } from '../utils/calendarDepartments'
@@ -40,7 +40,7 @@ export function CalendarEventDetail({
         <h2>{event.title}</h2>
         <p className="calendar-detail-time">
           {event.allDay
-            ? `${startLabel}${endLabel ? `–${endLabel.trim()}` : ''} ${WORKDAY_LABEL}（每日 ${event.time}–${event.endTime}）`
+            ? `${startLabel}${endLabel ? `–${endLabel.trim()}` : ''} ${ALL_DAY_LABEL}`
             : `${startLabel} ${event.time}–${endLabel}${event.endTime}`}
         </p>
         <dl>
