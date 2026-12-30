@@ -34,10 +34,11 @@ export const PASSWORD_RULES: PasswordRule[] = [
   { id: 'lower', label: '包含小寫英文字母', shortLabel: '包含小寫英文字母' },
   { id: 'digit', label: '包含數字', shortLabel: '包含數字' },
   { id: 'symbol', label: '包含特殊符號（如 ! @ # $）', shortLabel: '包含特殊符號' },
-  { id: 'history', label: '不可與前 3 次密碼相同', shortLabel: '不可與前 3 次密碼相同' },
+  // 與後端一致：只比對目前密碼（後端只存目前密碼的雜湊值，沒有密碼歷史）
+  { id: 'history', label: '不可與目前密碼相同', shortLabel: '不可與目前密碼相同' },
 ]
 
-/** 每條規則是否符合；history 為最近 3 次密碼（含目前密碼） */
+/** 每條規則是否符合；history 為新密碼不可相同的密碼（目前密碼） */
 export function passwordRules(password: string, history: string[]): Record<PasswordRuleId, boolean> {
   return {
     length: password.length >= 8,
@@ -49,18 +50,9 @@ export function passwordRules(password: string, history: string[]): Record<Passw
   }
 }
 
-/** 後端模式：後端只要求新密碼不可與目前密碼相同（以輸入的舊密碼判斷） */
-export const CURRENT_PASSWORD_RULE_LABEL = '不可與目前密碼相同'
-
-/** 規則的顯示文字；historyLabel 有給時取代「不可與前 3 次密碼相同」 */
-export function passwordRuleList(historyLabel?: string): PasswordRule[] {
-  if (!historyLabel) return PASSWORD_RULES
-  return PASSWORD_RULES.map((rule) => (rule.id === 'history' ? { ...rule, label: historyLabel, shortLabel: historyLabel } : rule))
-}
-
-export function unmetRules(password: string, history: string[], historyLabel?: string): PasswordRule[] {
+export function unmetRules(password: string, history: string[]): PasswordRule[] {
   const result = passwordRules(password, history)
-  return passwordRuleList(historyLabel).filter((rule) => !result[rule.id])
+  return PASSWORD_RULES.filter((rule) => !result[rule.id])
 }
 
 export interface PasswordForm {
@@ -83,13 +75,13 @@ export const OLD_PASSWORD_ERROR = '舊密碼錯誤，請重新輸入'
 export const OLD_PASSWORD_BANNER = { title: '舊密碼錯誤', message: '請確認舊密碼後重新輸入', field: 'current' as const }
 
 /** 送出前的表單檢查（不比對舊密碼是否正確）；沒有錯誤時回傳空物件 */
-export function validatePasswordForm(form: PasswordForm, history: string[], historyLabel?: string): PasswordFormErrors {
+export function validatePasswordForm(form: PasswordForm, history: string[]): PasswordFormErrors {
   const errors: PasswordFormErrors = {}
   if (form.current === '') errors.current = '請輸入舊密碼'
   if (form.next === '') {
     errors.next = '請輸入新密碼'
   } else {
-    const unmet = unmetRules(form.next, history, historyLabel)
+    const unmet = unmetRules(form.next, history)
     if (unmet.length > 0) {
       errors.next = NEW_PASSWORD_RULE_ERROR
       errors.banner = {
