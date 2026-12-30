@@ -36,7 +36,7 @@ In backend mode the module SHALL load, for the signed-in user, the personal area
 
 When the signed-in user changes, the module SHALL clear every loaded item, status and uploader name before loading the areas of the new user. A response to a request sent for the previous user SHALL be discarded. Every write (new folder, rename, copy, delete, new document, edit document, dispatch, upload) SHALL record the sign-in it started under (the user whose files are loaded and the current access token) and SHALL check it before each request and when each response arrives: after signing out, switching users or signing in again (also as the same user), it SHALL send no further request, SHALL NOT put the response into the list, record uploader names or reload any area, and SHALL show no message. An upload batch SHALL stop at that point and count the remaining files as not uploaded.
 
-The loaded list SHALL be cleared as soon as the access token is removed or belongs to another user, also when no `/files` page is open. While the access token belongs to a user other than the one whose files are loaded, the module SHALL send no area request and every write SHALL stop before its first request. A read SHALL be discarded when the access token changes before its response arrives. Reloading when the tab becomes visible SHALL only happen while a page shows the file list.
+The loaded list SHALL be cleared as soon as the access token is removed or belongs to another user, also when no `/files` page is open. While the access token belongs to a user other than the one whose files are loaded, the module SHALL send no area request and every write SHALL stop before its first request. A read SHALL be discarded when the access token changes before its response arrives; when the new access token belongs to the same user, the loaded items SHALL be kept and every area still waiting for such a read SHALL be read again with the new access token (a repeated notice with the same access token SHALL send nothing). Reloading when the tab becomes visible SHALL only happen while a page shows the file list; otherwise the module SHALL remember it and read every loaded area once when a page showing the file list opens again for the same user. Signing out or switching users SHALL forget these pending reads.
 
 #### Scenario: Background reload after switching users off the files page
 
@@ -47,6 +47,16 @@ The loaded list SHALL be cleared as soon as the access token is removed or belon
 
 - **WHEN** the personal area request was sent with user A's access token, and user B signs in (or user A signs in again) before the response arrives
 - **THEN** the response is discarded
+
+#### Scenario: Signing in again as the same user during the first load
+
+- **WHEN** user A opens `/files` and, before the personal area response arrives, user A signs in again in another tab
+- **THEN** the personal area is read again with the new access token without switching tabs or pressing 「重新載入」, the old response is discarded when it arrives, and a failure of the new read shows 「重新載入」
+
+#### Scenario: Returning to the files page after the tab was hidden
+
+- **WHEN** user A leaves `/files`, the tab becomes visible again while user A is in another module, and a colleague has changed a department file
+- **THEN** nothing is read until user A opens `/files` again, and then every loaded area is read once and the new list is shown
 
 #### Scenario: Late response of the previous user
 

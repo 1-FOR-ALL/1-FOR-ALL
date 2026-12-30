@@ -38,10 +38,15 @@ export interface ApiFileStore extends FileStore {
   /**
    * 登入憑證改變時呼叫（fileStore 訂閱 subscribeApiSession）：憑證已清除，或屬於另一位使用者時清空清單，
    * 不必等檔案頁重新掛載；之後由 useFileItems 依當次的登入者重新讀取。
+   * 同一位使用者換了憑證（重新登入）時保留清單，還在等舊憑證回應的檔案區用新憑證重讀
+   * （沒有畫面在用清單時記下來，等檔案頁重新掛載時讀）；同一份憑證重複通知時不重讀。
    */
   syncSession(): void
-  /** 有沒有畫面在使用清單；沒有時分頁重新顯示不重讀 */
-  watched(): boolean
+  /**
+   * 分頁重新顯示時呼叫：有畫面在用清單時重讀全部檔案區；
+   * 沒有時不讀，記下來等檔案頁重新掛載（setViewer）時對既有的檔案區補讀一次
+   */
+  onVisible(): void
   /**
    * 寫入成功後：先用後端回應改清單（update 回傳新的項目清單）並通知畫面，再在背景重讀這個檔案區。
    * 回傳背景重讀的 Promise（呼叫端不必等）。較早送出、還沒回來的讀取會被丟棄，不會蓋掉剛改好的內容。
@@ -61,6 +66,8 @@ interface AreaState {
   items: FileItem[]
   /** 每次讀取加一；回應晚到且號碼已換時丟棄 */
   request: number
+  /** 最新一次讀取還沒回來 */
+  inFlight: boolean
 }
 
 function areaKey(area: FileArea): string {
@@ -85,6 +92,10 @@ export function createApiFileStore(): ApiFileStore {
   let snapshot: readonly FileItem[] = []
   let firstLoad: Promise<void> = Promise.resolve()
   let foreignCount = 0
+  /** 目前清單所用的登入憑證；同一位使用者換了憑證時用來找出要重讀的檔案區 */
+  let knownToken: string | undefined
+  /** 沒有畫面在用清單時記下的待重讀檔案區；檔案頁重新掛載（setViewer）時補讀一次 */
+  const deferred = new Set<string>()
 
   function notify() {
     snapshot = [...areas.values()].flatMap((state) => state.items)
@@ -129,8 +140,17 @@ export function createApiFileStore(): ApiFileStore {
     const state = areas.get(key)
     if (!state) return
     if (foreignCredential()) return
-    const mine = generation
     const request = ++state.request
+    state.inFlight = true
+    try {
+      await read(key, state, request)
+    } finally {
+      if (state.request === request) state.inFlight = false
+    }
+  }
+
+  async function read(key: string, state: AreaState, request: number): Promise<void> {
+    const mine = generation
     const token = readApiSession()?.token
     // 每個 await 回來後都確認：沒換人、沒重新讀取，登入憑證也還是送出時那一份（登出、換人、同帳號重新登入都算換了）
     const current = () =>
@@ -179,12 +199,31 @@ export function createApiFileStore(): ApiFileStore {
     areas = new Map()
     names = new Map()
     departments = null
+    deferred.clear()
+    knownToken = readApiSession()?.token
     notify()
+  }
+
+  /** 有畫面在用清單時立即讀，沒有時記下來，等檔案頁重新掛載時讀 */
+  function loadOrDefer(keys: readonly string[]) {
+    if (listeners.size > 0) for (const key of keys) void load(key)
+    else for (const key of keys) deferred.add(key)
+  }
+
+  /**
+   * 同一位使用者換了憑證：舊憑證送出的讀取回來時會被丟棄（current 核對憑證），
+   * 這些檔案區改用新憑證重讀，否則會一直停在「載入中」。同一份憑證重複通知時什麼都不做
+   */
+  function adoptToken() {
+    const token = readApiSession()?.token
+    if (token === knownToken) return
+    knownToken = token
+    loadOrDefer([...areas].filter(([, state]) => state.inFlight).map(([key]) => key))
   }
 
   function track(area: FileArea): string {
     const key = areaKey(area)
-    if (!areas.has(key)) areas.set(key, { area, status: 'loading', items: [], request: 0 })
+    if (!areas.has(key)) areas.set(key, { area, status: 'loading', items: [], request: 0, inFlight: false })
     return key
   }
 
@@ -233,6 +272,12 @@ export function createApiFileStore(): ApiFileStore {
         notify()
         firstLoad = Promise.all(added.map(load)).then(() => undefined)
       }
+      // 換了憑證的通知可能還沒到（其他分頁登入）：掛載時也核對一次
+      adoptToken()
+      // 不在檔案頁時錯過的重讀（分頁重新顯示、換了憑證）：既有的檔案區補讀一次；新加入的檔案區已在上面讀過
+      const again = [...deferred].filter((key) => areas.has(key) && !added.includes(key))
+      deferred.clear()
+      for (const key of again) void load(key)
     },
     areaStatus(area) {
       const state = areas.get(areaKey(area))
@@ -251,9 +296,13 @@ export function createApiFileStore(): ApiFileStore {
     },
     writeSession,
     syncSession() {
-      if (viewer && (readApiSession() === null || foreignCredential())) reset(null)
+      if (!viewer) return
+      if (readApiSession() === null || foreignCredential()) reset(null)
+      else adoptToken()
     },
-    watched: () => listeners.size > 0,
+    onVisible() {
+      loadOrDefer([...areas.keys()])
+    },
     applyWrite(session, area, update, uploader) {
       if (!viewer || session !== writeSession()) return Promise.resolve()
       const key = track(area)

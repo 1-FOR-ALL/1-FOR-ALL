@@ -324,3 +324,136 @@ function getApiFileStoreForTest() {
   if (!('setViewer' in store)) throw new Error('不是後端模式')
   return store as ReturnType<typeof createApiFileStore>
 }
+
+// 審查（#152 andy 第三輪 1）：同一個帳號換了憑證後，第一次讀取一直停在「載入中」
+describe('後端模式：同一個帳號換了登入憑證', () => {
+  const personal = { type: 'personal', ownerId: 3 } as const
+
+  /** 開著檔案頁，個人區第一次讀取還沒回來 */
+  async function pendingFirstLoad() {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+    signIn(sales, 'token-a')
+    const old = deferred<unknown>()
+    routes['/api/files?area=personal'] = old.promise
+    const view = renderItems(sales)
+    await view.render()
+    await settle()
+    return { view, old }
+  }
+
+  // spectra-scenario: file-backend / Signing in again as the same user during the first load
+  it('不必切分頁或按重新載入，就用新憑證重讀並進入 ready；舊回應晚到也不會蓋掉', async () => {
+    const { view, old } = await pendingFirstLoad()
+    routes['/api/files?area=personal'] = listing(backendItem('新憑證讀到的報告'))
+    calls.length = 0
+    signIn(sales, 'token-a2')
+    await settle()
+    expect(calls).toEqual(['/api/files?area=personal'])
+    expect(getApiFileStoreForTest().areaStatus(personal)).toBe('ready')
+    expect(latest(view).map((item) => item.name)).toEqual(['新憑證讀到的報告'])
+
+    old.resolve(listing(backendItem('舊憑證讀到的報告')))
+    await settle()
+    expect(latest(view).map((item) => item.name)).toEqual(['新憑證讀到的報告'])
+    expect(getApiFileStoreForTest().areaStatus(personal)).toBe('ready')
+  })
+
+  it('用新憑證重讀失敗時是 failed（畫面會顯示重新載入）；舊回應晚到不會改成 ready', async () => {
+    const { old } = await pendingFirstLoad()
+    routes['/api/files?area=personal'] = new ApiError(0, '無法連線')
+    signIn(sales, 'token-a2')
+    await settle()
+    expect(getApiFileStoreForTest().areaStatus(personal)).toBe('failed')
+
+    old.resolve(listing(backendItem('舊憑證讀到的報告')))
+    await settle()
+    expect(getApiFileStoreForTest().areaStatus(personal)).toBe('failed')
+    expect(getApiFileStoreForTest().getSnapshot()).toEqual([])
+  })
+
+  it('同一份憑證重複通知時不重送', async () => {
+    await pendingFirstLoad()
+    routes['/api/files?area=personal'] = listing(backendItem('新憑證讀到的報告'))
+    signIn(sales, 'token-a2')
+    await settle()
+    calls.length = 0
+    signIn(sales, 'token-a2')
+    getApiFileStoreForTest().syncSession()
+    await settle()
+    expect(calls).toEqual([])
+  })
+
+  it('沒開檔案頁時換了憑證：記下來，重新進入檔案管理時用新憑證讀', async () => {
+    const { view } = await pendingFirstLoad()
+    await view.unmount()
+    routes['/api/files?area=personal'] = listing(backendItem('新憑證讀到的報告'))
+    calls.length = 0
+    signIn(sales, 'token-a2')
+    await settle()
+    expect(calls).toEqual([])
+
+    const again = renderItems(sales)
+    await again.render()
+    await settle()
+    expect(calls).toEqual(['/api/files?area=personal'])
+    expect(latest(again).map((item) => item.name)).toEqual(['新憑證讀到的報告'])
+  })
+})
+
+// 審查（#152 andy 第三輪 2）：離開檔案管理期間跳過背景重讀，回來後仍顯示舊清單
+describe('後端模式：離開檔案管理期間分頁重新顯示', () => {
+  // spectra-scenario: file-backend / Returning to the files page after the tab was hidden
+  it('不在檔案頁時不讀；回到檔案管理時既有檔案區各補讀一次，顯示新清單', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+    signIn(sales, 'token-a')
+    routes['/api/files?area=personal'] = listing(backendItem('舊的報告'))
+    const first = renderItems(sales)
+    await first.render()
+    await settle()
+    expect(latest(first).map((item) => item.name)).toEqual(['舊的報告'])
+
+    await first.unmount()
+    routes['/api/files?area=personal'] = listing(backendItem('同事改過的報告'))
+    calls.length = 0
+    becomeVisible()
+    await settle()
+    expect(calls).toEqual([])
+
+    // 兩個用到清單的畫面同時掛載：只補讀一輪
+    const again = renderItems(sales)
+    const other = renderItems(sales)
+    await again.render()
+    await other.render()
+    await settle()
+    expect(calls.filter((path) => path.startsWith('/api/files')).sort()).toEqual([
+      '/api/files?area=department&department_id=3',
+      '/api/files?area=personal',
+    ])
+    expect(latest(again).map((item) => item.name)).toEqual(['同事改過的報告'])
+  })
+
+  it('補讀前換了人：待重讀的記錄跟著清掉，不替新登入者讀前一位的檔案區', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+    signIn(sales, 'token-a')
+    routes['/api/files?area=personal'] = listing(backendItem('王小明的報告'))
+    const first = renderItems(sales)
+    await first.render()
+    await settle()
+    await first.unmount()
+    becomeVisible()
+    await settle()
+
+    clearApiSession()
+    signIn(hr, 'token-b')
+    routes['/api/files?area=personal'] = listing(hrSecret())
+    calls.length = 0
+    const b = renderItems(hr)
+    await b.render()
+    await settle()
+    expect(calls.filter((path) => path.startsWith('/api/files')).sort()).toEqual([
+      '/api/files?area=department&department_id=1',
+      '/api/files?area=personal',
+    ])
+    expect(latest(b).map((item) => item.name)).toEqual(['李美玲的私人檔案'])
+  })
+})
