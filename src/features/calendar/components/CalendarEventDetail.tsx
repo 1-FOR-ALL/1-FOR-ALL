@@ -115,7 +115,7 @@ export function CalendarEventDetail({
           </p>
         </Dialog>
       )}
-      <p className="demo-note">畫面行程為假資料，僅供展示</p>
+      {event.createdBy === undefined && <p className="demo-note">畫面行程為假資料，僅供展示</p>}
     </section>
   )
 }

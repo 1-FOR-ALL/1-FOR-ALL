@@ -111,13 +111,14 @@ export function HomePage() {
   const leaveReviewCount = attendanceReviewer ? pendingLeaveRequests(snapshot, currentUser).length : 0
   const personalLeaveCount = attendance.pending.filter(({ application }) => application.type === 'leave').length
   const pendingApprovals = usePendingApprovalCount(currentUser.id)
-  const { events } = useCalendarEvents()
+  const { events, remote } = useCalendarEvents()
+  const scheduleDay = remote?.today ?? day
   const dailyEvents =
     getCalendarOccurrences(
       events.filter((event) => canViewEvent(event, currentUser)),
-      day,
-      day,
-    )[day] ?? []
+      scheduleDay,
+      scheduleDay,
+    )[scheduleDay] ?? []
   const taskSnapshot = useTaskStats()
   // 訂閱專案封存與復原，讓可審核的任務成果筆數同步更新。
   useProjects()
@@ -127,8 +128,8 @@ export function HomePage() {
   const managedIds = new Set(workspace.tasks.map((task) => task.id))
   const visibleTasks = [...workspace.tasks, ...workspace.mine.filter(({ id }) => !managedIds.has(id))]
   const latest = latestTaskResult(visibleTasks.filter(({ id }) => !pendingReviewIds.has(id)))
-  const schedule = dailySchedule(day, dailyEvents)
-  const calendarDay = `/calendar?day=${day}`
+  const schedule = dailySchedule(scheduleDay, dailyEvents)
+  const calendarDay = `/calendar?day=${scheduleDay}`
   const attendanceStatus = attendanceLoading ? '讀取中' : attendanceError ? '暫時無法讀取' : undefined
   const leaveNotice = attendanceStatus && `請假申請${attendanceStatus}`
   const pending: DashboardItem[] = []
@@ -185,31 +186,42 @@ export function HomePage() {
           </Section>
 
           <Section id="home-schedule" title="今日行程">
-            <Link
-              to={calendarDay}
-              aria-label="開啟今日行事曆"
-              className="group flex min-h-56 flex-1 flex-col gap-3 rounded-lg bg-paper-soft p-6 hover:bg-teal-50 focus-visible:bg-teal-50"
-            >
-              {schedule.length > 0 ? (
-                <ol className="flex flex-col gap-4 border-s border-line-strong ps-4">
-                  {schedule.slice(0, 3).map(({ id, title, time, scope }) => (
-                    <li key={id} className="relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2">
-                      <span className="absolute -start-5 size-2 rounded-full bg-ink" aria-hidden="true" />
-                      <span className="font-mono text-xs">{time || '全天'}</span>
-                      <span className={`rounded px-2 py-1 text-xs font-semibold ${scheduleColors[scope]}`}>
-                        {EVENT_SCOPE_LABELS[scope]}
-                      </span>
-                      <span className="wrap-break-word">{title}</span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="text-sm text-ink-2">今日沒有行程</p>
-              )}
-              <span aria-hidden="true" className="mt-auto inline-flex items-center gap-2 self-end font-semibold group-hover:underline">
-                開啟今日行事曆 <ArrowRight size={16} aria-hidden="true" />
-              </span>
-            </Link>
+            {remote?.loading ? (
+              <p role="status">載入行程中…</p>
+            ) : remote?.error ? (
+              <p role="alert">
+                {remote.error}{' '}
+                <button type="button" onClick={remote.retry}>
+                  重新載入
+                </button>
+              </p>
+            ) : (
+              <Link
+                to={calendarDay}
+                aria-label="開啟今日行事曆"
+                className="group flex min-h-56 flex-1 flex-col gap-3 rounded-lg bg-paper-soft p-6 hover:bg-teal-50 focus-visible:bg-teal-50"
+              >
+                {schedule.length > 0 ? (
+                  <ol className="flex flex-col gap-4 border-s border-line-strong ps-4">
+                    {schedule.slice(0, 3).map(({ id, title, time, scope }) => (
+                      <li key={id} className="relative grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2">
+                        <span className="absolute -start-5 size-2 rounded-full bg-ink" aria-hidden="true" />
+                        <span className="font-mono text-xs">{time || '全天'}</span>
+                        <span className={`rounded px-2 py-1 text-xs font-semibold ${scheduleColors[scope]}`}>
+                          {EVENT_SCOPE_LABELS[scope]}
+                        </span>
+                        <span className="wrap-break-word">{title}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-sm text-ink-2">今日沒有行程</p>
+                )}
+                <span aria-hidden="true" className="mt-auto inline-flex items-center gap-2 self-end font-semibold group-hover:underline">
+                  開啟今日行事曆 <ArrowRight size={16} aria-hidden="true" />
+                </span>
+              </Link>
+            )}
           </Section>
 
           <div className="flex min-w-0 flex-col gap-3">
