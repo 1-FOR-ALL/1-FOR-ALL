@@ -4,7 +4,7 @@ import { departmentLabels } from '../../types'
 import type { DirectoryContact, Message, Room } from './messagesData'
 
 /**
- * 後端 /api/conversations 與 /api/employees 的呼叫（後端模式的資料層 ApiMessagesProvider 使用）。
+ * 後端 /api/conversations 與 /api/directory 的呼叫（後端模式的資料層 ApiMessagesProvider 使用）。
  * 讀取：回傳轉好的資料，失敗時丟出 ApiError（回應格式不符時 status 為 0）。
  * 寫入：把後端的回應轉成結果物件（error 是給使用者看的中文提示），不丟出例外；頁面不直接看狀態碼。
  */
@@ -125,9 +125,12 @@ export async function fetchMessages(
   return { messages: data.messages.map(toMessage), hasMore: data.has_more }
 }
 
-/** GET /api/employees：通訊錄。沒有帳號或帳號已停用的員工標成 inactive（後端不接受他們成為聊天對象） */
+/**
+ * GET /api/directory：通訊錄，所有登入者都能讀，後端已排除停用的帳號。
+ * （GET /api/employees 只有 admin 與人資主管能讀，一般員工會被拒絕，不能用來當通訊錄。）
+ */
 export async function fetchDirectory(signal?: AbortSignal): Promise<DirectoryContact[]> {
-  const data = await authorizedRequest<unknown>('/api/employees', { signal })
+  const data = await authorizedRequest<unknown>('/api/directory', { signal })
   if (!Array.isArray(data)) throw badFormat()
   return data.map((raw) => {
     if (!isRecord(raw) || typeof raw.name !== 'string') throw badFormat()
@@ -137,7 +140,6 @@ export async function fetchDirectory(signal?: AbortSignal): Promise<DirectoryCon
       employeeNumber: typeof raw.employee_no === 'string' ? raw.employee_no : '',
       department: departmentName(raw.department) ?? '公司管理',
       email: typeof raw.email === 'string' ? raw.email : '',
-      inactive: typeof raw.account_status !== 'string' || raw.account_status === 'disabled' ? true : undefined,
     }
   })
 }

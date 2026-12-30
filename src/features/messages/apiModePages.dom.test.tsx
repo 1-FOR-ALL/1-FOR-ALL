@@ -214,9 +214,9 @@ describe('訊息分頁的畫面', () => {
 })
 
 describe('加入好友的畫面', () => {
-  // spectra-scenario: messages-api / 加入好友的名單不含停用帳號
-  it('開啟時重新讀取通訊錄，名單不含自己與停用的帳號', async () => {
-    const value = contextValue({ directory: [contact(me), contact(manager, { inactive: true }), contact(colleague)] })
+  // spectra-scenario: messages-api / 加入好友的名單不含自己
+  it('開啟時重新讀取通訊錄，名單不含自己', async () => {
+    const value = contextValue({ directory: [contact(me), contact(colleague)] })
     await mount(value)
     await click('加入好友')
     expect(value.refreshDirectory).toHaveBeenCalledTimes(1)

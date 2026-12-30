@@ -74,7 +74,7 @@
 ## 5. 後續事項
 
 - 正式 API 串接分三個 PR 進行。設定了 `VITE_API_BASE_URL` 時通訊管理讀寫後端，沒有設定時維持瀏覽器裡的示範資料（IndexedDB `eip-messages`）。
-  - **第一個 PR（核心，已完成）**：聊天室清單（`GET /api/conversations`）、訊息分頁讀取（`GET /api/conversations/:id/messages`，一頁 50 則，可往前載入）、傳文字訊息（`POST /api/conversations/:id/messages`）、加入好友（`POST /api/conversations/direct`）、已讀（`PUT /api/conversations/:id/read`）、靜音（`PUT /api/conversations/:id/mute`）、通訊錄（`GET /api/employees`）。畫面以定時重新讀取更新：停在通訊管理時每 5 秒、其他頁面每 30 秒，分頁在背景時暫停。
+  - **第一個 PR（核心，已完成）**：聊天室清單（`GET /api/conversations`）、訊息分頁讀取（`GET /api/conversations/:id/messages`，一頁 50 則，可往前載入）、傳文字訊息（`POST /api/conversations/:id/messages`）、加入好友（`POST /api/conversations/direct`）、已讀（`PUT /api/conversations/:id/read`）、靜音（`PUT /api/conversations/:id/mute`）、通訊錄（`GET /api/directory`，所有登入者都能讀；`GET /api/employees` 只有 admin 與人資主管能讀，不能用）。畫面以定時重新讀取更新：停在通訊管理時每 5 秒、其他頁面每 30 秒，分頁在背景時暫停。
   - **第二個 PR（尚未開始）**：附件的傳送、預覽與下載，釘選，搜尋訊息，建立群組，邀請與移除成員，交接管理權限，離開群組，群組頭貼。在這之前，後端模式下這些功能的入口不顯示（`ApiMessagesProvider` 的 `features` 旗標），別人傳來的附件只顯示檔名。
   - **第三個 PR（尚未開始）**：改用後端的即時通知（SSE，`GET /api/conversations/events`）取代定時重新讀取；需要先另開共用檔案的 PR，讓帶登入憑證的請求可以讀取串流。
 - **R05 已查證，後端不需修改：** `F2E05_projectData`（`main`，`5182d3c`）的 [`src/lib/fields.ts`](https://github.com/1-FOR-ALL/F2E05_projectData/blob/5182d3c15b3fa9260530beb4ef64e366668ce0a9/src/lib/fields.ts) 使用 `requiredText(20)`，先 trim 並採 Unicode code point 計數；[`src/routes/messages.ts`](https://github.com/1-FOR-ALL/F2E05_projectData/blob/5182d3c15b3fa9260530beb4ef64e366668ce0a9/src/routes/messages.ts) 的 `sendSchema` 使用 `z.string().trim().max(5000).default("")`。確認後端 lockfile 及本機測試均為 Zod 4.6.7，以同版本 Schema 實測 5000 個 emoji 可通過、5001 個 emoji 正確拒絕，頭尾空白不影響上限；缺省或空字串 `content` 可通過 Schema，路由仍要求文字與附件至少有一個。字數規則與前端一致，無須另開後端 Issue 或變更驗證方式。正式串接時再補實際 HTTP API（包含純附件及錯誤回應）整合測試。

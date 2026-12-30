@@ -42,13 +42,16 @@ const message = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 })
 
+/** GET /api/directory 回傳的一位員工 */
 const employee = (overrides: Record<string, unknown> = {}) => ({
   id: '8',
   employee_no: 'E0008',
   name: '陳主管',
-  department: 'it',
   email: 'chen@example.com',
-  account_status: 'active',
+  avatar_url: null,
+  job_grade: 'manager',
+  department_id: '5',
+  department: 'it',
   ...overrides,
 })
 
@@ -160,21 +163,19 @@ describe('讀取訊息', () => {
 })
 
 describe('讀取通訊錄', () => {
-  // spectra-scenario: messages-api / 加入好友的名單不含停用帳號
-  it('部門代碼轉成中文，停用或沒有帳號的員工標成 inactive，沒有部門與 Email 時給預設值', async () => {
+  // spectra-scenario: messages-api / 一般員工讀得到通訊錄
+  it('讀取所有登入者都能讀的 /api/directory：部門代碼轉成中文，沒有部門與 Email 時給預設值', async () => {
     request.mockResolvedValue([
       employee(),
-      employee({ id: '9', name: '林員工', account_status: 'disabled' }),
-      employee({ id: '10', name: '王管理', department: null, email: null, account_status: 'locked' }),
-      employee({ id: '11', name: '新人', department: 'lab', account_status: null }),
+      employee({ id: '10', name: '王管理', department: null, email: null }),
+      employee({ id: '11', name: '新人', department: 'lab' }),
     ])
     expect(await fetchDirectory()).toEqual([
-      { id: 8, name: '陳主管', employeeNumber: 'E0008', department: '資訊部', email: 'chen@example.com', inactive: undefined },
-      { id: 9, name: '林員工', employeeNumber: 'E0008', department: '資訊部', email: 'chen@example.com', inactive: true },
-      { id: 10, name: '王管理', employeeNumber: 'E0008', department: '公司管理', email: '', inactive: undefined },
-      { id: 11, name: '新人', employeeNumber: 'E0008', department: 'lab', email: 'chen@example.com', inactive: true },
+      { id: 8, name: '陳主管', employeeNumber: 'E0008', department: '資訊部', email: 'chen@example.com' },
+      { id: 10, name: '王管理', employeeNumber: 'E0008', department: '公司管理', email: '' },
+      { id: 11, name: '新人', employeeNumber: 'E0008', department: 'lab', email: 'chen@example.com' },
     ])
-    expect(request).toHaveBeenCalledWith('/api/employees', { signal: undefined })
+    expect(request).toHaveBeenCalledWith('/api/directory', { signal: undefined })
   })
 
   it('回應格式不符時視為讀取失敗', async () => {

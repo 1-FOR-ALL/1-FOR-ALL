@@ -7,8 +7,6 @@ export interface DirectoryContact {
   employeeNumber: string
   department: string
   email: string
-  /** 帳號已停用（後端模式）：成員名單照樣顯示，「加入好友」的名單不列出 */
-  inactive?: boolean
 }
 
 export interface Message {

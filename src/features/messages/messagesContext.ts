@@ -25,7 +25,7 @@ export interface MessagesContextValue {
   clearWriteError: () => void
   drafts: Partial<Record<string, MessageDraft>>
   updateDraft: (id: string, update: (draft: MessageDraft) => MessageDraft) => void
-  /** 通訊錄（含自己）；後端模式來自 GET /api/employees */
+  /** 通訊錄（含自己）；後端模式來自 GET /api/directory，不含停用的帳號 */
   directory: DirectoryContact[]
   directoryState: MessagesLoadState
   /** 重新讀取通訊錄（示範模式不做事） */

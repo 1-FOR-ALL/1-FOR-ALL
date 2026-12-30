@@ -87,7 +87,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
       !roomActions(actionRoom, user.id, features).includes(dialog.action))
   if (actionUnavailable) setDialog(null)
   const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? entry.memberIds.filter((id) => id !== user.id) : [])))
-  const contacts = directory.filter(({ id, inactive }) => id !== user.id && !inactive)
+  const contacts = directory.filter(({ id }) => id !== user.id)
   const today = messageDay.format(new Date())
 
   const tabs = useMemo<TopBarTab[]>(
