@@ -4,7 +4,7 @@ const databaseName = 'eip-task-dispatch'
 const storeName = 'tasks'
 const recordKey = 'snapshot'
 
-function openTaskChangesChannel() {
+export function openTaskChangesChannel() {
   try {
     return typeof BroadcastChannel === 'function' ? new BroadcastChannel(databaseName) : undefined
   } catch {

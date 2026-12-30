@@ -8,7 +8,7 @@ export function managerDepartment(actorId: number) {
 
 /** 這筆任務指派給這個人（員工、主管或管理員）。不比對部門：專案任務可以指派給專案裡其他部門的成員 */
 export function assignedTask(task: Task, actorId: number) {
-  return findTaskUser(actorId) !== undefined && task.assigneeId === actorId
+  return task.assigneeId === actorId && (Boolean(task.remote) || findTaskUser(actorId) !== undefined)
 }
 
 function employeeView(task: Task): Task {
@@ -23,6 +23,7 @@ export function peerView(task: Task): Task {
 export function taskForActor(snapshot: TaskSnapshot, actorId: number, id: string): Task | undefined {
   const task = snapshot.tasks.find((candidate) => candidate.id === id)
   if (!task) return undefined
+  if (snapshot.actor) return snapshot.actor.id === actorId ? task : undefined
   if (managerDepartment(actorId) === task.department || findTaskUser(actorId)?.role === 'admin') return task
   return assignedTask(task, actorId) ? employeeView(task) : undefined
 }
@@ -34,19 +35,20 @@ export function taskForActor(snapshot: TaskSnapshot, actorId: number, id: string
  * mine——「我的任務」：指派給自己的任務，不論任務屬於哪個部門，只能做負責人的操作。
  */
 export function taskWorkspace(snapshot: TaskSnapshot, actorId: number) {
-  const department = managerDepartment(actorId)
+  const actor = snapshot.actor ?? findTaskUser(actorId)
+  const department = actor?.role === 'manager' ? actor.department : null
   const mine = snapshot.tasks.filter((task) => assignedTask(task, actorId)).map(employeeView)
   if (department) {
     return {
       role: 'manager' as const,
       department,
-      tasks: snapshot.tasks.filter((task) => task.department === department),
+      tasks: snapshot.tasks.filter((task) => task.department === department || task.remote?.canManage),
       mine,
-      employees: departmentEmployees(department),
-      projects: departmentProjects(department),
+      options: snapshot.options,
+      employees: snapshot.actor ? (snapshot.options?.employees ?? []) : departmentEmployees(department),
+      projects: snapshot.actor ? (snapshot.options?.projects ?? []) : departmentProjects(department),
     }
   }
-  const actor = findTaskUser(actorId)
   if (actor?.role === 'employee') return { role: 'employee' as const, tasks: mine, mine }
   // 查不到的使用者也落在這裡，什麼都看不到
   return { role: 'admin' as const, tasks: actor?.role === 'admin' ? snapshot.tasks : [], mine }
