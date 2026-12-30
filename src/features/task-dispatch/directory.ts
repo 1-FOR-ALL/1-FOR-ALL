@@ -1,3 +1,4 @@
+import type { Task, TaskOptions } from './model.ts'
 import { mockUsers } from '../../mocks/users.ts'
 import { departmentLabels, type Department } from '../../types.ts'
 import {
@@ -21,7 +22,11 @@ export function departmentEmployees(department: Department) {
  * 專案任務：部門的員工，加上這個專案的成員（包含擁有者）裡其他部門的員工、各部門的主管和管理員，
  * 排在部門員工後面，管理員排最後。操作者本人只要是成員就可以選（擁有者可以指派任務給自己）。
  */
-export function assignableEmployees(department: Department, projectId: string | null) {
+export function assignableEmployees(department: Department, projectId: string | null, options?: TaskOptions) {
+  if (options) {
+    const members = options.projects.find((project) => project.id === projectId)?.members ?? []
+    return [...new Map([...options.employees, ...members].map((user) => [user.id, user])).values()]
+  }
   const own = departmentEmployees(department)
   if (!projectId) return own
   const memberIds = new Set(projectMemberIds(projectId))
@@ -35,7 +40,8 @@ export function assignableEmployees(department: Department, projectId: string | 
  * 負責人是主管或管理員（只會是專案任務）：這個專案的擁有者；專案已永久刪除、查不到擁有者時回到部門主管。
  * 不看專案是否封存（封存後誰都不能異動，由 taskLocked 另外判斷）。
  */
-export function canManageTask(actorId: number, task: { department: Department; assigneeId: number; projectId: string | null }) {
+export function canManageTask(actorId: number, task: Pick<Task, 'department' | 'assigneeId' | 'projectId' | 'remote'>) {
+  if (task.remote) return task.remote.canManage
   const actor = findTaskUser(actorId)
   if (!actor) return false
   const departmentManager = actor.role === 'manager' && actor.department === task.department
@@ -63,6 +69,7 @@ export function assigneeSuffix(user: { role: string; department: Department | nu
   return user.department && user.department !== department ? `（${departmentLabels[user.department]}）` : ''
 }
 
-export function taskLocked(task: { kind: string; projectId: string | null }) {
+export function taskLocked(task: Pick<Task, 'kind' | 'projectId' | 'remote'>) {
+  if (task.remote) return task.remote.archived
   return task.kind === 'project' && isProjectArchived(task.projectId)
 }

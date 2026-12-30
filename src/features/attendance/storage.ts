@@ -1,3 +1,4 @@
+import { mockUsers } from '../../mocks/users.ts'
 import { DEMO_MONTH, isDate, isLeaveType, isLocalDateTime, isTime, LEAVE_SCHEDULE_VERSION, type AttendanceSnapshot } from './model.ts'
 import { isProof } from './proof.ts'
 
@@ -12,9 +13,16 @@ function demoSnapshot(): AttendanceSnapshot {
     ['12', '09:00', '18:00'],
     ['11', '08:56', '18:06'],
   ] as const
+  const reviewersAndManagers = mockUsers.filter((user) => user.role === 'manager' || user.role === 'admin')
   return {
     version: 1,
-    records: times.map(([day, clockIn, clockOut]) => ({ employeeId: 9, date: `${DEMO_MONTH}-${day}`, clockIn, clockOut })),
+    records: [
+      ...times.map(([day, clockIn, clockOut]) => ({ employeeId: 9, date: `${DEMO_MONTH}-${day}`, clockIn, clockOut })),
+      ...reviewersAndManagers.flatMap(({ id }) => [
+        { employeeId: id, date: `${DEMO_MONTH}-19`, clockIn: null, clockOut: '18:10' },
+        { employeeId: id, date: `${DEMO_MONTH}-18`, clockIn: '09:00', clockOut: null },
+      ]),
+    ],
     requests: [
       {
         id: 'demo-leave-2026-11-25',
@@ -35,7 +43,26 @@ function demoSnapshot(): AttendanceSnapshot {
   }
 }
 
+export type AttendanceSource =
+  | 'records'
+  | 'leaveTypes'
+  | 'holidays'
+  | 'personalLeaves'
+  | 'personalCorrections'
+  | 'pendingLeaves'
+  | 'pendingCorrections'
+  | 'processedLeaves'
+  | 'processedCorrections'
+
+export type AttendanceIssues = Partial<Record<AttendanceSource, 'loading' | 'denied' | 'error' | 'stale'>>
+
+export type LeaveOperation = 'uploading' | 'withdrawing'
+
 export interface AttendanceState {
+  leaveOperations?: ReadonlyMap<string, LeaveOperation>
+  lastReview?: { id: string; status: 'approved' | 'rejected' }
+  issues?: AttendanceIssues
+  limited?: Partial<Record<AttendanceSource, boolean>>
   snapshot: AttendanceSnapshot
   error: string
   loading: boolean
@@ -56,7 +83,12 @@ function isTimestamp(value: unknown) {
 function isApplication(value: unknown) {
   if (!isObject(value)) return false
   if (value.type === 'correction') {
-    return isDate(value.date) && (value.punch === 'clockIn' || value.punch === 'clockOut') && isTime(value.time)
+    return (
+      isDate(value.date) &&
+      (value.punch === 'clockIn' || value.punch === 'clockOut') &&
+      isTime(value.time) &&
+      (value.secondTime === undefined || (value.punch === 'clockIn' && isTime(value.secondTime)))
+    )
   }
   return (
     value.type === 'leave' &&
@@ -71,10 +103,10 @@ function isApplication(value: unknown) {
   )
 }
 
-function isDecision(value: unknown, application: unknown) {
+function isDecision(value: unknown) {
   if (value === null) return true
   if (!isObject(value) || !isTimestamp(value.decidedAt)) return false
-  if (value.status === 'withdrawn') return isObject(application) && application.type === 'leave'
+  if (value.status === 'withdrawn') return true
   return (
     isUserId(value.reviewerId) &&
     (value.status === 'approved' || (value.status === 'rejected' && typeof value.reason === 'string' && Boolean(value.reason.trim())))
@@ -109,7 +141,7 @@ function isSnapshot(value: unknown): value is AttendanceSnapshot {
         !isUserId(item.employeeId) ||
         !isTimestamp(item.submittedAt) ||
         !isApplication(item.application) ||
-        !isDecision(item.decision, item.application)
+        !isDecision(item.decision)
       )
         return false
       ids.add(item.id)
@@ -129,6 +161,22 @@ export function readStoredSnapshot(stored: unknown): AttendanceSnapshot {
   if (stored === undefined) return demoSnapshot()
   if (!isSnapshot(stored)) throw new Error('無法讀取本機出缺勤資料。')
   return stored
+}
+
+export type AttendanceStore = ReturnType<typeof createAttendanceStore> & {
+  remote?: {
+    proofIssues: Map<string, Map<string, string>>
+    retry(source: AttendanceSource): Promise<void>
+    submit(
+      application: import('./model.ts').Application,
+      onCreated?: (id: string) => void,
+      proofs?: import('./model.ts').Proof[],
+    ): Promise<string>
+    withdraw(id: string): Promise<string>
+    review(id: string, choice: import('./actions.ts').ReviewChoice): Promise<string>
+    attach(id: string, proof: File | import('./model.ts').Proof, expectedCount?: number): Promise<string>
+    removeProof(id: string, fileId: string, expectedCount: number): Promise<string>
+  }
 }
 
 export function createAttendanceStore(persistence: AttendancePersistence) {
