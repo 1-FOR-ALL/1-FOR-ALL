@@ -22,8 +22,9 @@ function readToday() {
 // 首頁與日期檢視分開載入。導覽期間保留同帳號上一批資料，由畫面依新區間展開。
 function useEventQuery(range: string, today: string) {
   const [revision, retry] = useReducer((v: number) => v + 1, 0)
-  const [result, setResult] = useState<{ key: string; events: CalendarEvent[]; error: string }>()
-  const key = today + '|' + range + '|' + revision
+  const [result, setResult] = useState<{ key: object; events: CalendarEvent[]; error: string }>()
+  // 即使快速返回同一天，也要等本次查詢完成才能顯示空結果。
+  const key = useMemo(() => ({ today, range, revision }), [today, range, revision])
   useEffect(() => {
     if (!range) return
     const controller = new AbortController()

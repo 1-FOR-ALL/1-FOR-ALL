@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Pagination } from '../../components/ui/Pagination'
 import { formatShortDate } from './format'
-import { PUNCH_LABELS, type AttendanceRequest, type Punch } from './model'
-import { RECORDS_PER_PAGE, type AttendanceRecordList, type AttendanceRow } from './queries'
+import { correctionTimes, PUNCH_LABELS, type AttendanceRequest, type Punch } from './model'
+import { isAttendanceAnomaly, RECORDS_PER_PAGE, type AttendanceRecordList, type AttendanceRow } from './queries'
 import { AttendanceTag } from './AttendanceTag'
 
 const punches: readonly Punch[] = ['clockIn', 'clockOut']
@@ -12,6 +12,7 @@ export function AttendanceRecords({
   records,
   title = '出缺勤紀錄',
   pending = [],
+  canCorrect,
   onCorrection,
   focusDate,
   stackOnNarrow = false,
@@ -20,6 +21,7 @@ export function AttendanceRecords({
   records: AttendanceRecordList
   title?: string
   pending?: AttendanceRequest[]
+  canCorrect?: (date: string) => boolean
   onCorrection?: (date: string, punch: Punch) => void
   focusDate?: string
   stackOnNarrow?: boolean
@@ -53,7 +55,11 @@ export function AttendanceRecords({
                 <dd className="font-mono tabular-nums">{record.clockOut ?? '—'}</dd>
                 <dt className="text-ink-2 @[112px]:col-span-2">狀態</dt>
                 <dd className="min-w-0 @[112px]:col-span-2">
-                  <RecordStatus record={record} pending={pending} onCorrection={onCorrection} />
+                  <RecordStatus
+                    record={record}
+                    pending={pending}
+                    onCorrection={canCorrect?.(record.date) === false ? undefined : onCorrection}
+                  />
                 </dd>
               </dl>
             </li>
@@ -86,7 +92,11 @@ export function AttendanceRecords({
                 <td className="font-mono tabular-nums">{record.clockIn ?? '—'}</td>
                 <td className="font-mono tabular-nums">{record.clockOut ?? '—'}</td>
                 <td>
-                  <RecordStatus record={record} pending={pending} onCorrection={onCorrection} />
+                  <RecordStatus
+                    record={record}
+                    pending={pending}
+                    onCorrection={canCorrect?.(record.date) === false ? undefined : onCorrection}
+                  />
                 </td>
               </tr>
             ))}
@@ -161,15 +171,16 @@ function RecordStatus({
   pending: AttendanceRequest[]
   onCorrection?: (date: string, punch: Punch) => void
 }) {
-  const missing = record.hasPunchRecord ? punches.filter((punch) => record[punch] === null) : []
+  const missing = record.hasPunchRecord && !record.inProgress ? punches.filter((punch) => record[punch] === null) : []
+  const anomaly = record.hasPunchRecord && isAttendanceAnomaly(record)
+  const label = record.status === 'late' ? '遲到' : record.status === 'early_leave' ? '早退' : '異常'
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {missing.length > 0 ? (
-        <AttendanceTag tone="missing">異常</AttendanceTag>
-      ) : (
-        record.hasPunchRecord && <AttendanceTag>正常</AttendanceTag>
-      )}
+      {anomaly && <AttendanceTag tone="missing">{label}</AttendanceTag>}
+      {record.inProgress && <AttendanceTag tone="pending">出勤中</AttendanceTag>}
+      {record.hasPunchRecord && !anomaly && !record.inProgress && <AttendanceTag>正常</AttendanceTag>}
       {record.corrected && <AttendanceTag tone="approved">補登已核准</AttendanceTag>}
+      {record.status === 'leave' && !record.leave.length && <AttendanceTag tone="approved">請假</AttendanceTag>}
       {record.leave.map((leave, index) => (
         <div key={index} className="flex flex-wrap items-center gap-2">
           <AttendanceTag tone="approved">請假</AttendanceTag>
@@ -179,16 +190,26 @@ function RecordStatus({
         </div>
       ))}
       {missing.map((punch) => {
-        const hasPending = pending.some(
-          ({ application }) => application.type === 'correction' && application.date === record.date && application.punch === punch,
+        if (record.completedCorrections?.includes(punch)) {
+          return (
+            <AttendanceTag key={punch} tone="approved">
+              {PUNCH_LABELS[punch]}補登已完成，等待出勤同步
+            </AttendanceTag>
+          )
+        }
+        const matching = pending.find(
+          ({ application }) =>
+            application.type === 'correction' &&
+            application.date === record.date &&
+            correctionTimes(application).some(([field]) => field === punch),
         )
         return (
-          <div key={punch} className="flex items-center gap-2">
+          <div key={punch} className="flex flex-wrap items-center gap-2">
             <AttendanceTag tone="missing">缺{PUNCH_LABELS[punch]}打卡</AttendanceTag>
-            {onCorrection &&
-              (hasPending ? (
-                <AttendanceTag tone="pending">補登待審核</AttendanceTag>
-              ) : (
+            {matching || record.pendingCorrections?.includes(punch) ? (
+              <AttendanceTag tone="pending">{matching?.remote?.awaitingStatus ? '補登狀態暫時無法確認' : '補登待審核'}</AttendanceTag>
+            ) : (
+              onCorrection && (
                 <button
                   type="button"
                   className="rounded-sm px-1 py-1 text-sm font-bold text-yellow-800 hover:underline"
@@ -198,7 +219,8 @@ function RecordStatus({
                 >
                   申請補登 →
                 </button>
-              ))}
+              )
+            )}
           </div>
         )
       })}

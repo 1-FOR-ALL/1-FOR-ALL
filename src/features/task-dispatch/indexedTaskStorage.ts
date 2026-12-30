@@ -4,7 +4,7 @@ const databaseName = 'eip-task-dispatch'
 const storeName = 'tasks'
 const recordKey = 'snapshot'
 
-function openTaskChangesChannel() {
+export function openTaskChangesChannel() {
   try {
     return typeof BroadcastChannel === 'function' ? new BroadcastChannel(databaseName) : undefined
   } catch {
@@ -12,10 +12,12 @@ function openTaskChangesChannel() {
   }
 }
 
-export function subscribeToTaskChanges(onChange: () => void) {
+export function subscribeToTaskChanges(onChange: () => void, ownSource?: string) {
   const channel = openTaskChangesChannel()
   if (!channel) return
-  channel.onmessage = onChange
+  channel.onmessage = (event) => {
+    if (!ownSource || event.data !== ownSource) onChange()
+  }
   return () => channel.close()
 }
 
