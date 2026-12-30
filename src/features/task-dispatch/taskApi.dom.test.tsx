@@ -270,6 +270,8 @@ it('專案成員清單、附件內容與下載網址都由伺服器提供', asyn
   expect(result).toEqual({ ok: true, taskId: sample.id })
   const { body, headers } = mock.mock.calls[1][1]
   expect(new Headers(headers).get('Content-Type')).toBeNull()
+  expect(new Headers(headers).get('Accept')).toBe('application/json')
+  expect(new Headers(headers).get('Authorization')).toBe('Bearer ' + employee.id)
   const file = body.get('file') as File
   expect(file.name).toBe(proof.name)
   expect(await file.text()).toBe('attachment')
@@ -1581,7 +1583,9 @@ it('他頁重新送審後合併，保留退回原因供複製，取消時需確�
     revision: 2,
     status: 'pending_review',
     return_reason: null,
-    submissions: [{ id: '94', description: '最新成果', assignee_id: String(employee.id), submitted_at: '2026-12-15T07:00:00Z', review: null }],
+    submissions: [
+      { id: '94', description: '最新成果', assignee_id: String(employee.id), submitted_at: '2026-12-15T07:00:00Z', review: null },
+    ],
   })
   await focusPage()
   await click('載入新版並保留草稿')
@@ -1706,7 +1710,9 @@ it('合併後可單獨清除僅供複製的退回原因，直接審核新版且�
     revision: 2,
     status: 'pending_review',
     return_reason: null,
-    submissions: [{ id: '94', description: '新成果', assignee_id: String(employee.id), submitted_at: '2026-12-15T07:00:00Z', review: null }],
+    submissions: [
+      { id: '94', description: '新成果', assignee_id: String(employee.id), submitted_at: '2026-12-15T07:00:00Z', review: null },
+    ],
   })
   await focusPage()
   await click('載入新版並保留草稿')
@@ -2064,7 +2070,9 @@ it('合併待審任務使用新版指派候選，保留新負責人剛取得資�
     assignee_id: String(manager.id),
     assignee_name: manager.name,
     status: 'pending_review',
-    submissions: [{ id: '96', description: '新版成果', assignee_id: String(manager.id), submitted_at: '2026-12-10T07:00:00Z', review: null }],
+    submissions: [
+      { id: '96', description: '新版成果', assignee_id: String(manager.id), submitted_at: '2026-12-10T07:00:00Z', review: null },
+    ],
   })
   await focusPage()
   await click('載入新版並保留草稿')
@@ -2150,7 +2158,9 @@ it('新版名單剛加入待審負責人，保留草稿目的地並核對儲存�
     assignee_id: String(manager.id),
     assignee_name: manager.name,
     status: 'pending_review',
-    submissions: [{ id: '96', description: '新版成果', assignee_id: String(manager.id), submitted_at: '2026-12-10T07:00:00Z', review: null }],
+    submissions: [
+      { id: '96', description: '新版成果', assignee_id: String(manager.id), submitted_at: '2026-12-10T07:00:00Z', review: null },
+    ],
   })
   await focusPage()
   await click('載入新版並保留草稿')
@@ -2440,4 +2450,76 @@ it('送審時失去任務存取權，隱藏原始任務和退回原因，保留�
   expect(dialog().querySelector<HTMLTextAreaElement>('[name=description]')?.value).toBe('員工自己的草稿')
   expect(dialog().textContent).toContain('first.png')
   expect(dialogButton('送出審核').disabled).toBe(true)
+})
+
+it('任務部門和登入資料一樣忽略前後空白和大小寫，主管可看到同部門指派給另一主管的任務', async () => {
+  const { render, state } = managerPage()
+  Object.assign(state.row, {
+    department: '  ' + manager.department!.toUpperCase() + '  ',
+    kind: 'project',
+    project_id: options.projects[0].id,
+    project_name: options.projects[0].name,
+    assignee_id: '9811',
+    assignee_name: '其他主管',
+    can_manage: false,
+  })
+  await render(manager)
+  expect(document.querySelector('tbody')?.textContent).toContain(title)
+  expect(document.querySelector('tbody [aria-label^=刪除]')).toBeNull()
+})
+
+it('主管填寫審核意見後開啟附件，保留意見和離頁保護', async () => {
+  const { render, click, fill, fetchMock } = pendingPage('/tasks?review=pending')
+  const original = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (url, init) =>
+    url.endsWith('/download') ? response({ url: 'https://files.example.test/result' }) : original(url, init),
+  )
+  const open = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  await render(manager)
+  await click(title)
+  await fill('opinion', '核對附件中')
+  await click('draft.pdf')
+  expect(open.mock.instances[0]).toMatchObject({ target: '_blank', rel: 'noreferrer' })
+  expect(document.querySelector<HTMLTextAreaElement>('[name=opinion]')?.value).toBe('核對附件中')
+  await click('關閉')
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain('放棄審核意見')
+})
+
+it('開始執行後略過自己發出的異動通知，其他清單發出的通知仍會重新讀取', async () => {
+  const channels = new Set<ChangesChannel>()
+  class ChangesChannel {
+    onmessage?: (event: MessageEvent) => void
+    constructor() {
+      channels.add(this)
+    }
+    postMessage(data: unknown) {
+      for (const channel of channels) {
+        if (channel !== this) channel.onmessage?.(new MessageEvent('message', { data }))
+      }
+    }
+    close() {
+      channels.delete(this)
+    }
+  }
+  vi.stubGlobal('BroadcastChannel', ChangesChannel)
+  const { render, click, state, fetchMock } = managerPage()
+  state.row.can_manage = false
+  const original = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (url, init) => {
+    if (init.method !== 'PUT') return original(url, init)
+    Object.assign(state.row, { status: 'in_progress', revision: 2 })
+    return response(state.row)
+  })
+  await render(employee)
+  await click(title)
+  await click('開始執行')
+  expect(dialogButton('提交任務成果').disabled).toBe(false)
+  const reads = () => fetchMock.mock.calls.filter(([, init]) => init.method === 'GET')
+  expect(reads()).toHaveLength(1)
+  const other = new ChangesChannel()
+  state.row.title = '另一個分頁修改的任務'
+  await act(async () => other.postMessage('other'))
+  other.close()
+  expect(reads()).toHaveLength(2)
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain(state.row.title)
 })

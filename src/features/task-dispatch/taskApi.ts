@@ -1,6 +1,6 @@
-import { authorizedRequest, reportRejectedToken } from '../../auth/authApi'
+import { authorizedRequest } from '../../auth/authApi'
 import { readApiSession } from '../../auth/apiSession'
-import { apiBaseUrl, ApiError, API_TIMEOUT_MS } from '../../lib/api/client'
+import { ApiError } from '../../lib/api/client'
 import type { Department, User } from '../../types'
 import type { ManagerStatusChange } from './actions'
 import type { ReviewOutcome, Task, TaskDraft, TaskOptions, TaskStatus, TaskSubmission } from './model'
@@ -32,7 +32,7 @@ interface TaskRow {
   revision: number
   title: string
   description: string
-  department: Department
+  department: string
   kind: Task['kind']
   project_id: string | null
   project_name: string | null
@@ -67,28 +67,30 @@ function taskOf(row: TaskRow): Task {
   if (!status || !Number.isSafeInteger(row.revision) || row.revision < 1) throw new Error('任務資料格式錯誤')
   // 後端按最新成果排序，畫面的待審核與成果明細都取陣列最後一筆。
   const submissions = row.submissions
-    .map((item): TaskSubmission => ({
-      id: String(item.id),
-      assigneeId: Number(item.assignee_id),
-      assigneeName: item.assignee_name,
-      submittedAt: item.submitted_at,
-      description: item.description,
-      attachment: item.attachment && {
-        name: item.attachment.file_name,
-        downloadPath: tasks + '/' + row.id + '/submissions/' + item.id + '/download',
-      },
-      review: item.review && {
-        reviewerId: Number(item.review.reviewer_id),
-        reviewedAt: item.review.reviewed_at,
-        outcome: item.review.outcome,
-        opinion: item.review.opinion,
-      },
-    }))
+    .map(
+      (item): TaskSubmission => ({
+        id: String(item.id),
+        assigneeId: Number(item.assignee_id),
+        assigneeName: item.assignee_name,
+        submittedAt: item.submitted_at,
+        description: item.description,
+        attachment: item.attachment && {
+          name: item.attachment.file_name,
+          downloadPath: tasks + '/' + row.id + '/submissions/' + item.id + '/download',
+        },
+        review: item.review && {
+          reviewerId: Number(item.review.reviewer_id),
+          reviewedAt: item.review.reviewed_at,
+          outcome: item.review.outcome,
+          opinion: item.review.opinion,
+        },
+      }),
+    )
     .reverse()
   return {
     id: String(row.id),
     revision: row.revision,
-    department: row.department,
+    department: row.department.trim().toLowerCase() as Department,
     title: row.title,
     description: row.description,
     assigneeId: Number(row.assignee_id),
@@ -134,11 +136,7 @@ function fields(draft: TaskDraft) {
   }
 }
 
-// 共用 JSON 用戶端會序列化 body。此路由需要瀏覽器產生 multipart boundary。
-async function submit(path: string, request: Extract<TaskRequest, { action: 'submit' }>, actorId: number, signal?: AbortSignal) {
-  const base = apiBaseUrl()
-  const session = readApiSession()
-  if (!base || !session || session.user.id !== actorId) throw new ApiError(401, '登入狀態已變更')
+function submissionBody(request: Extract<TaskRequest, { action: 'submit' }>) {
   const form = new FormData()
   form.set('revision', String(request.target.revision))
   form.set('description', request.description.trim())
@@ -147,17 +145,7 @@ async function submit(path: string, request: Extract<TaskRequest, { action: 'sub
     const bytes = Uint8Array.from(atob(file.data), (char) => char.charCodeAt(0))
     form.set('file', new File([bytes], file.name, { type: file.type }))
   }
-  const timeout = AbortSignal.timeout(API_TIMEOUT_MS)
-  const response = await fetch(base + path, {
-    method: 'POST',
-    body: form,
-    headers: { Authorization: 'Bearer ' + session.token },
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  })
-  if (response.status === 401) reportRejectedToken(session.token)
-  const payload = await response.json().catch(() => null)
-  if (!response.ok) throw new ApiError(response.status, '成果提交失敗', payload?.code)
-  return taskOf(payload.data)
+  return form
 }
 
 export async function sendTask(request: TaskRequest, actorId: number, signal?: AbortSignal) {
@@ -192,7 +180,7 @@ export async function sendTask(request: TaskRequest, actorId: number, signal?: A
         }),
       )
     case 'submit':
-      return submit(path + '/submissions', request, actorId, signal)
+      return taskOf(await authorizedRequest<TaskRow>(path + '/submissions', { method: 'POST', body: submissionBody(request), signal }))
   }
 }
 
@@ -201,6 +189,7 @@ export async function downloadTaskProof(path: string) {
   if (new URL(url).protocol !== 'https:') throw new Error('附件連結無效')
   const link = document.createElement('a')
   link.href = url
+  link.target = '_blank'
   link.rel = 'noreferrer'
   link.click()
 }

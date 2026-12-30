@@ -36,6 +36,8 @@ function failure(error: unknown, action: TaskRequest['action']): Extract<TaskAct
 }
 
 export function createApiTaskStore(actor: NonNullable<TaskSnapshot['actor']>, projectId?: string) {
+  // 同一分頁可能有多份清單。只排除已套用寫入結果的這一份，其他清單仍需更新。
+  const changeSource = globalThis.crypto?.randomUUID?.()
   const listeners = new Set<() => void>()
   const empty: TaskSnapshot = { version: 1, tasks: [], actor }
   let state: TaskState = { snapshot: empty, readOnly: true, error: '' }
@@ -170,7 +172,7 @@ export function createApiTaskStore(actor: NonNullable<TaskSnapshot['actor']>, pr
       }
       const channel = openTaskChangesChannel()
       try {
-        channel?.postMessage(null)
+        channel?.postMessage(changeSource ?? null)
       } catch {
         // 異動已儲存，其他分頁也會在取得焦點時重新讀取。
       } finally {
@@ -208,6 +210,7 @@ export function createApiTaskStore(actor: NonNullable<TaskSnapshot['actor']>, pr
   }
 
   return {
+    changeSource,
     getState: () => state,
     reload,
     cancelRead,

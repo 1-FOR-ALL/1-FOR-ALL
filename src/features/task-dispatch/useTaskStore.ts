@@ -17,7 +17,7 @@ export function useTaskStore(actor?: User, projectId?: string) {
   }, [remote, id, role, department, projectId])
   const state = useSyncExternalStore(store.subscribe, store.getState)
   useEffect(() => {
-    const unsubscribe = subscribeToTaskChanges(store.reload)
+    const unsubscribe = subscribeToTaskChanges(store.reload, 'changeSource' in store ? store.changeSource : undefined)
     void store.reload()
     if ('cancelRead' in store) window.addEventListener('focus', store.reload)
     return () => {

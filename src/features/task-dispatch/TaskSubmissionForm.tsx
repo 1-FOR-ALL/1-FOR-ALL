@@ -85,9 +85,7 @@ export function TaskSubmissionForm({
       footer={
         confirmDiscard ? (
           <>
-            <TaskButton onClick={continueEditing}>
-              繼續編輯
-            </TaskButton>
+            <TaskButton onClick={continueEditing}>繼續編輯</TaskButton>
             <TaskButton tone="danger" onClick={discardDraft}>
               放棄
             </TaskButton>

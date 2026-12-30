@@ -108,9 +108,7 @@ function EditOptions(props: ComponentProps<typeof TaskEditor> & { task: Task }) 
   // 合併新版期間保留同一份草稿，等這個版本的選項就緒後才能儲存。
   const { options } = loaded
   const refreshing = loaded.revision !== task.revision || loaded.attempt !== attempt
-  const optionRecovery = failed
-    ? { message: '無法載入最新負責人與專案，請重試。', reload: retry }
-    : { message: '正在更新負責人與專案。' }
+  const optionRecovery = failed ? { message: '無法載入最新負責人與專案，請重試。', reload: retry } : { message: '正在更新負責人與專案。' }
   return (
     <TaskStorageRecovery.Provider value={recovery ?? (refreshing ? optionRecovery : null)}>
       <TaskEditor {...props} onReloadOptions={retry} workspace={{ department: task.department, projects: options.projects, options }} />
@@ -244,7 +242,8 @@ function TaskEditor({
   }
   // 載入新版時保留本地選擇，只有新版名單已到且不再符合資格時才復原指派。
   if (task && isRemotePending(task) && !recovery && !unavailable && !changedTask && !keepsProject) {
-    const missingProject = draft.kind === 'project' && draft.projectId && !workspace.projects.some((project) => project.id === draft.projectId)
+    const missingProject =
+      draft.kind === 'project' && draft.projectId && !workspace.projects.some((project) => project.id === draft.projectId)
     if (missingProject || !acceptsAssignee(draft.projectId || null, task.assigneeId)) {
       setDraft({ ...draft, kind: task.kind, projectId: task.projectId ?? '', assigneeId: task.assigneeId })
       setError({ ok: false, code: 'validation', message: '候選名單已更新，已還原新版任務的所屬範圍與負責人，其他草稿已保留。' })
