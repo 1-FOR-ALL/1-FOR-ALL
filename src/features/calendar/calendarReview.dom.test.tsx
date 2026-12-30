@@ -243,3 +243,37 @@ it('uses a visible retry action and distinguishes a filtered month', async () =>
     },
   )
 })
+it.each([true, false])('tracks a pending return to today with meetings: %s', async (hasMeeting) => {
+  const tomorrow = '2026-05-30'
+  let finishToday!: (rows: CalendarEvent[]) => void
+  let finishTomorrow!: (rows: CalendarEvent[]) => void
+  let returning = false
+  await mount(
+    '/calendar?day=' + today,
+    async (from) => {
+      if (from === tomorrow)
+        return new Promise<CalendarEvent[]>((resolve) => {
+          finishTomorrow = resolve
+        })
+      if (returning && from === today)
+        return new Promise<CalendarEvent[]>((resolve) => {
+          finishToday = resolve
+        })
+      return []
+    },
+    async (host) => {
+      const status = () => host.querySelector('.calendar-page [role=status]')
+      expect(host.querySelector('.timeline-empty')).toBeTruthy()
+      await click(host, '[aria-label="下一個日"]')
+      returning = true
+      await click(host, '.today-button')
+      expect(status()?.textContent).toContain('載入行程中')
+      expect(host.querySelector('.timeline-empty')).toBeNull()
+      await act(async () => finishToday(hasMeeting ? [meeting(today)] : []))
+      expect(status()).toBeNull()
+      await act(async () => finishTomorrow([meeting(tomorrow)]))
+      if (hasMeeting) expect(host.querySelector('.timeline-event')?.textContent).toContain(meeting(today).title)
+      expect(!!host.querySelector('.timeline-empty')).toBe(!hasMeeting)
+    },
+  )
+})
