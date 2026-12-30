@@ -7,7 +7,7 @@ export const CHILDCARE_POLICY_START = '2027-01-01'
 const MINUTE_MS = 60_000
 export const DAY_MS = 24 * 60 * MINUTE_MS
 export const LEAVE_DAYS = { calendar: 1, weekdays: 2, workdays: 4, exceptHolidays: 8 } as const
-const workdayOverrides = new Map(
+const workdayOverrides: ReadonlyMap<number, boolean> = new Map(
   TAIWAN_HOLIDAY_ENTRIES.map((entry) => {
     const date = new Date(`${entry.date}T00:00:00Z`)
     return [date.getTime() / DAY_MS, !resolveHoliday(date.getUTCDay(), entry)] as const
@@ -75,11 +75,11 @@ function allowedDayRules(weekday: boolean, override?: boolean) {
   )
 }
 
-export function matchesLeaveDay(day: number, rules: number) {
-  return (allowedDayRules(isWeekday(day), workdayOverrides.get(day)) & rules) !== 0
+export function matchesLeaveDay(day: number, rules: number, overrides = workdayOverrides) {
+  return (allowedDayRules(isWeekday(day), overrides.get(day)) & rules) !== 0
 }
 
-export function countLeaveDays(first: number, last: number, rules: number, requireAll = false) {
+export function countLeaveDays(first: number, last: number, rules: number, requireAll = false, overrides = workdayOverrides) {
   if (last < first) return 0
   if (rules === LEAVE_DAYS.calendar || (!requireAll && rules & LEAVE_DAYS.calendar)) return last - first + 1
   const matches = (weekday: boolean, override?: boolean) => {
@@ -91,7 +91,7 @@ export function countLeaveDays(first: number, last: number, rules: number, requi
   for (let day = first; day < first + (days % 7); day++) {
     count += matches(isWeekday(day))
   }
-  for (const [day, workday] of workdayOverrides) {
+  for (const [day, workday] of overrides) {
     if (day < first || day > last) continue
     const weekday = isWeekday(day)
     count += matches(weekday, workday) - matches(weekday)
@@ -103,8 +103,8 @@ export function countDemoWorkdays(first: number, last: number) {
   return countLeaveDays(first, last, LEAVE_DAYS.workdays)
 }
 
-export function leavePeriodsOnDay(day: number, start: number, end: number, rules: number, workHours: boolean) {
-  if ((allowedDayRules(isWeekday(day), workdayOverrides.get(day)) & rules) !== rules) return []
+export function leavePeriodsOnDay(day: number, start: number, end: number, rules: number, workHours: boolean, overrides = workdayOverrides) {
+  if ((allowedDayRules(isWeekday(day), overrides.get(day)) & rules) !== rules) return []
 
   const midnight = day * DAY_MS
   const intervals = workHours ? DEMO_WORK_INTERVALS : [[0, 24]]
@@ -112,6 +112,22 @@ export function leavePeriodsOnDay(day: number, start: number, end: number, rules
     const periodStart = Math.max(start, midnight + from * 60 * MINUTE_MS)
     const periodEnd = Math.min(end, midnight + to * 60 * MINUTE_MS)
     return periodStart < periodEnd ? [{ start: periodStart, end: periodEnd }] : []
+  })
+}
+
+// 假單可能分上午、下午送出。只要所有工作時段均已覆蓋，即不必為當日補登。
+export function coversFullWorkday(day: number, periods: { start: number; end: number }[]) {
+  const midnight = day * DAY_MS
+  const ordered = [...periods].sort((a, b) => a.start - b.start)
+  return DEMO_WORK_INTERVALS.every(([from, to]) => {
+    let covered = midnight + from * 60 * MINUTE_MS
+    const end = midnight + to * 60 * MINUTE_MS
+    for (const period of ordered) {
+      if (period.start > covered) break
+      covered = Math.max(covered, period.end)
+      if (covered >= end) return true
+    }
+    return false
   })
 }
 
@@ -137,7 +153,7 @@ export function demoWorkHours(start: string, end: string) {
   return demoWorkMinutes(start, end, LEAVE_DAYS.workdays) / 60
 }
 
-function usesCalendarDays(leaveType: LeaveType) {
+export function usesCalendarDays(leaveType: LeaveType) {
   return leaveType === '育兒假' || leaveType === '產假'
 }
 
@@ -175,14 +191,16 @@ export function leavePeriodsOverlap(left: LeaveApplication, right: LeaveApplicat
   )
 }
 
-export function leaveCoverage(application: LeaveApplication) {
+export function leaveCoverage(application: LeaveApplication, overrides = workdayOverrides, calendarDays?: boolean) {
   const start = localInstant(application.start)
   const end = localInstant(application.end)
-  const { rules, workHours } = leaveSchedule(application)
+  const { rules, workHours } = calendarDays === undefined
+    ? leaveSchedule(application)
+    : { rules: calendarDays ? LEAVE_DAYS.calendar : LEAVE_DAYS.workdays, workHours: !calendarDays }
   let first = Math.floor(start / DAY_MS)
   let last = Math.floor((end - 1) / DAY_MS)
-  while (first <= last && leavePeriodsOnDay(first, start, end, rules, workHours).length === 0) first++
-  while (last >= first && leavePeriodsOnDay(last, start, end, rules, workHours).length === 0) last--
+  while (first <= last && leavePeriodsOnDay(first, start, end, rules, workHours, overrides).length === 0) first++
+  while (last >= first && leavePeriodsOnDay(last, start, end, rules, workHours, overrides).length === 0) last--
   if (first <= last) return { first, last, start, end, rules, workHours }
 }
 

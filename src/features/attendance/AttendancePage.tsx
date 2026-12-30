@@ -17,14 +17,14 @@ export function AttendancePage() {
 }
 
 function AttendanceWorkspace({ currentUser }: { currentUser: User }) {
-  const { error, loading } = useAttendance()
+  const { error, loading, store } = useAttendance()
   const [overviewFilters, setOverviewFilters] = useState<OverviewFilters>({ department: '', employeeId: '', month: '' })
   const [params, setParams] = useSearchParams()
   const pendingView = params.get('show')
   const leaveOnly = pendingView === PENDING_LEAVE_VIEW
   const showPending = pendingView === 'pending' || leaveOnly
   const reviewer = isAttendanceReviewer(currentUser)
-  const admin = currentUser.role === 'admin'
+  const admin = !store.remote && currentUser.role === 'admin'
   const view = params.get('view')
   const reviewView = reviewer && view !== 'personal' && (!admin || view === 'review' || leaveOnly)
   const overviewView = admin && !reviewView && view !== 'personal'
@@ -48,7 +48,7 @@ function AttendanceWorkspace({ currentUser }: { currentUser: User }) {
       )}
       {error && (
         <p role="alert" className="mb-4 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
-          {error}
+          {error} <button type="button" className="font-bold underline" onClick={()=>void store.refresh()}>重新讀取</button>
         </p>
       )}
       {loading ? (

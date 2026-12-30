@@ -7,7 +7,9 @@ import { Select } from '../../components/ui/Select'
 import { TextArea } from '../../components/ui/TextArea'
 import { mockUsers } from '../../mocks/users'
 import { useCurrentUser } from '../../auth/currentUserContext'
+import { AttendanceLoadStatus } from './AttendanceLoadStatus'
 import { AttendanceDialog } from './AttendanceDialog'
+import { RequestStatus } from './AttendanceRequestTable'
 import { AttendanceTag } from './AttendanceTag'
 import { ProofButton } from './ProofButton'
 import { submitLeave, validateLeave } from './actions'
@@ -23,13 +25,13 @@ import {
   isLocalDateTime,
   offsetDate,
   type Application,
+  type LeaveOption,
   type LeaveType,
   type Proof,
 } from './model'
 import { readProof } from './proof'
-import { leaveReviewerRole } from './queries'
+import { leaveReviewerRole, submissionDecision } from './queries'
 
-const commonLeaveOptions = COMMON_LEAVE_TYPES.map((value) => ({ value, label: value }))
 const emptyLeaveDateTime: LeaveDateTime = { date: '', period: 'am', hour: '', minute: '00' }
 
 function leaveDateTimeValue({ date, period, hour, minute }: LeaveDateTime) {
@@ -40,15 +42,19 @@ function leaveDateTimeValue({ date, period, hour, minute }: LeaveDateTime) {
 
 export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const { currentUser } = useCurrentUser()
-  const { store } = useAttendance()
+  const { store, snapshot, issues } = useAttendance()
+  const [submittedId, setSubmittedId] = useState<string>()
+  const typesUnavailable = Boolean(store.remote && (issues?.leaveTypes || !snapshot.leaveTypes))
   const formId = useId()
   const moreTypesId = useId()
   const hrEntryId = useId()
   const leaveTypeField = useRef<HTMLDivElement>(null)
   const moreTypesField = useRef<HTMLDivElement>(null)
-  const [phase, setPhase] = useState<'form' | 'confirm' | 'success' | 'hr'>('form')
+  const [phase, setPhase] = useState<'form' | 'confirm' | 'success' | 'partial' | 'hr'>('form')
   const previousPhase = useRef(phase)
-  const [leaveType, setLeaveType] = useState<LeaveType | ''>('')
+  const [selection, setSelection] = useState<{ name: LeaveType; option?: LeaveOption } | null>(null)
+  const leaveType = selection?.name ?? ''
+  const option = selection?.option
   const [commonMenuVersion, setCommonMenuVersion] = useState(0)
   const [moreTypesOpen, setMoreTypesOpen] = useState(false)
   const [start, setStart] = useState(emptyLeaveDateTime)
@@ -59,19 +65,32 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const [proofError, setProofError] = useState('')
   const [formError, setFormError] = useState('')
   const [saving, startSaving] = useTransition()
-  const fullDay = leaveType === '育兒假'
+  const fullDay = option?.code === 'PARENTAL' || leaveType === '育兒假'
+  const currentOption = snapshot.leaveTypes?.find((item) => item.id === option?.id)
+  // 保留已填內容，避免清單更新時同名的新假別直接取代使用者確認的選項。
+  if (
+    option && !saving && snapshot.leaveTypes && (phase === 'form' || phase === 'confirm') &&
+    (!currentOption || currentOption.name !== option.name || currentOption.code !== option.code ||
+      currentOption.requires_attachment !== option.requires_attachment)
+  ) {
+    setSelection(null)
+    setPhase('form')
+    setFormError('假別資料已變更，請重新選擇假別並確認申請內容。')
+  }
   const endExclusive = fullDay && isDate(end.date) ? offsetDate(end.date, 1) : ''
   const requestStart = fullDay ? `${start.date}T00:00` : leaveDateTimeValue(start)
   const requestEnd = fullDay ? `${endExclusive}T00:00` : leaveDateTimeValue(end)
   const application: Extract<Application, { type: 'leave' }> | null = leaveType
-    ? { type: 'leave', leaveType, start: requestStart, end: requestEnd, reason, proof }
+    ? { type: 'leave', leaveType, leaveTypeId: option?.id, start: requestStart, end: requestEnd, reason, proof }
     : null
-  const leaveOptions: { value: LeaveType; label: string }[] =
-    commonLeaveOptions.some((option) => option.value === leaveType) || !leaveType
-      ? commonLeaveOptions
-      : [...commonLeaveOptions, { value: leaveType, label: leaveType }]
-  const policyNote = leavePolicyNote(leaveType)
-  const usesSharedQuota = usesPersonalLeaveQuota(leaveType)
+  const leaveOptions = store.remote
+    ? (snapshot.leaveTypes ?? []).map((item) => ({ value: item.id, label: item.name }))
+    : COMMON_LEAVE_TYPES.map((value) => ({ value, label: value }))
+  if (!store.remote && leaveType && !leaveOptions.some((item) => item.value === leaveType)) {
+    leaveOptions.push({ value: leaveType, label: leaveType })
+  }
+  const policyNote = store.remote ? (option?.requires_attachment ? '此假別核准前須上傳證明文件。' : '') : leavePolicyNote(leaveType)
+  const usesSharedQuota = !store.remote && usesPersonalLeaveQuota(leaveType)
   const requestedHours =
     usesSharedQuota && isLocalDateTime(requestStart) && isLocalDateTime(requestEnd) && requestStart < requestEnd
       ? formatDemoWorkHours(requestStart, requestEnd)
@@ -82,12 +101,16 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
     previousPhase.current = phase
   }, [hrEntryId, phase])
 
-  function selectLeaveType(type: LeaveType) {
-    if ((type === '育兒假') !== fullDay) {
+  function selectLeaveType(value: string) {
+    const next = store.remote ? snapshot.leaveTypes?.find((item) => item.id === value) : undefined
+    if (store.remote && !next) return
+    const type = (next?.name ?? value) as LeaveType
+    const nextFullDay = next?.code === 'PARENTAL' || type === '育兒假'
+    if (nextFullDay !== fullDay) {
       setStart(emptyLeaveDateTime)
       setEnd(emptyLeaveDateTime)
     }
-    setLeaveType(type)
+    setSelection({ name: type, option: next })
     setMoreTypesOpen(false)
     setFormError('')
   }
@@ -144,7 +167,10 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
     )
   }
 
+  if(phase==='partial') return <AttendanceDialog title="假單已建立，請補傳附件" onClose={onClose} footer={<Button onClick={onClose}>關閉</Button>}><FieldError>{formError}</FieldError></AttendanceDialog>
+
   if (phase === 'success' && application) {
+    const decision = submissionDecision(snapshot, submittedId, Boolean(issues?.personalLeaves))
     return (
       <AttendanceDialog
         title="請假申請已送出"
@@ -157,8 +183,9 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
       >
         <p className="font-mono tabular-nums mb-3">{applicationPeriod(application)}</p>
         <div className="flex items-center gap-3 text-sm">
-          審核狀態 <AttendanceTag tone="pending">待審核</AttendanceTag>
+          審核狀態 <RequestStatus decision={decision} />
         </div>
+        <AttendanceLoadStatus sources={['personalLeaves']} />
       </AttendanceDialog>
     )
   }
@@ -181,13 +208,14 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
             <Button
               className="min-w-28"
               type="button"
-              disabled={saving}
+              disabled={saving || typesUnavailable}
               aria-busy={saving}
               onClick={() =>
                 startSaving(async () => {
-                  const error = await submitLeave(store, currentUser, application)
+                  const error = await submitLeave(store, currentUser, application, setSubmittedId)
                   setFormError(error)
                   if (!error) setPhase('success')
+                  else if (error.startsWith('假單已建立')) setPhase('partial')
                 })
               }
             >
@@ -202,6 +230,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         <p className="mt-4 text-sm text-ink-2">
           送出後，申請將由{leaveReviewerRole(currentUser) === 'admin' ? '管理員' : '人資主管'}審核。
         </p>
+        <AttendanceLoadStatus sources={['leaveTypes']} />
         {formError && <FieldError>{formError}</FieldError>}
       </AttendanceDialog>
     )
@@ -216,7 +245,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
           <Button variant="secondary" type="button" onClick={onClose}>
             取消
           </Button>
-          <Button className="min-w-28" type="submit" disabled={readingFile} form={formId}>
+          <Button className="min-w-28" type="submit" disabled={readingFile || typesUnavailable} form={formId}>
             送出申請
           </Button>
         </>
@@ -228,14 +257,16 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
+          if (typesUnavailable) return
           const error =
             fullDay && isDate(start.date) && isDate(end.date) && start.date > end.date
               ? '結束日期不得早於開始日期。'
-              : validateLeave(leaveType, requestStart, requestEnd)
+              : store.remote ? !option ? '請選擇假別。' : !isLocalDateTime(requestStart) || !isLocalDateTime(requestEnd) || requestStart >= requestEnd ? '請確認起訖日期及時間。' : '' : validateLeave(leaveType, requestStart, requestEnd)
           setFormError(error)
           if (!error && !proofError && !readingFile) setPhase('confirm')
         }}
       >
+        <AttendanceLoadStatus sources={['leaveTypes']} />
         <div className="grid gap-2">
           <div
             ref={leaveTypeField}
@@ -256,7 +287,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
               aria-label="假別"
               className="w-full"
               placeholder="選擇假別"
-              value={leaveType}
+              value={option?.id ?? leaveType}
               options={leaveOptions}
               onChange={(type) => {
                 leaveTypeField.current?.querySelector('button')?.focus()
@@ -264,7 +295,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
               }}
             />
           </div>
-          <div ref={moreTypesField} className="grid gap-2">
+          {!store.remote &&           <div ref={moreTypesField} className="grid gap-2">
             <Button
               variant="text"
               className="group h-11 w-full rounded-md border border-line bg-paper-soft transition-colors hover:border-teal-300 aria-expanded:border-teal-300 aria-expanded:bg-teal-50 sm:h-10"
@@ -285,7 +316,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
             </Button>
             <div id={moreTypesId} hidden={!moreTypesOpen}>
               <div className="grid grid-cols-2 gap-2 rounded border border-line p-2">
-                {OTHER_LEAVE_TYPES.map((type) => {
+                {(store.remote ? [] : OTHER_LEAVE_TYPES).map((type) => {
                   const selected = leaveType === type
                   return (
                     <Button
@@ -312,7 +343,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
             </div>
-          </div>
+          </div>}
           {policyNote && <p className="text-sm text-ink-2">{policyNote}</p>}
         </div>
         <div className="@container min-w-0">
@@ -347,7 +378,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         )}
         {formError && <FieldError>{formError}</FieldError>}
         <TextArea
-          label="請假原因（選填）"
+          label="請假原因（選填）" maxLength={store.remote ? 500 : undefined}
           rows={2}
           style={{ height: '4.5rem' }}
           placeholder="輸入請假原因"

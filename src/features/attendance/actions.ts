@@ -2,6 +2,7 @@ import type { User } from '../../types.ts'
 import { formatDate } from './format.ts'
 import { CHILDCARE_POLICY_START, leavePeriodsOverlap, validateLeaveQuota, validateLeaveWorkTime } from './leavePolicy.ts'
 import {
+  correctionTimes,
   PROOF_LIMIT,
   isDate,
   isLeaveType,
@@ -14,24 +15,58 @@ import {
   type Decision,
 } from './model.ts'
 import { isProof } from './proof.ts'
-import { canReview } from './queries.ts'
-import type { createAttendanceStore } from './storage.ts'
+import { attendanceForEmployee, canReview, correctionNeedsCalendar } from './queries.ts'
+import type { AttendanceStore } from './storage.ts'
 
-type AttendanceStore = ReturnType<typeof createAttendanceStore>
+export async function submitCorrection(
+  store: AttendanceStore,
+  user: User,
+  application: Extract<Application, { type: 'correction' }>,
+  onCreated?: (id: string) => void,
+) {
+  const times = correctionTimes(application)
+  if (times.some(([, time]) => !isTime(time))) return '請輸入有效的補登時間。'
+  if (store.remote) {
+    const { snapshot, issues } = store.getState()
+    if (issues?.holidays && correctionNeedsCalendar(snapshot, user.id, application.date)) {
+      return '請先確認公司行事曆與核准假單，再送出補登。'
+    }
+    if (issues?.records || issues?.personalCorrections) return '請先更新出勤紀錄與補登申請，再送出補登。'
+    // 確認送出時重新套用已核准假單，避免已開啟的表單沿用舊缺卡狀態。
+    const { records } = attendanceForEmployee(snapshot, user.id, application.date.slice(0, 7))
+    const index = records.indexOf(application.date)
+    const record = index >= 0 ? records.slice(index, 1)[0] : undefined
+    if (!record?.hasPunchRecord || record.inProgress) return '出勤狀態已變更，這筆打卡目前無法補登。'
 
-export async function submitCorrection(store: AttendanceStore, user: User, application: Extract<Application, { type: 'correction' }>) {
-  if (user.role !== 'employee') return '只有員工可以申請補登。'
-  if (!isTime(application.time)) return '請輸入有效的補登時間。'
+    // 同一天分開送出的上下班補登，也要一起比對時間先後。
+    const known = { clockIn: record.clockIn, clockOut: record.clockOut }
+    for (const item of snapshot.requests) {
+      const other = item.application
+      if (item.employeeId !== user.id || other.type !== 'correction' || other.date !== application.date || !isPendingOrApproved(item.decision)) continue
+      for (const [field, time] of correctionTimes(other)) {
+        if (times.some(([punch]) => punch === field)) {
+          return item.decision ? '這次打卡已完成補登。' : '這次打卡已有待審核的補登申請，請勿重複送件。'
+        }
+        known[field] ??= time
+      }
+    }
+    if (times.some(([punch]) => record[punch] !== null)) return '這筆打卡目前無法補登。'
+    for (const [punch, time] of times) known[punch] = time
+    if (known.clockIn && known.clockOut && known.clockOut < known.clockIn) {
+      return '下班時間不能早於上班時間（' + known.clockIn + '），請確認補登時間。'
+    }
+    return store.remote.submit(application, onCreated)
+  }
   return store.update((snapshot) => {
     const record = snapshot.records.find((item) => item.employeeId === user.id && item.date === application.date)
-    if (!isDate(application.date) || record?.[application.punch] !== null) return '這筆打卡目前無法補登。'
+    if (!isDate(application.date) || times.some(([punch]) => record?.[punch] !== null)) return '這筆打卡目前無法補登。'
     const existing = snapshot.requests.find(
       (item) =>
         item.employeeId === user.id &&
         isPendingOrApproved(item.decision) &&
         item.application.type === 'correction' &&
         item.application.date === application.date &&
-        item.application.punch === application.punch,
+        correctionTimes(item.application).some(([field]) => times.some(([punch]) => field === punch)),
     )
     if (existing?.decision?.status === 'approved') return '這筆打卡已完成補登。'
     if (existing) return '這筆打卡已有待審核的補登申請。'
@@ -53,7 +88,13 @@ export function validateLeave(leaveType: string, start: string, end: string) {
   return validateLeaveWorkTime(leaveType, start, end)
 }
 
-export async function submitLeave(store: AttendanceStore, user: User, application: Extract<Application, { type: 'leave' }>) {
+export async function submitLeave(
+  store: AttendanceStore,
+  user: User,
+  application: Extract<Application, { type: 'leave' }>,
+  onCreated?: (id: string) => void,
+) {
+  if (store.remote) return store.remote.submit(application, onCreated)
   const error = validateLeave(application.leaveType, application.start, application.end)
   if (error) return error
   if (application.proof && !isProof(application.proof, PROOF_LIMIT)) return '請選擇有效的證明文件。'
@@ -76,13 +117,23 @@ export async function submitLeave(store: AttendanceStore, user: User, applicatio
 }
 
 export function withdrawLeave(store: AttendanceStore, user: User, id: string) {
+  return withdrawApplication(store, user, id, 'leave')
+}
+
+export function withdrawApplication(store: AttendanceStore, user: User, id: string, type: Application['type']) {
+  const label = type === 'leave' ? '請假' : '補登'
+  if (store.remote) {
+    const request = store.getState().snapshot.requests.find((item) => item.id === id)
+    if (!request || request.employeeId !== user.id || request.application.type !== type) return Promise.resolve('你無法撤回這筆申請。')
+    return store.remote.withdraw(id)
+  }
   return store.update((snapshot) => {
     const request = snapshot.requests.find((item) => item.id === id)
-    if (!request || request.employeeId !== user.id || request.application.type !== 'leave') {
-      return '你無法撤回這筆請假申請。'
+    if (!request || request.employeeId !== user.id || request.application.type !== type) {
+      return '你無法撤回這筆' + label + '申請。'
     }
-    if (request.decision?.status === 'withdrawn') return '這筆請假已撤回。'
-    if (request.decision) return '這筆請假已完成審核，無法撤回。'
+    if (request.decision?.status === 'withdrawn') return '這筆' + label + '已撤回。'
+    if (request.decision) return '這筆' + label + '已完成審核，無法撤回。'
     return recordDecision(snapshot, id, { status: 'withdrawn', decidedAt: new Date().toISOString() })
   })
 }
@@ -90,10 +141,15 @@ export function withdrawLeave(store: AttendanceStore, user: User, id: string) {
 export type ReviewChoice = { status: 'approved' } | { status: 'rejected'; reason: string }
 
 export function reviewRequest(store: AttendanceStore, user: User, id: string, choice: ReviewChoice) {
+  if (store.remote) {
+    const request = store.getState().snapshot.requests.find((item) => item.id === id)
+    if (!request || !canReview(user, request)) return Promise.resolve('你無法審核這筆申請。')
+    return store.remote.review(id, choice)
+  }
   return store.update((snapshot) => {
     const request = snapshot.requests.find((item) => item.id === id)
     if (!request || !canReview(user, request)) return '你無法審核這筆申請。'
-    if (request.decision?.status === 'withdrawn') return '申請人已撤回這筆請假。'
+    if (request.decision?.status === 'withdrawn') return '申請人已撤回這筆申請。'
     if (request.decision) return '這筆申請已完成審核。'
     const base = { reviewerId: user.id, decidedAt: new Date().toISOString() }
     const decision: Decision =

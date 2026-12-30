@@ -1,5 +1,5 @@
 import { demoWorkHours, leaveQuotaHours } from './leavePolicy.ts'
-import { PUNCH_LABELS, offsetDate, type Application, type Decision } from './model.ts'
+import { correctionTimes, PUNCH_LABELS, type Correction, offsetDate, type Application, type Decision } from './model.ts'
 
 export const DECISION_LABELS: Record<Decision['status'], string> = { approved: '已核准', rejected: '已駁回', withdrawn: '已撤回' }
 
@@ -27,13 +27,21 @@ export function formatFullDate(date: string) {
   return `${date.slice(0, 4)}/${formatShortDate(date)}`
 }
 
+export function correctionLabel(application: Correction) {
+  return correctionTimes(application).map(([punch]) => PUNCH_LABELS[punch]).join('與')
+}
+
 export function applicationTitle(application: Application) {
-  return application.type === 'leave' ? `請假｜${application.leaveType}` : `補登｜缺${PUNCH_LABELS[application.punch]}打卡`
+  return application.type === 'leave' ? `請假｜${application.leaveType}` : `補登｜缺${correctionLabel(application)}打卡`
 }
 
 export function applicationPeriod(application: Application, short = false) {
   const dateText = (date: string) => formatDate(short ? date.slice(5) : date)
-  if (application.type === 'correction') return `${dateText(application.date)} ${application.time}`
+  if (application.type === 'correction') {
+    const times = correctionTimes(application)
+    const period = times.length === 1 ? application.time : times.map(([punch, time]) => PUNCH_LABELS[punch] + ' ' + time).join('、')
+    return dateText(application.date) + ' ' + period
+  }
   const [startDate, startTime] = application.start.split('T')
   const [endDate, endTime] = application.end.split('T')
   if (application.leaveType === '育兒假' && startTime === '00:00' && endTime === '00:00') {
@@ -52,4 +60,19 @@ export function formatSubmittedDate(instant: string, short = false) {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date(instant))
+}
+
+const withdrawalFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+
+export function formatWithdrawalTime(instant: string) {
+  return withdrawalFormatter.format(new Date(instant)).replace(/\s+/g, ' ') + '（台灣時間）'
 }

@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { mockUsers } from '../../mocks/users'
 import { departmentLabels } from '../../types'
 import { AttendanceTag } from './AttendanceTag'
-import { applicationPeriod, DECISION_LABELS, formatSubmittedDate } from './format'
-import { PUNCH_LABELS, type AttendanceRequest } from './model'
+import { applicationPeriod, correctionLabel, DECISION_LABELS, formatSubmittedDate } from './format'
+import type { AttendanceRequest } from './model'
 
 export function AttendanceRequestTable({
   label,
@@ -22,13 +22,13 @@ export function AttendanceRequestTable({
 
   const rows = requests.map((request) => {
     const { application, decision } = request
-    const employee = mockUsers.find((user) => user.id === request.employeeId)
+    const employee = request.remote ? undefined : mockUsers.find((user) => user.id === request.employeeId)
     const kind = application.type === 'leave' ? '請假' : '補登'
-    const subtype = application.type === 'leave' ? application.leaveType : PUNCH_LABELS[application.punch]
+    const subtype = application.type === 'leave' ? application.leaveType : correctionLabel(application)
     return {
       request,
-      name: employee?.name ?? '未知員工',
-      department: employee?.department ? departmentLabels[employee.department] : '—',
+      name: request.remote?.name ?? employee?.name ?? '未知員工',
+      department: request.remote ? (request.remote.department && request.remote.department in departmentLabels ? departmentLabels[request.remote.department as keyof typeof departmentLabels] : request.remote.department ?? "—") : employee?.department ? departmentLabels[employee.department] : '—',
       type: decision || showDepartment ? `${kind}｜${subtype}` : kind,
       period: applicationPeriod(application, !showDepartment && !decision),
       submittedDate: formatSubmittedDate(request.submittedAt, !showDepartment),
@@ -42,7 +42,7 @@ export function AttendanceRequestTable({
           <li key={request.id} className="attendance-card wrap-anywhere space-y-2 px-1 py-3 text-sm @[112px]:px-3">
             <div className="space-y-1 @[112px]:flex @[112px]:flex-wrap @[112px]:items-center @[112px]:justify-between @[112px]:gap-2 @[112px]:space-y-0">
               <span className="font-bold">{name}</span>
-              <RequestStatus status={request.decision?.status} />
+              <RequestStatus decision={request.decision} />
             </div>
             <p className="text-ink-2">
               {showDepartment && `${department} · `}
@@ -107,7 +107,7 @@ export function AttendanceRequestTable({
                 <td className="font-mono tabular-nums">{period}</td>
                 <td className="font-mono tabular-nums">{submittedDate}</td>
                 <td>
-                  <RequestStatus status={request.decision?.status} />
+                  <RequestStatus decision={request.decision} />
                 </td>
                 {action && <td>{action(request)}</td>}
               </tr>
@@ -121,7 +121,8 @@ export function AttendanceRequestTable({
 
 const decisionTone = { approved: 'approved', rejected: 'missing', withdrawn: 'withdrawn' } as const
 
-function RequestStatus({ status }: { status: keyof typeof DECISION_LABELS | undefined }) {
-  if (!status) return <AttendanceTag tone="pending">待審核</AttendanceTag>
-  return <AttendanceTag tone={decisionTone[status]}>{DECISION_LABELS[status]}</AttendanceTag>
+export function RequestStatus({ decision }: { decision: AttendanceRequest['decision'] | undefined }) {
+  if (decision === undefined) return <span role="status">暫時無法確認</span>
+  if (decision === null) return <AttendanceTag tone="pending">待審核</AttendanceTag>
+  return <AttendanceTag tone={decisionTone[decision.status]}>{DECISION_LABELS[decision.status]}</AttendanceTag>
 }
