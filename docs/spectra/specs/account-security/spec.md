@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the password and privacy page: the password status with its three-month expiry, the recent login records, and changing the password with live rule checks, all backed by front-end mock data until a backend exists.
+Defines the password and privacy page: the password status with its three-month expiry, the recent login records, and changing the password with live rule checks, backed by front-end mock data, or by the backend API when `VITE_API_BASE_URL` is set.
 
 ## Requirements
 
@@ -309,3 +309,53 @@ code:
   - .spectra.yaml
   - .spectra/snapshots/2026-12-14-login-auth-integration/specs/login-signin/spec.md
 -->
+
+---
+
+### Requirement: Backend mode password status and change
+
+When `VITE_API_BASE_URL` is set, the password status and the change password page SHALL use the backend instead of the login module's mock data in localStorage `eip.login.v1`. The backend has no three-month expiry rule (1-FOR-ALL/F2E05_projectData#1), so backend mode SHALL NOT show a due date or the line 密碼每 3 個月須變更.
+
+- The last change time SHALL come from `password_changed_at` of `GET /api/auth/me`, shown in local time as 上次變更時間：`YYYY / MM / DD HH:mm`; `null` SHALL show 上次變更時間：尚未變更過密碼, and a missing or malformed field SHALL show 上次變更時間：—. While loading the page shows 正在讀取密碼資料…; when the request fails it shows 目前無法取得密碼資料，請稍後再試 with a 重新讀取 button. The time SHALL be fetched again after a password change in this tab and whenever the tab becomes active again. When fetching again fails after an earlier success, the page SHALL keep the earlier time and show 目前無法取得最新的密碼資料，上次變更時間可能不是最新的 with a 重新讀取 button; a later successful fetch SHALL remove the notice.
+- The change password page SHALL send `PUT /api/auth/password` with `current_password` and `new_password` using the current sign-in token, and keep the user signed in on success. The history rule SHALL read 不可與目前密碼相同 and be judged against the typed old password; the new password SHALL be at most 128 characters.
+- A 400 response without field errors SHALL show 舊密碼錯誤，請重新輸入 with a banner that repeated wrong old passwords temporarily lock the account. A 400 response with field errors SHALL show 新密碼未符合密碼規則.
+- Only an explicit success response SHALL count as success. When the request fails without a clear answer (connection lost, timeout or 5xx), the page SHALL show 無法確認密碼是否已變更 and disable the fields and the submit button. The lock SHALL stay for this user while the same sign-in token is in use — after leaving and opening the page again, after a reload, and in other tabs — and the status page SHALL show the same notice; it SHALL end only when the user signs in again (a different token), which confirms one of the passwords. The lock SHALL be kept in localStorage `eip.account.passwordOutcomeUnknown.v1` as a hash of the token per user (falling back to memory when localStorage cannot be written) and SHALL NOT store the typed passwords or the token. The page SHALL NOT use the last change time to decide the result: the backend cannot report the result of one request, another device may have changed the password, and the request may still be in progress.
+- While a change request is pending, leaving the change password page and opening it again SHALL keep the submit button disabled and SHALL NOT send another request for the same user; when the pending request finishes, the page shows its result.
+- When the request finishes after the user left the change password page, the status page SHALL show the result (密碼已變更 or 密碼尚未變更 with the reason) until the user chooses 知道了, and opening the change password page SHALL show it once. A result shown on either page SHALL NOT be shown again.
+- A refresh of the last change time that was cancelled (a newer refresh started, or the page left) SHALL NOT overwrite the result of a newer refresh, whether it succeeds or fails.
+- The success dialog SHALL read 新密碼已生效，下次登入請使用新密碼。 without a due date.
+
+#### Scenario: Backend status
+
+- **WHEN** `GET /api/auth/me` returns `password_changed_at` `2026-12-01T02:00:00.000Z` and the user opens `/account/security`
+- **THEN** the page shows 上次變更時間 in local time and no due date
+
+#### Scenario: Backend change
+
+- **WHEN** the user submits a valid change and `PUT /api/auth/password` returns 204
+- **THEN** the success dialog opens without a due date, localStorage `eip.login.v1` is untouched, and after 確定 the status page shows the new last change time
+
+#### Scenario: Result unknown
+
+- **WHEN** the connection is lost after sending the change, even if `GET /api/auth/me` now returns a different `password_changed_at`
+- **THEN** the page shows 無法確認密碼是否已變更, the success dialog does not open, and the submit button stays disabled
+
+#### Scenario: Result unknown is kept until signing in again
+
+- **WHEN** the result was unknown, and the user goes back to the status page, opens the change password page again or reloads, with the same sign-in token
+- **THEN** both pages show 無法確認密碼是否已變更 and the submit button stays disabled; after signing in again the change password page can be submitted
+
+#### Scenario: Request finishes after leaving
+
+- **WHEN** the user submits, chooses 取消 before the backend answers, and the backend then answers 204 or 400 (wrong old password)
+- **THEN** the status page shows 密碼已變更 or 密碼尚未變更 with 舊密碼錯誤 until 知道了 is chosen; when the connection was lost instead, it shows 無法確認密碼是否已變更 and the change password page stays locked
+
+#### Scenario: Leaving while the request is pending
+
+- **WHEN** the user submits, chooses 取消 before the backend answers, and opens the change password page again
+- **THEN** the submit button is disabled, no second `PUT /api/auth/password` is sent, and the success dialog opens when the first request returns 204
+
+#### Scenario: Refresh fails after an earlier success
+
+- **WHEN** the status page showed a last change time, and fetching it again fails after switching back to the tab
+- **THEN** the page keeps the earlier time and shows that it may be outdated with a 重新讀取 button
