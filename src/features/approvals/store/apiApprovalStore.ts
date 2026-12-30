@@ -48,6 +48,16 @@ export const SAVED_WITHOUT_ALL_FILES = '已存成草稿，有附件沒有上傳�
 /** 送出遇到版本或狀態衝突、又讀不到最新內容時的訊息 */
 export const LATEST_UNAVAILABLE = '這筆申請已在其他地方更新，但目前讀不到最新內容，這次的操作沒有送出，請稍後重新載入再操作'
 
+/**
+ * 表單上仍保留、但已在其他地方刪除的後端附件：表單移除它們，這次不刪除、不上傳、不送出，請使用者確認後再操作。
+ * fieldsSaved：有改欄位、已 PATCH 存好；submitAfter：按的是送出或重送
+ */
+export function attachmentsGoneMessage(names: readonly string[], fieldsSaved: boolean, submitAfter: boolean): string {
+  const list = names.map((name) => `「${name}」`).join('、')
+  const saved = fieldsSaved ? '其他修改已存成草稿，' : ''
+  return `附件${list}已在其他地方刪除，表單已移除。${saved}這次沒有異動附件${submitAfter ? '，也沒有送出' : ''}，請確認後再操作一次`
+}
+
 /** 要上傳的附件找不到檔案時的訊息（例如重新整理後，先前選取的檔案已不在） */
 export const missingFileMessage = (name: string) => `找不到「${name}」的檔案，請移除後重新選擇`
 
@@ -187,8 +197,13 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       const current = new Map(requests.map((item) => [item.id, item]))
       // 讀取開始後才寫入的申請（核准、存草稿、建立草稿等），內容比這次讀到的新
       const writtenSince = (id: string) => (writes.get(id) ?? 0) > tickAtStart
-      const newer = (kept: ApprovalRequest | undefined, fresh: ApprovalRequest) =>
-        kept !== undefined && (writtenSince(fresh.id) || (kept.revision ?? 0) > (fresh.revision ?? 0))
+      // 版本不同時以較新的版本為準；版本相同時（附件異動不增加 revision）讀取開始後寫入過的，保留寫入的內容
+      const newer = (kept: ApprovalRequest | undefined, fresh: ApprovalRequest) => {
+        if (kept === undefined) return false
+        const keptRevision = kept.revision ?? 0
+        const freshRevision = fresh.revision ?? 0
+        return keptRevision !== freshRevision ? keptRevision > freshRevision : writtenSince(fresh.id)
+      }
       const listed = fetched.map((item) => {
         const kept = current.get(item.id)
         return newer(kept, item) ? kept! : item
@@ -266,6 +281,15 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     const started = generation
     const gone = () => started !== generation
     const stale = (): DispatchResult => ({ ok: false, error: { message: '' } })
+    const known = knownAttachmentIds ? new Set(knownAttachmentIds) : null
+    // 第一個請求送出前就拿到要上傳的檔案：儲存途中表單關閉、釋放了記住的檔案，這次的上傳仍用得到。
+    // 表單看過的後端附件不是本機檔案，不查
+    const chosenFiles = new Map<string, File>()
+    for (const attachment of fields.attachments) {
+      if (known?.has(attachment.id)) continue
+      const chosen = fileOf(attachment.id)
+      if (chosen) chosenFiles.set(attachment.id, chosen)
+    }
     /** 版本不同或狀態已改變：補讀最新的申請，表單換成最新內容，使用者確認後再操作 */
     const conflict = async (failure: ApiFailure, id: string): Promise<DispatchResult> => {
       const latest = await refresh(id)
@@ -299,7 +323,6 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     }
     if (gone()) return stale()
 
-    const known = knownAttachmentIds ? new Set(knownAttachmentIds) : null
     const wanted = new Set(fields.attachments.map((attachment) => attachment.id))
     const removedFrom = (list: readonly Attachment[]) =>
       list.filter((item) => !wanted.has(item.id) && (known === null || known.has(item.id)))
@@ -309,7 +332,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     if (
       current !== null &&
       !patched &&
-      (removedFrom(draft.attachments).length > 0 || newAttachments(fields, draft.attachments).length > 0)
+      (removedFrom(draft.attachments).length > 0 || newAttachments(fields, draft.attachments, known).length > 0)
     ) {
       let latest: ConvertedRequest
       try {
@@ -325,6 +348,27 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
         return { ok: false, error: { message: STALE_MESSAGE }, latest: latest.request }
       }
       draft = latest.request
+    }
+
+    // 表單仍保留、但最新內容已沒有的後端附件（其他分頁刪掉了，附件異動不增加 revision）：
+    // 不刪除、不上傳也不送出；回傳最新的草稿與還沒上傳的本機檔案，表單移除失效的附件後請使用者確認
+    const vanished = fields.attachments.filter(
+      (attachment) => known?.has(attachment.id) && !draft.attachments.some((item) => item.id === attachment.id),
+    )
+    if (vanished.length > 0) {
+      keep(draft)
+      return {
+        ok: false,
+        error: {
+          message: attachmentsGoneMessage(
+            vanished.map((item) => item.name),
+            patched,
+            submitAfter,
+          ),
+        },
+        savedDraft: draft,
+        failedAttachments: newAttachments(fields, draft.attachments, known),
+      }
     }
 
     // 存好之後的失敗：清單放存好的內容，回傳草稿與沒上傳成功的附件
@@ -348,18 +392,18 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       try {
         await api.deleteAttachment(draft.id, attachment.id)
       } catch (error) {
-        return partial(failureOf(error), { ...draft, attachments }, newAttachments(fields, attachments))
+        return partial(failureOf(error), { ...draft, attachments }, newAttachments(fields, attachments, known))
       }
       if (gone()) return stale()
       attachments = attachments.filter((item) => item.id !== attachment.id)
     }
 
     // 3. 依加入順序上傳新附件（id 不在後端申請裡的）
-    const pending = newAttachments(fields, attachments)
+    const pending = newAttachments(fields, attachments, known)
     for (const [index, attachmentId] of pending.entries()) {
       let uploaded: Attachment
       try {
-        const file = fileOf(attachmentId)
+        const file = chosenFiles.get(attachmentId)
         if (!file) throw new MissingFileError(fields.attachments.find((item) => item.id === attachmentId)?.name ?? '')
         uploaded = await api.uploadAttachment(draft.id, file)
       } catch (error) {
@@ -513,10 +557,15 @@ export function peekApiApprovalStore(): ApiApprovalStore | null {
   return singleton
 }
 
-/** 表單上有、後端申請還沒有的附件 id（依表單的順序） */
-function newAttachments(fields: DraftFields, saved: readonly Attachment[]): string[] {
+/**
+ * 表單上有、後端申請還沒有的本機附件 id（依表單的順序）。
+ * known 是表單看過的後端附件：即使已從後端清單消失，也不是要上傳的本機檔案，不列入
+ */
+function newAttachments(fields: DraftFields, saved: readonly Attachment[], known: ReadonlySet<string> | null): string[] {
   const existing = new Set(saved.map((attachment) => attachment.id))
-  return fields.attachments.filter((attachment) => !existing.has(attachment.id)).map((attachment) => attachment.id)
+  return fields.attachments
+    .filter((attachment) => !existing.has(attachment.id) && !known?.has(attachment.id))
+    .map((attachment) => attachment.id)
 }
 
 /** 分頁從背景切回來（重新顯示）時重新讀取；回傳取消監聽的函式 */

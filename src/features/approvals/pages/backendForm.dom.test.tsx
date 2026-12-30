@@ -153,10 +153,19 @@ function fakeBackend() {
       }
       return ok(dto())
     }
+    if (method === 'PATCH' && url.endsWith('/api/approvals/12')) {
+      const body = JSON.parse(init!.body as string)
+      draft = { ...draft, ...body, revision: (draft!.revision as number) + 1 }
+      return ok(dto())
+    }
     if (method === 'GET' && url.endsWith('/api/approvals/12')) return ok(dto())
     return ok([])
   }
-  return { handle, calls }
+  /** 其他分頁刪掉附件：後端的附件異動不增加 revision */
+  const deleteElsewhere = (attachmentId: string) => {
+    draft = { ...draft, attachments: (draft!.attachments as { id: string }[]).filter((item) => item.id !== attachmentId) }
+  }
+  return { handle, calls, deleteElsewhere }
 }
 
 async function chooseFiles(names: string[]) {
@@ -404,5 +413,141 @@ describe('Releasing attachment files: form', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(revoked).toEqual(['blob:test-1'])
     page = setupBackendPage()
+  })
+})
+
+// 審查（00c9215）：送出途中關閉表單會提前釋放待上傳檔案
+describe('Leaving the form while it is saving: form', () => {
+  let revoked: string[]
+  beforeEach(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    let next = 0
+    revoked = []
+    URL.createObjectURL = () => `blob:test-${++next}`
+    URL.revokeObjectURL = (url: string) => void revoked.push(url)
+  })
+
+  const writes = (calls: string[]) => calls.filter((call) => !call.startsWith('GET'))
+
+  it('leaving while the draft is being created still uploads the file once, then submits, and releases it', async () => {
+    const backend = fakeBackend()
+    let answer: () => void = () => {}
+    page.respond = async (url, init) => {
+      if (init?.method === 'POST' && url.endsWith('/api/approvals')) await new Promise<void>((resolve) => (answer = resolve))
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await chooseFiles(['wait.pdf'])
+    await page.clickButton('送出申請')
+    // 離開簽核模組，表單卸載；settle 會跑完延到下一輪的清理
+    await page.navigate('/')
+    answer()
+    await page.settle()
+    expect(writes(backend.calls)).toEqual(['POST /api/approvals', 'POST /api/approvals/12/attachments', 'PUT /api/approvals/12/submit'])
+    expect(revoked).toEqual(['blob:test-1'])
+    expect(page.path()).toBe('/')
+  })
+
+  it('leaving while the first of two files is uploading still uploads the second', async () => {
+    const backend = fakeBackend()
+    let answer: () => void = () => {}
+    let uploads = 0
+    page.respond = async (url, init) => {
+      if (init?.method === 'POST' && url.endsWith('/attachments') && uploads++ === 0) {
+        await new Promise<void>((resolve) => (answer = resolve))
+      }
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await chooseFiles(['報價單.pdf', '規格.pdf'])
+    await page.clickButton('送出申請')
+    await page.navigate('/')
+    answer()
+    await page.settle()
+    expect(writes(backend.calls)).toEqual([
+      'POST /api/approvals',
+      'POST /api/approvals/12/attachments',
+      'POST /api/approvals/12/attachments',
+      'PUT /api/approvals/12/submit',
+    ])
+    expect([...revoked].sort()).toEqual(['blob:test-1', 'blob:test-2'])
+  })
+
+  it('leaving while a new draft is being saved does not bring the user back to the edit page when it finishes', async () => {
+    const backend = fakeBackend()
+    let answer: () => void = () => {}
+    page.respond = async (url, init) => {
+      if (init?.method === 'POST' && url.endsWith('/api/approvals')) await new Promise<void>((resolve) => (answer = resolve))
+      return backend.handle(url, init)
+    }
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await page.clickButton('存草稿')
+    await page.navigate('/')
+    answer()
+    await page.settle()
+    expect(writes(backend.calls)).toEqual(['POST /api/approvals'])
+    expect(page.path()).toBe('/')
+  })
+})
+
+// 審查（1aa7333、00c9215）：其他分頁已刪掉的後端附件，舊表單會把它當成本機新檔案上傳
+describe('An attachment deleted in another tab: form', () => {
+  beforeEach(() => {
+    URL.createObjectURL = () => 'blob:test'
+  })
+
+  /** 存好有附件 41（old.pdf）的草稿，之後其他分頁刪掉 41，這個表單再加入 new.pdf */
+  async function openWithDeletedAttachment() {
+    const backend = fakeBackend()
+    page.respond = backend.handle
+    await page.open('/approvals/new', applicant)
+    await fillNewRequest()
+    await chooseFiles(['old.pdf'])
+    await page.clickButton('存草稿')
+    expect(page.path()).toBe('/approvals/requests/12/edit')
+    expect(removeLabels()).toEqual(['移除 old.pdf'])
+    backend.deleteElsewhere('41')
+    await chooseFiles(['new.pdf'])
+    backend.calls.length = 0
+    return backend
+  }
+
+  const alerts = () => [...page.visible().querySelectorAll('[role=alert]')].map((element) => element.textContent)
+  const attachmentCalls = (calls: string[]) => calls.filter((call) => call.includes('/attachments'))
+
+  it('saving with only a new file says old.pdf was deleted, keeps new.pdf, and saving again uploads it once', async () => {
+    const backend = await openWithDeletedAttachment()
+    await page.clickButton('存草稿')
+    expect(alerts()).toContain('附件「old.pdf」已在其他地方刪除，表單已移除。這次沒有異動附件，請確認後再操作一次')
+    expect(removeLabels()).toEqual(['移除 new.pdf'])
+    expect(attachmentCalls(backend.calls)).toEqual([])
+
+    await page.clickButton('存草稿')
+    expect(attachmentCalls(backend.calls)).toEqual(['POST /api/approvals/12/attachments'])
+    expect(removeLabels()).toEqual(['移除 new.pdf'])
+    expect(backend.calls.some((call) => call.startsWith('DELETE'))).toBe(false)
+  })
+
+  it('submitting with the subject also changed saves the subject, keeps the edit and new.pdf, and submitting again uploads it once', async () => {
+    const backend = await openWithDeletedAttachment()
+    await page.fill('input[placeholder=請輸入主旨]', '採購兩台筆電')
+    await page.clickButton('送出申請')
+    expect(alerts()).toContain(
+      '附件「old.pdf」已在其他地方刪除，表單已移除。其他修改已存成草稿，這次沒有異動附件，也沒有送出，請確認後再操作一次',
+    )
+    expect(backend.calls.filter((call) => call.startsWith('PATCH'))).toEqual(['PATCH /api/approvals/12'])
+    expect(attachmentCalls(backend.calls)).toEqual([])
+    expect(backend.calls.some((call) => call.endsWith('/submit'))).toBe(false)
+    expect((page.visible().querySelector('input[placeholder=請輸入主旨]') as HTMLInputElement).value).toBe('採購兩台筆電')
+    expect(removeLabels()).toEqual(['移除 new.pdf'])
+
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(attachmentCalls(backend.calls)).toEqual(['POST /api/approvals/12/attachments'])
+    expect(backend.calls.some((call) => call.startsWith('DELETE'))).toBe(false)
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('申請已送出')
   })
 })

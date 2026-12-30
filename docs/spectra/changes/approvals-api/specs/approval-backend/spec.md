@@ -22,7 +22,7 @@ When `isApiEnabled()` is true, every approval list, request, action, attachment 
 
 In backend mode the module SHALL load the signed-in user's requests with `GET /api/approvals?box=mine`, `GET /api/approvals?box=pending` and `GET /api/approvals?box=reviewed`, and SHALL merge the three results into one list in which each request id appears once, so the existing home, my requests and pending pages keep filtering that list. The lists SHALL be loaded when the signed-in user first uses the module, again when the browser tab becomes visible after being hidden, and again when the user presses the retry button. While the first load is in progress the pages SHALL show 載入中; when it fails they SHALL show 無法載入簽核資料 with a 重新載入 button, and a later failed reload SHALL keep the data already shown. When the signed-in user changes, the previous user's requests SHALL be removed before the new user's requests are shown. The change of user SHALL also be detected outside the approval pages (the sidebar runs on every page): the previous user's lists SHALL then be cleared and every request still in flight discarded, without loading the three lists until the new user opens 文件簽核, so a reload when the tab becomes visible never stores data read with the new user's credentials as the previous user's.
 
-When several loads of the lists overlap, only the result of the load started last SHALL be used. A request saved, created or acted on after a load started SHALL keep the state from that action when the older load answers, and a request created during the load SHALL stay in the list even if the load did not include it; a request the backend no longer lists SHALL leave the list.
+When several loads of the lists overlap, only the result of the load started last SHALL be used. When the load returns a request at a different revision from the one in the list, the higher revision SHALL be kept; at the same revision (attachment calls do not change the revision) a request saved, created or acted on after a load started SHALL keep the state from that action when the older load answers, and a request created during the load SHALL stay in the list even if the load did not include it; a request the backend no longer lists SHALL leave the list.
 
 A request opened by URL that is not in the merged list SHALL be loaded with `GET /api/approvals/:id`; a 404 response SHALL show the existing not-found page. Each later load of the lists SHALL read such a request again with `GET /api/approvals/:id`: the latest content SHALL replace the copy shown, a 404 SHALL remove it and show the not-found page, and any other failure SHALL keep the copy shown.
 
@@ -52,6 +52,11 @@ A request in a list that cannot be converted (see Mapping backend requests) SHAL
 
 - **WHEN** the applicant creates a draft while a load of the lists is in progress and that load answers without the draft
 - **THEN** the draft stays in 我的申請
+
+#### Scenario: A load answers with a later revision than an action
+
+- **WHEN** a load of the lists is in progress, the first of two stages is approved (revision 4), and the load then answers with the request approved at the second stage (revision 5)
+- **THEN** the request shows revision 5 as 已核准
 
 #### Scenario: A request opened by URL is read again
 
@@ -131,7 +136,7 @@ When the backend answers an action with HTTP 409 and code `STALE_DATA`, the acti
 
 Because submit and resubmit take several backend calls, the module SHALL stop at the first failed call and SHALL report which part was saved. When the draft was created or updated but an attachment call or the submit call failed, the page SHALL show 已存成草稿，尚未送出：<reason>, SHALL keep the form open on the saved draft (a new request becomes an existing draft, so retrying does not create a second draft), and SHALL list the attachments that were not uploaded. When the first call fails, nothing is saved and the page SHALL show the reason and keep the form unchanged.
 
-After every call the module SHALL check that the signed-in user has not changed; when it has, it SHALL stop without sending the next call and without putting the previous user's draft into the list. While a save, submit or resubmit is in progress the form fields, attachments and stages SHALL be locked. After a successful save the form SHALL show the attachments of the saved request, so saving again neither deletes nor uploads them again. An attachment carried to the form whose file is no longer in the browser (for example after a page reload) SHALL NOT be kept on the form; 找不到「<file name>」的檔案，請移除後重新選擇 SHALL be shown under 附件, the carried messages SHALL be shown only once, and an upload whose file is missing SHALL report the same message.
+The files to upload SHALL be taken when the save starts, so leaving the form while the save is in progress still uploads them and finishes the save; the form SHALL then not navigate or show the result. After every call the module SHALL check that the signed-in user has not changed; when it has, it SHALL stop without sending the next call and without putting the previous user's draft into the list. While a save, submit or resubmit is in progress the form fields, attachments and stages SHALL be locked. After a successful save the form SHALL show the attachments of the saved request, so saving again neither deletes nor uploads them again. An attachment carried to the form whose file is no longer in the browser (for example after a page reload) SHALL NOT be kept on the form; 找不到「<file name>」的檔案，請移除後重新選擇 SHALL be shown under 附件, the carried messages SHALL be shown only once, and an upload whose file is missing SHALL report the same message.
 
 #### Scenario: Upload fails after the draft is created
 
@@ -142,6 +147,11 @@ After every call the module SHALL check that the signed-in user has not changed;
 
 - **WHEN** user A submits a new request with two attachments, user B signs in while the first upload is pending, and that upload then fails or succeeds
 - **THEN** user B's list does not contain user A's draft and the second attachment is not uploaded
+
+#### Scenario: Leaving the form while submitting
+
+- **WHEN** the applicant submits a new request with one attachment and leaves 文件簽核 before the draft is created
+- **THEN** the attachment is uploaded once, the request is submitted, the file is released, and the user stays on the page they went to
 
 #### Scenario: Saving a draft twice
 
@@ -187,7 +197,7 @@ A 401 answer SHALL be left to the shared sign-in handling and SHALL NOT show an 
 
 ### Requirement: Attachments in backend mode
 
-In backend mode a file chosen in the form SHALL be kept in the browser until the draft is saved, and SHALL then be uploaded with `POST /api/approvals/:id/attachments` as multipart form data with the field `file`, one file per call in the order the files were added. An attachment removed in the form SHALL be deleted with `DELETE /api/approvals/:id/attachments/:attachmentId` when the draft is saved. Only attachments that the form showed when it was opened or last saved SHALL be deleted, so an attachment added in another tab afterwards is kept. Because the attachment calls do not check the revision, when no field changed (so no `PATCH` is sent) and attachments are to be deleted or uploaded, the module SHALL first load the request with `GET /api/approvals/:id`; when its revision differs from the form's, no attachment SHALL be changed and the version conflict handling SHALL apply.
+In backend mode a file chosen in the form SHALL be kept in the browser until the draft is saved, and SHALL then be uploaded with `POST /api/approvals/:id/attachments` as multipart form data with the field `file`, one file per call in the order the files were added. An attachment removed in the form SHALL be deleted with `DELETE /api/approvals/:id/attachments/:attachmentId` when the draft is saved. Only attachments that the form showed when it was opened or last saved SHALL be deleted, so an attachment added in another tab afterwards is kept. Because the attachment calls do not check the revision, when no field changed (so no `PATCH` is sent) and attachments are to be deleted or uploaded, the module SHALL first load the request with `GET /api/approvals/:id`; when its revision differs from the form's, no attachment SHALL be changed and the version conflict handling SHALL apply. An attachment the form showed that is no longer in the latest request (from that `GET` or from the `PATCH` response, because another tab deleted it) SHALL NOT be treated as a file to upload: no attachment SHALL be deleted or uploaded and nothing SHALL be submitted, the page SHALL show 附件「<file name>」已在其他地方刪除，表單已移除。這次沒有異動附件，請確認後再操作一次 (with 其他修改已存成草稿， when changed fields were saved, and ，也沒有送出 for submit), and the form SHALL remove that attachment while keeping the files not uploaded yet and the other edits.
 
 A chosen file and its object URL SHALL be released (`URL.revokeObjectURL`) when the attachment is removed from the form before it was saved, when it has been uploaded, and when the form closes with attachments that were never saved; files of attachments saved in the local demo data SHALL be kept for download.
 
@@ -212,6 +222,11 @@ Downloading an attachment SHALL request `GET /api/approvals/:id/attachments/:att
 
 - **WHEN** the form shows a draft at revision 3, another tab saved it as revision 4, and the applicant removes an attachment without changing any field and saves
 - **THEN** no `DELETE` is sent and the form shows the request at revision 4 with the update message
+
+#### Scenario: An attachment deleted in another tab
+
+- **WHEN** a draft at revision 3 had attachment 41, another tab deleted 41, and the applicant keeps 41 on the form, adds new.pdf and saves
+- **THEN** nothing is uploaded or deleted, the page says 41 was deleted, the form shows only new.pdf, and saving again uploads new.pdf once
 
 #### Scenario: Download while the backend wakes up
 

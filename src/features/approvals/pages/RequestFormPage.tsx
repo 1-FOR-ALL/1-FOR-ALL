@@ -183,6 +183,9 @@ function RequestForm({ request }: { request: ApprovalRequest | undefined }) {
 
   async function save(type: 'saveDraft' | 'submit' | 'resubmit') {
     const result = await dispatch(request?.id ?? null, { type, fields, knownAttachmentIds }, request ? seenVersion : undefined)
+    // 儲存途中已離開表單：store 已用開始儲存時的檔案完成上傳，卸載時也釋放了這個表單的檔案；
+    // 不再換頁或更新畫面，避免把已離開的使用者帶回修改頁
+    if (!mounted.current) return
     trackVersion(result)
     const invalid = result.ok ? [] : (result.error.invalidApproverIds ?? [])
     setInvalidApproverIds(invalid)

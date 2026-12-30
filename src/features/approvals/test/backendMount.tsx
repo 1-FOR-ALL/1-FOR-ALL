@@ -40,6 +40,8 @@ export interface BackendPage {
   clickButton(text: string): Promise<void>
   fill(selector: string, value: string): Promise<void>
   cleanup(): Promise<void>
+  /** 在同一個 router 換頁（例如離開簽核模組，讓表單卸載） */
+  navigate(path: string): Promise<void>
   path(): string
   /** 目前網址的 history state */
   locationState(): unknown
@@ -56,7 +58,7 @@ export function setupBackendPage(): BackendPage {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root: Root = createRoot(container)
-  let router: { state: { location: { pathname: string; state: unknown } } } | null = null
+  let router: { state: { location: { pathname: string; state: unknown } }; navigate(path: string): Promise<void> } | null = null
 
   const page: BackendPage = {
     fetchMock,
@@ -117,6 +119,10 @@ export function setupBackendPage(): BackendPage {
       container.remove()
       vi.unstubAllEnvs()
       vi.unstubAllGlobals()
+    },
+    async navigate(path) {
+      await act(async () => router!.navigate(path))
+      await page.settle()
     },
     path: () => router?.state.location.pathname ?? '',
     locationState: () => router?.state.location.state,

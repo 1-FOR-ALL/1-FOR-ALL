@@ -5,6 +5,7 @@ import { ApiError } from '../../../lib/api/client'
 import type { ApprovalRequest, DraftFields } from '../domain/types'
 import { requestVersion, STALE_MESSAGE } from './approvalStore'
 import {
+  attachmentsGoneMessage,
   createApiApprovalStore,
   LATEST_UNAVAILABLE,
   missingFileMessage,
@@ -686,6 +687,105 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     expect(released).toEqual(['a'])
   })
 
+  // 審查（00c9215）：送出途中關閉表單會提前釋放待上傳檔案
+  it('files chosen when saving are still uploaded after the form releases them while the draft is being created', async () => {
+    const api = draftApi()
+    const chosen: Record<string, File> = { a: file('a.pdf'), b: file('b.pdf') }
+    const store = await open(api, chosen)
+    let answer: () => void = () => {}
+    const create = api.createDraft.getMockImplementation()!
+    api.createDraft.mockImplementationOnce(async (body) => {
+      await new Promise<void>((resolve) => (answer = resolve))
+      return create(body)
+    })
+    const saving = store.dispatch(null, { type: 'submit', fields: fields({ attachments: [local('a', 'a.pdf'), local('b', 'b.pdf')] }) }, 5)
+    // 表單已關閉，延到下一輪的清理把記住的檔案釋放了
+    delete chosen.a
+    delete chosen.b
+    answer()
+    const result = await saving
+    expect(result).toMatchObject({ ok: true, request: { status: 'in_review', attachments: [{ name: 'a.pdf' }, { name: 'b.pdf' }] } })
+    expect(api.uploadAttachment.mock.calls.map(([, uploaded]) => uploaded.name)).toEqual(['a.pdf', 'b.pdf'])
+    expect(api.submitRequest).toHaveBeenCalledTimes(1)
+    expect(api.uploadAttachment.mock.invocationCallOrder[1]).toBeLessThan(api.submitRequest.mock.invocationCallOrder[0])
+  })
+
+  /** 草稿第 3 版有附件 41；表單載入後，其他分頁刪掉了 41（附件異動不增加 revision） */
+  async function deletedElsewhere() {
+    const existing = request('12', {
+      revision: 3,
+      status: 'draft',
+      currentStageIndex: null,
+      subject: '採購筆電',
+      description: '新進人員使用',
+      stages: [stage],
+      attachments: [local('41', 'old.pdf')],
+    })
+    const api = draftApi([existing])
+    const fileOf = vi.fn((id: string) => (id === 'b' ? file('new.pdf') : undefined))
+    const store = createApiApprovalStore(api, { fileOf, release: () => {} })
+    store.setViewer(5)
+    await flush()
+    await api.deleteAttachment('12', '41')
+    api.deleteAttachment.mockClear()
+    return { api, store, fileOf }
+  }
+
+  // 審查（1aa7333、00c9215）：其他分頁已刪掉的後端附件，舊表單會把它當成本機新檔案上傳
+  it('an attachment another tab deleted is not uploaded as a new file: saving stops, says so, and retrying uploads only the new file', async () => {
+    const { api, store, fileOf } = await deletedElsewhere()
+    const kept = fields({ attachments: [local('41', 'old.pdf'), local('b', 'new.pdf')] })
+    const result = await store.dispatch('12', { type: 'saveDraft', fields: kept, knownAttachmentIds: ['41'] }, 5, '3')
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: attachmentsGoneMessage(['old.pdf'], false, false) },
+      savedDraft: { revision: 3, attachments: [] },
+      failedAttachments: ['b'],
+    })
+    expect(api.uploadAttachment).not.toHaveBeenCalled()
+    expect(api.deleteAttachment).not.toHaveBeenCalled()
+    expect(fileOf).not.toHaveBeenCalledWith('41')
+    expect(store.getSnapshot().find((item) => item.id === '12')?.attachments).toEqual([])
+
+    // 使用者確認後重試：表單只剩 b，已知附件換成最新的（沒有）
+    const retried = await store.dispatch(
+      '12',
+      { type: 'saveDraft', fields: fields({ attachments: [local('b', 'new.pdf')] }), knownAttachmentIds: [] },
+      5,
+      '3',
+    )
+    expect(retried).toMatchObject({ ok: true, request: { attachments: [{ name: 'new.pdf' }] } })
+    expect(api.uploadAttachment).toHaveBeenCalledTimes(1)
+    expect(api.deleteAttachment).not.toHaveBeenCalled()
+  })
+
+  it('an attachment another tab deleted, with the subject also changed: the subject is saved, nothing is uploaded or submitted until confirmed', async () => {
+    const { api, store, fileOf } = await deletedElsewhere()
+    const kept = fields({ subject: '採購兩台筆電', attachments: [local('41', 'old.pdf'), local('b', 'new.pdf')] })
+    const result = await store.dispatch('12', { type: 'submit', fields: kept, knownAttachmentIds: ['41'] }, 5, '3')
+    expect(api.updateDraft).toHaveBeenCalledWith('12', 3, { subject: '採購兩台筆電' })
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: attachmentsGoneMessage(['old.pdf'], true, true) },
+      savedDraft: { revision: 4, subject: '採購兩台筆電', attachments: [] },
+      failedAttachments: ['b'],
+    })
+    expect(api.uploadAttachment).not.toHaveBeenCalled()
+    expect(api.deleteAttachment).not.toHaveBeenCalled()
+    expect(api.submitRequest).not.toHaveBeenCalled()
+    expect(fileOf).not.toHaveBeenCalledWith('41')
+
+    const retried = await store.dispatch(
+      '12',
+      { type: 'submit', fields: fields({ subject: '採購兩台筆電', attachments: [local('b', 'new.pdf')] }), knownAttachmentIds: [] },
+      5,
+      '4',
+    )
+    expect(retried).toMatchObject({ ok: true, request: { status: 'in_review', attachments: [{ name: 'new.pdf' }] } })
+    expect(api.uploadAttachment).toHaveBeenCalledTimes(1)
+    expect(api.submitRequest).toHaveBeenCalledTimes(1)
+  })
+
   // 審查：清單重新載入期間建立的草稿被舊清單移除
   it('a draft created while a list reload is pending stays in the list when the older list answers', async () => {
     const api = draftApi()
@@ -835,5 +935,70 @@ describe('Reloading while an action finishes', () => {
     const shown = store.getSnapshot().find((item) => item.id === '12')!
     expect(shown.revision).toBe(4)
     expect(shown.status).toBe('approved')
+  })
+
+  // 審查（1aa7333、00c9215）：清單回傳更新的第 5 版，畫面仍停在第 4 版
+  it('a list reload that answers with a later revision than the approval wins: revision 5 shows 已核准', async () => {
+    const twoStages = [
+      { id: 's1', name: '部門主管', approverId: 8 },
+      { id: 's2', name: '財務審核', approverId: 9 },
+    ]
+    const api = fakeApi({ 8: { pending: [request('12', { revision: 3, stages: twoStages })] } }, () => 8)
+    const store = createApiApprovalStore(api)
+    store.setViewer(8)
+    await flush()
+    let answer: (list: ConvertedRequest[]) => void = () => {}
+    api.fetchBox.mockImplementation((box: Box) => (box === 'reviewed' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve([])))
+    const reloading = store.reload()
+    Object.assign(api, { reviewRequest: vi.fn(async () => request('12', { revision: 4, stages: twoStages, currentStageIndex: 1 })) })
+    expect((await store.dispatch('12', { type: 'approve', comment: '' }, 8, '3')).ok).toBe(true)
+    // 第二關也核准了：已簽核清單回第 5 版
+    answer([request('12', { revision: 5, stages: twoStages, status: 'approved', currentStageIndex: null })])
+    await reloading
+    const shown = store.getSnapshot().find((item) => item.id === '12')!
+    expect(shown.revision).toBe(5)
+    expect(shown.status).toBe('approved')
+  })
+
+  it('a list reload of the same revision does not replace attachments saved while it was pending', async () => {
+    const draft = request('12', { revision: 3, status: 'draft', currentStageIndex: null, applicantId: 5, attachments: [] })
+    const api = fakeApi({ 5: { mine: [draft] } }, () => 5)
+    Object.assign(api, {
+      fetchRequest: vi.fn(async () => draft),
+      uploadAttachment: vi.fn(async () => ({ id: '41', name: 'a.pdf', mimeType: 'application/pdf', size: 4 })),
+    })
+    const store = createApiApprovalStore(api, { fileOf: () => new File(['%PDF'], 'a.pdf', { type: 'application/pdf' }), release: () => {} })
+    store.setViewer(5)
+    await flush()
+    let answer: (list: ConvertedRequest[]) => void = () => {}
+    api.fetchBox.mockImplementation((box: Box) => (box === 'mine' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve([])))
+    const reloading = store.reload()
+    const current = store.getSnapshot()[0]
+    const saved = await store.dispatch(
+      '12',
+      {
+        type: 'saveDraft',
+        fields: {
+          formType: 'purchase',
+          subject: current.subject,
+          description: current.description,
+          stages: current.stages,
+          attachments: [{ id: 'local', name: 'a.pdf', mimeType: 'application/pdf', size: 4 }],
+        },
+        knownAttachmentIds: [],
+      },
+      5,
+      '3',
+    )
+    expect(saved.ok).toBe(true)
+    // 讀取開始時的清單（第 3 版、還沒有附件）這時才回來
+    answer([draft])
+    await reloading
+    expect(
+      store
+        .getSnapshot()
+        .find((item) => item.id === '12')
+        ?.attachments.map((item) => item.id),
+    ).toEqual(['41'])
   })
 })
