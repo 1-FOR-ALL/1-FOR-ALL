@@ -2,7 +2,7 @@
 
 ### Requirement: Copy
 
-In demo mode, 「複製」 SHALL create a copy in the same folder named 「<name> (副本)<ext>」, or 「<name> (副本 2)<ext>」 and so on when taken, dated today and uploaded by the current user, sharing the stored content. The notice 「已建立副本「<copy name>」。」 SHALL appear and the total count SHALL increase by 1. In backend mode the backend offers no copy API, so 「複製」 SHALL be disabled for backend items with the reason 「後端尚未支援」 and no request SHALL be sent.
+In demo mode, 「複製」 SHALL create a copy in the same folder named 「<name> (副本)<ext>」, or 「<name> (副本 2)<ext>」 and so on when taken, dated today and uploaded by the current user, sharing the stored content. The notice 「已建立副本「<copy name>」。」 SHALL appear and the total count SHALL increase by 1. In backend mode 「複製」 SHALL send `POST /api/files/:id/copy` without a body; the backend names the copy with the same rule. On success the copy returned by the backend SHALL appear in the list at once and the same notice SHALL be shown; on failure the message SHALL follow Backend error messages.
 
 #### Scenario: Copy names
 
@@ -19,5 +19,5 @@ In demo mode, 「複製」 SHALL create a copy in the same folder named 「<name
 
 #### Scenario: Copy in backend mode
 
-- **WHEN** backend mode is on and the user opens the 「⋯」 menu of a file
-- **THEN** 「複製」 is disabled with the reason 「後端尚未支援」
+- **WHEN** backend mode is on, the user copies 報告.pdf and the backend answers 201 with 報告 (副本).pdf
+- **THEN** `POST /api/files/<id>/copy` is sent, 「已建立副本「報告 (副本).pdf」。」 is shown and the list contains 報告 (副本).pdf

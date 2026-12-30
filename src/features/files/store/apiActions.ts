@@ -91,6 +91,13 @@ export async function remoteRename(store: ApiFileStore, id: string, name: string
   )
 }
 
+/** 複製（後端 F2E05_projectData#9）：副本名稱由後端決定，成功後先加進清單 */
+export async function remoteCopy(store: ApiFileStore, id: string): Promise<ActionResult<FileItem>> {
+  const target = findItem(store, id)
+  if (!target) return { ok: false, error: ITEM_NOT_FOUND }
+  return attempt(async () => added(store, target.area, await api.copyItem(id)), { target: 'file' })
+}
+
 export async function remoteDelete(store: ApiFileStore, id: string): Promise<ActionResult<number>> {
   const items = store.getSnapshot()
   const target = items.find((item) => item.id === id)

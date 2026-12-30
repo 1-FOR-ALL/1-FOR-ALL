@@ -5,6 +5,7 @@ import { DOC_CONFLICT, FILE_NAME_TAKEN, FOLDER_NAME_TAKEN, MISSING_FOLDER, MISSI
 export const NOT_ALLOWED = '您沒有權限執行此操作'
 export const FOLDER_NOT_DELETABLE = '資料夾內有您無法刪除的項目，無法刪除整個資料夾'
 export const INVALID_RECIPIENT = '部分對象已停用或不存在，請重新選擇派發對象'
+export const FOLDER_NOT_COPYABLE = '資料夾不能複製'
 export const ITEM_NOT_FOUND = '找不到此項目，可能已被刪除'
 export const NO_CONNECTION = '無法連線到伺服器，請稍後再試'
 export const ACTION_FAILED = '操作失敗，請稍後再試'
@@ -34,6 +35,8 @@ export function fileErrorMessage(error: unknown, context: ErrorContext = {}): st
       return DOC_CONFLICT
     case 'NOT_ALLOWED':
       return NOT_ALLOWED
+    case 'FOLDER_NOT_COPYABLE':
+      return FOLDER_NOT_COPYABLE
     case 'FOLDER_NOT_DELETABLE':
       return FOLDER_NOT_DELETABLE
     case 'INVALID_RECIPIENT':

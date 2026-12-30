@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
 import { createDemoItems } from './demoData'
-import { availability, BACKEND_UNSUPPORTED } from './availability'
+import { availability } from './availability'
 import { menuEntries } from './menu'
 import type { FileItem } from './types'
 
@@ -49,15 +49,8 @@ describe('Row action menu', () => {
 })
 
 describe('Copy in backend mode', () => {
-  // spectra-scenario: file-operations / Copy in backend mode
-  it('後端的項目「複製」停用，原因為後端尚未支援', () => {
+  it('後端的項目可以複製', () => {
     const file: FileItem = { ...items.find((item) => item.id === 'demo-u9-1')!, remote: true }
-    const copy = menuEntries(user(9), file.area, file, (action) => availability(file, action)).find((entry) => entry.action === 'copy')
-    expect(copy?.disabledReason).toBe(BACKEND_UNSUPPORTED)
-  })
-
-  it('示範資料的「複製」不受影響', () => {
-    const file = items.find((item) => item.id === 'demo-u9-1')!
     const copy = menuEntries(user(9), file.area, file, (action) => availability(file, action)).find((entry) => entry.action === 'copy')
     expect(copy?.disabledReason).toBeNull()
   })

@@ -19,7 +19,7 @@
 | 刪除 | `DELETE /api/files/:id` | 204；資料夾連同內容，內有不能刪的項目回 403 `FOLDER_NOT_DELETABLE` |
 | 派發 | `POST /api/files/dispatch` `{ file_ids, recipient_ids, notify }` | 檔案 1–20 個、對象 1–200 人；同名時加 ` (1)` |
 
-後端沒有複製 API（已開 1-FOR-ALL/F2E05_projectData#9）。專案管理接後端的 #134 尚未合併；它沒有改 `projects/api.ts` 對外的函式，只在後端模式把資料來源換成後端。
+複製 API `POST /api/files/:id/copy` 在 12/30 由後端加上（F2E05_projectData#9，後端 commit f4a25c6）：不帶 body，回 201 與 `GET /api/files/:id` 相同的項目，命名規則與前端相同，資料夾回 400 `FOLDER_NOT_COPYABLE`。專案管理接後端的 #134 尚未合併；它沒有改 `projects/api.ts` 對外的函式，只在後端模式把資料來源換成後端。
 
 ## Goals / Non-Goals
 
@@ -33,7 +33,7 @@
 **Non-Goals:**
 
 - 不搬移示範模式的舊資料到後端，也不在後端模式顯示瀏覽器裡的舊檔案（沿用 approvals-api 的 Non-Goal「不搬移示範模式的舊資料到後端」）。
-- 不在前端模擬複製（先下載再上傳）；等後端 #9。
+- 不在前端模擬複製（先下載再上傳）；改用後端 #9 的複製 API。
 - 不做後端模式的通知鈴鐺（#147，共用範圍）。
 - 不修改共用檔案，也不修改專案管理的 `FilesTab.tsx`。
 - 不改後端；不請後端提供匯出 Word／PDF。
@@ -122,9 +122,9 @@ API store 不實作 `transact`／`commit`：那是本機清單的交易介面，
 
 取得網址失敗時顯示「無法下載檔案，請稍後再試」（預覽為「無法載入預覽」）。
 
-### 複製在後端模式停用
+### 複製在後端模式改呼叫後端
 
-`domain/availability.ts` 對 `remote` 的項目，`copy` 回傳停用原因「後端尚未支援」，選單照現有方式顯示停用與原因。`copyItem` 在後端模式直接回傳同一個錯誤，防止從其他入口呼叫。後端 #9 完成後另開變更啟用。
+原本後端沒有複製 API，後端模式先停用「複製」。12/30 後端完成 #9，使用者決定在同一個 PR 接上：`copyItem` 在後端模式呼叫 `POST /api/files/:id/copy`，成功後和其他寫入一樣先把回應的副本加進清單、背景重讀。副本名稱以後端為準（規則與前端相同）。資料夾的選單本來就沒有「複製」，`FOLDER_NOT_COPYABLE` 只當作防呆的錯誤訊息。
 
 ### 派發對象與姓名改用通訊錄
 

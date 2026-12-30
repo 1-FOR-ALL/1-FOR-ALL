@@ -109,6 +109,7 @@ Backend errors SHALL be shown with these messages; a 401 SHALL produce no file m
 | 409 `STALE_DATA` | 這份文件已在其他地方儲存了新版本 |
 | 403 `NOT_ALLOWED` | 您沒有權限執行此操作 |
 | 403 `FOLDER_NOT_DELETABLE` | 資料夾內有您無法刪除的項目，無法刪除整個資料夾 |
+| 400 `FOLDER_NOT_COPYABLE` | 資料夾不能複製 |
 | 400 `INVALID_RECIPIENT` | 部分對象已停用或不存在，請重新選擇派發對象 |
 | 404 other, during dispatch | 部分檔案已不存在，請重新選取要派發的檔案 |
 | 404 other | 找不到此項目，可能已被刪除 |

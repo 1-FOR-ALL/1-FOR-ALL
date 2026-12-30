@@ -98,6 +98,11 @@ export function getItem(id: string): Promise<unknown> {
   return authorizedRequest<unknown>(`/api/files/${encodeURIComponent(id)}`)
 }
 
+/** POST /api/files/:id/copy —— 複製到同一個資料夾，回傳副本（名稱由後端決定） */
+export function copyItem(id: string): Promise<unknown> {
+  return authorizedRequest<unknown>(`/api/files/${encodeURIComponent(id)}/copy`, { method: 'POST' })
+}
+
 /** GET /api/files/:id/download —— 短效網址；inline 為 true 時給預覽用（只有部分類型會在瀏覽器直接顯示） */
 export async function downloadUrl(id: string, inline: boolean): Promise<string> {
   const data = await authorizedRequest<unknown>(`/api/files/${encodeURIComponent(id)}/download?inline=${inline}`)

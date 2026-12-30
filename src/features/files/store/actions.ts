@@ -4,13 +4,20 @@ import { bumpVersion, templateInfo, utf8Size } from '../domain/docs'
 import type { DocTemplate, FileArea, FileItem } from '../domain/types'
 import { releaseBlob } from './blobStore'
 import { getApiFileStore, getFileStore } from './fileStore'
-import { remoteCreateDocument, remoteCreateFolder, remoteDelete, remoteDispatch, remoteRename, remoteSaveDocument } from './apiActions'
+import {
+  remoteCopy,
+  remoteCreateDocument,
+  remoteCreateFolder,
+  remoteDelete,
+  remoteDispatch,
+  remoteRename,
+  remoteSaveDocument,
+} from './apiActions'
 import type { User } from '../../../types'
 import { NOT_PROJECT_MEMBER, can, canDeleteFolder } from '../domain/permissions'
 import { folderExists } from '../domain/listing'
 import { areaArchived, canUseProjectArea } from '../domain/projects'
 import { findUser } from '../domain/users'
-import { BACKEND_UNSUPPORTED } from '../domain/availability'
 import { DOC_CONFLICT, FILE_NAME_TAKEN, FOLDER_NAME_TAKEN, MISSING_FOLDER, MISSING_SOURCE, PROJECT_ARCHIVED } from '../domain/messages'
 
 export { DOC_CONFLICT, MISSING_FOLDER, MISSING_SOURCE, PROJECT_ARCHIVED }
@@ -129,8 +136,8 @@ export function renameItem(id: string, rawName: string, userId: number): Promise
 }
 
 export function copyItem(id: string, userId: number): Promise<ActionResult<FileItem>> {
-  // 後端沒有複製 API：不送請求（選單也已停用）
-  if (getApiFileStore()) return Promise.resolve({ ok: false, error: BACKEND_UNSUPPORTED })
+  const remote = getApiFileStore()
+  if (remote) return remoteCopy(remote, id)
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target || target.kind === 'folder') return { ok: false, error: '找不到此檔案' }

@@ -204,9 +204,24 @@ describe('後端模式的寫入', () => {
 
 describe('後端模式的複製', () => {
   // spectra-scenario: file-operations / Copy in backend mode
-  it('不送請求，回傳後端尚未支援', async () => {
-    expect(await actions.copyItem('11', 3)).toEqual({ ok: false, error: '後端尚未支援' })
-    expect(writes()).toEqual([])
+  it('呼叫複製 API，副本立即出現在清單', async () => {
+    routes['POST /api/files/11/copy'] = dto('50', '報告 (副本)')
+    routes['GET /api/files?area=personal'] = new Promise(() => {})
+    const result = await actions.copyItem('11', 3)
+    expect(result).toMatchObject({ ok: true, value: { id: '50', name: '報告 (副本)', ext: '.pdf' } })
+    expect(writes()).toEqual([{ path: '/api/files/11/copy', options: { method: 'POST' } }])
+    expect(store.getSnapshot().map((item) => item.name)).toContain('報告 (副本)')
+  })
+
+  it.each([
+    ['資料夾', new ApiError(400, 'Folders cannot be copied', 'FOLDER_NOT_COPYABLE'), '資料夾不能複製'],
+    ['沒有權限', new ApiError(403, 'no', 'NOT_ALLOWED'), '您沒有權限執行此操作'],
+    ['專案已封存', new ApiError(409, 'archived', 'PROJECT_ARCHIVED'), '專案已封存，檔案只能檢視；復原專案後才能異動。'],
+    ['來源已刪除', new ApiError(404, 'File not found'), '找不到此項目，可能已被刪除'],
+  ])('複製失敗（%s）時顯示訊息，清單不變', async (_label, error, message) => {
+    routes['POST /api/files/11/copy'] = error
+    expect(await actions.copyItem('11', 3)).toEqual({ ok: false, error: message })
+    expect(store.getSnapshot()).toHaveLength(5)
   })
 })
 
