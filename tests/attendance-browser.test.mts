@@ -63,9 +63,9 @@ async function send(method: string, params: DevToolsResult = {}, connection = so
   })
 }
 
-async function evaluate<T>(callback: () => T): Promise<Awaited<T>> {
+async function evaluate<T>(callback: (label: string) => T, label = ''): Promise<Awaited<T>> {
   const response = await send('Runtime.evaluate', {
-    expression: `(${callback.toString()})()`,
+    expression: `(${callback.toString()})(${JSON.stringify(label)})`,
     returnByValue: true,
     awaitPromise: true,
   })
@@ -434,6 +434,72 @@ test('existing route opens the current role’s attendance view', { skip }, asyn
   assert.equal(await evaluate(() => document.querySelectorAll('[role="dialog"]').length), 0)
 })
 
+test('administrator attendance tabs can be scrolled into view and clicked at 320 px', { skip }, async () => {
+  await seedAttendance()
+  const viewports = { width: 320, height: 800, deviceScaleFactor: 1, mobile: false }
+  const views = [
+    { tab: '出缺勤審核', heading: '待審核申請' },
+    { tab: '我的出缺勤', heading: '我的出缺勤' },
+    { tab: '總覽', heading: '出缺勤總覽' },
+  ]
+
+  try {
+    await send('Emulation.setDeviceMetricsOverride', viewports)
+    for (const sidebarExpanded of [true, false]) {
+      for (const { tab, heading } of views) {
+        await evaluate((label) => {
+          const button = [...document.querySelectorAll<HTMLButtonElement>('header [role="tab"] button')].find(
+            (item) => item.textContent === label,
+          )
+          button?.scrollIntoView({ block: 'nearest', inline: 'center' })
+        }, tab)
+        const layout = await evaluate(() => ({
+          width: document.documentElement.clientWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          sidebarExpanded: Boolean(document.querySelector('aside')),
+          activeTab: document.querySelector('header [role="tab"][aria-selected="true"]')?.textContent,
+          tabs: [...document.querySelectorAll('header [role="tab"] button')].map((button) => {
+            const { left, right, top, bottom } = button.parentElement!.getBoundingClientRect()
+            const x = (left + right) / 2
+            const y = (top + bottom) / 2
+            return { label: button.textContent, left, right, x, y, clickable: document.elementFromPoint(x, y) === button }
+          }),
+        }))
+        assert.equal(layout.sidebarExpanded, sidebarExpanded)
+        assert.deepEqual(
+          layout.tabs.map(({ label }) => label),
+          ['總覽', '出缺勤審核', '我的出缺勤'],
+        )
+        for (const bounds of layout.tabs.filter((item) => item.label === tab)) {
+          assert.ok(bounds.left >= 0 && bounds.right <= layout.width && bounds.clickable, JSON.stringify({ ...bounds, sidebarExpanded }))
+        }
+        assert.equal(
+          layout.scrollWidth,
+          layout.width,
+          `Unexpected horizontal scroll in ${layout.activeTab} (sidebar expanded: ${sidebarExpanded})`,
+        )
+
+        const { x, y } = layout.tabs.find(({ label }) => label === tab)!
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+        await waitFor(async () => {
+          const activeView = await evaluate(() => ({
+            tab: document.querySelector('header [role="tab"][aria-selected="true"]')?.textContent,
+            heading: document.querySelector('main h2')?.textContent,
+          }))
+          return activeView.tab === tab && activeView.heading === heading
+        }, `The ${tab} tab did not open`)
+      }
+      if (sidebarExpanded) await clickControl('button[aria-label="收合側欄"]')
+    }
+  } finally {
+    if (await evaluate(() => Boolean(document.querySelector('button[aria-label="展開側欄"]')))) {
+      await clickControl('button[aria-label="展開側欄"]')
+    }
+    await send('Emulation.setDeviceMetricsOverride', { ...viewports, width: 1440, height: 1024 })
+  }
+})
+
 test('administrator personal attendance paginates without overflowing the content area at 320 px', { skip }, async () => {
   await seedAttendance({
     ...leaveWithoutProof,
@@ -503,7 +569,7 @@ test('the whole-company overview includes administrators and keeps its filters a
     () => evaluate(() => document.querySelector('main h2')?.textContent === '我的出缺勤'),
     'Administrator personal attendance did not open',
   )
-  assert.match(await evaluate(() => document.querySelector('main')?.textContent ?? ''), /目前沒有管理員的示範打卡紀錄/)
+  assert.ok(await evaluate(() => document.querySelector('main button[aria-label^="申請補登"]') !== null))
   await clickControl('header [role="tab"]:first-child button')
   await waitFor(
     () => evaluate(() => document.querySelector('main h2')?.textContent === '出缺勤總覽'),
@@ -979,7 +1045,15 @@ test('a department manager can request leave and HR can review employees and man
   await clickRequestAction('11/19', '查看詳情')
   assert.match(await evaluate(() => document.querySelector('[role="dialog"]')?.textContent ?? ''), /缺上班打卡/)
   await chooseUser(5)
-  assert.equal(await evaluate(() => document.querySelectorAll('main tbody tr, [role="dialog"]').length), 0)
+  // 部門主管有自己的打卡紀錄；切換後只能看到個人出勤，不能保留原審核清單或詳情。
+  await waitFor(
+    () => evaluate(() => Boolean(document.querySelector('main table[aria-label="出缺勤紀錄"] tbody tr'))),
+    'The new manager’s personal attendance did not load',
+  )
+  assert.equal(
+    await evaluate(() => document.querySelectorAll('main table:not([aria-label="出缺勤紀錄"]) tbody tr, [role="dialog"]').length),
+    0,
+  )
   assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label^="預覽附件"]'))), false)
 })
 
@@ -1212,7 +1286,7 @@ test('withdrawal mentions released hours only for leave that reserves working ti
 
   await clickAttendanceButton('撤回請假 事假 2026/11/28 09:00–10:00')
   const weekendText = await confirmationText()
-  assert.match(weekendText, /這筆假單會從待審核清單移除/)
+  assert.match(weekendText, /這筆請假申請會從待審核清單移除/)
   assert.doesNotMatch(weekendText, /預留的請假時數會釋回/)
   await clickAttendanceButton('確認撤回')
   await waitFor(
@@ -1805,7 +1879,7 @@ test('HR home links separate personal leave progress from reviews and show withd
     () => evaluate(() => document.querySelector('[role="dialog"][aria-label="已撤回"]')?.textContent),
     'The withdrawal details did not render',
   )
-  assert.match(withdrawnDetails, /已撤回.*撤回日期/)
+  assert.match(withdrawnDetails, /已撤回.*撤回時間.*2026\/11\/30 18:00:00（台灣時間）/)
   await clickAttendanceButton('返回審核清單')
 })
 
@@ -1813,6 +1887,7 @@ test('HR home links separate personal leave progress from reviews and show withd
 test('HR and administrator submit leave and review each other from the home task list', { skip }, async () => {
   await seedAttendance()
   await chooseUser(2)
+  if (await evaluate(() => location.pathname !== '/attendance')) await clickLink(attendanceLink)
 
   async function openPersonalAttendance() {
     await waitFor(
