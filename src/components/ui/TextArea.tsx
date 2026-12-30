@@ -9,12 +9,15 @@ export function TextArea({
   label,
   error,
   counter,
+  counterOver = false,
   className = '',
   ...props
 }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'> & {
   label?: ReactNode
   error?: string
   counter?: string
+  /** 字數超過上限時，以 warning 色顯示計數（預設不改變原有樣式）。 */
+  counterOver?: boolean
   className?: string
 }) {
   const id = useId()
@@ -36,7 +39,7 @@ export function TextArea({
       />
       <div className="flex justify-between gap-4">
         {error ? <FieldError>{error}</FieldError> : <span />}
-        {counter && <span className="text-[13px] leading-5 text-ink-2">{counter}</span>}
+        {counter && <span className={`shrink-0 text-[13px] leading-5 ${counterOver ? 'text-warning' : 'text-ink-2'}`}>{counter}</span>}
       </div>
     </div>
   )

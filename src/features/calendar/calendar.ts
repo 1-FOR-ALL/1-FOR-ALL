@@ -3,8 +3,8 @@ import type { User } from '../../types'
 
 export type EventScope = 'personal' | 'department' | 'company'
 export const EVENT_SCOPE_LABELS = { personal: '個人', department: '部門', company: '全公司' }
-export const WORKDAY_HOURS = { start: '09:00', end: '17:00' } as const
-export const WORKDAY_LABEL = '公司上班時間'
+export const ALL_DAY_LABEL = '全天'
+export const EVENT_FIELD_LIMITS = { description: 2000, location: 200, meetingLink: 2000 } as const
 export type CalendarRepeat = {
   frequency: 'daily' | 'weekly' | 'monthly'
   interval: number
@@ -14,6 +14,7 @@ export type CalendarRepeat = {
 export type CalendarEvent = {
   id: string
   date: string
+  /** 全天行程不指定時間，Mock 保留空字串以相容既有型別。 */
   time: string
   endTime: string
   endDate?: string
@@ -41,4 +42,8 @@ export function canViewEvent(event: CalendarEvent, user: User) {
 
 export function canEditEvent(event: CalendarEvent, user: User) {
   return canViewEvent(event, user) && (user.role === 'admin' || event.creatorId === user.id)
+}
+
+export function canChangeEventScope(event: CalendarEvent, user: User, scope: EventScope) {
+  return canEditEvent(event, user) && (scope !== 'personal' || event.creatorId === user.id)
 }
