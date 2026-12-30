@@ -200,12 +200,15 @@ export function HomePage() {
 
           <Section id="home-schedule" title="今日行程">
             {home?.loading ? (
-              <p role="status" className="p-3 text-sm text-ink-2">載入行程中…</p>
+              <p role="status" className="p-3 text-sm text-ink-2">
+                載入行程中…
+              </p>
             ) : home?.error ? (
               <p role="alert" className="flex flex-wrap items-center gap-3 rounded border border-line p-3 text-sm">
                 {home.error}{' '}
                 <Button variant="secondary" onClick={home.retry}>
-                  重新載入</Button>
+                  重新載入
+                </Button>
               </p>
             ) : (
               <Link
