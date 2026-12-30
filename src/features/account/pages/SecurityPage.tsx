@@ -1,11 +1,22 @@
+import { useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { StatusTag } from '../../../components/ui/StatusTag'
-import { isApiEnabled } from '../../../lib/api/client'
-import { Card, Page } from '../components/ui'
+import { ApiError, isApiEnabled } from '../../../lib/api/client'
+import { Card, ErrorBanner, Page } from '../components/ui'
 import { loginRecordsOf, recentLoginRecords } from '../data/accountMock'
-import { API_PASSWORD_UNAVAILABLE, useApiPasswordStatus } from '../data/useApiPasswordStatus'
+import {
+  API_OLD_PASSWORD_BANNER,
+  API_OUTCOME_UNKNOWN,
+  isOutcomeUnknown,
+  isPasswordChangeLocked,
+  isWrongCurrentPassword,
+  markPasswordChangeSeen,
+  subscribePasswordChange,
+  unseenPasswordChange,
+} from '../data/passwordApi'
+import { API_PASSWORD_STALE, API_PASSWORD_UNAVAILABLE, useApiPasswordStatus } from '../data/useApiPasswordStatus'
 import { PASSWORD_UNREADABLE, usePasswordStatus } from '../data/usePasswordStatus'
 import { formatCompactDateTime, formatDate, formatDateTime, passwordDueDate } from '../dates'
 import { accountPaths } from '../routes'
@@ -53,12 +64,65 @@ function ApiPasswordStatusText() {
       </div>
     )
   }
-  const { changedAt } = state
+  const { changedAt, stale } = state
   return (
-    <p className="mt-1 text-[15px] leading-6">
-      上次變更時間：{changedAt === null ? '尚未變更過密碼' : changedAt === undefined ? '—' : formatDateTime(changedAt)}
-    </p>
+    <>
+      <p className="mt-1 text-[15px] leading-6">
+        上次變更時間：{changedAt === null ? '尚未變更過密碼' : changedAt === undefined ? '—' : formatDateTime(changedAt)}
+      </p>
+      {/* 重新取得失敗：保留上一次的時間，說明可能不是最新的 */}
+      {stale && (
+        <div className="mt-1 flex flex-wrap items-center gap-2" role="status">
+          <p className="text-[13px] leading-5 text-ink-2">{API_PASSWORD_STALE}</p>
+          <Button variant="text" onClick={reload}>
+            重新讀取
+          </Button>
+        </div>
+      )}
+    </>
   )
+}
+
+/**
+ * 後端模式：變更密碼頁送出後就離開、之後才完成的結果，在這裡顯示，按「知道了」才移除；
+ * 結果不明時一直顯示，直到重新登入（見 isPasswordChangeLocked），提醒不要再用原本的舊密碼送出
+ */
+function ApiPasswordChangeNotice({ userId }: { userId: number }) {
+  const unseen = useSyncExternalStore(subscribePasswordChange, () => unseenPasswordChange(userId))
+  const locked = useSyncExternalStore(subscribePasswordChange, () => isPasswordChangeLocked(userId))
+  if (locked) return <ErrorBanner title={API_OUTCOME_UNKNOWN.title} message={API_OUTCOME_UNKNOWN.message} />
+  if (!unseen) return null
+  const notice = changeNotice(unseen.failure)
+  return (
+    <div
+      role={notice.ok ? 'status' : 'alert'}
+      className={`flex min-h-12 flex-wrap items-center gap-3 rounded px-4 py-3 text-[15px] leading-6 ${
+        notice.ok ? 'bg-teal-50 text-teal-800' : 'bg-warning-soft text-warning-strong'
+      }`}
+    >
+      <p className="min-w-0 flex-1">
+        <span className="font-bold">{notice.title}</span>
+        <span className="ml-3">{notice.message}</span>
+      </p>
+      <Button variant="text" onClick={() => markPasswordChangeSeen(userId, unseen)}>
+        知道了
+      </Button>
+    </div>
+  )
+}
+
+/** 離開變更密碼頁後才完成的結果要怎麼說；結果不明另由鎖住時的提示顯示 */
+function changeNotice(failure: { error: unknown } | null): { ok: boolean; title: string; message: string } {
+  if (failure === null) return { ok: true, title: '密碼已變更', message: '新密碼已生效，下次登入請使用新密碼。' }
+  const { error } = failure
+  if (isWrongCurrentPassword(error))
+    return { ok: false, title: '密碼尚未變更', message: `${API_OLD_PASSWORD_BANNER.title}，${API_OLD_PASSWORD_BANNER.message}` }
+  if (isOutcomeUnknown(error)) return { ok: false, ...API_OUTCOME_UNKNOWN }
+  if (error instanceof ApiError && error.status === 400)
+    return { ok: false, title: '密碼尚未變更', message: '新密碼不符合規則，請重新變更。' }
+  if (error instanceof ApiError && error.status === 401)
+    return { ok: false, title: '密碼尚未變更', message: '登入已失效，請重新登入後再變更。' }
+  return { ok: false, title: '密碼尚未變更', message: '無法變更密碼，請稍後再試。' }
 }
 
 /** 密碼與隱私：密碼狀態與最近 7 筆登入紀錄（示範資料，不記錄實際登入） */
@@ -69,6 +133,7 @@ export function SecurityPage() {
 
   return (
     <Page title="密碼與隱私">
+      {isApiEnabled() && <ApiPasswordChangeNotice userId={currentUser.id} />}
       <Card className="flex items-center gap-6">
         <div className="min-w-0 flex-1">
           <h2 className="text-[16px] leading-6 font-bold">密碼</h2>
