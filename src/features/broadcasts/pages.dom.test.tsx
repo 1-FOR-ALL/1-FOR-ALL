@@ -37,6 +37,7 @@ vi.mock('./api', () => ({
   endBroadcastById: vi.fn(),
 }))
 const fetchManage = vi.mocked(api.fetchManage)
+const fetchLive = vi.mocked(api.fetchLive)
 const fetchHistory = vi.mocked(api.fetchHistory)
 const createBroadcast = vi.mocked(api.createBroadcast)
 const patchBroadcast = vi.mocked(api.patchBroadcast)
@@ -988,6 +989,104 @@ describe('第五輪審查後補上的行為', () => {
     pending.resolve(FORBIDDEN)
     await settle()
     expect(pageText()).toContain('無法結束廣播')
+    expect(endButtons()[0].disabled).toBe(false)
+  })
+
+  // spectra-scenario: broadcast-api / 離開管理頁再回來仍不能重複結束
+  it('結束請求還在等：切到歷史頁再回來，那一則仍停用、不會再送一次；其他廣播照常；失敗後可以重試', async () => {
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' }), item('8', { message: '停電通知' })])
+    fetchHistory.mockResolvedValue([])
+    const pending = deferred<typeof FORBIDDEN>()
+    endBroadcastById.mockReturnValueOnce(pending.promise)
+    const app = await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    await click(endButtons()[0])
+    await click(buttonNamed('確認結束'))
+    await click(buttonNamed('歷史廣播 →'))
+    await settle()
+    await act(async () =>
+      app
+        .tabs()
+        ?.find((tab) => tab.id === 'main')
+        ?.onSelect(),
+    )
+    await settle()
+    expect(endButtons()[0].disabled).toBe(true)
+    expect(endButtons()[1].disabled).toBe(false)
+    await click(endButtons()[0])
+    expect(pageText()).not.toContain('結束這則廣播？')
+    // 繞過停用的按鈕直接呼叫資料層：共用進行中的那次請求
+    void app.ctx().endBroadcast('7')
+    expect(endBroadcastById.mock.calls.map(([id]) => id)).toEqual(['7'])
+
+    pending.resolve(FORBIDDEN)
+    await settle()
+    expect(endButtons()[0].disabled).toBe(false)
+    endBroadcastById.mockResolvedValueOnce({ ok: true })
+    fetchManage.mockResolvedValue([item('8', { message: '停電通知' })])
+    await click(endButtons()[0])
+    await click(buttonNamed('確認結束'))
+    await settle()
+    expect(endBroadcastById.mock.calls.map(([id]) => id)).toEqual(['7', '7'])
+    expect(pageText()).toContain('✓ 廣播已結束')
+  })
+
+  // spectra-scenario: broadcast-api / 結束成功後清單還沒更新
+  it.each([
+    ['重讀成功', (refresh: ReturnType<typeof deferred<Broadcast[]>>) => refresh.resolve([])],
+    ['重讀斷線', (refresh: ReturnType<typeof deferred<Broadcast[]>>) => refresh.reject(OFFLINE)],
+  ])('結束成功、清單還沒重讀完：那一則已經從清單移除，不能再送一次（之後%s）', async (_name, finish) => {
+    const refresh = deferred<Broadcast[]>()
+    fetchManage.mockResolvedValueOnce([item('7', { message: '尾牙報名開始' })]).mockReturnValue(refresh.promise)
+    endBroadcastById.mockResolvedValue({ ok: true })
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    await click(endButtons()[0])
+    await click(buttonNamed('確認結束'))
+    await settle()
+    expect(pageText()).toContain('✓ 廣播已結束')
+    await click(buttonNamed('確定'))
+    expect(pageText()).not.toContain('尾牙報名開始')
+    expect(endButtons()).toHaveLength(0)
+    finish(refresh)
+    await settle()
+    expect(pageText()).not.toContain('尾牙報名開始')
+    expect(endBroadcastById.mock.calls.map(([id]) => id)).toEqual(['7'])
+  })
+
+  it('確認時廣播已經下線、清單還沒重讀完：那一則也從清單移除', async () => {
+    const refresh = deferred<Broadcast[]>()
+    fetchManage.mockResolvedValueOnce([item('7', { message: '尾牙報名開始' })]).mockReturnValue(refresh.promise)
+    endBroadcastById.mockResolvedValue({ ok: false, reason: 'already_ended' })
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    await click(endButtons()[0])
+    await click(buttonNamed('確認結束'))
+    await settle()
+    expect(endButtons()).toHaveLength(0)
+  })
+
+  it('結束成功後，播放中的廣播列也立刻不再有那一則', async () => {
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    fetchLive.mockResolvedValueOnce([item('7', { message: '尾牙報名開始' })]).mockReturnValue(new Promise(() => {}))
+    endBroadcastById.mockResolvedValue({ ok: true })
+    const app = await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    expect(app.ctx().liveBroadcasts.map((b) => b.id)).toEqual(['7'])
+    await act(async () => void (await app.ctx().endBroadcast('7')))
+    expect(app.ctx().liveBroadcasts).toEqual([])
+  })
+
+  it('登入者換人：前一位還沒回來的結束請求不會讓新登入者的按鈕停用', async () => {
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    endBroadcastById.mockReturnValueOnce(new Promise(() => {}))
+    const app = await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    await click(endButtons()[0])
+    await click(buttonNamed('確認結束'))
+    expect(endButtons()[0].disabled).toBe(true)
+    await app.setUser(ADMIN)
+    await settle()
     expect(endButtons()[0].disabled).toBe(false)
   })
 })

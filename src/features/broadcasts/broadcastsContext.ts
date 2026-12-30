@@ -116,8 +116,13 @@ export interface BroadcastsContextValue {
    * base 是表單根據的原始值，只套用表單實際改過的欄位。
    */
   updateBroadcast: (id: string, values: BroadcastFormValues, base: BroadcastFormValues, signal?: AbortSignal) => Promise<UpdateOutcome>
-  /** 提前結束：在寫入當下確認廣播仍有效，已下線時保留原下線紀錄 */
+  /**
+   * 提前結束：在寫入當下確認廣播仍有效，已下線時保留原下線紀錄。
+   * 後端模式：同一則廣播的結束請求還沒回來時再呼叫，不會再送一次，回傳的是進行中那次的結果
+   */
   endBroadcast: (id: string) => Promise<EndOutcome>
+  /** 結束請求已經送出、結果還沒回來的廣播（頁面用來停用那一則的「結束廣播」）；示範模式一律是空的 */
+  endingIds: ReadonlySet<string>
 }
 
 export const BroadcastsContext = createContext<BroadcastsContextValue | null>(null)

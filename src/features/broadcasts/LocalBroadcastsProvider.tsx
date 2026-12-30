@@ -56,6 +56,9 @@ const noWatch = () => () => {}
 const noReload = () => {}
 
 /** 示範模式的廣播資料層（沒有設定後端網址時）：資料存在 localStorage；封鎖儲存時只存在記憶體 */
+/** 示範模式的寫入立即完成，沒有「結果還沒回來」的廣播 */
+const NOT_ENDING: ReadonlySet<string> = new Set()
+
 export function LocalBroadcastsProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
   const [now, setNow] = useState(() => new Date())
@@ -130,6 +133,7 @@ export function LocalBroadcastsProvider({ children }: { children: ReactNode }) {
     return {
       now,
       trustLocalClock: true,
+      endingIds: NOT_ENDING,
       activeBroadcasts: store.selectActive(broadcasts, now),
       liveBroadcasts: store.selectLive(broadcasts, now),
       historyBroadcasts: filterHistory(history, historyQuery),

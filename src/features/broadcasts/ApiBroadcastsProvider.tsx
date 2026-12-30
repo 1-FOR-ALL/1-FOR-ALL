@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } f
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { ApiError } from '../../lib/api/client'
 import * as api from './api'
-import { BroadcastsContext, type BroadcastsContextValue, type ListScope, type LoadState, type WatchScope } from './broadcastsContext'
+import {
+  BroadcastsContext,
+  type BroadcastsContextValue,
+  type EndOutcome,
+  type ListScope,
+  type LoadState,
+  type WatchScope,
+} from './broadcastsContext'
 import { getBroadcastStatus } from './status'
 import * as store from './store'
 import type { Broadcast } from './types'
@@ -34,6 +41,8 @@ interface State {
    * 改回這個字時不會重新讀取，要靠它恢復「搜尋失敗」與「重試」；重新讀取或讀到資料時清掉
    */
   historyFailedQuery: string | null
+  /** 結束請求已經送出、結果還沒回來的廣播 */
+  endingIds: ReadonlySet<string>
 }
 
 type Action =
@@ -48,6 +57,10 @@ type Action =
   | { type: 'reset'; at: Date }
   | { type: 'tick'; at: Date }
   | { type: 'query'; text: string }
+  /** 結束請求送出 */
+  | { type: 'ending'; id: string }
+  /** 結束請求的結果回來了；gone 表示後端確認這則廣播已經下線（這次結束成功，或早就下線） */
+  | { type: 'endSettled'; id: string; gone: boolean }
 
 const initialState = (at: Date): State => ({
   now: at,
@@ -57,6 +70,7 @@ const initialState = (at: Date): State => ({
   historyQuery: '',
   historyListQuery: null,
   historyFailedQuery: null,
+  endingIds: new Set(),
 })
 
 function reducer(state: State, action: Action): State {
@@ -110,6 +124,17 @@ function reducer(state: State, action: Action): State {
       return initialState(action.at)
     case 'tick':
       return { ...state, now: action.at }
+    case 'ending':
+      return state.endingIds.has(action.id) ? state : { ...state, endingIds: new Set(state.endingIds).add(action.id) }
+    case 'endSettled': {
+      const endingIds = new Set(state.endingIds)
+      endingIds.delete(action.id)
+      if (!action.gone) return { ...state, endingIds }
+      // 後端已經確認下線：先從管理與播放中的清單拿掉，不等重新讀取。
+      // 重新讀取很慢或失敗時，畫面上才不會留著還能再按一次「結束廣播」的舊卡片
+      const without = (rows: Broadcast[] | null) => rows && rows.filter((item) => item.id !== action.id)
+      return { ...state, endingIds, lists: { ...state.lists, live: without(state.lists.live), manage: without(state.lists.manage) } }
+    }
     case 'query':
       // 只記下搜尋框的文字。失敗的搜尋字不在這裡清掉：只改前後空白、或暫時改成別的字又改回來時，
       // 送給後端的搜尋字沒變、不會重新讀取，畫面要回到「搜尋失敗」與「重試」。真的重新讀取時才清掉（見 setHistoryQuery）
@@ -143,6 +168,11 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
   /** 已送給後端的搜尋字（去掉前後空白） */
   const query = useRef('')
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /**
+   * 進行中的結束請求（廣播 id → 那次請求）。放在資料層而不是管理頁：使用者離開管理頁再回來時請求還在跑，
+   * 同一則廣播不能再送一次。登入者換人時整個換掉，前一位的請求回來時不影響下一位
+   */
+  const endRequests = useRef(new Map<string, Promise<EndOutcome>>())
 
   const load = useCallback(async (scope: ListScope) => {
     const seq = ++issued.current[scope]
@@ -202,6 +232,7 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
     if (searchTimer.current) clearTimeout(searchTimer.current)
     searchTimer.current = null
     query.current = ''
+    endRequests.current = new Map()
     dispatch({ type: 'reset', at: new Date() })
     loadAll()
   }, [currentUser.id, load, loadAll, discardPending])
@@ -308,6 +339,25 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
     [refreshAfterWrite],
   )
 
+  const endBroadcast = useCallback(
+    (id: string): Promise<EndOutcome> => {
+      const requests = endRequests.current
+      const running = requests.get(id)
+      if (running) return running
+      dispatch({ type: 'ending', id })
+      const request = api.endBroadcastById(id).then((result) => {
+        // 登入者已經換人：這是前一位的請求，不動新登入者的清單與狀態
+        if (endRequests.current !== requests) return result
+        requests.delete(id)
+        dispatch({ type: 'endSettled', id, gone: result.ok || result.reason === 'already_ended' })
+        return settleWrite(result)
+      })
+      requests.set(id, request)
+      return request
+    },
+    [settleWrite],
+  )
+
   const value = useMemo<BroadcastsContextValue>(() => {
     const { now, lists } = state
     // 清單是不是搜尋框這個字的結果（還沒讀到清單時由 loadState 表示，不算搜尋中）
@@ -370,11 +420,10 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
         const result = settleWrite(await api.patchBroadcast(id, sending, base, signal))
         return result.ok && startDropped ? { ok: true, startNotApplied: true } : result
       },
-      endBroadcast: async (id) => {
-        return settleWrite(await api.endBroadcastById(id))
-      },
+      endBroadcast,
+      endingIds: state.endingIds,
     }
-  }, [state, watch, reload, setHistoryQuery, settleWrite])
+  }, [state, watch, reload, setHistoryQuery, settleWrite, endBroadcast])
 
   return <BroadcastsContext.Provider value={value}>{children}</BroadcastsContext.Provider>
 }

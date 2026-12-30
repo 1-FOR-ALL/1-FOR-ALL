@@ -1,5 +1,5 @@
 import { Inbox } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { StatusTag } from '../../components/ui/StatusTag'
@@ -76,33 +76,23 @@ function BroadcastCard({
 
 /** 廣播管理頁（畫板 1、1a、4-1、4-1a） */
 export function BroadcastsManagePage() {
-  const { activeBroadcasts, now, endBroadcast, loadState, reload } = useBroadcasts()
+  const { activeBroadcasts, now, endBroadcast, endingIds, loadState, reload } = useBroadcasts()
   const { openTab } = useBroadcastTabs()
   const [ending, setEnding] = useState<Broadcast | null>(null)
   /** 結束後的結果視窗：done 為這次結束成功；already 為確認時廣播已下線 */
   const [ended, setEnded] = useState<'done' | 'already' | null>(null)
   /** 無法結束（連不上後端、沒有權限等）時顯示的原因；廣播維持原狀 */
   const [endFailure, setEndFailure] = useState<{ message: string; uncertain: boolean } | null>(null)
-  /** 結束請求已經送出、結果還沒回來的廣播：後端慢時避免以為沒按到而再送一次，看到互相矛盾的兩個結果 */
-  const [endingIds, setEndingIds] = useState<ReadonlySet<Broadcast['id']>>(new Set())
-  const inFlight = useRef(new Set<Broadcast['id']>())
 
   const confirmEnd = async (target: Broadcast) => {
     // 先關閉確認視窗，避免寫入完成前連按兩次
     setEnding(null)
-    if (inFlight.current.has(target.id)) return
-    inFlight.current.add(target.id)
-    setEndingIds(new Set(inFlight.current))
-    try {
-      const result = await endBroadcast(target.id)
-      if (result.ok) setEnded('done')
-      else if (result.reason === 'failed') setEndFailure({ message: result.message, uncertain: result.uncertain === true })
-      else setEnded('already')
-    } finally {
-      // 沒有完成時解除，讓使用者可以再試一次；成功時這則廣播會從清單消失
-      inFlight.current.delete(target.id)
-      setEndingIds(new Set(inFlight.current))
-    }
+    // 這一則的結束請求還沒回來（資料層記著，離開這一頁再回來也算）：不再送一次，也不顯示第二個結果
+    if (endingIds.has(target.id)) return
+    const result = await endBroadcast(target.id)
+    if (result.ok) setEnded('done')
+    else if (result.reason === 'failed') setEndFailure({ message: result.message, uncertain: result.uncertain === true })
+    else setEnded('already')
   }
 
   const historyButton = (
