@@ -3,7 +3,7 @@ import { authorizedRequest } from '../../auth/authApi'
 import { ApiError } from '../../lib/api/client'
 import { departmentLabels, type Department } from '../../types'
 import type { WriteResult } from './messageBoardContext'
-import type { BoardScope, Member, Person, PostDetail, PostFormValues, PostStatus, PostSummary, ReplyView } from './types'
+import type { BoardScope, Member, Person, PostDetail, PostFormValues, PostStatus, PostSummary, ReplyView, ScopeFilter } from './types'
 
 /**
  * 後端 /api/message-board 與 /api/notifications 的呼叫（後端模式的資料層 ApiMessageBoardProvider 使用）。
@@ -127,14 +127,31 @@ function toSummaries(raw: unknown): PostSummary[] {
   })
 }
 
-/** 一般留言列表：目前登入者看得到的所有留言板的一般留言（後端最多回 200 則）；範圍、搜尋與分頁在前端處理 */
-export async function fetchPosts(signal?: AbortSignal): Promise<PostSummary[]> {
-  return toSummaries(await authorizedRequest<unknown>(`${BASE}/posts`, { signal }))
+/** 後端的列表一次最多回傳的則數（沒有分頁）；剛好回這麼多時，可能還有更舊的留言沒有回來 */
+export const LIST_LIMIT = 200
+
+/** 列表的查詢參數：範圍與搜尋字交給後端篩選，才不會被 LIST_LIMIT 擋在外面 */
+function listParams(scope: ScopeFilter, query: string, status?: PostStatus): string {
+  const params = new URLSearchParams()
+  if (status) params.set('status', status)
+  if (scope !== 'all') params.set('scope', scope)
+  if (query) params.set('q', query)
+  return params.toString()
 }
 
-/** 管理列表：某個狀態的所有留言（管理員）；範圍與搜尋在前端處理 */
-export async function fetchManagedPosts(status: PostStatus, signal?: AbortSignal): Promise<PostSummary[]> {
-  return toSummaries(await authorizedRequest<unknown>(`${BASE}/manage?status=${status}`, { signal }))
+/** 一般留言列表：某個留言板的一般留言，query 比對標題與內文（不分大小寫）；置頂在前、由新到舊，最多 LIST_LIMIT 則 */
+export async function fetchPosts(scope: BoardScope, query = '', signal?: AbortSignal): Promise<PostSummary[]> {
+  return toSummaries(await authorizedRequest<unknown>(`${BASE}/posts?${listParams(scope, query)}`, { signal }))
+}
+
+/** 管理列表（管理員）：某個狀態的留言，可以限定範圍；query 另外比對發文者姓名。最多 LIST_LIMIT 則 */
+export async function fetchManagedPosts(
+  status: PostStatus,
+  scope: ScopeFilter = 'all',
+  query = '',
+  signal?: AbortSignal,
+): Promise<PostSummary[]> {
+  return toSummaries(await authorizedRequest<unknown>(`${BASE}/manage?${listParams(scope, query, status)}`, { signal }))
 }
 
 /**

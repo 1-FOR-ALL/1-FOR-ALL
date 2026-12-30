@@ -59,7 +59,7 @@ describe('後端回傳的留言轉成前端的格式', () => {
   // spectra-scenario: message-board-api / 轉換一則部門留言 / 欄位轉換
   it('轉換一則部門留言', async () => {
     request.mockResolvedValue([raw()])
-    const [post] = await fetchPosts()
+    const [post] = await fetchPosts('sales')
     expect(post).toMatchObject({
       id: '42',
       author_id: 8,
@@ -75,7 +75,7 @@ describe('後端回傳的留言轉成前端的格式', () => {
       status: 'normal',
       status_before_delete: undefined,
     })
-    expect(lastCall()[0]).toBe('/api/message-board/posts')
+    expect(lastCall()[0]).toBe('/api/message-board/posts?scope=sales')
   })
 
   // spectra-scenario: message-board-api / 回應格式不正確
@@ -88,13 +88,13 @@ describe('後端回傳的留言轉成前端的格式', () => {
     ['latest_repliers 的格式不對', [raw({ latest_repliers: [{ name: '林冠宇' }] })]],
   ])('回應格式不正確：%s', async (_name, data) => {
     request.mockResolvedValue(data)
-    await expect(fetchPosts()).rejects.toMatchObject({ status: 0, message: '伺服器回應的格式不正確' })
+    await expect(fetchPosts('company')).rejects.toMatchObject({ status: 0, message: '伺服器回應的格式不正確' })
   })
 
   // spectra-scenario: message-board-api / 作者姓名來自後端
   it('作者姓名來自後端，不查示範人員名單', async () => {
     request.mockResolvedValue([raw({ author_id: '99', author_name: '王小明' })])
-    expect((await fetchPosts())[0]).toMatchObject({ author_id: 99, author_name: '王小明' })
+    expect((await fetchPosts('sales'))[0]).toMatchObject({ author_id: 99, author_name: '王小明' })
   })
 
   it('已刪除的留言保留刪除前的狀態；回覆者最多取三位', async () => {
@@ -112,6 +112,27 @@ describe('管理列表與單則留言', () => {
     request.mockResolvedValue([])
     await fetchManagedPosts(status)
     expect(lastCall()[0]).toBe(`/api/message-board/manage?status=${status}`)
+  })
+
+  // spectra-scenario: message-board-api / 範圍與搜尋交給後端
+  it.each([
+    ['只有範圍', () => fetchPosts('company'), '/api/message-board/posts?scope=company'],
+    [
+      '範圍與搜尋字',
+      () => fetchPosts('sales', '尾牙 A&B'),
+      `/api/message-board/posts?scope=sales&q=${encodeURIComponent('尾牙').replace(/%20/g, '+')}+A%26B`,
+    ],
+    ['管理列表全部範圍', () => fetchManagedPosts('deleted', 'all'), '/api/message-board/manage?status=deleted'],
+    ['管理列表限定範圍', () => fetchManagedPosts('deleted', 'hr'), '/api/message-board/manage?status=deleted&scope=hr'],
+    [
+      '管理列表搜尋',
+      () => fetchManagedPosts('normal', 'all', '陳志豪'),
+      `/api/message-board/manage?status=normal&q=${encodeURIComponent('陳志豪')}`,
+    ],
+  ])('列表的範圍與搜尋字放進查詢參數：%s', async (_name, read, path) => {
+    request.mockResolvedValue([])
+    await read()
+    expect(lastCall()[0]).toBe(path)
   })
 
   it('單則留言連同回覆一起轉換', async () => {

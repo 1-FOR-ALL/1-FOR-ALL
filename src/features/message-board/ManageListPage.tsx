@@ -10,7 +10,7 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels, type Department } from '../../types'
 import { formatDateTime, scopeLabel } from './format'
-import { LoadFailed, Loading } from './LoadState'
+import { ListTruncatedNotice, LoadFailed, Loading } from './LoadState'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
 import { useManageList, useMessageBoard, type WriteResult } from './messageBoardContext'
@@ -141,8 +141,9 @@ function ManagePostCard({ post, onDelete }: { post: PostSummary; onDelete: (post
 /** 留言板管理列表（畫板 1、2-1、2-2a、2-2b、2-3、3-1、5、5-1） */
 export function ManageListPage({ status }: { status: PostStatus }) {
   const { setStatus, reloadManage } = useMessageBoard()
-  const manageList = useManageList(status)
   const { scope, setScope, query, setQuery, showToast } = useManage()
+  // 範圍與搜尋字交給資料層（後端模式由後端篩選）；下面再篩一次，資料層回來的是哪一種都顯示一樣的結果
+  const manageList = useManageList(status, scope, query)
   const navigate = useNavigate()
   const [draft, setDraft] = useState(query)
   const [page, setPage] = useState(1)
@@ -201,7 +202,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
       {manageList.status === 'loading' ? (
         <Loading />
       ) : manageList.status === 'error' ? (
-        <LoadFailed onRetry={() => reloadManage(status)} />
+        <LoadFailed onRetry={() => reloadManage(status, scope, query)} />
       ) : list.length === 0 ? (
         query ? (
           <div className="wrap-anywhere">
@@ -221,6 +222,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
         )
       ) : (
         <>
+          {manageList.truncated && <ListTruncatedNotice hint="請用範圍篩選或搜尋" />}
           {query && (
             <p className="-mb-2 text-[13px] leading-5 wrap-anywhere text-ink-2">
               搜尋「{query}」共 <span className="font-mono font-medium">{list.length}</span> 筆結果

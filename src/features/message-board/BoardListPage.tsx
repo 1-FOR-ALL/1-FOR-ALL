@@ -11,11 +11,11 @@ import { departmentLabels } from '../../types'
 import { formatDateTime, scopeLabel } from './format'
 import { BoardTabs } from './BoardTabs'
 import { useListSearch } from './listSearchContext'
-import { LoadFailed, Loading } from './LoadState'
+import { ListTruncatedNotice, LoadFailed, Loading } from './LoadState'
 import { useBoardList, useMessageBoard } from './messageBoardContext'
 import { Avatar, AuthorLine, PostStats } from './parts'
 import { ALL_DEPARTMENTS, listPosts, repliersText } from './selectors'
-import type { PostSummary } from './types'
+import type { BoardScope, PostSummary } from './types'
 
 const PAGE_SIZE = 3
 
@@ -65,8 +65,7 @@ function PostCard({ post, showScope = false }: { post: PostSummary; showScope?: 
 /** 留言列表（畫板「留言板（公司留言板）」「留言板（部門留言板）」） */
 export function BoardListPage({ board }: { board: Board }) {
   const { currentUser } = useCurrentUser()
-  const { unread, reloadList } = useMessageBoard()
-  const boardList = useBoardList()
+  const { unread, reloadBoard } = useMessageBoard()
   const { query, setQuery } = useListSearch()
   const navigate = useNavigate()
   const [draft, setDraft] = useState(query)
@@ -75,10 +74,12 @@ export function BoardListPage({ board }: { board: Board }) {
   const department = currentUser.department
   // 管理員沒有部門，第二個頁籤是「所有部門」
   const allDepartments = currentUser.role === 'admin'
+  const scopes: BoardScope[] = board !== 'dept' ? ['company'] : allDepartments ? ALL_DEPARTMENTS : [department ?? 'company']
+  // 範圍與搜尋字交給資料層（後端模式由後端篩選）；這裡再篩一次，資料層回來的是哪一種都顯示一樣的結果
+  const boardList = useBoardList(scopes, query)
   if (board === 'dept' && !department && !allDepartments) return <Navigate to="/message-board" replace />
 
-  const scope = board !== 'dept' ? 'company' : allDepartments ? ALL_DEPARTMENTS : (department ?? 'company')
-  const list = listPosts(boardList.posts, scope, query)
+  const list = listPosts(boardList.posts, scopes, query)
   const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
   const visible = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
@@ -134,7 +135,7 @@ export function BoardListPage({ board }: { board: Board }) {
       {boardList.status === 'loading' ? (
         <Loading />
       ) : boardList.status === 'error' ? (
-        <LoadFailed onRetry={reloadList} />
+        <LoadFailed onRetry={() => reloadBoard(scopes, query)} />
       ) : list.length === 0 ? (
         query ? (
           <EmptyState
@@ -152,6 +153,7 @@ export function BoardListPage({ board }: { board: Board }) {
         )
       ) : (
         <>
+          {boardList.truncated && <ListTruncatedNotice hint="請用搜尋" />}
           <div className="flex flex-col gap-6">
             {visible.map((post) => (
               <PostCard key={post.id} post={post} showScope={board === 'dept' && allDepartments} />

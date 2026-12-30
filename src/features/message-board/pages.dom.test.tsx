@@ -186,18 +186,18 @@ describe('一般留言板（示範模式）', () => {
 
 describe('一般留言板的讀取與寫入結果（假的資料層）', () => {
   it('列表讀到之前顯示載入中，沒有筆數', async () => {
-    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ list: { status: 'loading', posts: [] } }))
+    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ boardList: () => ({ status: 'loading', posts: [] }) }))
     expect(pageText()).toContain('載入中…')
     expect(totalCount()).toBeNull()
     expect(pageText()).not.toContain('這個留言板還沒有留言')
   })
 
   it('列表讀取失敗時顯示留言載入失敗，按重新載入會重讀', async () => {
-    const reloadList = vi.fn()
-    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ list: { status: 'error', posts: [] }, reloadList }))
+    const reloadBoard = vi.fn()
+    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ boardList: () => ({ status: 'error', posts: [] }), reloadBoard }))
     expect(pageText()).toContain('留言載入失敗')
     await click(buttonNamed('重新載入'))
-    expect(reloadList).toHaveBeenCalledTimes(1)
+    expect(reloadBoard).toHaveBeenCalledWith(['company'], '')
   })
 
   it('詳情讀到之前顯示載入中；讀取失敗顯示留言載入失敗而不是找不到', async () => {
@@ -227,7 +227,7 @@ describe('一般留言板的讀取與寫入結果（假的資料層）', () => {
         { id: 73, name: '丙同事' },
       ],
     })
-    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ list: { status: 'ready', posts: [post] } }))
+    await mountMessageBoard(WANG, '/message-board', () => fakeContext({ boardList: () => ({ status: 'ready', posts: [post] }) }))
     expect(cardTitles()).toEqual(['留言 42'])
     expect(pageText()).toContain('歐陽小美')
     expect(pageText()).toContain('甲同事、乙同事等 5 人已回覆')
@@ -381,7 +381,7 @@ describe('留言板管理的置頂與詳情（示範模式）', () => {
     const unreadBefore = mounted.ctx().unread.total
     const post = mounted
       .ctx()
-      .manageList('normal')
+      .manageList('normal', 'all', '')
       .posts.find((item) => item.title === title)!
     expect(post.is_unread).toBe(true)
     await mounted.navigate(`/message-board/manage/${post.id}`)
@@ -417,7 +417,7 @@ describe('留言板管理的讀取與寫入結果（假的資料層）', () => {
     await mounted.rerender()
     expect(pageText()).toContain('留言載入失敗')
     await click(buttonNamed('重新載入'))
-    expect(reloadManage).toHaveBeenCalledWith('archived')
+    expect(reloadManage).toHaveBeenCalledWith('archived', 'all', '')
   })
 
   it('管理詳情讀取失敗顯示留言載入失敗，不是找不到', async () => {

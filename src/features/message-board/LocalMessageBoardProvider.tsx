@@ -333,9 +333,10 @@ export function LocalMessageBoardProvider({ children }: { children: ReactNode })
   const value = useMemo<MessageBoardContextValue>(
     () => ({
       identity: 'local',
-      list,
-      watchList: noWatch,
-      reloadList: noReload,
+      // 示範模式的資料都在本機：列表只依留言板分，搜尋字由頁面篩選
+      boardList: (scopes) => ({ status: 'ready', posts: list.posts.filter((post) => scopes.includes(post.scope)) }),
+      watchBoard: noWatch,
+      reloadBoard: noReload,
       manageList: (status) => manageLists[status],
       watchManage: noWatch,
       reloadManage: noReload,

@@ -27,13 +27,14 @@ import {
   typeInto,
   unmountMessageBoard,
 } from './test/mountMessageBoard'
-import type { Member, PostDetail, PostStatus, PostSummary } from './types'
+import type { BoardScope, Member, PostDetail, PostStatus, PostSummary, ScopeFilter } from './types'
 
 /*
  * 後端模式的資料層：讀取、定時重讀、換人、寫入、計點擊與標已讀。後端由假的 ./api 扮演。
  */
 
 vi.mock('./api', () => ({
+  LIST_LIMIT: 200,
   fetchPosts: vi.fn(),
   fetchManagedPosts: vi.fn(),
   fetchPost: vi.fn(),
@@ -75,6 +76,20 @@ let details: Map<string, PostDetail>
 const company = (count: number) => Array.from({ length: count }, (_, index) => summary(`c${index + 1}`, { title: `公司留言 ${index + 1}` }))
 const sales = (count: number) =>
   Array.from({ length: count }, (_, index) => summary(`s${index + 1}`, { scope: 'sales', title: `業務留言 ${index + 1}` }))
+
+const hasText = (post: PostSummary, query: string, withAuthor: boolean) =>
+  [post.title, post.body, ...(withAuthor ? [post.author_name] : [])].some((text) => text.toLowerCase().includes(query.toLowerCase()))
+/** 讀過的一般列表（範圍與搜尋字） */
+const listReads = () => fetchPosts.mock.calls.map(([scope, query = '']) => `${scope}|${query}`)
+const pickScope = async (label: string) => {
+  await click(document.querySelector<HTMLElement>('button[aria-label="範圍"]')!)
+  await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.trim() === label)!)
+}
+const search = async (text: string) => {
+  await typeInto(field('搜尋留言'), text)
+  await submitFormOf(field('搜尋留言'))
+  await settle()
+}
 
 async function tick(ms = TICK_MS) {
   await act(async () => {
@@ -119,8 +134,15 @@ beforeEach(() => {
   sessionStorage.clear()
   posts = []
   details = new Map()
-  fetchPosts.mockImplementation(async () => posts.filter((post) => post.status === 'normal'))
-  fetchManagedPosts.mockImplementation(async (status: PostStatus) => posts.filter((post) => post.status === status))
+  // 前一個測試排了還沒用掉的回傳值（mockReturnValueOnce）不留到下一個測試
+  for (const read of [fetchPosts, fetchManagedPosts, fetchPost]) read.mockReset()
+  // 和後端一樣：依範圍與搜尋字篩選（管理列表另外比對發文者），最多回 200 則
+  fetchPosts.mockImplementation(async (scope: BoardScope, query = '') =>
+    posts.filter((post) => post.status === 'normal' && post.scope === scope && hasText(post, query, false)).slice(0, 200),
+  )
+  fetchManagedPosts.mockImplementation(async (status: PostStatus, scope: ScopeFilter = 'all', query = '') =>
+    posts.filter((post) => post.status === status && (scope === 'all' || post.scope === scope) && hasText(post, query, true)).slice(0, 200),
+  )
   fetchPost.mockImplementation(async (postId: string) => details.get(postId) ?? null)
   fetchUnreadCounts.mockResolvedValue({})
   fetchMentionNotifications.mockResolvedValue([])
@@ -196,8 +218,8 @@ describe('一般留言列表讀取後端', () => {
     expect(totalCount()).toBe(4)
     await mounted.navigate('/message-board/dept')
     expect(totalCount()).toBe(3)
-    // 範圍、搜尋與分頁都在前端處理：請求不帶參數
-    expect(fetchPosts.mock.calls.every((call) => call.length === 0 || call[0] === undefined)).toBe(true)
+    // 每個看得到的留言板各讀一次，都帶範圍
+    expect([...new Set(listReads())].sort()).toEqual(['company|', 'sales|'])
   })
 
   // spectra-scenario: message-board-api / 讀取失敗後重新載入
@@ -357,35 +379,30 @@ describe('管理列表與管理詳情讀取後端', () => {
   it('狀態頁籤對應查詢參數', async () => {
     posts = [summary('1', { title: '一般的' }), summary('2', { title: '封存的', status: 'archived' })]
     const mounted = await mountMessageBoard(ADMIN, '/message-board/manage')
-    expect(fetchManagedPosts).toHaveBeenLastCalledWith('normal')
+    expect(fetchManagedPosts).toHaveBeenLastCalledWith('normal', 'all', '')
     expect(pageText()).toContain('一般的')
     await mounted.navigate('/message-board/manage/archived')
-    expect(fetchManagedPosts).toHaveBeenLastCalledWith('archived')
+    expect(fetchManagedPosts).toHaveBeenLastCalledWith('archived', 'all', '')
     expect(pageText()).toContain('封存的')
     expect(pageText()).not.toContain('一般的')
   })
 
-  // spectra-scenario: message-board-api / 範圍與搜尋在前端篩選
-  it('範圍與搜尋在前端篩選', async () => {
+  // spectra-scenario: message-board-api / 範圍與搜尋交給後端
+  it('範圍與搜尋交給後端', async () => {
     posts = [
       summary('1', { title: '公司一' }),
       summary('2', { title: '公司二' }),
       summary('3', { title: '業務一', scope: 'sales', author_id: 8, author_name: '陳志豪' }),
     ]
     await mountMessageBoard(ADMIN, '/message-board/manage')
-    const calls = fetchManagedPosts.mock.calls.length
-    const pickScope = async (label: string) => {
-      await click(document.querySelector<HTMLElement>('button[aria-label="範圍"]')!)
-      await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.trim() === label)!)
-    }
     await pickScope('公司留言板')
+    expect(fetchManagedPosts).toHaveBeenLastCalledWith('normal', 'company', '')
     expect(totalCount()).toBe(2)
     await pickScope('全部範圍')
-    await typeInto(field('搜尋留言'), '陳志豪')
-    await submitFormOf(field('搜尋留言'))
+    await search('陳志豪')
+    expect(fetchManagedPosts).toHaveBeenLastCalledWith('normal', 'all', '陳志豪')
     expect(totalCount()).toBe(1)
     expect(pageText()).toContain('業務一')
-    expect(fetchManagedPosts.mock.calls.length).toBe(calls)
   })
 
   // spectra-scenario: message-board-api / 管理詳情列出已刪除的回覆
@@ -434,7 +451,8 @@ describe('定時重新讀取留言板', () => {
     await tick(TICK_MS * 3)
     expect([fetchPosts.mock.calls.length, fetchUnreadCounts.mock.calls.length]).toEqual(before)
     await setVisibility('visible')
-    expect([fetchPosts.mock.calls.length, fetchUnreadCounts.mock.calls.length]).toEqual([before[0] + 1, before[1] + 1])
+    // 王小明看得到公司與業務部兩個留言板，各讀一次
+    expect([fetchPosts.mock.calls.length, fetchUnreadCounts.mock.calls.length]).toEqual([before[0] + 2, before[1] + 1])
   })
 
   // spectra-scenario: message-board-api / 重新讀取失敗時保留畫面
@@ -1064,7 +1082,7 @@ describe('驗證後補上的行為', () => {
     await setVisibility('visible')
     expect(fetchUnreadCounts).toHaveBeenCalledTimes(1)
     expect(fetchMentionNotifications).toHaveBeenCalledTimes(1)
-    expect(fetchPosts).toHaveBeenCalledTimes(1)
+    expect(listReads().sort()).toEqual(['company|', 'sales|'])
   })
 
   // spectra-scenario: message-board-api / 作者姓名來自後端
@@ -1567,5 +1585,150 @@ describe('第二次審查後補上的行為', () => {
     fetchPost.mockReturnValueOnce(Promise.resolve(null)).mockReturnValueOnce(reread.promise)
     await click(buttonNamed('確定刪除'))
     expect(pageText()).not.toContain(GONE_NOTICE)
+  })
+})
+
+describe('列表依範圍與搜尋字向後端讀取（後端一次最多回 200 則）', () => {
+  const TRUNCATED = '只顯示最近 200 則'
+  const many = (count: number, scope: BoardScope = 'company') =>
+    Array.from({ length: count }, (_, index) => summary(`${scope}-${index + 1}`, { scope, title: `${scope} 留言 ${index + 1}` }))
+
+  // spectra-scenario: message-board-api / 公司留言很多時部門頁籤仍有留言
+  it('公司留言超過 200 則時，部門頁籤仍顯示部門的留言', async () => {
+    posts = [...many(200), ...sales(3)]
+    await mountMessageBoard(WANG, '/message-board/dept')
+    expect(totalCount()).toBe(3)
+    expect(pageText()).toContain('業務留言 1')
+  })
+
+  // spectra-scenario: message-board-api / 搜尋交給後端
+  it('搜尋交給後端：找得到 200 則以外的舊留言', async () => {
+    posts = [...many(200), summary('old', { title: '去年的尾牙抽獎名單' })]
+    await mountMessageBoard(WANG, '/message-board')
+    expect(pageText()).not.toContain('去年的尾牙抽獎名單')
+    await search('尾牙')
+    expect(listReads()).toContain('company|尾牙')
+    expect(totalCount()).toBe(1)
+    expect(pageText()).toContain('去年的尾牙抽獎名單')
+  })
+
+  it('搜尋結果讀到之前顯示載入中，不顯示查無結果', async () => {
+    posts = company(2)
+    await mountMessageBoard(WANG, '/message-board')
+    fetchPosts.mockReturnValue(new Promise(() => {}))
+    await search('尾牙')
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('查無符合')
+  })
+
+  it('搜尋中的列表也跟著定時重讀', async () => {
+    posts = company(2)
+    await mountMessageBoard(WANG, '/message-board')
+    await search('尾牙')
+    expect(pageText()).toContain('查無符合「尾牙」的留言')
+    posts = [...posts, summary('new', { title: '尾牙報名開始' })]
+    await tick()
+    expect(totalCount()).toBe(1)
+  })
+
+  it('清除搜尋後回到原本的列表，不再讀搜尋的結果', async () => {
+    posts = company(2)
+    await mountMessageBoard(WANG, '/message-board')
+    await search('尾牙')
+    await click(buttonNamed('清除搜尋'))
+    expect(totalCount()).toBe(2)
+    fetchPosts.mockClear()
+    await tick()
+    expect(listReads().some((read) => read.endsWith('|尾牙'))).toBe(false)
+  })
+
+  // spectra-scenario: message-board-api / 管理員的所有部門
+  it('管理員的「所有部門」：五個部門分開讀再合併', async () => {
+    posts = [...many(200), ...sales(2), summary('h1', { scope: 'hr', title: '人資留言' })]
+    await mountMessageBoard(ADMIN, '/message-board/dept')
+    expect(totalCount()).toBe(3)
+    expect([...new Set(listReads())].sort()).toEqual(['company|', 'finance|', 'hr|', 'it|', 'marketing|', 'sales|'])
+  })
+
+  // spectra-scenario: message-board-api / 剛好 200 則時提示
+  it('剛好讀到 200 則時提示只顯示最近 200 則；不到 200 則時沒有提示', async () => {
+    posts = [...many(200), ...sales(3)]
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    expect(totalCount()).toBe(200)
+    expect(pageText()).toContain(TRUNCATED)
+    await mounted.navigate('/message-board/dept')
+    expect(pageText()).not.toContain(TRUNCATED)
+  })
+
+  // spectra-scenario: message-board-api / 被提及留言不受頁籤與搜尋影響
+  it('「被提及留言」算看得到的所有留言板，不受頁籤與搜尋影響', async () => {
+    posts = [
+      summary('c1', { title: '公司留言', has_new_mention: true, is_unread: true }),
+      summary('s1', { scope: 'sales', title: '業務留言', has_new_mention: true, is_unread: true }),
+    ]
+    await mountMessageBoard(WANG, '/message-board')
+    expect(pageText()).toContain('被提及留言：2')
+    await search('沒有這種留言')
+    expect(pageText()).toContain('被提及留言：2')
+  })
+
+  it('從搜尋結果打開留言標為已讀後回到列表：搜尋結果還在，卡片與「被提及留言」不用等重讀就更新', async () => {
+    posts = [summary('42', { title: '尾牙報名', is_unread: true, has_new_mention: true })]
+    details.set('42', detail('42', { title: '尾牙報名', is_unread: true, has_new_mention: true }))
+    const mounted = await mountMessageBoard(WANG, '/message-board')
+    await search('尾牙')
+    expect(cardLabel('尾牙報名')).toContain('未讀')
+    fetchPosts.mockReturnValue(new Promise(() => {}))
+    await mounted.navigate('/message-board/42')
+    await mounted.navigate('/message-board')
+    expect(cardLabel('尾牙報名')).toBe('尾牙報名')
+    expect(pageText()).toContain('被提及留言：0')
+  })
+
+  it('只留最後用過的搜尋字：更早的搜尋結果回來時重新讀取', async () => {
+    posts = [summary('1', { title: '尾牙報名' }), summary('2', { title: '春酒報名' })]
+    await mountMessageBoard(WANG, '/message-board')
+    await search('尾牙')
+    await search('春酒')
+    await search('報名')
+    fetchPosts.mockReturnValue(new Promise(() => {}))
+    await search('尾牙')
+    expect(pageText()).toContain('載入中…')
+  })
+
+  // spectra-scenario: message-board-api / 已刪除區超過 200 則
+  it('已刪除區超過 200 則時，用範圍篩選或搜尋找得到較舊的留言', async () => {
+    const deleted = many(200).map((post) => ({ ...post, status: 'deleted' as const }))
+    posts = [...deleted, summary('old', { scope: 'sales', title: '舊的業務留言', status: 'deleted', author_name: '陳志豪' })]
+    await mountMessageBoard(ADMIN, '/message-board/manage/deleted')
+    expect(totalCount()).toBe(200)
+    expect(pageText()).toContain(TRUNCATED)
+    await pickScope('業務部')
+    expect(fetchManagedPosts).toHaveBeenLastCalledWith('deleted', 'sales', '')
+    expect(totalCount()).toBe(1)
+    expect(pageText()).not.toContain(TRUNCATED)
+    await pickScope('全部範圍')
+    await search('陳志豪')
+    expect(totalCount()).toBe(1)
+    expect(pageText()).toContain('舊的業務留言')
+  })
+
+  it('管理列表換範圍後定時重讀的是目前的範圍', async () => {
+    posts = [summary('1', { title: '公司一' }), summary('3', { title: '業務一', scope: 'sales' })]
+    await mountMessageBoard(ADMIN, '/message-board/manage')
+    await pickScope('業務部')
+    fetchManagedPosts.mockClear()
+    await tick()
+    expect(fetchManagedPosts.mock.calls).toEqual([['normal', 'sales', '']])
+  })
+
+  it('帶搜尋字的讀取失敗時顯示留言載入失敗，重新載入後顯示結果', async () => {
+    posts = [summary('1', { title: '尾牙報名' })]
+    await mountMessageBoard(WANG, '/message-board')
+    fetchPosts.mockRejectedValueOnce(OFFLINE)
+    await search('尾牙')
+    expect(pageText()).toContain('留言載入失敗')
+    await click(buttonNamed('重新載入'))
+    expect(totalCount()).toBe(1)
   })
 })

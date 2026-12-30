@@ -26,6 +26,15 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
 }
 
 /** 畫面上是留住的舊內容、留言其實已經不能使用時的提示（見 useHeldPost） */
+/** 列表讀到的則數到了後端一次回傳的上限：說明畫面上不是全部，以及怎麼找到較舊的留言 */
+export function ListTruncatedNotice({ hint }: { hint: string }) {
+  return (
+    <p role="status" className="-mb-2 text-[13px] leading-5 text-ink-2">
+      留言較多，這裡只顯示最近 200 則；要找較舊的留言，{hint}。
+    </p>
+  )
+}
+
 export function PostGoneNotice() {
   return (
     <p role="status" className="rounded border border-warning bg-white px-4 py-3 text-[13px] leading-5 text-warning-strong">

@@ -7,7 +7,7 @@ import type { BoardScope, Post, PostDetail, PostStatus, PostSummary, ReadMarks, 
 export const ALL_DEPARTMENTS = Object.keys(departmentLabels) as Department[]
 
 /** 使用者看得到的留言板：公司留言板，加上自己的部門；管理員看得到所有部門 */
-export function visibleScopes(user: User): BoardScope[] {
+export function visibleScopes(user: Pick<User, 'role' | 'department'>): BoardScope[] {
   if (user.role === 'admin') return ['company', ...ALL_DEPARTMENTS]
   return user.department ? ['company', user.department] : ['company']
 }

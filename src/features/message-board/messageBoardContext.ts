@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect } from 'react'
 import type { FeatureNotification } from '../../app/featureModules'
-import type { BoardScope, Member, PostDetail, PostFormValues, PostStatus, PostSummary } from './types'
+import type { BoardScope, Member, PostDetail, PostFormValues, PostStatus, PostSummary, ScopeFilter } from './types'
 
 /** 讀取狀態：讀取中、讀到了、從未讀到而失敗（讀到過之後的重讀失敗維持 ready） */
 export type LoadStatus = 'loading' | 'ready' | 'error'
@@ -8,6 +8,8 @@ export type LoadStatus = 'loading' | 'ready' | 'error'
 export interface ListState {
   status: LoadStatus
   posts: PostSummary[]
+  /** 後端模式：讀到的則數到了後端一次回傳的上限，可能還有更舊的留言沒有顯示 */
+  truncated?: boolean
 }
 
 /** 單則留言的讀取狀態；missing 表示不存在或看不到 */
@@ -38,15 +40,18 @@ export interface MessageBoardContextValue {
   /** 登入者的識別；後端模式換人時改變，版面用它清掉前一位的留言頁籤與搜尋字。示範模式固定不變 */
   identity: string
 
-  /** 一般留言列表：目前使用者看得到的全部一般留言（未排序、未篩選） */
-  list: ListState
-  watchList: () => () => void
-  reloadList: () => void
+  /**
+   * 一般留言列表：scopes 這些留言板裡、標題或內文符合 query 的一般留言（未排序）。
+   * 後端模式每個留言板、每個搜尋字各讀一次（後端一次最多回 200 則，範圍與搜尋交給後端才找得到較舊的留言）。
+   */
+  boardList: (scopes: readonly BoardScope[], query: string) => ListState
+  watchBoard: (scopes: readonly BoardScope[], query: string) => () => void
+  reloadBoard: (scopes: readonly BoardScope[], query: string) => void
 
-  /** 管理列表：某個狀態的全部留言 */
-  manageList: (status: PostStatus) => ListState
-  watchManage: (status: PostStatus) => () => void
-  reloadManage: (status: PostStatus) => void
+  /** 管理列表：某個狀態、某個範圍裡，標題、內文或發文者符合 query 的留言 */
+  manageList: (status: PostStatus, scope: ScopeFilter, query: string) => ListState
+  watchManage: (status: PostStatus, scope: ScopeFilter, query: string) => () => void
+  reloadManage: (status: PostStatus, scope: ScopeFilter, query: string) => void
 
   /** 單則留言與回覆；includeDeleted 為 true 時包含已刪除的回覆（管理詳情） */
   postState: (postId: string, includeDeleted?: boolean) => PostState
@@ -104,17 +109,19 @@ export function useMessageBoard(): MessageBoardContextValue {
 }
 
 /** 一般留言列表；元件掛載期間資料層會讀取並定時重讀 */
-export function useBoardList(): ListState {
-  const { list, watchList } = useMessageBoard()
-  useEffect(() => watchList(), [watchList])
-  return list
+export function useBoardList(scopes: readonly BoardScope[], query: string): ListState {
+  const { boardList, watchBoard } = useMessageBoard()
+  // 範圍每次渲染都是新的陣列，用內容當依據才不會每次都重新登記
+  const scopeKey = scopes.join(',')
+  useEffect(() => watchBoard(scopeKey.split(',') as BoardScope[], query), [watchBoard, scopeKey, query])
+  return boardList(scopes, query)
 }
 
-/** 某個狀態的管理列表；元件掛載期間資料層會讀取並定時重讀 */
-export function useManageList(status: PostStatus): ListState {
+/** 某個狀態、範圍與搜尋字的管理列表；元件掛載期間資料層會讀取並定時重讀 */
+export function useManageList(status: PostStatus, scope: ScopeFilter, query: string): ListState {
   const { manageList, watchManage } = useMessageBoard()
-  useEffect(() => watchManage(status), [watchManage, status])
-  return manageList(status)
+  useEffect(() => watchManage(status, scope, query), [watchManage, status, scope, query])
+  return manageList(status, scope, query)
 }
 
 const NO_POST: PostState = { status: 'missing' }

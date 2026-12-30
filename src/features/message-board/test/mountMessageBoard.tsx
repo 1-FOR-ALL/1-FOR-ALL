@@ -199,9 +199,9 @@ export function fakeContext(overrides: Partial<MessageBoardContextValue> = {}): 
   const noWatch = () => () => {}
   return {
     identity: 'fake',
-    list: { status: 'ready', posts: [] },
-    watchList: noWatch,
-    reloadList: () => {},
+    boardList: () => ({ status: 'ready', posts: [] }),
+    watchBoard: noWatch,
+    reloadBoard: () => {},
     manageList: () => ({ status: 'ready', posts: [] }),
     watchManage: noWatch,
     reloadManage: () => {},
