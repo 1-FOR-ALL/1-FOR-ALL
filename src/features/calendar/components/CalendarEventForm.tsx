@@ -11,7 +11,7 @@ import {
 } from '../calendar'
 import { DEMO_DEPARTMENTS } from '../data/mockEvents'
 import { getCalendarDepartments } from '../utils/calendarDepartments'
-import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
+import { companyNow, getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { CalendarParticipantPicker } from './CalendarParticipantPicker'
 
 const SCOPES = Object.keys(EVENT_SCOPE_LABELS) as EventScope[]
@@ -31,20 +31,7 @@ type FieldErrors = Partial<
 const ORDINALS = ['一', '二', '三', '四', '五']
 
 // 當日期是今天，預填下一個半小時及其結束時間。
-function companyNow() {
-  const parts = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Asia/Taipei',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date())
-  const read = (field: string) => Number(parts.find((p) => p.type === field)?.value)
-  return new Date(read('year'), read('month') - 1, read('day'), read('hour'), read('minute'), read('second'))
-}
+
 function getInitialTimes(initialDate: string, personalOnly: boolean) {
   const now = personalOnly ? companyNow() : new Date()
   const today = getDateKey(now)

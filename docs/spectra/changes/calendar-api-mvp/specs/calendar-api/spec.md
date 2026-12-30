@@ -181,8 +181,8 @@ The calendar SHALL enable API creation only for personal events and restrict upd
 | --- | --- |
 | 400 invalid title | Keep draft and show field error or form summary |
 | 401 expired session | Clear draft and use shared sign-in |
-| 403 revoked access | Clear draft and details, notify and reload list |
-| 404 missing event | Close details, discard stale draft and reload list |
+| 403 revoked access | Clear the affected draft and details, notify and reload list |
+| 404 missing event | Close details, discard the affected draft and reload list |
 | POST timeout | Keep draft for same session only and check range before manual retry |
 | PUT or DELETE timeout | Look up original ID before manual retry |
 | Account changes during save | Discard old draft and ignore late response |
@@ -197,3 +197,37 @@ The calendar SHALL enable API creation only for personal events and restrict upd
 | Input | Expected result |
 | --- | --- |
 | POST succeeds then GET fails | Retry issues only GET |
+
+#### Scenario: Preserve unrelated drafts
+
+- **WHEN** deleting event B succeeds or returns 403 or 404
+- **THEN** the calendar SHALL keep the unsaved form of event A and close only the affected editor
+
+##### Example: Separate drafts
+
+| Input | Expected result |
+| --- | --- |
+| Edit 41 and delete 42 | The edited title of 41 survives |
+| Delete 41 while editing 41 | The editor closes |
+
+#### Scenario: Verify creation by start date
+
+- **WHEN** a personal creation times out
+- **THEN** the calendar SHALL check only the start date and allow manual confirmation after a successful lookup without repeating the write
+
+##### Example: Long event
+
+| Input | Expected result |
+| --- | --- |
+| 2027-01-01 through 2028-02-01 | GET from and to 2027-01-01 even after a failed lookup |
+
+#### Scenario: Form feedback
+
+- **WHEN** validating a personal draft and navigating after a save
+- **THEN** the calendar SHALL share the company clock, show localized validation messages, confirm series changes in a dialog and dismiss success on navigation
+
+##### Example: Past start
+
+| Input | Expected result |
+| --- | --- |
+| START_IN_PAST | Show a Chinese instruction and keep the draft |

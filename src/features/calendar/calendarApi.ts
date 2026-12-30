@@ -97,8 +97,22 @@ export function removePersonal(original: CalendarEvent) {
 export async function recoverWrite(error: unknown, draft: CalendarEventDraft | null, source?: CalendarEvent) {
   const status = error instanceof ApiError ? error.status : 0
   if (status === 400 && error instanceof ApiError) {
-    const fields = error.errors.map((item) => item.field + '：' + item.message)
-    return { kind: 'draft', message: fields.join('；') || error.message || '請檢查行程欄位。' }
+    if (error.code === 'START_IN_PAST') return { kind: 'draft', message: '開始時間已過，請選擇較晚的時間。' }
+    const labels: Record<string, string> = {
+      title: '行程標題',
+      description: '行程說明',
+      location: '地點',
+      meeting_link: '會議連結',
+      start_date: '開始日期',
+      end_date: '結束日期',
+      start_time: '開始時間',
+      end_time: '結束時間',
+      repeat: '重複設定',
+    }
+    const fields = [
+      ...new Set(error.errors.map((item) => (Object.hasOwn(labels, item.field) ? labels[item.field] : undefined)).filter(Boolean)),
+    ]
+    return { kind: 'draft', message: fields.length ? '請檢查以下欄位：' + fields.join('、') + '。' : '請檢查行程欄位後再試。' }
   }
   if ([401, 403, 404].includes(status)) {
     return {
@@ -117,9 +131,17 @@ export async function recoverWrite(error: unknown, draft: CalendarEventDraft | n
       }
     }
     if (draft) {
-      const rows = await listEvents(draft.date, draft.endDate ?? draft.date)
+      // 清單包含與查詢日重疊的行程，起日足以核對新增，也不會超過後端 366 天限制。
+      const rows = await listEvents(draft.date, draft.date)
       const matches = rows.filter((e) => e.scope === 'personal' && e.title === draft.title && e.date === draft.date)
-      return { kind: 'review', message: '寫入結果未明，查到同日同名個人行程 ' + matches.length + ' 筆。請核對後再決定是否重送。' }
+      const summary = matches.slice(0, 3).map((event) => {
+        const range = event.endDate && event.endDate !== event.date ? ' 至 ' + event.endDate : ''
+        return event.allDay ? event.date + range + ' 全天' : event.date + ' ' + event.time + (range || '–') + ' ' + event.endTime
+      })
+      return {
+        kind: 'review',
+        message: `寫入結果未明，查到同日同名個人行程 ${matches.length} 筆。${summary.join('、')}請核對後再決定是否重送。`,
+      }
     }
   } catch (lookup) {
     if (lookup instanceof ApiError && [401, 403, 404].includes(lookup.status))

@@ -151,7 +151,7 @@ it('checks uncertain writes with GET and never resends them', async () => {
     .mockResolvedValueOnce({ id: '42', participants: [], can_manage: true, scope: 'personal', title: 'A', start_date: event.date })
   const timeout = new ApiError(0, 'timeout')
   expect((await recoverWrite(timeout, event)).kind).toBe('review')
-  expect(api.mock.calls[0][0]).toBe('/api/calendar/events?from=2026-05-29&to=2026-05-30')
+  expect(api.mock.calls[0][0]).toBe('/api/calendar/events?from=2026-05-29&to=2026-05-29')
   expect((await recoverWrite(timeout, null, event)).kind).toBe('review')
   expect(api.mock.calls[1][0]).toBe('/api/calendar/events/42')
   expect(api).toHaveBeenCalledTimes(2)
@@ -160,4 +160,42 @@ it('checks uncertain writes with GET and never resends them', async () => {
     expect(result.kind).toBe(status === 400 ? 'draft' : 'discard')
   }
   expect(api).toHaveBeenCalledTimes(2)
+})
+// spectra-scenario: calendar-api / Verify creation by start date / Long event
+it('limits a long creation lookup to its first day and checks only personal matches', async () => {
+  const api = vi.mocked(authorizedRequest).mockReset()
+  const draft = {
+    scope: 'personal' as const,
+    title: 'annual',
+    date: '2027-01-01',
+    endDate: '2028-02-01',
+    allDay: true,
+    time: '',
+    endTime: '',
+  }
+  const row = {
+    id: '42',
+    created_by: '14',
+    participants: [],
+    scope: 'personal',
+    title: 'annual',
+    start_date: draft.date,
+    end_date: draft.endDate,
+    all_day: true,
+  }
+  api.mockResolvedValueOnce([row, { ...row, id: '43', scope: 'company' }, { ...row, id: '44', start_date: '2026-12-31' }])
+  const result = await recoverWrite(new ApiError(0, 'timeout'), draft)
+  expect(result.kind).toBe('review')
+  expect(result.message).toContain('1 筆')
+  expect(api.mock.calls.map(([path]) => path)).toEqual(['/api/calendar/events?from=2027-01-01&to=2027-01-01'])
+})
+// spectra-scenario: calendar-api / Form feedback / Past start
+it('does not render raw English validation responses', async () => {
+  const past = await recoverWrite(new ApiError(400, 'The start time has already passed', 'START_IN_PAST'), null)
+  expect(past.message).toContain('開始時間')
+  const unknown = await recoverWrite(
+    new ApiError(400, 'invalid payload', undefined, [{ field: 'unknown', message: 'Invalid input' }]),
+    null,
+  )
+  expect(unknown.message).toBe('請檢查行程欄位後再試。')
 })

@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { expect, it, vi } from 'vitest'
 import { CurrentUserContext } from '../../auth/currentUserContext'
-import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
+import { TopBarTabsContext, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { mockUsers } from '../../mocks/users'
 import { CalendarProvider } from './CalendarProvider'
 import { CalendarRoute } from './CalendarRoute'
@@ -190,6 +190,8 @@ it('blocks remote export and unmanaged actions', async () => {
     await act(async () => retry.click())
     expect(host.querySelector('[role=alert]')).toBeNull()
     expect(save).toHaveBeenCalledTimes(1)
+    await press(host, '新增行程')
+    expect(host.textContent).not.toContain('行程已儲存')
     save.mockRestore()
   } finally {
     await act(async () => root.unmount())
@@ -219,8 +221,7 @@ it('opens the original series and only writes after confirmation', async () => {
   }
   const read = vi.spyOn(api, 'listEvents').mockResolvedValue([original])
   const save = vi.spyOn(api, 'savePersonal').mockResolvedValue(original)
-  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
-  vi.stubGlobal('confirm', confirm)
+
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
   const router = createMemoryRouter([{ path: '/calendar', element: <CalendarRoute /> }], { initialEntries: ['/calendar?day=2026-05-29'] })
@@ -248,11 +249,16 @@ it('opens the original series and only writes after confirmation', async () => {
     await act(async () => {
       submit()
     })
+    const dialog = () => document.querySelector<HTMLElement>('[role=dialog]')!
+    expect(dialog()?.textContent).toContain('整個重複系列')
+    expect(dialog()?.textContent).toContain(original.title)
+    await press(dialog(), '取消')
     expect(save).not.toHaveBeenCalled()
     await act(async () => {
       submit()
       submit()
     })
+    await press(dialog(), '儲存整個系列')
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ date: '2026-01-30' }), original)
   } finally {
     await act(async () => root.unmount())
@@ -260,7 +266,7 @@ it('opens the original series and only writes after confirmation', async () => {
     host.remove()
     save.mockRestore()
     read.mockRestore()
-    confirm.mockRestore()
+
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
   }
@@ -314,7 +320,7 @@ it.each([400, 401, 403, 404, 0])('protects the current account draft on status %
     expect(save).toHaveBeenCalledTimes(1)
     if (status === 400 || status === 0) {
       expect(field('title').value).toBe('Saved')
-      expect(host.textContent).toContain(status === 400 ? 'title' : '核對')
+      expect(host.textContent).toContain(status === 400 ? '行程標題' : '核對')
       if (!status) {
         expect(read.mock.calls.length).toBeGreaterThan(before)
         await act(async () => {
@@ -334,4 +340,126 @@ it.each([400, 401, 403, 404, 0])('protects the current account draft on status %
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
   }
+})
+
+async function withRemotePage(rows: CalendarEvent[], verify: (host: HTMLElement, select: (id: string) => Promise<void>) => Promise<void>) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  const api = await import('./calendarApi')
+  const read = vi.spyOn(api, 'listEvents').mockResolvedValue(rows)
+  let tabs: TopBarTab[] = []
+  const setTabs = (next: TopBarTab[] | null) => {
+    tabs = next ?? []
+  }
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const router = createMemoryRouter([{ path: '/calendar', element: <CalendarRoute /> }], { initialEntries: ['/calendar?day=2026-05-29'] })
+  try {
+    await act(async () =>
+      root.render(
+        <CurrentUserContext.Provider value={{ currentUser: activeUser, setCurrentUserId: () => {} }}>
+          <TopBarTabsContext.Provider value={{ tabs: null, setTabs }}>
+            <CalendarProvider>
+              <RouterProvider router={router} />
+            </CalendarProvider>
+          </TopBarTabsContext.Provider>
+        </CurrentUserContext.Provider>,
+      ),
+    )
+
+    await verify(host, async (id) => {
+      await act(async () => tabs.find((tab) => tab.id === id)!.onSelect())
+    })
+  } finally {
+    await act(async () => root.unmount())
+    router.dispose()
+    host.remove()
+    read.mockRestore()
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  }
+}
+async function press(container: ParentNode, label: string) {
+  const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
+  if (!button) throw new Error('找不到按鈕：' + label)
+  await act(async () => button.click())
+}
+
+// spectra-scenario: calendar-api / Preserve unrelated drafts / Separate drafts
+it.each([204, 403, 404, 'self'])('preserves other edits when deleting: %s', async (status) => {
+  const event: CalendarEvent = {
+    id: '41',
+    title: 'EventA',
+    scope: 'personal',
+    date: '2026-05-29',
+    time: '10:00',
+    endTime: '11:00',
+    createdBy: '14',
+    canManage: true,
+  }
+  const target = status === 'self' ? event : { ...event, id: '42', title: 'EventB', time: '13:00', endTime: '14:00' }
+  const api = await import('./calendarApi')
+  const remove = vi.spyOn(api, 'removePersonal')
+  if (typeof status === 'number' && status !== 204) remove.mockRejectedValueOnce(new ApiError(status, 'failed'))
+  else remove.mockResolvedValueOnce(undefined)
+  await withRemotePage(target === event ? [event] : [event, target], async (host, select) => {
+    const open = async (title: string) =>
+      act(async () =>
+        Array.from(host.querySelectorAll<HTMLButtonElement>('.timeline-event'))
+          .find((b) => b.textContent?.includes(title))!
+          .click(),
+      )
+    await open(event.title)
+    await press(host, '編輯行程')
+    const title = () => host.querySelector<HTMLInputElement>('input[name=title]')
+    title()!.value = '未儲存的會議 A'
+    await select('calendar')
+    await press(host, '返回日檢視')
+    await open(target.title)
+    expect(title()?.value).toBe('未儲存的會議 A')
+    await press(host, '刪除行程')
+    await press(document.body.querySelector('[role=dialog]')!, '刪除行程')
+    expect(remove).toHaveBeenCalledExactlyOnceWith(target)
+    expect(remove.mock.calls[0][0].id).toBe(target.id)
+    if (status === 'self') expect(title()).toBeNull()
+    else {
+      await select('edit')
+      expect(title()!.value).toBe('未儲存的會議 A')
+    }
+  })
+})
+
+// spectra-scenario: calendar-api / Verify creation by start date / Long event
+it('unlocks a long draft only after successful manual verification without another POST', async () => {
+  const api = await import('../../auth/authApi')
+  // 第一次核對讀取失敗，重新核對後成功；背景刷新其他區間不應計入。
+  let first = true
+  const post = vi.spyOn(api, 'authorizedRequest').mockImplementation(async (url, options) => {
+    if (options?.method === 'POST') throw new ApiError(0, 'timeout')
+    if (url.endsWith('?from=2027-01-01&to=2027-01-01') && first) {
+      first = false
+      throw new ApiError(500, 'lookup failed')
+    }
+    return []
+  })
+  await withRemotePage([], async (host) => {
+    await press(host, '新增行程')
+    const form = host.querySelector('form')!
+    const input = (name: string) => form.querySelector<HTMLInputElement>('[name=' + name + ']')!
+    await press(form, '全天')
+    input('title').value = 'long'
+    input('date').value = '2027-01-01'
+    input('endDate').value = '2028-02-01'
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(form.querySelector<HTMLButtonElement>('[type=submit]')?.disabled).toBe(true)
+    await press(host, '重新核對行程')
+    await press(host, '已核對，解除送出鎖定')
+    expect(form.querySelector<HTMLButtonElement>('[type=submit]')?.disabled).toBe(false)
+    expect(input('title').value).toBe('long')
+    expect(post.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
+    expect(post.mock.calls.filter(([path]) => path.endsWith('?from=2027-01-01&to=2027-01-01'))).toHaveLength(2)
+  })
 })
