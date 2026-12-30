@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { mockUsers } from '../src/mocks/users.ts'
-import { reviewRequest, submitCorrection, submitLeave, validateLeave, withdrawLeave } from '../src/features/attendance/actions.ts'
+import {
+  reviewRequest,
+  submitCorrection,
+  submitLeave,
+  validateLeave,
+  withdrawApplication,
+  withdrawLeave,
+} from '../src/features/attendance/actions.ts'
 import { applicationPeriod, formatLeaveQuotaHours } from '../src/features/attendance/format.ts'
 import { countDemoWorkdays, DAY_MS, demoWorkHours, leavePolicyNote, validateLeaveQuota } from '../src/features/attendance/leavePolicy.ts'
 import {
@@ -40,7 +47,7 @@ function memoryStorage(initial: string | null = null) {
 test('demo fixtures leave both missing punches available for submission', () => {
   const store = createAttendanceStore(memoryStorage())
   const { records, requests } = store.getState().snapshot
-  assert.equal(records.length, 8)
+  assert.equal(records.filter((record) => record.employeeId === 9).length, 8)
   assert.equal(records.find((record) => record.date === '2026-11-19')?.clockIn, null)
   assert.equal(records.find((record) => record.date === '2026-11-18')?.clockOut, null)
   assert.equal(requests.length, 1)
@@ -144,7 +151,7 @@ test('unreadable and unsupported snapshots fall back to fixtures with an error',
     await store.refresh()
     const { snapshot, error, loading } = store.getState()
     assert.equal(loading, false)
-    assert.equal(snapshot.records.length, 8)
+    assert.deepEqual(snapshot.records, createAttendanceStore(memoryStorage()).getState().snapshot.records)
     assert.ok(error)
   }
   const unavailable = createAttendanceStore({
@@ -268,6 +275,14 @@ test('withdrawal is limited to the applicant and preserves the winning review or
   )
   const correction = employeeTab.getState().snapshot.requests.at(-1)!
   assert.match(await withdrawLeave(employeeTab, employee, correction.id), /無法撤回/)
+  assert.match(await withdrawApplication(managerTab, manager, correction.id, 'correction'), /無法撤回/)
+  assert.equal(await withdrawApplication(employeeTab, employee, correction.id, 'correction'), '')
+  const reopened = createAttendanceStore(storage)
+  await reopened.refresh()
+  assert.equal(reopened.getState().snapshot.requests.find((item) => item.id === correction.id)?.decision?.status, 'withdrawn')
+  assert.match(await reviewRequest(managerTab, manager, correction.id, { status: 'approved' }), /已撤回/)
+  assert.ok(correction.application.type === 'correction')
+  assert.equal(await submitCorrection(employeeTab, employee, correction.application), '')
 
   const reviewed = { ...original.application, start: '2026-11-26T09:00', end: '2026-11-26T10:00' }
   assert.equal(await submitLeave(employeeTab, employee, reviewed), '')
@@ -673,6 +688,37 @@ test('approved leave displays each covered day, preserves punches, and excludes 
   assert.equal(records.indexOf('2026-11-22'), -1)
   assert.equal(completedDays, 6)
   assert.equal(anomalies, 2)
+})
+
+test('managers and administrators follow leave routing for corrections and cannot review their own requests', async () => {
+  const store = createAttendanceStore(memoryStorage())
+  const admin = mockUsers.find((user) => user.id === 1)!
+  const hr = mockUsers.find((user) => user.id === 2)!
+  const manager = mockUsers.find((user) => user.id === 8)!
+  const clockIn = { type: 'correction', date: '2026-11-19', punch: 'clockIn', time: '09:00' } as const
+  const clockOut = { type: 'correction', date: '2026-11-18', punch: 'clockOut', time: '18:00' } as const
+  const approve = { status: 'approved' } as const
+
+  assert.equal(await submitCorrection(store, manager, clockIn), '')
+  const managerRequest = store.getState().snapshot.requests.at(-1)!
+  assert.match(await submitCorrection(store, manager, clockIn), /已有待審核/)
+  assert.match(await reviewRequest(store, admin, managerRequest.id, approve), /無法審核/)
+  assert.equal(await reviewRequest(store, hr, managerRequest.id, approve), '')
+
+  assert.equal(await submitCorrection(store, hr, clockOut), '')
+  const hrRequest = store.getState().snapshot.requests.at(-1)!
+  assert.match(await reviewRequest(store, hr, hrRequest.id, approve), /無法審核/)
+  assert.match(await reviewRequest(store, manager, hrRequest.id, approve), /無法審核/)
+  assert.equal(await submitCorrection(store, admin, clockIn), '')
+  const adminRequest = store.getState().snapshot.requests.at(-1)!
+  assert.match(await reviewRequest(store, admin, adminRequest.id, approve), /無法審核/)
+  assert.match(await reviewRequest(store, manager, adminRequest.id, approve), /無法審核/)
+  assert.equal(await reviewRequest(store, hr, adminRequest.id, approve), '')
+  assert.equal(await reviewRequest(store, admin, hrRequest.id, approve), '')
+  const { snapshot } = store.getState()
+  assert.equal(attendanceForEmployee(snapshot, admin.id).records.slice(0, 1)[0].clockIn, '09:00')
+  assert.equal(attendanceForEmployee(snapshot, manager.id).records.slice(0, 1)[0].clockIn, '09:00')
+  assert.equal(attendanceForEmployee(snapshot, hr.id).records.slice(1, 1)[0].clockOut, '18:00')
 })
 
 test('an approved correction cannot be resubmitted against the original missing record', async () => {

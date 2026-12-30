@@ -60,16 +60,16 @@ export interface LoginService {
    */
   resetInfo(token: string, now: Date): ResetLink | { status: 'unreadable' } | null
   resetPassword(token: string, next: string, now: Date): { ok: true } | { ok: false; reason: 'token' | 'history' }
-  /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
+  /** 新密碼不可相同的密碼：只有目前密碼一筆（與後端一致，不比對更早的密碼） */
   passwordHistory(userId: number): string[]
   /**
-   * 最近的密碼與上次變更時間（本地時間 ISO，到分鐘）；在這個瀏覽器從未變更過時，變更時間依 now 計算。
+   * 目前密碼（passwords 只有一筆）與上次變更時間（本地時間 ISO，到分鐘）；在這個瀏覽器從未變更過時，變更時間依 now 計算。
    * unreadable 為 true 時這次讀不到存檔（暫時的讀取錯誤），passwords 與 changedAt 是預設值，不可拿來判斷；
    * 讀取恢復時會通知訂閱者重讀
    */
   passwordStatus(userId: number, now: Date): { passwords: string[]; changedAt: string; unreadable: boolean }
   /**
-   * 已登入的使用者變更密碼（帳號資訊的「變更密碼」頁）：current 不是目前密碼回 current，next 與最近 3 次相同回 history，
+   * 已登入的使用者變更密碼（帳號資訊的「變更密碼」頁）：current 不是目前密碼回 current，next 與目前密碼相同回 history，
    * 兩者都不寫入；無法儲存時丟 LoginStorageError，資料不變（這次讀不到存檔時在比對前就丟，reason 為 unreadable）。成功時作廢這位使用者的強制改密碼通行，回傳新密碼的下次須變更日期。
    */
   changePassword(
@@ -103,7 +103,6 @@ export const LOCK_MINUTES = 1
 export const RESET_VALID_MINUTES = 30
 /** 強制變更密碼的臨時通行有效分鐘數 */
 export const TICKET_VALID_MINUTES = 30
-export const PASSWORD_HISTORY_SIZE = 3
 /** 讀不到存檔時，每隔多久通知訂閱者重讀一次（有訂閱者時才重試） */
 export const READ_RETRY_MS = 1000
 
@@ -136,6 +135,7 @@ function isQuotaError(error: unknown): boolean {
 }
 
 interface StoredAccount {
+  /** 目前密碼（只有一筆；舊版最多存 3 筆，第一筆是目前密碼） */
   passwords: string[]
   passwordChangedAt: string
 }
@@ -354,8 +354,12 @@ export function createLoginService({
   const accountOf = (data: StoredLogin, userId: number, now: Date): StoredAccount =>
     data.accounts[String(userId)] ?? { passwords: [INITIAL_PASSWORD], passwordChangedAt: defaultPasswordChangedAt(userId, now) }
 
-  /** 最近的密碼（最多 3 筆，第一筆是目前密碼） */
-  const passwordsOf = (data: StoredLogin, userId: number): string[] => data.accounts[String(userId)]?.passwords ?? [INITIAL_PASSWORD]
+  /**
+   * 目前密碼（陣列只有一筆）。新密碼只要求不可與目前密碼相同（與後端一致）；
+   * 舊版存下的前 3 次密碼仍讀得進來，只取第一筆（目前密碼），下次變更密碼時只存新密碼
+   */
+  const passwordsOf = (data: StoredLogin, userId: number): string[] =>
+    (data.accounts[String(userId)]?.passwords ?? [INITIAL_PASSWORD]).slice(0, 1)
 
   /** 回傳仍有效的鎖定；鎖定已過期時順便清掉失敗次數 */
   const activeLock = (data: StoredLogin, key: string, now: Date): string | null => {
@@ -377,9 +381,8 @@ export function createLoginService({
   }
 
   const savePassword = (data: StoredLogin, userId: number, next: string, now: Date) => {
-    const passwords = passwordsOf(data, userId)
     data.accounts[String(userId)] = {
-      passwords: [next, ...passwords].slice(0, PASSWORD_HISTORY_SIZE),
+      passwords: [next],
       passwordChangedAt: toLocalIso(now),
     }
   }
@@ -543,7 +546,7 @@ export function createLoginService({
 
     passwordStatus(userId, now) {
       const account = accountOf(read(), userId, now)
-      return { passwords: account.passwords, changedAt: account.passwordChangedAt, unreadable }
+      return { passwords: account.passwords.slice(0, 1), changedAt: account.passwordChangedAt, unreadable }
     },
 
     changePassword(userId, current, next, now) {

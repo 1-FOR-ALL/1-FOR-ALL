@@ -47,7 +47,7 @@ describe('Password rules checklist', () => {
     ['Abcdefg!', ['包含數字']],
     ['Abcdefg1', ['包含特殊符號']],
     ['Ab1!', ['至少 8 個字元']],
-    ['Passw0rd!', ['不可與前 3 次密碼相同']],
+    ['Passw0rd!', ['不可與目前密碼相同']],
     ['abc1234', ['至少 8 個字元', '包含大寫英文字母', '包含特殊符號']],
   ])('%s → unmet %j', (password, unmet) => {
     expect(unmetRules(password, history).map((rule) => rule.shortLabel)).toEqual(unmet)

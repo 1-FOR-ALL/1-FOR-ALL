@@ -73,7 +73,7 @@ export function TaskDialog({
         {recovery && (
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
             <p role="alert">{recovery.message}</p>
-            <TaskButton onClick={recovery.reload}>重新讀取</TaskButton>
+            {recovery.reload && <TaskButton onClick={recovery.reload}>重新讀取</TaskButton>}
           </div>
         )}
         {children}
@@ -100,6 +100,7 @@ export function TaskConfirmation({
   label,
   tone = 'primary',
   children,
+  disabled = false,
   onCancel,
   onConfirm,
   onSuccess,
@@ -108,6 +109,7 @@ export function TaskConfirmation({
   label: string
   tone?: 'primary' | 'danger'
   children: ReactNode
+  disabled?: boolean
   onCancel: () => void
   onConfirm: () => Promise<TaskActionResult>
   onSuccess: () => void
@@ -129,7 +131,7 @@ export function TaskConfirmation({
           <TaskButton
             tone={tone}
             requiresStorage
-            disabled={pending}
+            disabled={pending || disabled}
             onClick={async () => {
               if (confirmed.current) return
               const result = await run(onConfirm)

@@ -168,19 +168,22 @@ describe('Successful password change', () => {
 
   // spectra-scenario: account-security / Old password reused
   // spectra-scenario: account-security / New password becomes the old password
-  it('Old password reused / new password becomes the old password', async () => {
+  it('Earlier password allowed / new password becomes the old password', async () => {
     app = await mountAccount('/account/security/password', 9)
     await fill('Passw0rd!', 'Abcdef1!')
     await click(byText('送出'))
     await click(byText('確定', dialog()!))
     await click(byText('變更密碼'))
     expect(field('新密碼 *').value).toBe('')
-    await type(field('新密碼 *'), 'Passw0rd!')
+    // 只比對目前密碼：改回更早的 Passw0rd! 可以，與目前的 Abcdef1! 相同則不行
+    await type(field('新密碼 *'), 'Abcdef1!')
     expect(ruleStates().history).toBe('unmet')
-    await fill('Abcdef1!', 'Bcdefg2@')
+    await type(field('新密碼 *'), 'Passw0rd!')
+    expect(ruleStates().history).toBe('met')
+    await fill('Abcdef1!', 'Passw0rd!')
     await click(byText('送出'))
     expect(dialog()?.textContent).toContain('密碼已變更')
-    expect(app.login.passwordHistory(9)).toEqual(['Bcdefg2@', 'Abcdef1!', 'Passw0rd!'])
+    expect(app.login.passwordHistory(9)).toEqual(['Passw0rd!'])
   })
 
   it('cancel clears the form without saving', async () => {
@@ -221,23 +224,20 @@ describe('Successful password change', () => {
     await click(byText('送出'))
     expect(dialog()).toBeNull()
     expect(mainText()).toContain('舊密碼錯誤，請重新輸入')
-    expect(app.login.passwordHistory(9)).toEqual(['Abcdef1!', 'Passw0rd!'])
+    expect(app.login.passwordHistory(9)).toEqual(['Abcdef1!'])
   })
 
-  it('Password changed in another tab meanwhile: the history is checked against the latest data', async () => {
+  it('Password changed in another tab meanwhile: the current password rule is checked against the latest data', async () => {
     app = await mountAccount('/account/security/password', 9)
-    await fill('Passw0rd!', 'Bcdefg2@')
-    // 另一個分頁連改 4 次又改回 Passw0rd!：目前密碼仍是 Passw0rd!，但 Bcdefg2@ 已是前 3 次密碼
-    const other = createLoginService({ storage: localStorage, events: null })
-    other.changePassword(9, 'Passw0rd!', 'Abcdef1!', new Date())
-    other.changePassword(9, 'Abcdef1!', 'Bcdefg2@', new Date())
-    other.changePassword(9, 'Bcdefg2@', 'Cdefgh3#', new Date())
-    other.changePassword(9, 'Cdefgh3#', 'Passw0rd!', new Date())
+    // 頁面讀到的目前密碼是 Passw0rd!，新密碼 Bcdefg2@ 看起來符合規則
+    await fill('Bcdefg2@', 'Bcdefg2@')
+    // 另一個分頁剛把密碼改成 Bcdefg2@：舊密碼對了，但新密碼與目前密碼相同
+    createLoginService({ storage: localStorage, events: null }).changePassword(9, 'Passw0rd!', 'Bcdefg2@', new Date())
     await click(byText('送出'))
     expect(dialog()).toBeNull()
     expect(mainText()).toContain('新密碼未符合密碼規則，請參考右側說明')
-    expect(banners()).toContain('新密碼不符合規則尚未符合：不可與前 3 次密碼相同')
-    expect(app.login.passwordHistory(9)).toEqual(['Passw0rd!', 'Cdefgh3#', 'Bcdefg2@'])
+    expect(banners()).toContain('新密碼不符合規則尚未符合：不可與目前密碼相同')
+    expect(app.login.passwordHistory(9)).toEqual(['Bcdefg2@'])
   })
 
   // spectra-scenario: account-security / Earlier saved password ignored
@@ -316,7 +316,7 @@ describe('Password data temporarily unreadable', () => {
     expect(app.login.signIn('user009', 'Newpass9!', new Date(2026, 11, 15, 10, 5)).status).toBe('ok')
   })
 
-  it('變更密碼：讀不到密碼紀錄時「不可與前 3 次密碼相同」顯示中性，恢復後保留輸入並顯示不符合', async () => {
+  it('變更密碼：讀不到密碼紀錄時「不可與目前密碼相同」顯示中性，恢復後保留輸入並顯示不符合', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(new Date(2026, 11, 15, 10, 0))
     const { state, storage } = flakyLoginStorage()

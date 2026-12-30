@@ -1182,6 +1182,12 @@ test('cancelling a stale submission after reassignment does not reopen task deta
     })
     await until(() => dialogTextIncludes('這筆任務已無法存取'), 'The lost assignment was not detected')
     await click('取消', '[role="dialog"]')
+    await dialogTitle('放棄成果草稿？')
+    await click('繼續編輯', '[role="dialog"]')
+    assert.equal(await evaluate(() => document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')?.value), '尚未送出的成果')
+    await click('取消', '[role="dialog"]')
+    await dialogTitle('放棄成果草稿？')
+    await click('放棄', '[role="dialog"]')
     assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"]'))), false)
     assert.equal(await mainTextIncludes('響應式切版'), false)
   } finally {

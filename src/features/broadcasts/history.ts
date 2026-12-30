@@ -1,4 +1,4 @@
-import { creatorName } from './format'
+import { broadcastCreatorName } from './format'
 import type { User } from '../../types'
 import type { Broadcast } from './types'
 
@@ -13,7 +13,7 @@ export function scopeHistory(list: Broadcast[], user: Pick<User, 'id' | 'role'>)
 export function filterHistory(list: Broadcast[], query: string): Broadcast[] {
   const keyword = query.trim().toLowerCase()
   if (!keyword) return list
-  return list.filter((item) => item.message.toLowerCase().includes(keyword) || creatorName(item.created_by).toLowerCase().includes(keyword))
+  return list.filter((item) => item.message.toLowerCase().includes(keyword) || broadcastCreatorName(item).toLowerCase().includes(keyword))
 }
 
 /** 表格用的短網址：forms.example.com/trip-2027 → forms…/trip-2027 */
