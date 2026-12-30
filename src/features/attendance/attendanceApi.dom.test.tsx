@@ -1124,12 +1124,15 @@ it('補班日全日假已核准，行事曆未完成或失敗時只封鎖受影�
   expect(request.mock.calls.some(([path]) => path === '/api/attendance/corrections')).toBe(false)
 })
 
-it('待審衝突後直接讀到同秒駁回結果，後端時間省略毫秒仍可重新申請', async () => {
+it.each([
+  ['同秒駁回，後端省略毫秒', '2026-11-09T03:00:00.600Z', 1],
+  ['員工電腦快兩分鐘，直接讀到駁回結果', '2026-11-09T03:01:00Z', 2],
+] as const)('待審衝突後%s，仍可重新補登', async (_, now, reads) => {
   const { store, display } = setup()
   const date = correction.attendance_date
   const post = '/api/attendance/corrections'
   let rejected = false
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-09T03:00:00.600Z'))
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(now))
   request.mockImplementation(async (path) => {
     if (path.startsWith('/api/attendance/me?')) return [{ ...missingPunches, status: 'absent' }]
     if (path === post) throw new ApiError(409, 'Conflict', 'CORRECTION_PENDING')
@@ -1151,7 +1154,7 @@ it('待審衝突後直接讀到同秒駁回結果，後端時間省略毫秒仍�
   const buttons = () => screen.queryAllByRole('button', { name: /申請補登.*上班/ })
   expect(buttons()).toHaveLength(0)
   rejected = true
-  await act(async () => store.refresh())
+  for (let i = 0; i < reads; i++) await act(async () => store.refresh())
   expect(buttons().length).toBeGreaterThan(0)
 })
 
@@ -1324,6 +1327,9 @@ it('舊駁回單首次出現不能解除待審衝突，該次補登駁回後才�
   await act(async () => {
     await store.remote!.submit(form)
   })
+  expect(buttons()).toHaveLength(0)
+  // 衝突前就知道的舊單，即使重讀兩次也不能解除新衝突。
+  await act(async () => store.refresh())
   expect(buttons()).toHaveLength(0)
   rows = [{ ...row, id: '23', status: 'rejected', reviewed_at: new Date().toISOString() }]
   await act(async () => store.refresh())
@@ -2619,16 +2625,7 @@ it('首頁已完成上下班打卡，部分時段請假仍顯示出勤和假別�
   expect(screen.getByText(/事假 09:00–10:00/)).toBeTruthy()
 })
 
-it('確認送出前同名假別改成新單號時，保留草稿並要求重新選擇，不擅自替換 ID', async () => {
-  const { store, display } = setup()
-  let typeId = '1'
-  request.mockImplementation(async (path) => {
-    if (path === '/api/leaves/types') return [{ id: typeId, name: leave.leave_type, code: 'PERSONAL', requires_attachment: false }]
-    if (path === '/api/leaves') return { id: '88' }
-    return []
-  })
-  await store.refresh()
-  render(display(false))
+function fillPersonalLeave() {
   fireEvent.click(screen.getByRole('button', { name: '請假申請' }))
   function selectType() {
     fireEvent.click(screen.getByLabelText('假別'))
@@ -2643,7 +2640,95 @@ it('確認送出前同名假別改成新單號時，保留草稿並要求重新�
   setValue('start-hour', '09')
   setValue('end-hour', '10')
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '保留草稿' } })
-  const submit = () => fireEvent.submit(document.querySelector('form')!)
+  return { selectType, submit: () => fireEvent.submit(document.querySelector('form')!) }
+}
+
+it.each([
+  ['回應逾時', 0],
+  ['閘道逾時', 504],
+] as const)('假單已建立但%s，重讀個人假單並停止重送', async (_, status) => {
+  const { store, display } = setup()
+  let created = false
+  const upload = vi.spyOn(attachments, 'uploadProof')
+  request.mockImplementation(async (path) => {
+    if (path === '/api/leaves') {
+      created = true
+      throw new ApiError(status, '伺服器沒有回應')
+    }
+    if (path === personalLeaves && created) return [{ ...leave, id: '650', employee_id: String(admin.id), reason: '保留草稿' }]
+    if (path === '/api/leaves/types') return [{ id: '1', name: leave.leave_type, code: 'PERSONAL', requires_attachment: false }]
+    return []
+  })
+  await store.refresh()
+  render(display(false))
+  const { submit } = fillPersonalLeave()
+  const reader = await import('./proof')
+  vi.spyOn(reader, 'readProof').mockResolvedValue({ name: 'proof.png', type: 'image/png', data: '' })
+  await act(async () => {
+    const file = new File(['x'], 'proof.png', { type: 'image/png' })
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } })
+  })
+  submit()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '確定送出' })))
+  expect(screen.queryByRole('button', { name: '確定送出' })).toBeNull()
+  expect(screen.getByRole('dialog').textContent).toContain('送件結果待確認')
+  expect(screen.getByRole('dialog').textContent).toContain('附件尚未上傳')
+  expect(upload).not.toHaveBeenCalled()
+  expect(store.getState().snapshot.requests.some((item) => item.id === 'leave-650')).toBe(true)
+  expect(request.mock.calls.filter(([path]) => path === '/api/leaves')).toHaveLength(1)
+})
+
+it('假單回應遺失且清單暫時離線，重試只查詢清單，不再建單', async () => {
+  const { store, display } = setup()
+  let offline = false
+  request.mockImplementation(async (path) => {
+    if (path === '/api/leaves') {
+      offline = true
+      return undefined
+    }
+    if (path === personalLeaves && offline) throw new ApiError(0, '離線')
+    if (path === '/api/leaves/types') return responses[path]
+    return []
+  })
+  await store.refresh()
+  render(display(false))
+  fillPersonalLeave().submit()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '確定送出' })))
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.textContent).toContain('送件結果待確認')
+  offline = false
+  await act(async () => fireEvent.click(dialog.querySelector('button[aria-label^="重新讀取"]')!))
+  expect(dialog.querySelector('button[aria-label^="重新讀取"]')).toBeNull()
+  expect(screen.queryByRole('button', { name: '確定送出' })).toBeNull()
+  expect(request.mock.calls.filter(([path]) => path === '/api/leaves')).toHaveLength(1)
+})
+
+it('後端明確拒絕請假時，仍能返回原草稿修改', async () => {
+  const { store, display } = setup()
+  request.mockImplementation(async (path) => {
+    if (path === '/api/leaves') throw new ApiError(400, '請調整請假時間')
+    return responses[path] ?? []
+  })
+  await store.refresh()
+  render(display(false))
+  fillPersonalLeave().submit()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '確定送出' })))
+  expect(screen.getByRole('dialog').textContent).toContain('請調整請假時間')
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('保留草稿')
+})
+
+it('確認送出前同名假別改成新單號時，保留草稿並要求重新選擇，不擅自替換 ID', async () => {
+  const { store, display } = setup()
+  let typeId = '1'
+  request.mockImplementation(async (path) => {
+    if (path === '/api/leaves/types') return [{ id: typeId, name: leave.leave_type, code: 'PERSONAL', requires_attachment: false }]
+    if (path === '/api/leaves') return { id: '88' }
+    return []
+  })
+  await store.refresh()
+  render(display(false))
+  const { selectType, submit } = fillPersonalLeave()
   submit()
   expect(screen.getByRole('button', { name: '確定送出' })).toBeTruthy()
   typeId = '99'
