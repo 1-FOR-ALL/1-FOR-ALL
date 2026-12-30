@@ -141,6 +141,8 @@ function fakeBackend() {
       const file = (init!.body as FormData).get('file') as File
       const attachment = { id: String(nextAttachment++), file_name: file.name, mime_type: file.type, file_size: file.size }
       draft = { ...draft, attachments: [...(draft!.attachments as unknown[]), attachment] }
+      hooks.afterUpload?.()
+      hooks.afterUpload = undefined
       return json(201, { message: 'ok', data: attachment })
     }
     if (method === 'PUT' && url.endsWith('/submit')) {
@@ -176,9 +178,16 @@ function fakeBackend() {
   const deleteElsewhere = (attachmentId: string) => {
     draft = { ...draft, attachments: (draft!.attachments as { id: string }[]).filter((item) => item.id !== attachmentId) }
   }
+  /** 其他分頁新增附件 */
+  const addElsewhere = (name: string) => {
+    const attachment = { id: String(nextAttachment++), file_name: name, mime_type: 'application/pdf', file_size: 4 }
+    draft = { ...draft, attachments: [...(draft!.attachments as unknown[]), attachment] }
+  }
   /** 接下來幾次讀單筆申請連不上 */
   const failures = { get: 0 }
-  return { handle, calls, deleteElsewhere, failures }
+  /** afterUpload：下一次上傳完成時執行一次（模擬上傳期間其他分頁的操作） */
+  const hooks: { afterUpload?: () => void } = {}
+  return { handle, calls, deleteElsewhere, addElsewhere, failures, hooks }
 }
 
 async function chooseFiles(names: string[]) {
@@ -636,6 +645,53 @@ describe('Checking attachments before submitting, and attachments removed in two
     await page.clickButton('存草稿')
     expect(backend.calls.filter((call) => call.startsWith('DELETE'))).toEqual(['DELETE /api/approvals/12/attachments/42'])
     expect(removeLabels()).toEqual([])
+  })
+
+  // 審查（#139 ke 1）：其他分頁新增的附件，可能未經使用者確認就一起送簽
+  // spectra-scenario: approval-backend / Submitting after another tab added an attachment
+  it('submitting without any change after another tab added internal.pdf: stops, shows it on the form, and submits once after confirming', async () => {
+    const backend = await openSavedDraft(['quote.pdf'])
+    backend.addElsewhere('internal.pdf')
+    await page.clickButton('送出申請')
+    expect(alerts()).toContain('其他地方新增了附件「internal.pdf」，已加到表單上。這次沒有異動附件，也沒有送出，請確認後再操作一次')
+    expect(backend.calls).toEqual(['GET /api/approvals/12'])
+    expect(removeLabels()).toEqual(['移除 quote.pdf', '移除 internal.pdf'])
+    expect(submitted()).toBe(false)
+
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.calls.filter((call) => call.endsWith('/submit'))).toEqual(['PUT /api/approvals/12/submit'])
+    expect(backend.calls.some((call) => call.startsWith('DELETE'))).toBe(false)
+    expect(submitted()).toBe(true)
+  })
+
+  it('removing internal.pdf after the notice and submitting again deletes it and submits', async () => {
+    const backend = await openSavedDraft(['quote.pdf'])
+    backend.addElsewhere('internal.pdf')
+    await page.clickButton('送出申請')
+    await removeAttachment('internal.pdf')
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.calls.filter((call) => call.startsWith('DELETE'))).toEqual(['DELETE /api/approvals/12/attachments/42'])
+    expect(submitted()).toBe(true)
+  })
+
+  // 審查（#139 ke 2）：最後一次核對附件到實際送簽之間，仍可能漏件
+  // spectra-scenario: approval-backend / Another tab deleted an attachment while this form uploaded
+  it('another tab deleting quote.pdf while c.pdf uploads: not submitted, c.pdf stays saved, and submitting again does not upload it again', async () => {
+    const backend = await openSavedDraft(['quote.pdf'])
+    await chooseFiles(['c.pdf'])
+    backend.hooks.afterUpload = () => backend.deleteElsewhere('41')
+    await page.clickButton('送出申請')
+    expect(alerts()).toContain('附件「quote.pdf」已在其他地方刪除，表單已移除。附件的異動已存成草稿，這次沒有送出，請確認後再操作一次')
+    expect(removeLabels()).toEqual(['移除 c.pdf'])
+    expect(backend.calls.some((call) => call.endsWith('/submit'))).toBe(false)
+
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.calls.some((call) => call.startsWith('POST') && call.includes('/attachments'))).toBe(false)
+    expect(backend.calls.filter((call) => call.endsWith('/submit'))).toEqual(['PUT /api/approvals/12/submit'])
+    expect(submitted()).toBe(true)
   })
 
   it('the same with a new c.pdf: c.pdf stays for the retry and is uploaded once', async () => {

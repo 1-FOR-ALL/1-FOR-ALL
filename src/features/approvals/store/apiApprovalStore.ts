@@ -53,9 +53,31 @@ export const LATEST_UNAVAILABLE = '這筆申請已在其他地方更新，但目
  * fieldsSaved：有改欄位、已 PATCH 存好；submitAfter：按的是送出或重送
  */
 export function attachmentsGoneMessage(names: readonly string[], fieldsSaved: boolean, submitAfter: boolean): string {
-  const list = names.map((name) => `「${name}」`).join('、')
-  const saved = fieldsSaved ? '其他修改已存成草稿，' : ''
-  return `附件${list}已在其他地方刪除，表單已移除。${saved}這次沒有異動附件${submitAfter ? '，也沒有送出' : ''}，請確認後再操作一次`
+  return attachmentsChangedMessage(names, [], { fieldsSaved, filesChanged: false }, submitAfter)
+}
+
+/**
+ * 後端的附件和表單看到的不同（其他分頁刪除或新增了附件）：表單移除刪掉的、加上新增的，這次不送出，請使用者確認後再操作。
+ * gone：已在其他地方刪除的附件；added：其他地方新增、表單沒看過的附件。
+ * fieldsSaved：有改欄位、已存好；filesChanged：這次的附件刪除與上傳已完成（送出前最後一次核對才發現不同）
+ */
+export function attachmentsChangedMessage(
+  gone: readonly string[],
+  added: readonly string[],
+  done: { fieldsSaved: boolean; filesChanged: boolean },
+  submitAfter: boolean,
+): string {
+  const quote = (names: readonly string[]) => names.map((name) => `「${name}」`).join('、')
+  const parts: string[] = []
+  if (gone.length > 0) parts.push(`附件${quote(gone)}已在其他地方刪除，表單已移除。`)
+  if (added.length > 0) parts.push(`其他地方新增了附件${quote(added)}，已加到表單上。`)
+  if (done.filesChanged) {
+    parts.push(done.fieldsSaved ? '其他修改與附件的異動已存成草稿，這次沒有送出' : '附件的異動已存成草稿，這次沒有送出')
+  } else {
+    if (done.fieldsSaved) parts.push('其他修改已存成草稿，')
+    parts.push(`這次沒有異動附件${submitAfter ? '，也沒有送出' : ''}`)
+  }
+  return `${parts.join('')}，請確認後再操作一次`
 }
 
 /** 異動附件或送出前讀不到最新的申請：什麼都沒做 */
@@ -364,14 +386,18 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     const vanished = fields.attachments.filter(
       (attachment) => known?.has(attachment.id) && !draft.attachments.some((item) => item.id === attachment.id),
     )
-    if (vanished.length > 0) {
+    // 送出或重送時，最新內容裡有表單沒看過的附件（其他分頁新增的）：不能讓使用者沒看過就送給簽核人，
+    // 同樣先停下來，表單加上這些附件後請使用者確認。只存草稿時不擋，新增的附件留在草稿裡
+    const unseen = submitAfter && known ? draft.attachments.filter((item) => !known.has(item.id) && !wanted.has(item.id)) : []
+    if (vanished.length > 0 || unseen.length > 0) {
       keep(draft)
       return {
         ok: false,
         error: {
-          message: attachmentsGoneMessage(
+          message: attachmentsChangedMessage(
             vanished.map((item) => item.name),
-            patched,
+            unseen.map((item) => item.name),
+            { fieldsSaved: patched, filesChanged: false },
             submitAfter,
           ),
         },
@@ -398,6 +424,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
 
     // 2. 刪除表單上已移除的附件
     let attachments: Attachment[] = draft.attachments
+    let filesChanged = false
     for (const attachment of removedFrom(draft.attachments)) {
       try {
         await api.deleteAttachment(draft.id, attachment.id)
@@ -406,6 +433,7 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       }
       if (gone()) return stale()
       attachments = attachments.filter((item) => item.id !== attachment.id)
+      filesChanged = true
     }
 
     // 3. 依加入順序上傳新附件（id 不在後端申請裡的）
@@ -423,8 +451,49 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
       release(attachmentId)
       if (gone()) return stale()
       attachments = [...attachments, uploaded]
+      filesChanged = true
     }
     draft = { ...draft, attachments }
+
+    // 刪除、上傳附件期間（大檔案可能要一段時間），其他分頁仍可能刪除或新增附件，附件異動不增加 revision，送出時後端也不會擋：
+    // 送出前再讀一次，附件和這次預期的不同就不送出；已上傳的檔案留在草稿裡，重試時不會再上傳。
+    // 這次讀取到送出之間仍有很短的空檔，要完全擋下需要後端在送簽時核對附件
+    if (submitAfter && filesChanged) {
+      let latest: ConvertedRequest
+      try {
+        latest = await api.fetchRequest(draft.id)
+      } catch (error) {
+        return partial(failureOf(error), draft, [])
+      }
+      if (gone()) return stale()
+      remember([latest])
+      if ((latest.request.revision ?? 0) !== (draft.revision ?? revision)) {
+        keep(latest.request)
+        return { ok: false, error: { message: STALE_MESSAGE }, latest: latest.request }
+      }
+      const actual = new Set(latest.request.attachments.map((item) => item.id))
+      const expected = new Set(attachments.map((item) => item.id))
+      const missing = attachments.filter((item) => !actual.has(item.id))
+      const extra = latest.request.attachments.filter((item) => !expected.has(item.id))
+      if (missing.length > 0 || extra.length > 0) {
+        keep(latest.request)
+        return {
+          ok: false,
+          error: {
+            message: attachmentsChangedMessage(
+              missing.map((item) => item.name),
+              extra.map((item) => item.name),
+              { fieldsSaved: patched || current === null, filesChanged: true },
+              true,
+            ),
+          },
+          savedDraft: latest.request,
+          failedAttachments: [],
+          removedElsewhereIds: missing.map((item) => item.id),
+        }
+      }
+      draft = latest.request
+    }
 
     // 4. 送出或重送
     if (!submitAfter) {
