@@ -1,0 +1,223 @@
+import type { Department, User } from '../../../types'
+import type { FileArea, FileItem } from '../domain/types'
+import { listArea, listDepartments, type RemoteArea } from './apiCalls'
+import { fileItemOf, positiveId } from './apiFiles'
+import type { FileStore } from './fileStore'
+
+/**
+ * 後端模式的檔案清單（design：「後端模式用另一個 API store，對頁面提供同一份合併清單」）。
+ * 進入檔案管理時讀取登入者看得到的每個檔案區（個人、部門、專案），各區一個 GET /api/files，合併成一份清單給頁面篩選。
+ * 寫入不經過這裡：actions.ts 在後端模式直接呼叫 API，成功後用 reloadArea 重讀受影響的檔案區。
+ */
+
+/** 檔案區的載入狀態；unavailable 是專案還沒接後端（專案 id 不是數字），不送請求 */
+export type AreaStatus = 'loading' | 'ready' | 'failed' | 'unavailable'
+
+export interface ApiFileStore extends FileStore {
+  /**
+   * 設定目前的登入者與看得到的專案（null 表示未登入）。換人時先清空再讀；
+   * 同一位使用者時只讀新增的專案、移除不在清單的專案。
+   */
+  setViewer(user: User | null, projectIds: readonly string[]): void
+  areaStatus(area: FileArea): AreaStatus
+  /** 重讀一個檔案區（重新載入按鈕、寫入成功後）；不在追蹤中的檔案區會加入追蹤 */
+  reloadArea(area: FileArea): Promise<void>
+  /** 清單回傳的上傳者姓名 */
+  uploaderName(id: number): string | undefined
+  /** 目前清單屬於哪位使用者；未登入為 null */
+  viewerId(): number | null
+  /** FileArea → 後端的檔案區；專案還沒接後端（id 不是數字）時為 null；部門 id 讀不到時丟出錯誤 */
+  remoteArea(area: FileArea): Promise<RemoteArea | null>
+  /**
+   * 寫入成功後：先用後端回應改清單（update 回傳新的項目清單）並通知畫面，再在背景重讀這個檔案區。
+   * 回傳背景重讀的 Promise（呼叫端不必等）。較早送出、還沒回來的讀取會被丟棄，不會蓋掉剛改好的內容。
+   */
+  applyWrite(
+    area: FileArea,
+    update: (items: readonly FileItem[]) => FileItem[],
+    uploader?: { id: number; name: string | null },
+  ): Promise<void>
+}
+
+const DEPARTMENTS: readonly Department[] = ['hr', 'finance', 'sales', 'marketing', 'it']
+
+interface AreaState {
+  area: FileArea
+  status: AreaStatus
+  items: FileItem[]
+  /** 每次讀取加一；回應晚到且號碼已換時丟棄 */
+  request: number
+}
+
+function areaKey(area: FileArea): string {
+  switch (area.type) {
+    case 'personal':
+      return `personal:${area.ownerId}`
+    case 'department':
+      return `department:${area.department}`
+    case 'project':
+      return `project:${area.projectId}`
+  }
+}
+
+export function createApiFileStore(): ApiFileStore {
+  const listeners = new Set<() => void>()
+  let viewer: User | null = null
+  /** 換人時加一；送出時記下，回應時對不上就丟棄 */
+  let generation = 0
+  let areas = new Map<string, AreaState>()
+  let names = new Map<number, string>()
+  let departments: Promise<Map<Department, number>> | null = null
+  let snapshot: readonly FileItem[] = []
+  let firstLoad: Promise<void> = Promise.resolve()
+
+  function notify() {
+    snapshot = [...areas.values()].flatMap((state) => state.items)
+    for (const listener of listeners) listener()
+  }
+
+  function departmentIds(): Promise<Map<Department, number>> {
+    if (!departments) {
+      const loading = listDepartments()
+      departments = loading
+      // 讀不到時下次再讀
+      loading.catch(() => {
+        if (departments === loading) departments = null
+      })
+    }
+    return departments
+  }
+
+  /** FileArea → 後端的檔案區；專案 id 不是數字時為 null（unavailable） */
+  async function remoteArea(area: FileArea): Promise<RemoteArea | null> {
+    if (area.type === 'personal') return { area: 'personal' }
+    if (area.type === 'project') {
+      const id = positiveId(area.projectId)
+      return id === null ? null : { area: 'project', project_id: id }
+    }
+    const id = (await departmentIds()).get(area.department)
+    if (id === undefined) throw new Error(`後端沒有部門 ${area.department}`)
+    return { area: 'department', department_id: id }
+  }
+
+  async function load(key: string): Promise<void> {
+    const state = areas.get(key)
+    if (!state) return
+    const mine = generation
+    const request = ++state.request
+    const current = () => mine === generation && areas.get(key) === state && state.request === request
+    if (state.area.type === 'project' && positiveId(state.area.projectId) === null) {
+      state.status = 'unavailable'
+      notify()
+      return
+    }
+    try {
+      const remote = await remoteArea(state.area)
+      if (!current()) return
+      if (remote === null) {
+        state.status = 'unavailable'
+        notify()
+        return
+      }
+      const listing = await listArea(remote)
+      if (!current()) return
+      const converted = listing.items.map((value) => fileItemOf(value, state.area))
+      state.items = converted.map(({ item }) => item)
+      for (const { item, uploaderName } of converted) if (uploaderName) names.set(item.uploaderId, uploaderName)
+      state.status = 'ready'
+    } catch {
+      if (!current()) return
+      // 讀取失敗：保留先前的資料
+      state.status = 'failed'
+    }
+    notify()
+  }
+
+  function track(area: FileArea): string {
+    const key = areaKey(area)
+    if (!areas.has(key)) areas.set(key, { area, status: 'loading', items: [], request: 0 })
+    return key
+  }
+
+  function viewerAreas(user: User, projectIds: readonly string[]): FileArea[] {
+    const list: FileArea[] = [{ type: 'personal', ownerId: user.id }]
+    const own = user.role === 'admin' ? DEPARTMENTS : user.department ? [user.department] : []
+    for (const department of own) list.push({ type: 'department', department })
+    for (const projectId of projectIds) list.push({ type: 'project', projectId })
+    return list
+  }
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    get ready() {
+      return firstLoad
+    },
+    // 後端模式的寫入不經過本機交易：actions.ts 直接呼叫 API
+    async transact() {
+      return { saved: false as const }
+    },
+    async commit() {
+      return false
+    },
+    async reload() {
+      await Promise.all([...areas.keys()].map(load))
+    },
+    setViewer(user, projectIds) {
+      if (user?.id !== viewer?.id) {
+        generation += 1
+        viewer = user
+        areas = new Map()
+        names = new Map()
+        departments = null
+        notify()
+      }
+      if (!user) return
+      const wanted = viewerAreas(user, projectIds)
+      const wantedKeys = new Set(wanted.map(areaKey))
+      let removed = false
+      for (const [key, state] of areas) {
+        if (state.area.type === 'project' && !wantedKeys.has(key)) {
+          areas.delete(key)
+          removed = true
+        }
+      }
+      if (removed) notify()
+      const added = wanted.filter((area) => !areas.has(areaKey(area))).map(track)
+      if (added.length > 0) {
+        notify()
+        firstLoad = Promise.all(added.map(load)).then(() => undefined)
+      }
+    },
+    areaStatus(area) {
+      const state = areas.get(areaKey(area))
+      if (state) return state.status
+      return area.type === 'project' && positiveId(area.projectId) === null ? 'unavailable' : 'loading'
+    },
+    async reloadArea(area) {
+      if (!viewer) return
+      const key = track(area)
+      const state = areas.get(key)!
+      if (state.status === 'failed') {
+        state.status = state.items.length > 0 ? 'failed' : 'loading'
+        notify()
+      }
+      await load(key)
+    },
+    applyWrite(area, update, uploader) {
+      if (!viewer) return Promise.resolve()
+      const key = track(area)
+      const state = areas.get(key)!
+      state.items = update(state.items)
+      if (uploader?.name) names.set(uploader.id, uploader.name)
+      notify()
+      return load(key)
+    },
+    uploaderName: (id) => names.get(id),
+    viewerId: () => viewer?.id ?? null,
+    remoteArea,
+  }
+}

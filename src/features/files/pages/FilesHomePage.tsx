@@ -7,7 +7,9 @@ import { EmptyState } from '../../../components/ui/EmptyState'
 import { Pagination } from '../../../components/ui/Pagination'
 import { Breadcrumb, type Crumb } from '../components/Breadcrumb'
 import { AreaTabs, SearchBar } from '../components/Browsing'
+import { AreaStatusNotice } from '../components/AreaStatusNotice'
 import { FileTable } from '../components/FileTable'
+import { PROJECT_NOT_CONNECTED } from '../store/apiActions'
 import { FileDialogs, type FileDialogState } from '../components/FileDialogs'
 import { RowMenu } from '../components/RowMenu'
 import { DepartmentCards, ProjectCards } from '../components/ProjectCards'
@@ -32,7 +34,7 @@ import { copyItem } from '../store/actions'
 import { downloadItem, type DownloadFormat } from '../store/download'
 import { printItem } from '../store/print'
 import type { FileItem } from '../domain/types'
-import { useFileItems } from '../store/hooks'
+import { useAreaStatus, useFileItems } from '../store/hooks'
 import { projectPath } from '../../projects/api'
 import {
   filePaths,
@@ -76,7 +78,11 @@ function FilesHome({ search }: { search: string }) {
   const parentId = path.length > 0 ? path[path.length - 1].id : null
   const rows = area ? (applied ? searchItems(items, area, applied.keyword, applied.category) : itemsIn(items, area, parentId)) : []
   const currentPage = clampPage(page, rows.length)
+  const status = useAreaStatus(area)
+  // 專案還沒接後端：沒有檔案區可以寫入
+  const notConnected = status === 'unavailable' ? PROJECT_NOT_CONNECTED : null
   const createFolderPermission = area ? can(currentUser, 'createFolder', area) : null
+  const createFolderHint = notConnected ?? (createFolderPermission?.allowed === false ? createFolderPermission.reason : null)
   const label = area ? areaLabel(area, projects) : location.area === 'department' ? '部門檔案區' : '專案檔案區'
   const locationText = `${label} / ${path.length > 0 ? path.map((folder) => folder.name).join(' / ') : '根目錄'}`
   const subpageSearch = locationSearch({ ...location, folderId: parentId })
@@ -182,7 +188,8 @@ function FilesHome({ search }: { search: string }) {
             </Button>
           </div>
         )}
-        {rows.length === 0 ? (
+        <AreaStatusNotice area={area} status={status} />
+        {status === 'loading' || status === 'unavailable' ? null : rows.length === 0 ? (
           applied ? (
             // 標題含使用者輸入的關鍵字，長串無空格文字也要能斷行（斷行設定由外層繼承）
             <div className="wrap-anywhere">
@@ -235,18 +242,28 @@ function FilesHome({ search }: { search: string }) {
         actions={
           area && (location.area !== 'project' || project) ? (
             <>
-              <DisabledHint hint={createFolderPermission?.allowed === false ? createFolderPermission.reason : null}>
-                <Button variant="secondary" disabled={!createFolderPermission?.allowed} onClick={() => setDialog({ type: 'newFolder' })}>
+              <DisabledHint hint={createFolderHint}>
+                <Button variant="secondary" disabled={createFolderHint !== null} onClick={() => setDialog({ type: 'newFolder' })}>
                   新增資料夾
                 </Button>
               </DisabledHint>
-              <Button variant="secondary" onClick={() => navigate(filePaths.newDocument + subpageSearch)}>
-                新增文件
-              </Button>
+              <DisabledHint hint={notConnected}>
+                <Button
+                  variant="secondary"
+                  disabled={notConnected !== null}
+                  onClick={() => navigate(filePaths.newDocument + subpageSearch)}
+                >
+                  新增文件
+                </Button>
+              </DisabledHint>
               <Button variant="secondary" onClick={() => navigate(filePaths.dispatch + subpageSearch)}>
                 派發
               </Button>
-              <Button onClick={() => navigate(filePaths.upload + subpageSearch)}>上傳檔案</Button>
+              <DisabledHint hint={notConnected}>
+                <Button disabled={notConnected !== null} onClick={() => navigate(filePaths.upload + subpageSearch)}>
+                  上傳檔案
+                </Button>
+              </DisabledHint>
             </>
           ) : null
         }

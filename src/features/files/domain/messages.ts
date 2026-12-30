@@ -2,6 +2,24 @@ import { departmentLabels, type User } from '../../../types'
 import { fullName } from './format'
 import type { FileItem } from './types'
 
+/** 派發的來源檔案已被刪除（例如其他分頁） */
+export const MISSING_SOURCE = '部分檔案已不存在，請重新選取要派發的檔案'
+
+/** 編輯中的文件已在其他地方存了新版本 */
+export const DOC_CONFLICT = '這份文件已在其他地方儲存了新版本'
+
+/** 檔案區所屬的專案已封存（例如對話框或文件編輯頁開著時，專案在其他分頁被封存） */
+export const PROJECT_ARCHIVED = '專案已封存，檔案只能檢視；復原專案後才能異動。'
+
+/** 存放位置的資料夾已被刪除（例如保持開著的上傳頁籤） */
+export const MISSING_FOLDER = '存放位置的資料夾已不存在，請重新選擇存放位置'
+
+/** 同一位置已有同名檔案或文件 */
+export const FILE_NAME_TAKEN = '檔名已存在，請改用其他名稱'
+
+/** 同一位置已有同名資料夾 */
+export const FOLDER_NAME_TAKEN = '此位置已有同名資料夾，請改用其他名稱'
+
 /** 「權限不足」：派發檔案（Dispatch files to colleagues） */
 export function dispatchDeniedLines(item: FileItem): string[] {
   return [`您沒有派發「${fullName(item)}」的權限。`, '部門機密檔案僅限部門主管派發。']

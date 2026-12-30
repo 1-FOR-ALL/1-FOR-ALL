@@ -39,6 +39,7 @@ describe('Choose files with size and count limits', () => {
     expect(pageText()).not.toContain('已選 1 個檔案')
   })
 
+  // spectra-scenario: file-upload / Remove a selected file
   it('removing two of 12 files clears the error and enables next', async () => {
     app = await mountFiles('/files/upload', 9)
     await choose(Array.from({ length: 12 }, (_, index) => fakeFile(`f${index}.pdf`, MB)))
@@ -165,5 +166,44 @@ describe('Upload result', () => {
     expect(pageText()).toContain('新企劃.pdf')
     const stored = app.store.getSnapshot().find((item) => item.name === '新企劃')!
     expect(await app.blobs.data.get(stored.blobKey!)?.text()).toBe('hello upload')
+  })
+})
+
+/** 拖放：items 帶 webkitGetAsEntry，資料夾的 isDirectory 為 true */
+async function drop(entries: { file: File; directory?: boolean }[]) {
+  const zone = byLabel<HTMLInputElement>('選擇檔案').parentElement!
+  const event = new Event('drop', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', {
+    value: {
+      files: entries.map((entry) => entry.file),
+      items: entries.map((entry) => ({
+        kind: 'file',
+        getAsFile: () => entry.file,
+        webkitGetAsEntry: () => ({ name: entry.file.name, isDirectory: !!entry.directory, isFile: !entry.directory }),
+      })),
+    },
+  })
+  await act(async () => {
+    zone.dispatchEvent(event)
+  })
+}
+
+describe('Dropped folder', () => {
+  // spectra-scenario: file-upload / Dropped folder
+  it('資料夾不加入並提示，同時拖進的檔案照常加入', async () => {
+    app = await mountFiles('/files/upload', 9)
+    await drop([{ file: fakeFile('設計稿', 42 * MB), directory: true }, { file: fakeFile('報告.pdf', MB) }])
+    expect(pageText()).toContain('「設計稿」是資料夾，無法上傳。請選擇資料夾裡的檔案，或先壓縮成 .zip 再上傳。')
+    expect(pageText()).toContain('已選 1 個檔案')
+    const listed = byLabel('已選檔案').textContent ?? ''
+    expect(listed).toContain('報告.pdf')
+    expect(listed).not.toContain('設計稿')
+  })
+
+  it('下一次選擇檔案時清除資料夾的提示', async () => {
+    app = await mountFiles('/files/upload', 9)
+    await drop([{ file: fakeFile('設計稿', 0), directory: true }])
+    await choose([fakeFile('報告.pdf', MB)])
+    expect(pageText()).not.toContain('是資料夾，無法上傳')
   })
 })

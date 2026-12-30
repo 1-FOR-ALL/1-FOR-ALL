@@ -51,6 +51,8 @@ export interface FileItem {
    * 複製或再派發出去的檔案不帶這個欄位。
    */
   dispatchNotice?: DispatchNotice
+  /** 後端模式的項目（來自 /api/files）；示範模式的項目沒有這個欄位 */
+  remote?: true
 }
 
 export interface DispatchNotice {

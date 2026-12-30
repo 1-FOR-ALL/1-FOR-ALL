@@ -16,6 +16,7 @@ import { useFileItems } from '../store/hooks'
 import { FILES_PATH, locationHref } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
 import { useSubmitting } from '../components/useSubmitting'
+import { useDocContent } from '../store/docContent'
 
 /** 編輯文件（Edit a document）：只有 DOCS 且有編輯權限時才能進入 */
 export function EditDocumentPage() {
@@ -25,10 +26,35 @@ export function EditDocumentPage() {
   const projects = useFileProjects(currentUser)
   const item = items.find((candidate) => candidate.id === id)
 
-  if (!item || item.kind !== 'doc' || !item.doc || !can(currentUser, 'edit', item.area, item).allowed) {
+  // 後端模式的項目沒有內文，由 RemoteEditDocument 讀取
+  if (!item || item.kind !== 'doc' || (!item.doc && !item.remote) || !can(currentUser, 'edit', item.area, item).allowed) {
     return <DocumentNotFound />
   }
-  return <EditDocument key={item.id} item={item} label={locationLabel(items, projects, item.area, item.parentId)} />
+  const label = locationLabel(items, projects, item.area, item.parentId)
+  if (!item.doc) return <RemoteEditDocument key={item.id} item={item} label={label} />
+  return <EditDocument key={item.id} item={item} label={label} />
+}
+
+/**
+ * 後端模式：先讀文件內文（GET /api/files/:id）再顯示表單。
+ * 傳給表單的版本是讀到的內文的版本，存檔帶的版本和表單一開始的內容一致。
+ */
+function RemoteEditDocument({ item, label }: { item: FileItem; label: string }) {
+  const content = useDocContent(item)
+  if (content.status === 'loading') return <p className="p-8 text-sm text-ink-2">載入中…</p>
+  if (content.status === 'failed') {
+    return (
+      <section className="p-8">
+        <EmptyState
+          icon={FileX}
+          title="無法載入文件"
+          description="請稍後再試。"
+          action={<Button onClick={content.reload}>重新載入</Button>}
+        />
+      </section>
+    )
+  }
+  return <EditDocument item={{ ...item, version: content.version, doc: content.doc }} label={label} />
 }
 
 function DocumentNotFound() {
@@ -156,9 +182,13 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
             </>
           }
         >
-          <p>
-            「{item.name}」已在其他地方儲存為 {item.version}，這次的修改尚未儲存。
-          </p>
+          {item.remote ? (
+            <p>{DOC_CONFLICT}，這次的修改尚未儲存。</p>
+          ) : (
+            <p>
+              「{item.name}」已在其他地方儲存為 {item.version}，這次的修改尚未儲存。
+            </p>
+          )}
           <p className="text-ink-2">重新載入會改用最新內容並捨棄這次的修改；選「繼續編輯」會保留目前的內容，可以先複製需要的部分。</p>
         </MessageDialog>
       )}

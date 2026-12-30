@@ -25,6 +25,8 @@ const demoProjects = fileProjects(mockUsers.find((candidate) => candidate.role =
 
 const user = (id: number) => mockUsers.find((candidate) => candidate.id === id)!
 
+// spectra-scenario: file-upload / Limits
+// spectra-scenario: file-upload / Limits / selection outcomes
 describe('Choose files with size and count limits', () => {
   it('1 file of 12.4 MB is listed and next is enabled', () => {
     const { selected, oversized } = addSelected([], [{ name: 'a.pptx', size: 12.4 * MB }])

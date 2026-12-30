@@ -1,4 +1,5 @@
 import { formatSizeCompact, sameName, splitFileName } from './format'
+import { FILE_NAME_TAKEN } from './messages'
 import { fileNameTaken } from './listing'
 import type { StorageLocation } from './locations'
 import type { FileItem } from './types'
@@ -25,6 +26,11 @@ export function addSelected<T extends { name: string; size: number }>(
 ): { selected: T[]; oversized: T[] } {
   const oversized = incoming.filter((file) => file.size > MAX_FILE_BYTES)
   return { selected: [...current, ...incoming.filter((file) => file.size <= MAX_FILE_BYTES)], oversized }
+}
+
+/** 拖進資料夾時（網頁不能上傳資料夾） */
+export function folderMessage(name: string): string {
+  return `「${name}」是資料夾，無法上傳。請選擇資料夾裡的檔案，或先壓縮成 .zip 再上傳。`
 }
 
 export function oversizeMessage(size: number): string {
@@ -81,7 +87,7 @@ export function validateForms(
           sameName(other.name, form.name) &&
           sameName(splitFileName(fileNames[otherIndex]).ext, ext),
       )
-      if (taken || takenInBatch) errors.name = '檔名已存在，請改用其他名稱'
+      if (taken || takenInBatch) errors.name = FILE_NAME_TAKEN
     }
     if (!location) errors.locationKey = '請選擇存放位置'
     if (!form.category) errors.category = '請選擇分類'

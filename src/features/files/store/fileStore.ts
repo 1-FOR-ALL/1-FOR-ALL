@@ -1,5 +1,7 @@
+import { isApiEnabled } from '../../../lib/api/client'
 import { createDemoItems } from '../domain/demoData'
 import type { FileItem } from '../domain/types'
+import { createApiFileStore, type ApiFileStore } from './apiFileStore'
 
 /**
  * 檔案清單的儲存方式：
@@ -292,7 +294,20 @@ export function getBrowserChannel(): TabChannel | null {
 
 let singleton: FileStore | null = null
 
+/**
+ * 目前的檔案清單：設定了後端網址（isApiEnabled）時是後端模式的 API store（不碰瀏覽器的儲存），否則是本機 store。
+ */
 export function getFileStore(): FileStore {
+  if (!singleton && isApiEnabled()) {
+    const store = createApiFileStore()
+    singleton = store
+    if (typeof document !== 'undefined') {
+      // 分頁重新顯示時重讀（其他人可能改了部門或專案的檔案）
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && singleton === store) void store.reload()
+      })
+    }
+  }
   if (!singleton) {
     const channel = typeof window === 'undefined' ? null : getBrowserChannel()
     singleton = createFileStore(getBrowserStorage(), getBrowserItemsBackend(), () => channel?.postMessage('saved'))
@@ -327,4 +342,10 @@ export function syncAcrossTabs(
 /** 測試用：換成指定的 store */
 export function setFileStore(store: FileStore | null) {
   singleton = store
+}
+
+/** 後端模式的 API store；示範模式回傳 null */
+export function getApiFileStore(): ApiFileStore | null {
+  const store = getFileStore()
+  return 'setViewer' in store ? (store as ApiFileStore) : null
 }

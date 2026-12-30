@@ -123,6 +123,8 @@ describe('names', () => {
     expect(fileNameTaken(items, area, null, '年度企劃書_草稿', '.pdf')).toBe(false)
   })
 
+  // spectra-scenario: file-operations / Copy names
+  // spectra-scenario: file-operations / Copy names / copy naming
   it.each([
     [['報告'], '報告 (副本)'],
     [['報告', '報告 (副本)'], '報告 (副本 2)'],

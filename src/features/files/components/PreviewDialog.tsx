@@ -7,11 +7,27 @@ import { docPages } from '../domain/docs'
 import { formatDate, formatSize, fullName } from '../domain/format'
 import type { FileItem } from '../domain/types'
 import { userName } from '../domain/users'
+import { downloadUrl } from '../store/apiCalls'
+import { useDocContent } from '../store/docContent'
 import { loadFileContent } from '../store/download'
 
-/** 讀取上傳的圖片或 PDF，回傳物件網址；關閉時釋放 */
+/**
+ * 讀取上傳的圖片或 PDF，回傳物件網址；關閉時釋放。
+ * 後端模式每次打開預覽都向後端取得 inline=true 的短效網址，直接顯示，不保存。
+ */
 function useObjectUrl(item: FileItem, enabled: boolean): { url: string | null; failed: boolean } {
   const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: null, failed: false })
+  useEffect(() => {
+    if (!enabled || !item.remote) return
+    let cancelled = false
+    downloadUrl(item.id, true).then(
+      (url) => !cancelled && setState({ url, failed: false }),
+      () => !cancelled && setState({ url: null, failed: true }),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [enabled, item.remote, item.id])
   useEffect(() => {
     if (!enabled || !item.blobKey) return
     let url: string | null = null
@@ -75,6 +91,31 @@ export function PreviewActions({ item, onPrint, onDownload }: { item: FileItem; 
  * 圖片與 PDF 顯示儲存的內容；其他格式提示下載；示範資料顯示示意頁。
  */
 export function PreviewContent({ item }: { item: FileItem }) {
+  if (item.kind === 'doc' && !item.doc && item.remote) return <RemoteDocPreview item={item} />
+  return <PreviewBody item={item} />
+}
+
+/** 後端的文件：先讀內文（GET /api/files/:id）再顯示 */
+function RemoteDocPreview({ item }: { item: FileItem }) {
+  const content = useDocContent(item)
+  if (content.status === 'ready') return <PreviewBody item={{ ...item, doc: content.doc }} />
+  return (
+    <div className="flex flex-col items-center gap-3 py-12 text-[15px] text-ink-2">
+      {content.status === 'loading' ? (
+        <p>載入中…</p>
+      ) : (
+        <>
+          <p>無法載入預覽</p>
+          <Button variant="secondary" onClick={content.reload}>
+            重新載入
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function PreviewBody({ item }: { item: FileItem }) {
   const kind = contentKind(item)
   const { url, failed } = useObjectUrl(item, kind === 'image' || kind === 'pdf')
   const pages = kind === 'doc' ? docPages(item.doc!) : [[]]
@@ -97,7 +138,7 @@ export function PreviewContent({ item }: { item: FileItem }) {
     )
   } else if (kind === 'image' || kind === 'pdf') {
     sheet = failed ? (
-      <p className="text-[15px] text-ink-2">無法讀取檔案內容，請稍後再試。</p>
+      <p className="text-[15px] text-ink-2">{item.remote ? '無法載入預覽' : '無法讀取檔案內容，請稍後再試。'}</p>
     ) : !url ? (
       <p className="text-[15px] text-ink-2">載入中…</p>
     ) : kind === 'image' ? (
