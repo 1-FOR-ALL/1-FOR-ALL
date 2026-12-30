@@ -1,3 +1,4 @@
+import { readApiSession, subscribeApiSession, tokenFingerprint } from '../../../auth/apiSession'
 import { authorizedRequest } from '../../../auth/authApi'
 import { ApiError } from '../../../lib/api/client'
 import { toLocalIso } from '../../login/dates'
@@ -68,17 +69,119 @@ export const API_OUTCOME_UNKNOWN = {
 const pendingChanges = new Map<number, Promise<void>>()
 
 /**
- * 送出變更密碼。請求完成前同一位使用者的變更密碼頁都鎖住送出（見 pendingPasswordChange）；
- * 成功時通知「密碼與隱私」重新取得上次變更時間（使用者已離開變更密碼頁也一樣）
+ * 已完成、使用者還沒看過的結果（依使用者；failure 為 null 表示成功）。請求完成時先記在這裡，
+ * 變更密碼頁顯示了、或使用者在「密碼與隱私」按「知道了」才移除，送出後離開也看得到結果。
+ * 只記錯誤物件（狀態碼、訊息），不記輸入的密碼。
+ */
+export interface PasswordChangeResult {
+  failure: { error: unknown } | null
+}
+const unseenResults = new Map<number, PasswordChangeResult>()
+
+/*
+ * 結果不明的鎖：依使用者記下送出時登入憑證的雜湊值（tokenFingerprint，推不回 token）。
+ * 這份憑證還在用時，這位使用者的變更密碼頁都鎖住送出；重新整理、其他分頁也一樣（存在 localStorage）。
+ * 重新登入（換了一份憑證）表示已經用其中一組密碼登入確認過，鎖自動失效。
+ * 寫不進 localStorage 時只鎖目前頁面（記憶體）。
+ */
+export const OUTCOME_UNKNOWN_KEY = 'eip.account.passwordOutcomeUnknown.v1'
+const lockedInPage = new Map<number, string>()
+
+function readStoredLocks(): Record<string, unknown> {
+  try {
+    const raw = window.localStorage.getItem(OUTCOME_UNKNOWN_KEY)
+    const data: unknown = raw ? JSON.parse(raw) : {}
+    return typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeStoredLocks(locks: Record<string, unknown>) {
+  try {
+    if (Object.keys(locks).length === 0) window.localStorage.removeItem(OUTCOME_UNKNOWN_KEY)
+    else window.localStorage.setItem(OUTCOME_UNKNOWN_KEY, JSON.stringify(locks))
+  } catch {
+    // 寫不進去：只靠目前頁面的記憶體鎖住
+  }
+}
+
+/** 這個頁面目前用的登入憑證的雜湊值；沒有可用的憑證時為空字串 */
+function currentFingerprint(): string {
+  const session = readApiSession()
+  return session ? tokenFingerprint(session.token) : ''
+}
+
+/**
+ * 這位使用者有沒有結果不明、還沒重新登入確認的變更密碼請求。
+ * 記下的憑證已經不是目前這一份（重新登入過）時清掉，不再鎖住；暫時讀不到憑證時照樣鎖住
+ */
+export function isPasswordChangeLocked(userId: number): boolean {
+  const stored = readStoredLocks()[userId]
+  const locked = [lockedInPage.get(userId), typeof stored === 'string' ? stored : undefined].filter((value) => value !== undefined)
+  if (locked.length === 0) return false
+  const current = currentFingerprint()
+  if (current === '' || locked.includes(current)) return true
+  lockedInPage.delete(userId)
+  if (stored !== undefined) {
+    const rest = { ...readStoredLocks() }
+    delete rest[userId]
+    writeStoredLocks(rest)
+  }
+  return false
+}
+
+const resultListeners = new Set<() => void>()
+const emitResult = () => {
+  for (const listener of [...resultListeners]) listener()
+}
+
+/** 送出狀態、結果或鎖有變化（含其他分頁鎖住、重新登入）時通知；回傳取消訂閱的函式 */
+export function subscribePasswordChange(listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === OUTCOME_UNKNOWN_KEY) listener()
+  }
+  // 登入憑證換了（重新登入）時鎖可能失效：subscribeApiSession 也會收到其他分頁的變更
+  resultListeners.add(listener)
+  const unsubscribeSession = subscribeApiSession(listener)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    resultListeners.delete(listener)
+    unsubscribeSession()
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+/**
+ * 送出變更密碼。請求完成前同一位使用者的變更密碼頁都鎖住送出（見 pendingPasswordChange）。
+ * 完成時記下結果等使用者看過（見 unseenPasswordChange）；結果不明時鎖住、直到重新登入（見 isPasswordChangeLocked）；
+ * 成功時通知「密碼與隱私」重新取得上次變更時間。使用者已離開變更密碼頁也一樣。
  */
 export function sendPasswordChange(userId: number, currentPassword: string, newPassword: string): Promise<void> {
-  const request = changePasswordViaApi(currentPassword, newPassword)
-    .then(notifyPasswordChanged)
-    .finally(() => {
-      if (pendingChanges.get(userId) === request) pendingChanges.delete(userId)
-    })
+  const fingerprint = currentFingerprint()
+  const settle = (failure: { error: unknown } | null) => {
+    if (failure && isOutcomeUnknown(failure.error) && fingerprint !== '') {
+      // 結果不明：由鎖住時的提示告知（重新登入後鎖失效，也不再需要提示），不另外記成還沒看過的結果
+      lockedInPage.set(userId, fingerprint)
+      writeStoredLocks({ ...readStoredLocks(), [userId]: fingerprint })
+      unseenResults.delete(userId)
+    } else unseenResults.set(userId, { failure })
+    if (pendingChanges.get(userId) === request) pendingChanges.delete(userId)
+    emitResult()
+  }
+  const request: Promise<void> = changePasswordViaApi(currentPassword, newPassword).then(
+    () => {
+      settle(null)
+      notifyPasswordChanged()
+    },
+    (error: unknown) => {
+      settle({ error })
+      throw error
+    },
+  )
   pendingChanges.set(userId, request)
-  // 頁面已經離開、沒有人等結果時，失敗不算未處理的錯誤；再進來的頁面會用 pendingPasswordChange 接手
+  emitResult()
+  // 頁面已經離開、沒有人等結果時，失敗不算未處理的錯誤；結果留在 unseenResults
   request.catch(() => {})
   return request
 }
@@ -86,6 +189,25 @@ export function sendPasswordChange(userId: number, currentPassword: string, newP
 /** 這位使用者還沒完成的變更密碼請求；沒有時為 undefined */
 export function pendingPasswordChange(userId: number): Promise<void> | undefined {
   return pendingChanges.get(userId)
+}
+
+/** 已完成、使用者還沒看過的結果；沒有時為 undefined */
+export function unseenPasswordChange(userId: number): PasswordChangeResult | undefined {
+  return unseenResults.get(userId)
+}
+
+/** 使用者已看過這個結果（變更密碼頁顯示了，或在密碼與隱私按了知道了） */
+export function markPasswordChangeSeen(userId: number, result: PasswordChangeResult) {
+  if (unseenResults.get(userId) !== result) return
+  unseenResults.delete(userId)
+  emitResult()
+}
+
+/** 測試用：清掉只存在目前頁面的送出狀態，模擬重新整理（localStorage 裡的鎖保留） */
+export function forgetPasswordChangesInPage() {
+  pendingChanges.clear()
+  unseenResults.clear()
+  lockedInPage.clear()
 }
 
 const listeners = new Set<() => void>()

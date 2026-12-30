@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forgetApiSessionInPage, writeApiSession } from '../../../auth/apiSession'
+import { forgetApiSessionInPage, tokenFingerprint, writeApiSession } from '../../../auth/apiSession'
+import { OUTCOME_UNKNOWN_KEY, forgetPasswordChangesInPage, notifyPasswordChanged } from '../data/passwordApi'
 import { LOGIN_STORAGE_KEY } from '../../login/data/loginService'
 import { byText, click, dialog, field, go, mainText, memoryStorage, mountAccount, type, type Mounted } from '../test/mountApp'
 
@@ -85,6 +86,7 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   forgetApiSessionInPage()
+  forgetPasswordChangesInPage()
   routes = { 'GET /api/auth/me': me('2026-12-01T02:00:00.000Z') }
   calls = []
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
@@ -323,7 +325,7 @@ describe('Change password (backend)', () => {
     expect(mainText()).toContain(`上次變更時間：${localText('2026-12-28T06:35:00.000Z')}`)
   })
 
-  it('result unknown: leaving the page and coming back gives a clean form', async () => {
+  it('result unknown stays locked after leaving and reloading, until signing in again', async () => {
     await open('/account/security/password')
     routes['PUT /api/auth/password'] = 'network'
     await fill('Passw0rd!', 'Abcdef1!')
@@ -332,11 +334,150 @@ describe('Change password (backend)', () => {
     expectOutcomeUnknown()
     // 不用上次變更時間判斷結果：變更密碼頁不查 GET /api/auth/me
     expect(callsTo('GET /api/auth/me')).toHaveLength(0)
-    // 取消回到密碼與隱私，再進來是乾淨的表單
+    // 取消回到密碼與隱私：提示仍在，不能用舊密碼再送
     await click(byText('取消'))
+    await settle()
+    expect(banners()).toContain('無法確認密碼是否已變更')
     await go(app.router, '/account/security/password')
     await settle()
+    expectOutcomeUnknown()
     expect(field('舊密碼 *').value).toBe('')
+    // 重新整理（同一份登入憑證）：仍鎖住
+    forgetPasswordChangesInPage()
+    await open('/account/security/password')
+    expectOutcomeUnknown()
+    // 重新登入（換了一份憑證）：已用其中一組密碼確認過，可以再變更
+    writeApiSession({
+      token: 'tok-9-again',
+      expiresAt: Date.now() + 600_000,
+      user: { id: 9, name: '王小明', role: 'employee', department: 'sales' },
+    })
+    await open('/account/security/password')
+    expect(banners()).not.toContain('無法確認密碼是否已變更')
     expect(byText('送出').hasAttribute('disabled')).toBe(false)
+    expect(localStorage.getItem(OUTCOME_UNKNOWN_KEY)).toBeNull()
+  })
+
+  it('result unknown in another browser tab: this tab does not send either', async () => {
+    await open('/account/security/password')
+    routes['PUT /api/auth/password'] = { status: 204 }
+    await fill('Passw0rd!', 'Abcdef1!')
+    // 其他分頁用同一份憑證送出後結果不明（只留下 localStorage 的鎖）
+    const other = JSON.stringify({ 9: tokenFingerprint('tok-9') })
+    localStorage.setItem(OUTCOME_UNKNOWN_KEY, other)
+    await click(byText('送出'))
+    await settle()
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(0)
+    expectOutcomeUnknown()
+  })
+
+  it('does not keep the typed passwords', async () => {
+    await open('/account/security/password')
+    routes['PUT /api/auth/password'] = 'network'
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await settle()
+    const stored = Object.keys(localStorage)
+      .map((key) => localStorage.getItem(key) ?? '')
+      .join('\n')
+    expect(stored).not.toContain('Passw0rd!')
+    expect(stored).not.toContain('Abcdef1!')
+    // 鎖只記憑證的雜湊值
+    expect(localStorage.getItem(OUTCOME_UNKNOWN_KEY)).toBe(JSON.stringify({ 9: tokenFingerprint('tok-9') }))
+    expect(localStorage.getItem(OUTCOME_UNKNOWN_KEY)).not.toContain('tok-9')
+  })
+
+  it('left before the request failed with a lost connection: the status page says so and the form stays locked', async () => {
+    const put = deferred()
+    routes['PUT /api/auth/password'] = () => put.promise
+    await open('/account/security/password')
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await click(byText('取消'))
+    await settle()
+    expect(path()).toBe('/account/security')
+    put.resolve('network')
+    await settle()
+    expect(banners()).toContain('無法確認密碼是否已變更')
+    expect(banners()).toContain('請不要再用原本的舊密碼送出')
+    await go(app.router, '/account/security/password')
+    await settle()
+    expectOutcomeUnknown()
+    expect(callsTo('PUT /api/auth/password')).toHaveLength(1)
+  })
+
+  it('left before the backend said the old password was wrong: the status page says so until dismissed', async () => {
+    const put = deferred()
+    routes['PUT /api/auth/password'] = () => put.promise
+    await open('/account/security/password')
+    await fill('Wrong123!', 'Abcdef1!')
+    await click(byText('送出'))
+    await click(byText('取消'))
+    await settle()
+    put.resolve({ status: 400, body: { message: 'Current password is incorrect' } })
+    await settle()
+    expect(banners()).toContain('密碼尚未變更')
+    expect(banners()).toContain('舊密碼錯誤')
+    expect(banners()).toContain('連續輸錯多次，帳號會暫時鎖定')
+    await click(byText('知道了'))
+    expect(banners()).toBe('')
+    // 看過了：再進變更密碼頁是空白、可送出的表單
+    await go(app.router, '/account/security/password')
+    await settle()
+    expect(banners()).toBe('')
+    expect(byText('送出').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('left before the backend said the old password was wrong: opening the page again shows it once', async () => {
+    const put = deferred()
+    routes['PUT /api/auth/password'] = () => put.promise
+    await open('/account/security/password')
+    await fill('Wrong123!', 'Abcdef1!')
+    await click(byText('送出'))
+    await click(byText('取消'))
+    await settle()
+    put.resolve({ status: 400, body: { message: 'Current password is incorrect' } })
+    await settle()
+    await go(app.router, '/account/security/password')
+    await settle()
+    expect(banners()).toContain('舊密碼錯誤')
+    expect(byText('送出').hasAttribute('disabled')).toBe(false)
+    await click(byText('取消'))
+    await settle()
+    expect(banners()).toBe('')
+  })
+
+  it('left before the request succeeded: the status page says the new password is in effect and refreshes the time', async () => {
+    const put = deferred()
+    routes['PUT /api/auth/password'] = () => put.promise
+    await open('/account/security/password')
+    await fill('Passw0rd!', 'Abcdef1!')
+    await click(byText('送出'))
+    await click(byText('取消'))
+    await settle()
+    routes['GET /api/auth/me'] = me('2026-12-28T06:35:00.000Z')
+    put.resolve({ status: 204 })
+    await settle()
+    expect(mainText()).toContain('密碼已變更')
+    expect(mainText()).toContain('新密碼已生效，下次登入請使用新密碼。')
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-28T06:35:00.000Z')}`)
+    await click(byText('知道了'))
+    expect(mainText()).not.toContain('新密碼已生效')
+  })
+})
+
+describe('Password status refresh order (backend)', () => {
+  it('a cancelled older request that answers late does not overwrite the newer time', async () => {
+    await open('/account/security')
+    const slow = deferred()
+    routes['GET /api/auth/me'] = () => slow.promise
+    await act(async () => notifyPasswordChanged())
+    routes['GET /api/auth/me'] = me('2026-12-28T06:35:00.000Z')
+    await act(async () => notifyPasswordChanged())
+    await settle()
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-28T06:35:00.000Z')}`)
+    slow.resolve(me('2026-12-01T02:00:00.000Z') as { status: number; body?: unknown })
+    await settle()
+    expect(mainText()).toContain(`上次變更時間：${localText('2026-12-28T06:35:00.000Z')}`)
   })
 })

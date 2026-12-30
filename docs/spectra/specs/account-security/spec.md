@@ -319,8 +319,10 @@ When `VITE_API_BASE_URL` is set, the password status and the change password pag
 - The last change time SHALL come from `password_changed_at` of `GET /api/auth/me`, shown in local time as 上次變更時間：`YYYY / MM / DD HH:mm`; `null` SHALL show 上次變更時間：尚未變更過密碼, and a missing or malformed field SHALL show 上次變更時間：—. While loading the page shows 正在讀取密碼資料…; when the request fails it shows 目前無法取得密碼資料，請稍後再試 with a 重新讀取 button. The time SHALL be fetched again after a password change in this tab and whenever the tab becomes active again. When fetching again fails after an earlier success, the page SHALL keep the earlier time and show 目前無法取得最新的密碼資料，上次變更時間可能不是最新的 with a 重新讀取 button; a later successful fetch SHALL remove the notice.
 - The change password page SHALL send `PUT /api/auth/password` with `current_password` and `new_password` using the current sign-in token, and keep the user signed in on success. The history rule SHALL read 不可與目前密碼相同 and be judged against the typed old password; the new password SHALL be at most 128 characters.
 - A 400 response without field errors SHALL show 舊密碼錯誤，請重新輸入 with a banner that repeated wrong old passwords temporarily lock the account. A 400 response with field errors SHALL show 新密碼未符合密碼規則.
-- Only an explicit success response SHALL count as success. When the request fails without a clear answer (connection lost, timeout or 5xx), the page SHALL show 無法確認密碼是否已變更 and disable the fields and the submit button until the user leaves the page. The page SHALL NOT use the last change time to decide the result: the backend cannot report the result of one request, another device may have changed the password, and the request may still be in progress.
+- Only an explicit success response SHALL count as success. When the request fails without a clear answer (connection lost, timeout or 5xx), the page SHALL show 無法確認密碼是否已變更 and disable the fields and the submit button. The lock SHALL stay for this user while the same sign-in token is in use — after leaving and opening the page again, after a reload, and in other tabs — and the status page SHALL show the same notice; it SHALL end only when the user signs in again (a different token), which confirms one of the passwords. The lock SHALL be kept in localStorage `eip.account.passwordOutcomeUnknown.v1` as a hash of the token per user (falling back to memory when localStorage cannot be written) and SHALL NOT store the typed passwords or the token. The page SHALL NOT use the last change time to decide the result: the backend cannot report the result of one request, another device may have changed the password, and the request may still be in progress.
 - While a change request is pending, leaving the change password page and opening it again SHALL keep the submit button disabled and SHALL NOT send another request for the same user; when the pending request finishes, the page shows its result.
+- When the request finishes after the user left the change password page, the status page SHALL show the result (密碼已變更 or 密碼尚未變更 with the reason) until the user chooses 知道了, and opening the change password page SHALL show it once. A result shown on either page SHALL NOT be shown again.
+- A refresh of the last change time that was cancelled (a newer refresh started, or the page left) SHALL NOT overwrite the result of a newer refresh, whether it succeeds or fails.
 - The success dialog SHALL read 新密碼已生效，下次登入請使用新密碼。 without a due date.
 
 #### Scenario: Backend status
@@ -337,6 +339,16 @@ When `VITE_API_BASE_URL` is set, the password status and the change password pag
 
 - **WHEN** the connection is lost after sending the change, even if `GET /api/auth/me` now returns a different `password_changed_at`
 - **THEN** the page shows 無法確認密碼是否已變更, the success dialog does not open, and the submit button stays disabled
+
+#### Scenario: Result unknown is kept until signing in again
+
+- **WHEN** the result was unknown, and the user goes back to the status page, opens the change password page again or reloads, with the same sign-in token
+- **THEN** both pages show 無法確認密碼是否已變更 and the submit button stays disabled; after signing in again the change password page can be submitted
+
+#### Scenario: Request finishes after leaving
+
+- **WHEN** the user submits, chooses 取消 before the backend answers, and the backend then answers 204 or 400 (wrong old password)
+- **THEN** the status page shows 密碼已變更 or 密碼尚未變更 with 舊密碼錯誤 until 知道了 is chosen; when the connection was lost instead, it shows 無法確認密碼是否已變更 and the change password page stays locked
 
 #### Scenario: Leaving while the request is pending
 

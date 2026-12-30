@@ -25,7 +25,10 @@ export function useApiPasswordStatus(active: boolean): { state: ApiPasswordStatu
     if (!active) return
     const controller = new AbortController()
     fetchPasswordChangedAt(controller.signal).then(
-      (changedAt) => setState({ status: 'ok', changedAt, stale: false }),
+      (changedAt) => {
+        // 已取消（又重新取得，或離開了）：較舊的回應晚到，不可蓋掉較新的結果
+        if (!controller.signal.aborted) setState({ status: 'ok', changedAt, stale: false })
+      },
       (error: unknown) => {
         if (controller.signal.aborted) return
         // 401：共用的登入流程會登出，畫面即將離開，不改成錯誤提示
