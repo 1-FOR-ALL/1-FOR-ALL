@@ -23,6 +23,9 @@ export const LEAVE_RESULT_UNKNOWN = '尚未收到建單確認，請先查看「�
 const leaves = '/api/leaves'
 const corrections = '/api/attendance/corrections'
 
+// 員工電腦快於伺服器時，最多容許兩分鐘的時差，且需連續兩次讀到相同結案結果。
+const MAX_CORRECTION_CLOCK_SKEW_MS = 2 * 60 * 1000
+
 // 只取得單號時，容許送件後的自動重讀與下一次查詢仍尚未同步。
 const UNCONFIRMED_MISS_LIMIT = 3
 type UnsyncedRequest = { request: AttendanceRequest; misses: number }
@@ -351,11 +354,15 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       for (const [punch] of correctionTimes(application)) {
         const conflict = pending.get(punch)
         if (!conflict || conflict.earlier.has(item.id)) continue
-        // 員工電腦可能走得比伺服器快。時間無法確認時，等兩次成功查詢都讀到同一張新單的結案結果。
         const decision = item.decision
-        const resolvedSinceSubmit = decision?.decidedAt && Date.parse(decision.decidedAt) >= conflict.submittedAt
-        const confirmed = previous.some((row) => row.id === item.id && row.decision?.status === decision?.status)
-        if (!decision || decision.status === 'approved' || resolvedSinceSubmit || confirmed) {
+        const decidedAt = decision?.decidedAt ? Date.parse(decision.decidedAt) : NaN
+        // 重讀到相同舊單只代表清單穩定。只有審核時間落在容許的時差內，才能用第二次查詢確認。
+        const confirmedWithinSkew =
+          decidedAt >= conflict.submittedAt - MAX_CORRECTION_CLOCK_SKEW_MS &&
+          previous.some(
+            (row) => row.id === item.id && row.decision?.status === decision?.status && row.decision?.decidedAt === decision?.decidedAt,
+          )
+        if (!decision || decision.status === 'approved' || decidedAt >= conflict.submittedAt || confirmedWithinSkew) {
           pending.delete(punch)
         }
       }

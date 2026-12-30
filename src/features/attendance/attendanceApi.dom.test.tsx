@@ -1126,7 +1126,7 @@ it('補班日全日假已核准，行事曆未完成或失敗時只封鎖受影�
 
 it.each([
   ['同秒駁回，後端省略毫秒', '2026-11-09T03:00:00.600Z', 1],
-  ['員工電腦快兩分鐘，直接讀到駁回結果', '2026-11-09T03:01:00Z', 2],
+  ['員工電腦快兩分鐘，直接讀到駁回結果', '2026-11-09T03:02:00Z', 2],
 ] as const)('待審衝突後%s，仍可重新補登', async (_, now, reads) => {
   const { store, display } = setup()
   const date = correction.attendance_date
@@ -1154,7 +1154,11 @@ it.each([
   const buttons = () => screen.queryAllByRole('button', { name: /申請補登.*上班/ })
   expect(buttons()).toHaveLength(0)
   rejected = true
-  for (let i = 0; i < reads; i++) await act(async () => store.refresh())
+  await act(async () => store.refresh())
+  if (reads === 2) {
+    expect(buttons()).toHaveLength(0)
+    await act(async () => store.refresh())
+  }
   expect(buttons().length).toBeGreaterThan(0)
 })
 
@@ -1295,7 +1299,7 @@ it.each([false, true])('下載期間刷新待審清單，只有原附件仍在�
   expect(screen.getByRole('dialog').textContent).not.toContain('上次下載尚未確認')
 })
 
-it('舊駁回單首次出現不能解除待審衝突，該次補登駁回後才重新開放同方向', async () => {
+it('反覆讀到舊駁回單或缺少審核時間的駁回單不能解除待審衝突，該次補登駁回後才重新開放同方向', async () => {
   const { store, display } = setup()
   const row = { ...correction, employee_id: String(admin.id) }
   let rows: Array<typeof row & { reviewed_at?: string }> = []
@@ -1312,11 +1316,18 @@ it('舊駁回單首次出現不能解除待審衝突，該次補登駁回後才�
   render(display(false))
   const buttons = () => screen.queryAllByRole('button', { name: /申請補登.*上班/ })
   expect(buttons()).toHaveLength(0)
+  // 衝突後才同步的歷史單，即使多次查到相同駁回結果，也不是這次待審的單。
   rows = [{ ...row, id: '19', status: 'rejected', reviewed_at: new Date(Date.now() - 86400000).toISOString() }]
-  await act(async () => store.refresh())
-  expect(buttons()).toHaveLength(0)
+  for (let read = 0; read < 3; read++) {
+    await act(async () => store.refresh())
+    expect(buttons()).toHaveLength(0)
+  }
   expect(await store.remote!.submit(form)).toContain('待審核')
   expect(request.mock.calls.filter(([path]) => path === post)).toHaveLength(1)
+  rows = [{ ...row, id: '20', status: 'rejected' }]
+  await act(async () => store.refresh())
+  await act(async () => store.refresh())
+  expect(buttons()).toHaveLength(0)
   rows.push(row)
   await act(async () => store.refresh())
   expect(buttons()).toHaveLength(0)
