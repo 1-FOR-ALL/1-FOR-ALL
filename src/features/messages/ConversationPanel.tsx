@@ -10,7 +10,7 @@ import { characterCount, messageLengthError, messageMaxLength } from './messageL
 import { PersonAvatar } from './PersonAvatar'
 import { PinnedMessages } from './PinnedMessages'
 import { RoomMenu } from './RoomControls'
-import { contactName, pinnedMessageIds, roomTitle, type Room, type RoomAction } from './messagesData'
+import { contactName, pinnedMessageIds, roomTitle, unreadCount, type MessagesFeatures, type Room, type RoomAction } from './messagesData'
 
 const followDistance = 64
 const bottomTolerance = 1
@@ -32,6 +32,9 @@ export function ConversationPanel({
   canMarkRead,
   onRead,
   saving,
+  features,
+  onLoadEarlier,
+  onReloadMessages,
   onSetPinned,
   onAction,
   messageTarget,
@@ -47,8 +50,11 @@ export function ConversationPanel({
   onAttachmentChange: (file: File | undefined) => void
   onSend: (attachment?: File) => Promise<boolean>
   canMarkRead: boolean
-  onRead: (id: string, count: number) => void
+  onRead: (id: string) => void
   saving: boolean
+  features: MessagesFeatures
+  onLoadEarlier: () => Promise<void>
+  onReloadMessages: () => void
   onSetPinned: (id: string, pinned: boolean) => void
   onAction: (action: RoomAction) => void
   messageTarget?: { id: string }
@@ -58,6 +64,9 @@ export function ConversationPanel({
   const timeline = useRef<HTMLDivElement>(null)
   const targetEntry = useRef<HTMLLIElement>(null)
   const nearBottom = useRef(true)
+  /** 按下「載入更早的訊息」當下的捲動位置：較早的訊息接上去之後，畫面停在原本看到的訊息上 */
+  const earlierAnchor = useRef<{ height: number; top: number }>(undefined)
+  const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [dialog, setDialog] = useState<{ routeRoomId?: string; preview?: File }>()
   if (dialog && dialog.routeRoomId !== routeRoomId) setDialog(undefined)
   const preview = dialog?.preview
@@ -66,17 +75,37 @@ export function ConversationPanel({
   const roomId = room.id
   const title = roomTitle(room, userId)
   const settings = room.settings[userId]
-  const readCount = settings?.readCount ?? 0
-  const latestCount = room.messages.length
+  const hasUnread = unreadCount(room, userId) > 0
   const timelineVisible = canMarkRead && !attachmentOpen && !preview
-  const pins = pinnedMessageIds(room)
+  const pins = features.pins ? pinnedMessageIds(room) : []
   const lastMessageId = room.messages.at(-1)?.id
+  const firstMessageId = room.messages[0]?.id
   const draftError = messageLengthError(draft)
 
   useLayoutEffect(() => {
     const log = timeline.current
     if (log && nearBottom.current) log.scrollTop = log.scrollHeight
   }, [lastMessageId])
+
+  useLayoutEffect(() => {
+    const log = timeline.current
+    const anchor = earlierAnchor.current
+    if (!log || !anchor) return
+    earlierAnchor.current = undefined
+    log.scrollTop = anchor.top + (log.scrollHeight - anchor.height)
+  }, [firstMessageId])
+
+  async function loadEarlier() {
+    const log = timeline.current
+    if (!log || loadingEarlier) return
+    earlierAnchor.current = { height: log.scrollHeight, top: log.scrollTop }
+    setLoadingEarlier(true)
+    try {
+      await onLoadEarlier()
+    } finally {
+      setLoadingEarlier(false)
+    }
+  }
 
   useLayoutEffect(() => {
     const log = timeline.current
@@ -95,16 +124,10 @@ export function ConversationPanel({
 
   const markVisibleMessagesRead = useCallback(() => {
     const log = timeline.current
-    if (
-      timelineVisible &&
-      log &&
-      readCount < latestCount &&
-      document.visibilityState === 'visible' &&
-      distanceFromBottom(log) <= bottomTolerance
-    ) {
-      onRead(roomId, latestCount)
+    if (timelineVisible && log && hasUnread && document.visibilityState === 'visible' && distanceFromBottom(log) <= bottomTolerance) {
+      onRead(roomId)
     }
-  }, [timelineVisible, readCount, latestCount, onRead, roomId])
+  }, [timelineVisible, hasUnread, onRead, roomId])
 
   useEffect(() => {
     const log = timeline.current
@@ -199,10 +222,17 @@ export function ConversationPanel({
       >
         {room.messages.length ? (
           <ul className="flex flex-col gap-4">
-            {room.messages.map(({ id, authorId, text, sentAt, attachment, automated }, index) => {
+            {room.hasEarlier && (
+              <li className="flex justify-center">
+                <Button variant="secondary" disabled={loadingEarlier} onClick={() => void loadEarlier()}>
+                  {loadingEarlier ? '載入中…' : '載入更早的訊息'}
+                </Button>
+              </li>
+            )}
+            {room.messages.map(({ id, authorId, authorName, text, sentAt, attachment, attachmentName, automated }, index) => {
               const isMine = authorId === userId
               const pinned = pins.includes(id)
-              const author = contactName(authorId)
+              const author = authorName ?? contactName(authorId)
               const date = messageDay.format(new Date(sentAt))
               const previous = room.messages[index - 1]
               const startsDay = !previous || messageDay.format(new Date(previous.sentAt)) !== date
@@ -239,36 +269,57 @@ export function ConversationPanel({
                           <span className="min-w-0 break-all">{attachment.name}</span>
                         </Button>
                       )}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="text"
-                        className="h-7! text-xs!"
-                        aria-expanded={messageMenu === id}
-                        aria-label={`訊息操作：${text || attachment?.name}`}
-                        onClick={() => setMessageMenu(messageMenu === id ? undefined : id)}
-                      >
-                        ⋯
-                      </Button>
-                      {messageMenu === id && (
-                        <Button
-                          variant="secondary"
-                          disabled={saving}
-                          onClick={(event) => {
-                            event.currentTarget.parentElement?.querySelector('button')?.focus()
-                            onSetPinned(id, !pinned)
-                            setMessageMenu(undefined)
-                          }}
-                        >
-                          {pinned ? '取消釘選' : '釘選這則訊息'}
-                        </Button>
+                      {/* 只有檔名的附件（後端模式，附件的預覽與下載還沒串接）：純文字顯示 */}
+                      {!attachment && attachmentName && (
+                        <p className="flex items-start gap-1">
+                          <Paperclip size={16} className="mt-0.5 shrink-0" aria-label="附件" />
+                          <span className="min-w-0 break-all">{attachmentName}</span>
+                        </p>
                       )}
                     </div>
+                    {features.pins && (
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="text"
+                          className="h-7! text-xs!"
+                          aria-expanded={messageMenu === id}
+                          aria-label={`訊息操作：${text || attachment?.name}`}
+                          onClick={() => setMessageMenu(messageMenu === id ? undefined : id)}
+                        >
+                          ⋯
+                        </Button>
+                        {messageMenu === id && (
+                          <Button
+                            variant="secondary"
+                            disabled={saving}
+                            onClick={(event) => {
+                              event.currentTarget.parentElement?.querySelector('button')?.focus()
+                              onSetPinned(id, !pinned)
+                              setMessageMenu(undefined)
+                            }}
+                          >
+                            {pinned ? '取消釘選' : '釘選這則訊息'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </li>
               )
             })}
           </ul>
+        ) : room.messagesState === 'loading' ? (
+          <p role="status" className="text-center text-sm text-ink-2">
+            正在載入訊息…
+          </p>
+        ) : room.messagesState === 'failed' ? (
+          <div className="flex justify-center [&>div]:max-w-full">
+            <EmptyState
+              title="無法載入訊息"
+              description="請確認網路連線後再試一次。"
+              action={<Button onClick={onReloadMessages}>重新讀取</Button>}
+            />
+          </div>
         ) : (
           <div className="flex justify-center [&>div]:max-w-full">
             <EmptyState
@@ -279,18 +330,23 @@ export function ConversationPanel({
           </div>
         )}
       </div>
-      <form onSubmit={submit} className="grid gap-x-2 gap-y-1 border-t border-line p-4 @md:grid-cols-[auto_minmax(0,1fr)_auto] @3xl:px-6">
-        <Button
-          variant="secondary"
-          aria-label={attachment ? `繼續傳送附件：${attachment.name}` : '加入附件'}
-          title={attachment?.name}
-          className="w-fit max-w-full"
-          disabled={saving}
-          onClick={openAttachment}
-        >
-          <Paperclip size={16} aria-hidden="true" />
-          {attachment && <span className="max-w-24 truncate">{attachment.name}</span>}
-        </Button>
+      <form
+        onSubmit={submit}
+        className={`grid gap-x-2 gap-y-1 border-t border-line p-4 @3xl:px-6 ${features.attachments ? '@md:grid-cols-[auto_minmax(0,1fr)_auto]' : '@md:grid-cols-[minmax(0,1fr)_auto]'}`}
+      >
+        {features.attachments && (
+          <Button
+            variant="secondary"
+            aria-label={attachment ? `繼續傳送附件：${attachment.name}` : '加入附件'}
+            title={attachment?.name}
+            className="w-fit max-w-full"
+            disabled={saving}
+            onClick={openAttachment}
+          >
+            <Paperclip size={16} aria-hidden="true" />
+            {attachment && <span className="max-w-24 truncate">{attachment.name}</span>}
+          </Button>
+        )}
         <TextArea
           aria-label={room.kind === 'notes' ? '記事內容' : '訊息內容'}
           aria-describedby={keyboardHint}
@@ -310,7 +366,7 @@ export function ConversationPanel({
         >
           {attachment ? '確認附件並傳送' : '傳送訊息'}
         </Button>
-        <p id={keyboardHint} className="text-xs text-ink-2 @md:col-start-2">
+        <p id={keyboardHint} className={`text-xs text-ink-2 ${features.attachments ? '@md:col-start-2' : ''}`}>
           {attachment ? 'Enter 確認附件並傳送' : 'Enter 傳送'} · Shift+Enter 換行
         </p>
       </form>
