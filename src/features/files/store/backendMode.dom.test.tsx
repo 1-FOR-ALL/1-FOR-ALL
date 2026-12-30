@@ -358,7 +358,7 @@ describe('後端模式：同一個帳號換了登入憑證', () => {
     expect(getApiFileStoreForTest().areaStatus(personal)).toBe('ready')
   })
 
-  it('用新憑證重讀失敗時是 failed（畫面會顯示重新載入）；舊回應晚到不會改成 ready', async () => {
+  it('用新憑證重讀失敗時是 failed（畫面會顯示重新載入）；舊回應晚到不會改成 ready，按重新載入可以讀到新清單', async () => {
     const { old } = await pendingFirstLoad()
     routes['/api/files?area=personal'] = new ApiError(0, '無法連線')
     signIn(sales, 'token-a2')
@@ -369,6 +369,17 @@ describe('後端模式：同一個帳號換了登入憑證', () => {
     await settle()
     expect(getApiFileStoreForTest().areaStatus(personal)).toBe('failed')
     expect(getApiFileStoreForTest().getSnapshot()).toEqual([])
+
+    // 畫面的「重新載入」（AreaStatusNotice）呼叫 reloadArea
+    routes['/api/files?area=personal'] = listing(backendItem('重試讀到的報告'))
+    await getApiFileStoreForTest().reloadArea(personal)
+    await settle()
+    expect(getApiFileStoreForTest().areaStatus(personal)).toBe('ready')
+    expect(
+      getApiFileStoreForTest()
+        .getSnapshot()
+        .map((item) => item.name),
+    ).toEqual(['重試讀到的報告'])
   })
 
   it('同一份憑證重複通知時不重送', async () => {
