@@ -454,6 +454,8 @@ tests:
 
 A request SHALL contain form type, subject (主旨), description (內容說明), attachments, and stages. Form type SHALL be one of 採購申請, 請款申請, 用印申請, 出差申請. Leave requests (請假) SHALL NOT be offered here: they are filed and approved in the attendance module, which updates the attendance record. Leave requests saved by earlier versions SHALL be kept and shown as 請假申請 in read-only form: they SHALL NOT be counted as pending for anyone, and approve, return, reject, edit, resubmit and withdraw SHALL be refused for them. Form type, subject and description SHALL be required for submit; save draft SHALL require only form type. Attachments SHALL accept only PDF, JPG and PNG files of at most 10 MB each.
 
+The following limits SHALL match the backend and SHALL be checked in demo mode and in backend mode, counting characters after trimming leading and trailing spaces: subject at most 100 characters (主旨最多 100 字), description at most 2000 characters (內容說明最多 2000 字), each stage name at most 50 characters (關卡名稱最多 50 字), at most 10 stages (最多 10 個簽核關卡), a review comment at most 1000 characters (意見最多 1000 字), and at most 10 attachments per request (每筆申請最多 10 個附件). A value over a limit SHALL block both save draft and submit and SHALL show the message under its field; adding an eleventh attachment or stage SHALL be refused with its message.
+
 #### Scenario: Missing subject blocks submit
 
 - **WHEN** the applicant submits with an empty subject
@@ -464,74 +466,32 @@ A request SHALL contain form type, subject (主旨), description (內容說明),
 - **WHEN** the applicant adds a 12 MB PDF or a .docx file
 - **THEN** the file is not attached and the message 僅接受 PDF / JPG / PNG，單檔 10MB 以內 is shown
 
+#### Scenario: Field limits
+
+- **WHEN** the applicant saves a draft or submits with a value at or over a limit
+- **THEN** a value at the limit is accepted and a value over it is refused with its message
+
+##### Example: limit boundaries
+
+| Field | Value | Result |
+| --- | --- | --- |
+| subject | 100 characters | accepted |
+| subject | 101 characters | refused, 主旨最多 100 字 |
+| subject | 100 characters plus 3 trailing spaces | accepted |
+| description | 2001 characters | refused, 內容說明最多 2000 字 |
+| stage name | 51 characters | refused, 關卡名稱最多 50 字 |
+| stages | adding an 11th stage | refused, 最多 10 個簽核關卡 |
+| attachments | adding an 11th file | refused, 每筆申請最多 10 個附件 |
+| return comment | 1001 characters | refused, 意見最多 1000 字 |
+
 
 <!-- @trace
-source: document-approval
-updated: 2026-12-04
+source: approvals-api
+updated: 2026-12-31
 code:
-  - package.json
-  - src/features/approvals/components/StageList.tsx
-  - src/features/approvals/store/attachmentFiles.ts
-  - src/features/approvals/approvalRoutes.tsx
-  - src/features/approvals/components/Pagination.tsx
-  - src/features/approvals/pages/ApprovalHomePage.tsx
-  - src/features/approvals/domain/listFilters.ts
-  - src/features/approvals/components/RequestTable.tsx
-  - src/features/approvals/ApprovalTabsOutlet.tsx
-  - src/features/approvals/domain/selectors.ts
-  - src/features/approvals/mocks/demoRequests.ts
-  - src/features/approvals/components/ui.tsx
-  - src/features/approvals/routes.ts
-  - src/features/approvals/domain/homeRows.ts
-  - src/features/approvals/components/StatusTag.tsx
-  - src/features/approvals/pages/RequestFormPage.tsx
-  - src/features/approvals/pages/MyRequestsPage.tsx
-  - src/features/approvals/domain/numbering.ts
-  - src/features/approvals/domain/timeline.ts
-  - src/features/approvals/domain/outcomes.ts
-  - src/features/approvals/components/AttachmentChip.tsx
-  - src/features/approvals/domain/workflow.ts
-  - src/features/approvals/pages/RequestDetailPage.tsx
-  - src/features/approvals/tabs/openTabs.ts
-  - src/features/approvals/components/RequestSummary.tsx
-  - src/features/approvals/components/statusTagContent.ts
-  - src/features/approvals/components/AddStageDialog.tsx
-  - src/features/approvals/domain/defaultChain.ts
-  - src/features/approvals/domain/types.ts
-  - CLAUDE.md
-  - src/features/approvals/components/paging.ts
-  - .spectra.yaml
-  - src/features/approvals/domain/stageEditing.ts
-  - src/features/approvals/components/UploadArea.tsx
-  - src/features/approvals/pages/ApprovalNotFound.tsx
-  - src/features/approvals/pages/PendingListPage.tsx
-  - src/features/approvals/store/approvalStore.ts
-  - src/features/approvals/store/hooks.ts
-  - src/features/approvals/tabs/activeTab.ts
-  - src/features/approvals/format.ts
-  - src/features/approvals/pages/ReviewDetailPage.tsx
-  - src/features/approvals/components/Dialog.tsx
-  - src/features/approvals/components/Timeline.tsx
-  - src/features/approvals/domain/attachments.ts
-  - src/features/approvals/tabs/useOpenTabs.ts
-  - src/features/approvals/store/saveFeedback.ts
+  - src/features/attendance/attendanceApi.ts
 tests:
-  - src/features/approvals/store/approvalStore.test.ts
-  - src/features/approvals/store/saveFeedback.test.ts
-  - src/features/approvals/components/statusTagContent.test.ts
-  - src/features/approvals/pages/pages.render.test.tsx
-  - src/features/approvals/domain/outcomes.test.ts
-  - src/features/approvals/tabs/useOpenTabs.test.ts
-  - src/features/approvals/components/paging.test.ts
-  - src/features/approvals/domain/numbering.test.ts
-  - src/features/approvals/tabs/openTabs.test.ts
-  - src/features/approvals/store/attachmentFiles.test.ts
-  - src/features/approvals/domain/defaultChain.test.ts
-  - src/features/approvals/domain/workflow.test.ts
-  - src/features/approvals/domain/listFilters.test.ts
-  - src/features/approvals/domain/homeRows.test.ts
-  - src/features/approvals/domain/stageEditing.test.ts
-  - src/features/approvals/mocks/demoRequests.test.ts
+  - src/features/attendance/attendanceApi.dom.test.tsx
 -->
 
 ---
@@ -782,6 +742,8 @@ tests:
 ---
 ### Requirement: Local persistence
 
+This requirement SHALL apply only when no backend URL is configured (`isApiEnabled()` is false); with a backend URL, storage follows the approval-backend capability.
+
 All requests SHALL be stored in localStorage under the key `eip.approvals.v1`. When the key is absent, its content fails to parse, or any stored request is missing a required field or has a field of the wrong type (including a current stage index that points to no stage), the store SHALL load the bundled demo requests and write them to the key. Changes SHALL be visible to every page immediately and SHALL survive a page reload. Attachment file content SHALL NOT be persisted; only name, type and size SHALL be stored.
 
 When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (database `eip-approvals`) and `eip.approvals.v1` SHALL be kept as a copy that renders the page before IndexedDB has loaded; when IndexedDB holds no data, the current requests (including data saved by earlier versions under `eip.approvals.v1`) SHALL be written to it. Every action SHALL read the latest requests, apply the action and write them back within one IndexedDB readwrite transaction, so actions saved in different browser tabs SHALL all be kept. After each successful write, other open tabs SHALL be told to reload the requests through a `BroadcastChannel` named `eip-approvals`, so they update even when the localStorage copy cannot be written (for example when its quota is full); the `storage` event of the copy SHALL remain as a fallback. When a storage is available but a write fails, the action SHALL NOT be applied: the request SHALL stay at its current stage, the page SHALL show 儲存失敗，這次的操作沒有送出，請稍後再試 and keep what the user entered, so the same action can be retried. When IndexedDB cannot be opened at startup, localStorage SHALL be used instead; with localStorage only, every action SHALL read the latest copy, apply the action and write it back while holding the cross-tab lock `eip-approvals` (`navigator.locks`, when the browser offers it). Every action on an existing request SHALL carry the version of the request the page showed when the user opened it; when the stored request has changed since then (another tab approved, returned or rejected it, or the applicant withdrew, edited or resubmitted it), the action SHALL NOT be applied, the page SHALL show 這筆申請已在其他分頁更新，這次的操作沒有送出，請確認最新內容後再操作 together with the latest request, and only a second action after that SHALL be applied. When neither storage is available, the requests SHALL live in memory only and the page SHALL show the save warning.
@@ -827,70 +789,10 @@ When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (da
 - **THEN** the store loads the demo requests and overwrites the key, and the sidebar pending dot does not throw
 
 <!-- @trace
-source: document-approval
-updated: 2026-12-04
+source: approvals-api
+updated: 2026-12-31
 code:
-  - package.json
-  - src/features/approvals/components/StageList.tsx
-  - src/features/approvals/store/attachmentFiles.ts
-  - src/features/approvals/approvalRoutes.tsx
-  - src/features/approvals/components/Pagination.tsx
-  - src/features/approvals/pages/ApprovalHomePage.tsx
-  - src/features/approvals/domain/listFilters.ts
-  - src/features/approvals/components/RequestTable.tsx
-  - src/features/approvals/ApprovalTabsOutlet.tsx
-  - src/features/approvals/domain/selectors.ts
-  - src/features/approvals/mocks/demoRequests.ts
-  - src/features/approvals/components/ui.tsx
-  - src/features/approvals/routes.ts
-  - src/features/approvals/domain/homeRows.ts
-  - src/features/approvals/components/StatusTag.tsx
-  - src/features/approvals/pages/RequestFormPage.tsx
-  - src/features/approvals/pages/MyRequestsPage.tsx
-  - src/features/approvals/domain/numbering.ts
-  - src/features/approvals/domain/timeline.ts
-  - src/features/approvals/domain/outcomes.ts
-  - src/features/approvals/components/AttachmentChip.tsx
-  - src/features/approvals/domain/workflow.ts
-  - src/features/approvals/pages/RequestDetailPage.tsx
-  - src/features/approvals/tabs/openTabs.ts
-  - src/features/approvals/components/RequestSummary.tsx
-  - src/features/approvals/components/statusTagContent.ts
-  - src/features/approvals/components/AddStageDialog.tsx
-  - src/features/approvals/domain/defaultChain.ts
-  - src/features/approvals/domain/types.ts
-  - CLAUDE.md
-  - src/features/approvals/components/paging.ts
-  - .spectra.yaml
-  - src/features/approvals/domain/stageEditing.ts
-  - src/features/approvals/components/UploadArea.tsx
-  - src/features/approvals/pages/ApprovalNotFound.tsx
-  - src/features/approvals/pages/PendingListPage.tsx
-  - src/features/approvals/store/approvalStore.ts
-  - src/features/approvals/store/hooks.ts
-  - src/features/approvals/tabs/activeTab.ts
-  - src/features/approvals/format.ts
-  - src/features/approvals/pages/ReviewDetailPage.tsx
-  - src/features/approvals/components/Dialog.tsx
-  - src/features/approvals/components/Timeline.tsx
-  - src/features/approvals/domain/attachments.ts
-  - src/features/approvals/tabs/useOpenTabs.ts
-  - src/features/approvals/store/saveFeedback.ts
+  - src/features/attendance/attendanceApi.ts
 tests:
-  - src/features/approvals/store/approvalStore.test.ts
-  - src/features/approvals/store/saveFeedback.test.ts
-  - src/features/approvals/components/statusTagContent.test.ts
-  - src/features/approvals/pages/pages.render.test.tsx
-  - src/features/approvals/domain/outcomes.test.ts
-  - src/features/approvals/tabs/useOpenTabs.test.ts
-  - src/features/approvals/components/paging.test.ts
-  - src/features/approvals/domain/numbering.test.ts
-  - src/features/approvals/tabs/openTabs.test.ts
-  - src/features/approvals/store/attachmentFiles.test.ts
-  - src/features/approvals/domain/defaultChain.test.ts
-  - src/features/approvals/domain/workflow.test.ts
-  - src/features/approvals/domain/listFilters.test.ts
-  - src/features/approvals/domain/homeRows.test.ts
-  - src/features/approvals/domain/stageEditing.test.ts
-  - src/features/approvals/mocks/demoRequests.test.ts
+  - src/features/attendance/attendanceApi.dom.test.tsx
 -->
