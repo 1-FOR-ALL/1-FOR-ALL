@@ -1233,4 +1233,205 @@ describe('第五輪審查後補上的行為', () => {
       await expectResult('尾牙報名', '✓ 廣播已結束', '已移到歷史廣播（下線原因：提前結束）')
     })
   })
+
+  describe('管理清單被拒絕或廣播已不在清單時，不留著舊的確認與結果視窗', () => {
+    const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')].map((dialog) => dialog.textContent ?? '')
+    const DENIED = new ApiError(403, 'Forbidden')
+    const NO_ACCESS = '你沒有權限查看這些廣播'
+    const old = () => item('7', { message: '舊受限廣播' })
+    const current = () => item('8', { message: '目前可見廣播' })
+
+    // spectra-scenario: broadcast-api / 管理清單被拒絕後不留舊的視窗
+    it('確認視窗開著時管理清單被拒絕（403）：重試後視窗不會重開，不會對已不在清單的廣播送出結束請求', async () => {
+      fetchManage.mockResolvedValueOnce([old()]).mockRejectedValueOnce(DENIED).mockResolvedValue([current()])
+      const app = await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      expect(dialogs()[0]).toContain('舊受限廣播')
+      await advance(TICK_MS)
+      expect(app.ctx().loadState.manage).toBe('forbidden')
+      expect(pageText()).toContain(NO_ACCESS)
+      await click(buttonNamed('重試'))
+      await settle()
+      expect(app.ctx().activeBroadcasts.map((b) => b.id)).toEqual(['8'])
+      expect(dialogs()).toEqual([])
+      expect(pageText()).not.toContain('舊受限廣播')
+      expect(endBroadcastById).not.toHaveBeenCalled()
+      // 主動選 8 仍能正常操作
+      endBroadcastById.mockResolvedValueOnce({ ok: true })
+      await click(endButtons()[0])
+      await click(buttonNamed('確認結束'))
+      await settle()
+      expect(endBroadcastById.mock.calls.map(([id]) => id)).toEqual(['8'])
+      expect(dialogs()[0]).toContain('✓ 廣播已結束')
+      expect(dialogs()[0]).toContain('目前可見廣播')
+    })
+
+    it('結果視窗開著時管理清單被拒絕（403）：重試後舊的結果與舊文字不會再出現', async () => {
+      fetchManage.mockResolvedValueOnce([old()]).mockResolvedValueOnce([])
+      endBroadcastById.mockResolvedValueOnce({ ok: true })
+      const app = await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      await click(buttonNamed('確認結束'))
+      await settle()
+      expect(dialogs()[0]).toContain('舊受限廣播')
+      // 寫入後的重讀已經完成，下一次定時讀取才被拒絕
+      fetchManage.mockRejectedValueOnce(DENIED).mockResolvedValue([current()])
+      await advance(TICK_MS)
+      expect(app.ctx().loadState.manage).toBe('forbidden')
+      await click(buttonNamed('重試'))
+      await settle()
+      expect(app.ctx().activeBroadcasts.map((b) => b.id)).toEqual(['8'])
+      expect(dialogs()).toEqual([])
+      expect(pageText()).not.toContain('舊受限廣播')
+    })
+
+    it('結束請求還沒回來時管理清單被拒絕（403）：之後才回來的結果不會重建視窗', async () => {
+      fetchManage.mockResolvedValueOnce([old()]).mockRejectedValueOnce(DENIED).mockResolvedValue([current()])
+      const pending = deferred<{ ok: true }>()
+      endBroadcastById.mockReturnValueOnce(pending.promise)
+      const app = await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      await click(buttonNamed('確認結束'))
+      await advance(TICK_MS)
+      expect(app.ctx().loadState.manage).toBe('forbidden')
+      pending.resolve({ ok: true })
+      await settle()
+      expect(app.ctx().activeBroadcasts.map((b) => b.id)).toEqual(['8'])
+      expect(dialogs()).toEqual([])
+      expect(pageText()).not.toContain('舊受限廣播')
+      expect(endBroadcastById.mock.calls.map(([id]) => id)).toEqual(['7'])
+    })
+
+    it('一般斷線（不是 403）：確認視窗與清單都保留，仍可以送出', async () => {
+      fetchManage.mockResolvedValueOnce([old()]).mockRejectedValueOnce(OFFLINE).mockResolvedValue([old()])
+      endBroadcastById.mockResolvedValueOnce({ ok: true })
+      await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      await advance(TICK_MS)
+      expect(dialogs()).toHaveLength(1)
+      expect(dialogs()[0]).toContain('結束這則廣播？')
+      expect(dialogs()[0]).toContain('舊受限廣播')
+      await click(buttonNamed('確認結束'))
+      await settle()
+      expect(endBroadcastById.mock.calls.map(([id]) => id)).toEqual(['7'])
+      expect(dialogs()[0]).toContain('✓ 廣播已結束')
+    })
+
+    it('一般斷線時結果視窗也保留', async () => {
+      fetchManage.mockResolvedValueOnce([old()]).mockResolvedValueOnce([])
+      endBroadcastById.mockResolvedValueOnce({ ok: true })
+      await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      await click(buttonNamed('確認結束'))
+      await settle()
+      fetchManage.mockRejectedValue(OFFLINE)
+      await advance(TICK_MS)
+      expect(dialogs()).toHaveLength(1)
+      expect(dialogs()[0]).toContain('舊受限廣播')
+    })
+
+    // spectra-scenario: broadcast-api / 確認前廣播已不在清單
+    it('確認視窗開著時那則廣播從清單消失（清單仍讀得到）：視窗關閉，不送出結束請求', async () => {
+      fetchManage.mockResolvedValueOnce([old(), current()]).mockResolvedValue([current()])
+      await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      expect(dialogs()[0]).toContain('舊受限廣播')
+      await advance(TICK_MS)
+      expect(dialogs()).toEqual([])
+      expect(endBroadcastById).not.toHaveBeenCalled()
+      expect(endButtons()).toHaveLength(1)
+    })
+  })
+
+  describe('確認與結果視窗寫出完整的廣播文字與 ID', () => {
+    type End = Awaited<ReturnType<typeof api.endBroadcastById>>
+    const ALREADY = { ok: false as const, reason: 'already_ended' as const }
+    const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')].map((dialog) => dialog.textContent ?? '')
+    const TAIPEI = '本週五晚間系統維護通知：台北'
+    const TAICHUNG = '本週五晚間系統維護通知：台中'
+
+    /** 兩則廣播的結束請求都已送出、都還沒回來；送出前的確認視窗各自認得出是哪一則 */
+    async function bothEnding(first7: string, second8: string) {
+      fetchManage.mockResolvedValue([item('7', { message: first7 }), item('8', { message: second8 })])
+      const first = deferred<End>()
+      const second = deferred<End>()
+      endBroadcastById.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      fetchManage.mockResolvedValue([])
+      await click(endButtons()[0])
+      expect(dialogs()).toHaveLength(1)
+      expect(dialogs()[0]).toContain(first7)
+      expect(dialogs()[0]).toContain('ID 7')
+      expect(dialogs()[0]).not.toContain('ID 8')
+      await click(buttonNamed('確認結束'))
+      await click(endButtons()[1])
+      expect(dialogs()[0]).toContain(second8)
+      expect(dialogs()[0]).toContain('ID 8')
+      expect(dialogs()[0]).not.toContain('ID 7')
+      await click(buttonNamed('確認結束'))
+      return { first, second }
+    }
+    /** 唯一的結果視窗包含 has 的每段文字、不包含 not 的任何一段；按「確定」關掉 */
+    async function expectOnly(has: string[], not: string[]) {
+      expect(dialogs()).toHaveLength(1)
+      for (const text of has) expect(dialogs()[0]).toContain(text)
+      for (const text of not) expect(dialogs()[0]).not.toContain(text)
+      await click(buttonNamed('確定'))
+    }
+
+    // spectra-scenario: broadcast-api / 文字開頭相同的兩則廣播
+    it.each([
+      ['7 先回來', true],
+      ['8 先回來', false],
+    ])('前 12 個字相同的兩則廣播：地點、ID 與結果一一對應，各出現一次（%s）', async (_name, sevenFirst) => {
+      const { first, second } = await bothEnding(TAIPEI, TAICHUNG)
+      await act(async () => {
+        if (sevenFirst) first.resolve({ ok: true })
+        second.resolve(ALREADY)
+        if (!sevenFirst) first.resolve({ ok: true })
+      })
+      await settle()
+      const seven = () => expectOnly(['台北', 'ID 7', '✓ 廣播已結束'], ['台中', 'ID 8', '已經下線'])
+      const eight = () => expectOnly(['台中', 'ID 8', '這則廣播已經下線'], ['台北', 'ID 7', '廣播已結束'])
+      if (sevenFirst) {
+        await seven()
+        await eight()
+      } else {
+        await eight()
+        await seven()
+      }
+      expect(dialogs()).toEqual([])
+      expect(endBroadcastById.mock.calls.map(([id]) => id)).toEqual(['7', '8'])
+    })
+
+    it('文字完全相同的兩則廣播：仍可依 ID 分辨', async () => {
+      const { first, second } = await bothEnding(TAIPEI, TAIPEI)
+      await act(async () => {
+        first.resolve({ ok: true })
+        second.resolve(ALREADY)
+      })
+      await settle()
+      await expectOnly(['ID 7', '✓ 廣播已結束'], ['ID 8'])
+      await expectOnly(['ID 8', '這則廣播已經下線'], ['ID 7'])
+      expect(dialogs()).toEqual([])
+    })
+
+    it('超過 50 個字的廣播文字：只列出前 50 個字加上省略號，仍有 ID', async () => {
+      const long = '維護'.repeat(30)
+      fetchManage.mockResolvedValue([item('7', { message: long })])
+      await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      expect(dialogs()[0]).toContain(`「${'維護'.repeat(25)}…」`)
+      expect(dialogs()[0]).not.toContain('維護'.repeat(26))
+      expect(dialogs()[0]).toContain('ID 7')
+    })
+  })
 })

@@ -1,5 +1,5 @@
 import { Inbox } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
@@ -15,9 +15,21 @@ import { MAX_ACTIVE_BROADCASTS, statusLabels, type Broadcast } from './types'
 
 const DESCRIPTION = '最多同時 3 則廣播；已滿 3 則時，發布新廣播需選一則取代。使用者端依開始時間排序，可收合／展開'
 
-function shorten(message: string, max = 12): string {
-  const chars = [...message]
-  return chars.length > max ? `${chars.slice(0, max).join('')}…` : message
+/** 視窗裡最多列出廣播文字的前幾個字 */
+const NAME_MAX = 50
+
+/**
+ * 確認與結果視窗用來指出是哪一則廣播：完整的文字（最多 NAME_MAX 個字）加上 ID。
+ * 幾則廣播的開頭、甚至整段文字相同時，靠後半段與 ID 才分得出來；長字串允許換行
+ */
+function BroadcastName({ broadcast }: { broadcast: Pick<Broadcast, 'id' | 'message'> }) {
+  const chars = [...broadcast.message.trim()]
+  const text = chars.length > NAME_MAX ? `${chars.slice(0, NAME_MAX).join('')}…` : chars.join('')
+  return (
+    <span className="wrap-anywhere">
+      {text && `「${text}」`}（ID {broadcast.id}）
+    </span>
+  )
 }
 
 function InfoItem({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
@@ -82,10 +94,12 @@ type EndResult = Pick<Broadcast, 'id' | 'message'> & { outcome: EndOutcome }
 function EndResultDialog({ result, onClose }: { result: EndResult; onClose: () => void }) {
   const { outcome } = result
   const title = outcome.ok ? '✓ 廣播已結束' : outcome.reason === 'failed' ? '無法結束廣播' : '這則廣播已經下線'
-  const name = result.message.trim() ? `「${shorten(result.message)}」` : `ID ${result.id}`
   return (
     <Dialog title={title} onClose={onClose} actions={<Button onClick={onClose}>確定</Button>}>
-      <p className="text-[15px] leading-6">廣播：{name}</p>
+      <p className="text-[15px] leading-6">
+        廣播：
+        <BroadcastName broadcast={result} />
+      </p>
       <p className="text-[15px] leading-6">
         {outcome.ok
           ? '已移到歷史廣播（下線原因：提前結束）'
@@ -100,39 +114,44 @@ function EndResultDialog({ result, onClose }: { result: EndResult; onClose: () =
 
 /** 廣播管理頁（畫板 1、1a、4-1、4-1a） */
 export function BroadcastsManagePage() {
-  const { activeBroadcasts, now, endBroadcast, endingIds, loadState, reload } = useBroadcasts()
+  const { loadState, reload } = useBroadcasts()
+  const userId = useCurrentUser().currentUser.id
+  if (loadState.manage !== 'ready') {
+    return (
+      <section className="flex flex-col gap-6 px-8 py-8">
+        <PageHeader title="廣播管理" description={DESCRIPTION} />
+        <LoadStatus state={loadState.manage} onRetry={() => reload('manage')} />
+      </section>
+    )
+  }
+  // 清單讀得到時才掛載。被後端拒絕（403）或登入者換人時整個卸載：開著的確認視窗、還沒看的結果都跟著消失，
+  // 之前送出的請求之後才回來，也無法把結果放進重新建立的畫面。一般斷線時清單維持 ready，畫面與視窗都保留
+  return <ManageList key={userId} />
+}
+
+/** 讀到管理清單之後的畫面：清單、結束廣播的確認視窗與結果視窗 */
+function ManageList() {
+  const { activeBroadcasts, now, endBroadcast, endingIds } = useBroadcasts()
   const { openTab } = useBroadcastTabs()
-  const [ending, setEnding] = useState<Broadcast | null>(null)
+  /** 正在確認要結束的廣播 id。只記 id：視窗的內容用清單上最新的那一筆，那一則從清單消失時視窗跟著關閉 */
+  const [endingId, setEndingId] = useState<Broadcast['id'] | null>(null)
+  const ending = endingId === null ? undefined : activeBroadcasts.find((item) => item.id === endingId)
   /**
    * 還沒看過的結束結果，先回來的在前。不同廣播可以同時結束，結果可能在同一輪或前一個視窗還開著時回來，
    * 所以用佇列一筆一筆顯示，不讓後到的蓋掉先到的
    */
   const [results, setResults] = useState<EndResult[]>([])
   const dismissResult = () => setResults((prev) => prev.slice(1))
-  // 登入者換人：前一位開著的確認視窗與還沒看的結果都清掉，他送出的請求之後才回來的結果也不顯示給下一位。
-  // 依 React 建議在渲染期間比對上一次的值來重設 state
-  const userId = useCurrentUser().currentUser.id
-  const [owner, setOwner] = useState(userId)
-  if (owner !== userId) {
-    setOwner(userId)
-    setResults([])
-    setEnding(null)
-  }
-  const userRef = useRef(userId)
-  useLayoutEffect(() => {
-    userRef.current = userId
-  }, [userId])
   // 正在確認另一則廣播時先不顯示結果，等確認視窗關掉，兩個對話框才不會疊在一起
   const result = ending ? undefined : results[0]
 
   const confirmEnd = async (target: Broadcast) => {
     // 先關閉確認視窗，避免寫入完成前連按兩次
-    setEnding(null)
-    // 這一則的結束請求還沒回來（資料層記著，離開這一頁再回來也算）：不再送一次，也不顯示第二個結果
-    if (endingIds.has(target.id)) return
-    const sender = userRef.current
+    setEndingId(null)
+    // 送出前再核對一次：這則廣播還在目前的清單上（已經不在就不送，不對看不到的廣播送出請求），
+    // 而且它的結束請求不是還沒回來（資料層記著，離開這一頁再回來也算）
+    if (!activeBroadcasts.some((item) => item.id === target.id) || endingIds.has(target.id)) return
     const outcome = await endBroadcast(target.id)
-    if (sender !== userRef.current) return
     // 送出時就記下是哪一則：清單更新後卡片會消失，結果視窗要靠它說明。用函式更新，同一輪回來的兩個結果都留得住
     setResults((prev) => [...prev, { id: target.id, message: target.message, outcome }])
   }
@@ -142,15 +161,6 @@ export function BroadcastsManagePage() {
       歷史廣播 →
     </Button>
   )
-
-  if (loadState.manage !== 'ready') {
-    return (
-      <section className="flex flex-col gap-6 px-8 py-8">
-        <PageHeader title="廣播管理" description={DESCRIPTION} />
-        <LoadStatus state={loadState.manage} onRetry={() => reload('manage')} />
-      </section>
-    )
-  }
 
   return (
     <section className="flex flex-col gap-6 px-8 py-8">
@@ -193,7 +203,7 @@ export function BroadcastsManagePage() {
                   now={now}
                   ending={endingIds.has(broadcast.id)}
                   onEdit={() => openTab(`edit:${broadcast.id}`)}
-                  onEnd={() => setEnding(broadcast)}
+                  onEnd={() => setEndingId(broadcast.id)}
                 />
               ))}
             </div>
@@ -204,10 +214,10 @@ export function BroadcastsManagePage() {
       {ending && (
         <Dialog
           title="結束這則廣播？"
-          onClose={() => setEnding(null)}
+          onClose={() => setEndingId(null)}
           actions={
             <>
-              <Button variant="secondary" onClick={() => setEnding(null)}>
+              <Button variant="secondary" onClick={() => setEndingId(null)}>
                 取消
               </Button>
               <Button variant="danger" onClick={() => confirmEnd(ending)}>
@@ -216,7 +226,10 @@ export function BroadcastsManagePage() {
             </>
           }
         >
-          <p className="text-[15px] leading-6">「{shorten(ending.message)}」會從全站廣播列移除，並移到歷史廣播，其餘廣播照順序遞補。</p>
+          <p className="text-[15px] leading-6">
+            <BroadcastName broadcast={ending} />
+            會從全站廣播列移除，並移到歷史廣播，其餘廣播照順序遞補。
+          </p>
         </Dialog>
       )}
 
