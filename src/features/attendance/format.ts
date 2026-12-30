@@ -1,7 +1,13 @@
+import { departmentLabels, type Department } from '../../types.ts'
 import { demoWorkHours, leaveQuotaHours } from './leavePolicy.ts'
 import { correctionTimes, PUNCH_LABELS, type Correction, offsetDate, type Application, type Decision } from './model.ts'
 
 export const DECISION_LABELS: Record<Decision['status'], string> = { approved: '已核准', rejected: '已駁回', withdrawn: '已撤回' }
+
+export function formatDepartment(code: string | null | undefined) {
+  if (!code) return '—'
+  return Object.hasOwn(departmentLabels, code) ? departmentLabels[code as Department] : code
+}
 
 export function formatDate(date: string) {
   return date.replaceAll('-', '/')

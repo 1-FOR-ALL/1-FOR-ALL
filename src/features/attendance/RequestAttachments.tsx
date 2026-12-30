@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react'
 import { ApiError } from '../../lib/api/client'
+import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
+import { AttendanceDialog } from './AttendanceDialog'
 import { useAttendance } from './attendanceContext'
 import { downloadAttachment, listAttachments, sameAttachments, type Attachment } from './attachments'
 import { attendanceError } from './attendanceApi'
@@ -24,6 +26,7 @@ export function RequestAttachments({
   const [loaded, setLoaded] = useState<{ source: AttendanceRequest['remote']; files: Attachment[]; changed: boolean }>()
   const [error, setError] = useState('')
   const [editError, setEditError] = useState('')
+  const [pendingRemoval, setPendingRemoval] = useState<Attachment>()
   const [attempt, setAttempt] = useState(0)
   const [saving, startSaving] = useTransition()
   const { remote, application } = request
@@ -106,6 +109,18 @@ export function RequestAttachments({
   if (application.type !== 'leave') return null
   if (!remote) return application.proof ? <ProofButton proof={application.proof} /> : '—'
 
+  const editingBlocked = saving || Boolean(operation) || remote.awaitingStatus
+
+  function confirmRemoval() {
+    const api = store.remote
+    if (!api || !pendingRemoval || !count || !files?.includes(pendingRemoval) || editingBlocked || request.decision) return
+    setPendingRemoval(undefined)
+    setEditError('')
+    startSaving(async () => {
+      setEditError(await api.removeProof(request.id, pendingRemoval.id, count))
+    })
+  }
+
   async function openFile(file: Attachment) {
     if (!id) return
     const attachmentId = file.id
@@ -174,14 +189,9 @@ export function RequestAttachments({
                 <button
                   type="button"
                   className="ml-2 text-sm underline"
-                  disabled={saving || Boolean(operation) || request.remote?.awaitingStatus || downloadIssues.get(file.id) === ''}
-                  onClick={() => {
-                    const api = store.remote
-                    if (!api || !count || !window.confirm('確定移除「' + file.file_name + '」？移除後可重新補傳。')) return
-                    startSaving(async () => {
-                      setEditError(await api.removeProof(request.id, file.id, count))
-                    })
-                  }}
+                  aria-haspopup="dialog"
+                  disabled={editingBlocked || downloadIssues.get(file.id) === ''}
+                  onClick={() => setPendingRemoval(file)}
                 >
                   移除附件
                 </button>
@@ -202,7 +212,7 @@ export function RequestAttachments({
             type="file"
             className="sr-only"
             accept="application/pdf,image/png,image/jpeg"
-            disabled={saving || Boolean(operation) || (!!count && !files) || request.remote?.awaitingStatus}
+            disabled={editingBlocked || (!!count && !files)}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
@@ -224,6 +234,24 @@ export function RequestAttachments({
         <span className="text-xs text-ink-2">
           每個檔案上限 5 MB，最多 5 個。{count === MAX_ATTACHMENTS && '已達上限，請先移除附件再補傳。'}
         </span>
+      )}
+      {editable && !request.decision && pendingRemoval && files?.includes(pendingRemoval) && (
+        <AttendanceDialog
+          title="確定移除附件？"
+          onClose={() => setPendingRemoval(undefined)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setPendingRemoval(undefined)}>
+                取消
+              </Button>
+              <Button variant="danger" disabled={editingBlocked} onClick={confirmRemoval}>
+                確認移除
+              </Button>
+            </>
+          }
+        >
+          <p className="wrap-anywhere">移除「{pendingRemoval.file_name}」後，可在假單待審核期間重新補傳。</p>
+        </AttendanceDialog>
       )}
       {editError && <FieldError>{editError}</FieldError>}
       {error && <FieldError>{error}</FieldError>}

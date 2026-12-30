@@ -29,7 +29,8 @@ export function isProof(value: unknown, limit = STORED_PROOF_LIMIT): value is Pr
 }
 
 export async function readProof(file: File, limit = PROOF_LIMIT): Promise<Proof> {
-  if (file.size > limit) throw new Error(limit === API_PROOF_LIMIT ? '每個證明文件上限為 5 MB。' : `證明文件須為 ${PROOF_LIMIT_KIB} KiB 以下。`)
+  if (file.size > limit)
+    throw new Error(limit === API_PROOF_LIMIT ? '每個證明文件上限為 5 MB。' : `證明文件須為 ${PROOF_LIMIT_KIB} KiB 以下。`)
   const bytes = new Uint8Array(await file.arrayBuffer())
   const type = detectType(bytes)
   if (!type || (file.type && file.type !== type)) throw new Error('請選擇有效的 PDF、PNG 或 JPEG 檔案。')

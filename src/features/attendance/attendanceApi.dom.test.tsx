@@ -824,6 +824,36 @@ const proofLeave = { ...leave, attachment_count: 1, requires_attachment: true }
 const originalFile = { id: '7', file_name: 'before.png' }
 const replacement = { id: '8', file_name: 'after.png' }
 
+it('移除附件須再次確認，取消或按 Esc 會回到待審核清單並保留檔案', async () => {
+  const { store, display } = setup()
+  const remove = vi.spyOn(attachments, 'removeAttachment').mockResolvedValue(undefined)
+  request.mockImplementation(async (path) => {
+    if (path === personalLeaves) return [{ ...proofLeave, employee_id: String(admin.id) }]
+    if (path.endsWith('/attachments')) return [originalFile]
+    return []
+  })
+  await store.refresh()
+  render(display(false))
+  fireEvent.click(screen.getByRole('button', { name: '待審核申請' }))
+  const trigger = await screen.findByRole('button', { name: '移除附件' })
+  trigger.focus()
+  fireEvent.click(trigger)
+  expect(screen.getByRole('dialog', { name: '確定移除附件？' }).textContent).toContain(originalFile.file_name)
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(screen.getByRole('dialog', { name: '待審核申請' })).toBeTruthy()
+  expect(document.activeElement).toBe(trigger)
+  fireEvent.click(trigger)
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(remove).not.toHaveBeenCalled()
+  fireEvent.click(trigger)
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '確認移除' }))
+  })
+  expect(remove).toHaveBeenCalledOnce()
+  expect(remove).toHaveBeenCalledWith(leave.id, originalFile.id, admin.id)
+  expect(screen.queryByText(originalFile.file_name)).toBeNull()
+})
+
 it.each(['approved', 'rejected'] as const)(
   '主管確認 %s 時，新增的附件還未出現在待審清單也要擋下送出，回到詳情查看新檔',
   async (decision) => {
@@ -2730,6 +2760,18 @@ it('管理員切換日期後，較晚收到的前一天資料不會覆蓋新的�
   await act(async () => previous.finish())
   expect(screen.queryByText('前一天員工')).toBeNull()
   expect(screen.getByText('09:30')).toBeTruthy()
+})
+
+it.each([
+  ['hr', '人資部'],
+  ['it', '資訊部'],
+  ['研發中心', '研發中心'],
+  [null, '—'],
+])('全公司打卡紀錄將部門 %s 顯示為 %s', async (department, label) => {
+  request.mockResolvedValue([{ employee_id: '31', employee_no: 'E001', name: '測試員工', department, status: 'normal' }])
+  render(<CompanyRecords />)
+  const row = (await screen.findByText('測試員工')).closest('tr')!
+  expect(row.cells[2].textContent).toBe(label)
 })
 
 it('API 附件可超過示範模式上限，超出 5 MB 就攔下', async () => {

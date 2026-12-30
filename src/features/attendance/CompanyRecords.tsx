@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { attendanceError, companyAttendance, currentDay } from './attendanceApi'
+import { formatDepartment } from './format'
 import { isDate } from './model'
 
 const labels: Record<string, string> = {
@@ -80,13 +81,18 @@ function DailyRecords({ date }: { date: string }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="border-b border-line">
-                {[row.employeeNumber, row.name, row.department ?? '—', row.clockIn, row.clockOut, labels[row.status] ?? row.status].map(
-                  (value, index) => (
-                    <td key={index} className="p-3">
-                      {value}
-                    </td>
-                  ),
-                )}
+                {[
+                  row.employeeNumber,
+                  row.name,
+                  formatDepartment(row.department),
+                  row.clockIn,
+                  row.clockOut,
+                  labels[row.status] ?? row.status,
+                ].map((value, index) => (
+                  <td key={index} className="p-3">
+                    {value}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>

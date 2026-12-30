@@ -448,7 +448,9 @@ test('administrator attendance tabs can be scrolled into view and clicked at 320
     for (const sidebarExpanded of [true, false]) {
       for (const { tab, heading } of views) {
         await evaluate((label) => {
-          const button = [...document.querySelectorAll<HTMLButtonElement>('header [role="tab"] button')].find((item) => item.textContent === label)
+          const button = [...document.querySelectorAll<HTMLButtonElement>('header [role="tab"] button')].find(
+            (item) => item.textContent === label,
+          )
           button?.scrollIntoView({ block: 'nearest', inline: 'center' })
         }, tab)
         const layout = await evaluate(() => ({
@@ -464,11 +466,18 @@ test('administrator attendance tabs can be scrolled into view and clicked at 320
           }),
         }))
         assert.equal(layout.sidebarExpanded, sidebarExpanded)
-        assert.deepEqual(layout.tabs.map(({ label }) => label), ['總覽', '出缺勤審核', '我的出缺勤'])
+        assert.deepEqual(
+          layout.tabs.map(({ label }) => label),
+          ['總覽', '出缺勤審核', '我的出缺勤'],
+        )
         for (const bounds of layout.tabs.filter((item) => item.label === tab)) {
           assert.ok(bounds.left >= 0 && bounds.right <= layout.width && bounds.clickable, JSON.stringify({ ...bounds, sidebarExpanded }))
         }
-        assert.equal(layout.scrollWidth, layout.width, `Unexpected horizontal scroll in ${layout.activeTab} (sidebar expanded: ${sidebarExpanded})`)
+        assert.equal(
+          layout.scrollWidth,
+          layout.width,
+          `Unexpected horizontal scroll in ${layout.activeTab} (sidebar expanded: ${sidebarExpanded})`,
+        )
 
         const { x, y } = layout.tabs.find(({ label }) => label === tab)!
         await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
@@ -1041,7 +1050,10 @@ test('a department manager can request leave and HR can review employees and man
     () => evaluate(() => Boolean(document.querySelector('main table[aria-label="出缺勤紀錄"] tbody tr'))),
     'The new manager’s personal attendance did not load',
   )
-  assert.equal(await evaluate(() => document.querySelectorAll('main table:not([aria-label="出缺勤紀錄"]) tbody tr, [role="dialog"]').length), 0)
+  assert.equal(
+    await evaluate(() => document.querySelectorAll('main table:not([aria-label="出缺勤紀錄"]) tbody tr, [role="dialog"]').length),
+    0,
+  )
   assert.equal(await evaluate(() => Boolean(document.querySelector('[role="dialog"] button[aria-label^="預覽附件"]'))), false)
 })
 
