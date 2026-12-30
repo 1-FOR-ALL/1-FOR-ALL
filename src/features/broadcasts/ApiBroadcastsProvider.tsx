@@ -20,8 +20,11 @@ interface State {
   /** 後端回傳的清單；null 表示還沒讀到 */
   lists: Record<ListScope, Broadcast[] | null>
   load: Record<ListScope, LoadState>
-  /** 不帶搜尋字時有沒有任何歷史廣播 */
-  hasHistory: boolean
+  /**
+   * 不帶搜尋字時有沒有任何歷史廣播；null 表示還不知道（還沒讀到，或被後端拒絕之後還沒重新確認）。
+   * 只有不帶搜尋字的讀取回傳空的清單才能斷定「沒有」；不知道時畫面保留搜尋框，使用者才清得掉搜尋字
+   */
+  hasHistory: boolean | null
   /** 搜尋框裡的文字（還沒送給後端的也算） */
   historyQuery: string
   /** 目前的歷史清單是用哪個搜尋字讀到的（去掉前後空白）；還沒讀到時是 null */
@@ -50,7 +53,7 @@ const initialState = (at: Date): State => ({
   now: at,
   lists: { live: null, manage: null, history: null },
   load: { live: 'loading', manage: 'loading', history: 'loading' },
-  hasHistory: false,
+  hasHistory: null,
   historyQuery: '',
   historyListQuery: null,
   historyFailedQuery: null,
@@ -61,7 +64,7 @@ function reducer(state: State, action: Action): State {
     case 'loaded': {
       const { scope, rows, query } = action
       // 沒有搜尋字的結果才能斷定「完全沒有歷史廣播」；有搜尋字時只能從「有結果」推得「有歷史廣播」
-      const hasHistory = scope !== 'history' ? state.hasHistory : query === '' ? rows.length > 0 : state.hasHistory || rows.length > 0
+      const hasHistory = scope !== 'history' ? state.hasHistory : query === '' ? rows.length > 0 : rows.length > 0 ? true : state.hasHistory
       return {
         ...state,
         // 一併更新現在時間：剛發布或剛結束的廣播才會立即反映，不必等下一次 tick
@@ -88,7 +91,8 @@ function reducer(state: State, action: Action): State {
         ...state,
         lists: { ...state.lists, [action.scope]: null },
         load: { ...state.load, [action.scope]: 'forbidden' },
-        ...(action.scope === 'history' ? { hasHistory: false, historyListQuery: null, historyFailedQuery: null } : null),
+        // 搜尋字留著（重試時照樣用它搜尋）；有沒有歷史廣播要等重新讀到才知道
+        ...(action.scope === 'history' ? { hasHistory: null, historyListQuery: null, historyFailedQuery: null } : null),
       }
     case 'cleared':
       if (state.lists[action.scope] === null && state.load[action.scope] === 'loading') return state
@@ -143,16 +147,19 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async (scope: ListScope) => {
     const seq = ++issued.current[scope]
     const q = scope === 'history' ? query.current : ''
-    // 發出之後搜尋字換了：這份結果不是現在要的
-    const stale = () => seq <= applied.current[scope] || (scope === 'history' && q !== query.current)
+    /** 已經採用了更新的答覆：這次的回應不論成功或失敗都丟棄 */
+    const superseded = () => seq <= applied.current[scope]
+    /** 發出之後搜尋字換了：這份結果（或這次失敗）不是現在要的 */
+    const otherQuery = () => scope === 'history' && q !== query.current
     try {
       const rows = await (scope === 'live' ? api.fetchLive() : scope === 'manage' ? api.fetchManage() : api.fetchHistory(q))
-      if (stale()) return
+      if (superseded() || otherQuery()) return
       applied.current[scope] = seq
       dispatch({ type: 'loaded', scope, rows, query: q, at: new Date() })
     } catch (error) {
-      if (stale()) return
-      // 連線中斷等失敗可以繼續顯示已讀到的資料；後端明確拒絕時不行
+      if (superseded()) return
+      // 連線中斷等失敗可以繼續顯示已讀到的資料；後端明確拒絕時不行。
+      // 拒絕只看序號、不看搜尋字：有沒有權限和搜尋什麼字無關，換了搜尋字之後才回來的拒絕一樣要清掉清單
       if (error instanceof ApiError && error.status === 403) {
         // 拒絕和讀到資料一樣是後端的答覆，要記下序號：比它早發出、卻比它晚回來的成功回應是拒絕之前的資料，不能再放回畫面。
         // 之後才發出的讀取（定時重新讀取、重試）成功時序號較大，權限恢復後清單照常回來
@@ -160,6 +167,7 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'forbidden', scope })
         return
       }
+      if (otherQuery()) return
       // 沒有得到答覆（連不上、逾時、伺服器錯誤）不記序號：較早發出的讀取之後成功回來，仍是可以顯示的資料
       dispatch({ type: 'failed', scope, query: q })
     }
@@ -322,7 +330,9 @@ export function ApiBroadcastsProvider({ children }: { children: ReactNode }) {
       liveBroadcasts: store.selectLive(lists.live ?? [], now),
       // 可見範圍（管理員看全部、主管只看自己建立的）與搜尋都由後端決定
       historyBroadcasts: store.selectHistory(lists.history ?? [], now),
-      hasHistory: state.hasHistory,
+      // 讀到了清單卻還不知道（被拒絕後用搜尋字重試，這個字沒有結果）時當成有：
+      // 畫面保留搜尋框並顯示查無結果，不說「還沒有歷史廣播」
+      hasHistory: state.hasHistory ?? state.load.history === 'ready',
       historyQuery: state.historyQuery,
       setHistoryQuery,
       historySearch,

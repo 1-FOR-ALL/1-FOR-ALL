@@ -1,5 +1,5 @@
 import { Inbox } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { StatusTag } from '../../components/ui/StatusTag'
@@ -32,12 +32,15 @@ function BroadcastCard({
   broadcast,
   order,
   now,
+  ending,
   onEdit,
   onEnd,
 }: {
   broadcast: Broadcast
   order: number
   now: Date
+  /** 這一則的結束請求已經送出、結果還沒回來：不能再按「結束廣播」 */
+  ending: boolean
   onEdit: () => void
   onEnd: () => void
 }) {
@@ -53,7 +56,7 @@ function BroadcastCard({
           <Button variant="secondary" onClick={onEdit}>
             編輯
           </Button>
-          <Button variant="danger" onClick={onEnd}>
+          <Button variant="danger" disabled={ending} onClick={onEnd}>
             結束廣播
           </Button>
         </div>
@@ -80,6 +83,27 @@ export function BroadcastsManagePage() {
   const [ended, setEnded] = useState<'done' | 'already' | null>(null)
   /** 無法結束（連不上後端、沒有權限等）時顯示的原因；廣播維持原狀 */
   const [endFailure, setEndFailure] = useState<{ message: string; uncertain: boolean } | null>(null)
+  /** 結束請求已經送出、結果還沒回來的廣播：後端慢時避免以為沒按到而再送一次，看到互相矛盾的兩個結果 */
+  const [endingIds, setEndingIds] = useState<ReadonlySet<Broadcast['id']>>(new Set())
+  const inFlight = useRef(new Set<Broadcast['id']>())
+
+  const confirmEnd = async (target: Broadcast) => {
+    // 先關閉確認視窗，避免寫入完成前連按兩次
+    setEnding(null)
+    if (inFlight.current.has(target.id)) return
+    inFlight.current.add(target.id)
+    setEndingIds(new Set(inFlight.current))
+    try {
+      const result = await endBroadcast(target.id)
+      if (result.ok) setEnded('done')
+      else if (result.reason === 'failed') setEndFailure({ message: result.message, uncertain: result.uncertain === true })
+      else setEnded('already')
+    } finally {
+      // 沒有完成時解除，讓使用者可以再試一次；成功時這則廣播會從清單消失
+      inFlight.current.delete(target.id)
+      setEndingIds(new Set(inFlight.current))
+    }
+  }
 
   const historyButton = (
     <Button variant="secondary" onClick={() => openTab('history')}>
@@ -135,6 +159,7 @@ export function BroadcastsManagePage() {
                   broadcast={broadcast}
                   order={index + 1}
                   now={now}
+                  ending={endingIds.has(broadcast.id)}
                   onEdit={() => openTab(`edit:${broadcast.id}`)}
                   onEnd={() => setEnding(broadcast)}
                 />
@@ -153,17 +178,7 @@ export function BroadcastsManagePage() {
               <Button variant="secondary" onClick={() => setEnding(null)}>
                 取消
               </Button>
-              <Button
-                variant="danger"
-                onClick={async () => {
-                  // 先關閉確認視窗，避免寫入完成前連按兩次
-                  setEnding(null)
-                  const result = await endBroadcast(ending.id)
-                  if (result.ok) setEnded('done')
-                  else if (result.reason === 'failed') setEndFailure({ message: result.message, uncertain: result.uncertain === true })
-                  else setEnded('already')
-                }}
-              >
+              <Button variant="danger" onClick={() => confirmEnd(ending)}>
                 確認結束
               </Button>
             </>

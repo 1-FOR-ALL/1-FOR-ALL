@@ -21,6 +21,9 @@ export function BroadcastHistoryPage() {
   const [page, setPage] = useState(1)
   const [republishing, setRepublishing] = useState<Broadcast | null>(null)
 
+  // 被後端拒絕（403）時關掉重新發布視窗：之後權限恢復，原本那則廣播不一定還看得到，不能帶著它自己重開
+  if (loadState.history === 'forbidden' && republishing) setRepublishing(null)
+
   // 在這一頁期間讀取歷史清單；離開時清空搜尋字，下次進來從全部開始
   useEffect(() => watch('history'), [watch])
   useEffect(() => () => setHistoryQuery(''), [setHistoryQuery])

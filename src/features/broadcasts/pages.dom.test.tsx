@@ -850,3 +850,144 @@ describe('歷史廣播', () => {
     expect(fetchHistory).toHaveBeenLastCalledWith('')
   })
 })
+
+describe('第五輪審查後補上的行為', () => {
+  const rows = () => document.body.querySelectorAll('button[role="row"]')
+  const searchBox = () => document.body.querySelector<HTMLInputElement>('input[type="search"]')
+  const DENIED = () => new ApiError(403, 'Forbidden')
+  const endButtons = () => [...document.body.querySelectorAll('button')].filter((button) => button.textContent?.trim() === '結束廣播')
+
+  // spectra-scenario: broadcast-api / 後端拒絕讀取時清掉清單 / 較早發出的讀取在拒絕之後才回來
+  it('換了搜尋字之後，舊搜尋字的讀取才被拒絕（403）：一樣清掉清單，不再列出拒絕之前的資料', async () => {
+    const old = deferred<Broadcast[]>()
+    fetchHistory
+      .mockResolvedValueOnce([ended('7')])
+      .mockReturnValueOnce(old.promise)
+      .mockRejectedValue(OFFLINE)
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/history')
+    await settle()
+    expect(pageText()).toContain('廣播 7')
+    // 定時重新讀取（沒有搜尋字）還沒回來，使用者改了搜尋字，新的搜尋連不上
+    await advance(TICK_MS)
+    await typeInto(searchBox()!, 'new')
+    await advance(SEARCH_DELAY_MS)
+    expect(fetchHistory).toHaveBeenLastCalledWith('new')
+
+    old.reject(DENIED())
+    await settle()
+    expect(app.ctx().loadState.history).toBe('forbidden')
+    expect(app.ctx().historyBroadcasts).toEqual([])
+    expect(pageText()).toContain('你沒有權限查看這些廣播')
+    expect(pageText()).not.toContain('廣播 7')
+  })
+
+  it('較新的讀取已經成功之後，較早發出的讀取才被拒絕（403）：忽略，清單照常顯示', async () => {
+    const old = deferred<Broadcast[]>()
+    fetchHistory
+      .mockResolvedValueOnce([ended('7')])
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValue([ended('8')])
+    const app = await mountBroadcasts(MANAGER, '/broadcasts/history')
+    await settle()
+    await advance(TICK_MS)
+    await advance(TICK_MS)
+    expect(pageText()).toContain('廣播 8')
+    old.reject(DENIED())
+    await settle()
+    expect(app.ctx().loadState.history).toBe('ready')
+    expect(pageText()).toContain('廣播 8')
+  })
+
+  // spectra-scenario: broadcast-api / 後端拒絕讀取時清掉清單 / 拒絕時開著的重新發布視窗
+  it('開著重新發布視窗時被拒絕（403），之後權限恢復：視窗不會帶著拒絕之前的廣播自己重開', async () => {
+    fetchHistory.mockResolvedValueOnce([ended('7')]).mockRejectedValueOnce(DENIED())
+    await mountBroadcasts(MANAGER, '/broadcasts/history')
+    await settle()
+    await click(rows()[0] as HTMLElement)
+    expect(pageText()).toContain('重新發布廣播')
+
+    await advance(TICK_MS)
+    expect(pageText()).toContain('你沒有權限查看這些廣播')
+    expect(pageText()).not.toContain('重新發布廣播')
+
+    fetchHistory.mockResolvedValue([ended('8')])
+    await click(buttonNamed('重試'))
+    expect(pageText()).toContain('廣播 8')
+    expect(pageText()).not.toContain('重新發布廣播')
+    expect(document.body.innerHTML).not.toContain('廣播 7')
+
+    await click(rows()[0] as HTMLElement)
+    expect(pageText()).toContain('重新發布廣播')
+  })
+
+  // spectra-scenario: broadcast-api / 搜尋沒有結果
+  it('有搜尋字時被拒絕（403），重試後這個字沒有結果：搜尋框還在、顯示查無結果，不說「還沒有歷史廣播」；清空後列出全部', async () => {
+    fetchHistory.mockResolvedValue(Array.from({ length: 3 }, (_, index) => ended(String(index + 1))))
+    await mountBroadcasts(MANAGER, '/broadcasts/history')
+    await settle()
+    fetchHistory.mockRejectedValueOnce(DENIED())
+    await typeInto(searchBox()!, 'zzz')
+    await advance(SEARCH_DELAY_MS)
+    expect(pageText()).toContain('你沒有權限查看這些廣播')
+
+    fetchHistory.mockResolvedValue([])
+    await click(buttonNamed('重試'))
+    expect(fetchHistory).toHaveBeenLastCalledWith('zzz')
+    expect(searchBox()?.value).toBe('zzz')
+    expect(pageText()).toContain('找不到符合的廣播')
+    expect(pageText()).not.toContain('還沒有歷史廣播')
+
+    fetchHistory.mockResolvedValue([ended('1')])
+    await typeInto(searchBox()!, '')
+    await advance(SEARCH_DELAY_MS)
+    expect(fetchHistory).toHaveBeenLastCalledWith('')
+    expect(pageText()).toContain('廣播 1')
+  })
+
+  it('沒有搜尋字時被拒絕（403），重試後後端沒有任何歷史廣播：顯示「還沒有歷史廣播」', async () => {
+    fetchHistory.mockResolvedValueOnce([ended('7')]).mockRejectedValueOnce(DENIED())
+    await mountBroadcasts(MANAGER, '/broadcasts/history')
+    await settle()
+    await advance(TICK_MS)
+    fetchHistory.mockResolvedValue([])
+    await click(buttonNamed('重試'))
+    expect(pageText()).toContain('還沒有歷史廣播')
+    expect(searchBox()).toBeNull()
+  })
+
+  // spectra-scenario: broadcast-api / 結果回來前不能重複結束
+  it('結束廣播的結果回來前：那一則的「結束廣播」停用，不能再送一次；其他廣播不受影響', async () => {
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' }), item('8', { message: '停電通知' })])
+    const pending = deferred<{ ok: true }>()
+    endBroadcastById.mockReturnValueOnce(pending.promise)
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    await click(endButtons()[0])
+    await click(buttonNamed('確認結束'))
+    expect(endButtons()[0].disabled).toBe(true)
+    expect(endButtons()[1].disabled).toBe(false)
+    await click(endButtons()[0])
+    expect(pageText()).not.toContain('結束這則廣播？')
+
+    fetchManage.mockResolvedValue([item('8', { message: '停電通知' })])
+    pending.resolve({ ok: true })
+    await settle()
+    expect(endBroadcastById).toHaveBeenCalledTimes(1)
+    expect(pageText()).toContain('✓ 廣播已結束')
+  })
+
+  it('結束廣播沒有完成：結果回來後「結束廣播」恢復，可以再試一次', async () => {
+    fetchManage.mockResolvedValue([item('7', { message: '尾牙報名開始' })])
+    const pending = deferred<typeof FORBIDDEN>()
+    endBroadcastById.mockReturnValueOnce(pending.promise)
+    await mountBroadcasts(MANAGER, '/broadcasts')
+    await settle()
+    await click(endButtons()[0])
+    await click(buttonNamed('確認結束'))
+    expect(endButtons()[0].disabled).toBe(true)
+    pending.resolve(FORBIDDEN)
+    await settle()
+    expect(pageText()).toContain('無法結束廣播')
+    expect(endButtons()[0].disabled).toBe(false)
+  })
+})
