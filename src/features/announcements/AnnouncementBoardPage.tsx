@@ -118,7 +118,7 @@ export function AnnouncementBoardPage() {
       {board.state === 'loading' ? (
         <Loading />
       ) : board.state === 'error' ? (
-        <LoadFailed onReload={() => reload('board')} />
+        <LoadFailed denied={board.denied} onReload={() => reload('board')} />
       ) : (
         <>
           <p className="text-[13px] leading-5 text-ink-2">

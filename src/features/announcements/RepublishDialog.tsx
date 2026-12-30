@@ -39,6 +39,8 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
 
   /** 寫入進行中：避免連按兩次發布成兩則 */
   const busy = useRef(false)
+  /** 寫入進行中（畫面用）：欄位與發布按鈕停用，送出的內容和畫面上的一致；結果回來才恢復 */
+  const [submitting, setSubmitting] = useState(false)
   /** 排隊中的寫入；離開表單（放棄變更、關閉頁籤或視窗）時取消，放棄的內容才不會在之後被寫入 */
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -54,11 +56,13 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
     if (!form.validate({ now: trustLocalClock ? new Date() : null, mode: 'republish', allowedDepartments: departmentOptions(currentUser) }))
       return
     busy.current = true
+    setSubmitting(true)
     const controller = new AbortController()
     pending.current = controller
     const result = await createAnnouncement(form.values, 'republish', { signal: controller.signal, sourceId: original.id }).finally(() => {
       busy.current = false
     })
+    setSubmitting(false)
     if (result.ok) setCreated(result.created)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
     // 來源公告已看不到（例如切換身分後）：不建立新公告，關閉視窗
@@ -93,7 +97,9 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
             <Button variant="secondary" onClick={cancel}>
               取消
             </Button>
-            <Button onClick={submit}>重新發布</Button>
+            <Button disabled={submitting} onClick={submit}>
+              {submitting ? '發布中…' : '重新發布'}
+            </Button>
           </>
         }
       >
@@ -110,6 +116,7 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
           now={trustLocalClock ? now : null}
           departments={departmentOptions(currentUser)}
           variant="dialog"
+          disabled={submitting}
         />
         {notice && <FieldError>{notice}</FieldError>}
       </Dialog>

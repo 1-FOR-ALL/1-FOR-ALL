@@ -8,12 +8,13 @@ export type InvalidResult = { ok: false; reason: 'invalid'; errors: Announcement
 /**
  * 寫入還在排隊時使用者已離開表單（放棄變更、關閉頁籤），這次寫入取消，資料不變。
  * 後端模式另一種情況：結果回來時登入者已經換人，這個結果不屬於現在的登入者，一律丟棄、不顯示。
+ * sent：請求已經送到後端才取消（後端模式）——後端可能已經完成，資料層會重新讀取；畫面一樣不顯示結果。
  */
-export type CancelledResult = { ok: false; reason: 'cancelled' }
+export type CancelledResult = { ok: false; reason: 'cancelled'; sent?: true }
 
 /**
  * 後端沒有完成這次寫入，或無法確認有沒有完成；message 是可以直接顯示的中文。
- * uncertain：請求可能已經送到後端（連線中斷、逾時、回應看不懂），畫面不得說「沒有變動」。
+ * uncertain：請求可能已經送到後端（連線中斷、逾時、後端回 5xx、回應看不懂），畫面不得說「沒有變動」。
  */
 export type FailedResult = { ok: false; reason: 'failed'; message: string; uncertain?: true }
 
@@ -50,7 +51,7 @@ export type ManageResult =
 /** 清單的讀取狀態：loading 是這組條件還沒讀到；error 是這組條件從未讀到而讀取失敗 */
 export type LoadState = 'loading' | 'ready' | 'error'
 
-/** 單則公告的讀取狀態：missing 是確定不存在或目前使用者看不到 */
+/** 單則公告的讀取狀態：missing 是確定不存在或目前使用者看不到（這時取不到任何內容） */
 export type ItemState = 'loading' | 'ready' | 'missing' | 'error'
 
 /** 三份清單：公告區、公告管理、歷史公告 */
@@ -86,6 +87,8 @@ export interface PageView {
   pageCount: number
   /** 不看篩選與搜尋時，目前使用者有沒有任何看得到的公告（分辨「目前沒有公告」與「查無符合的公告」） */
   hasAny: boolean
+  /** state 為 error 時：後端明確拒絕（沒有權限），不是連不上；這時原本讀到的資料已經清掉 */
+  denied?: boolean
 }
 
 /**
@@ -109,7 +112,7 @@ export interface AnnouncementsContextValue {
   /** 重新讀取某一份清單（「重新載入」按鈕） */
   reload: (scope: ListScope) => void
   /** 公告區：發給目前使用者的公告；內容頁籤與搜尋由頁面篩選 */
-  board: { state: LoadState; items: Announcement[] }
+  board: { state: LoadState; items: Announcement[]; /** 後端明確拒絕（沒有權限）：清單已清掉 */ denied?: boolean }
   /**
    * 公告區的公告（和 board.items 相同）與是否載入失敗。
    * 首頁模組（features/home）用這兩個欄位顯示公告輪播，保留原本的名稱讓它不必修改；公告模組自己的頁面請用 board。
@@ -125,10 +128,11 @@ export interface AnnouncementsContextValue {
   setHistoryQuery: (patch: Partial<HistoryQuery>) => void
   /**
    * 宣告需要某一則公告（詳情頁、頂部列的詳情頁籤標題），回傳取消函式。
-   * poll：這一則跟著每 30 秒重讀（目前所在的詳情頁才需要）。
+   * poll：開始使用時一律讀最新的（目前所在的詳情頁）；沒給時已經有內容就不另外讀（只需要標題的頁籤）。
+   * 不論有沒有給，宣告期間都跟著每 30 秒重讀：沒有選取的詳情頁籤也要知道公告已經下架或看不到了。
    */
   watchAnnouncement: (id: string, options?: { poll?: boolean }) => () => void
-  /** 最後讀到的公告內容；確定已不存在之後仍保留最後一份，讓編輯中的表單不會消失 */
+  /** 最後讀到的公告內容；確定已不存在或看不到（missing）之後不再提供，畫面不能繼續顯示已經失去權限的內容 */
   getAnnouncement: (id: string) => Announcement | undefined
   announcementState: (id: string) => ItemState
   /** 重新讀取某一則公告 */
@@ -144,8 +148,9 @@ export interface AnnouncementsContextValue {
   ) => Promise<CreateResult>
   /**
    * 編輯：寫入前用最新公告與當下時間判斷狀態。
-   * 公告已下架時回傳 expired，舊草稿不能讓它重新上線。
-   * 公告已發布、且草稿改到鎖定欄位時回傳 locked_fields_changed；onlyUnlocked 為 true 時只套用內文與下架時間。
+   * 公告已下架時回傳 expired，舊草稿不能讓它重新上線。已不存在、看不到或不能管理時回傳 unavailable，不寫入。
+   * 公告已發布、且草稿改到鎖定欄位時回傳 locked_fields_changed；onlyUnlocked 為 true 時只套用內文與下架時間
+   * （不論這邊看到的狀態是不是已發布，其他欄位一律不送）。
    * base 是表單根據的原始值：只套用表單實際改過的欄位，其餘沿用最新公告，別人已存的欄位不會被舊表單蓋回。
    */
   updateAnnouncement: (

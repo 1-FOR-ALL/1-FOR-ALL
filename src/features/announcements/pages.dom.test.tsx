@@ -277,6 +277,19 @@ describe('後端模式', () => {
       expect(cardTitles()).toHaveLength(3)
     })
 
+    // spectra-scenario: announcement-api / 後端拒絕讀取清單
+    it('讀到之後後端回 403：卡片清掉，顯示沒有權限（不是請檢查網路連線）', async () => {
+      fetchBoard.mockResolvedValue([item('1', { title: '尾牙報名' })])
+      await mountAnnouncements(WANG, '/announcements')
+      expect(cardTitles()).toEqual(['尾牙報名'])
+      fetchBoard.mockRejectedValue(new ApiError(403, 'Forbidden'))
+      await advance(TICK_MS)
+      expect(cardTitles()).toEqual([])
+      expect(pageText()).not.toContain('尾牙報名')
+      expect(pageText()).toContain('沒有權限查看公告')
+      expect(pageText()).not.toContain('請檢查網路連線')
+    })
+
     it('網址指定的公告：清單讀到之前不清掉網址，讀到後打開詳情', async () => {
       const pending = deferred<Announcement[]>()
       fetchBoard.mockReturnValue(pending.promise)
@@ -424,6 +437,26 @@ describe('後端模式', () => {
       expect(historyRows()).toBe(1)
     })
 
+    // spectra-scenario: announcement-api / 寫入期間表單鎖定
+    it('重新發布的結果回來之前：欄位與按鈕停用並顯示「發布中…」', async () => {
+      fetchHistoryPage.mockResolvedValue(pageOf([past('7', { title: '消防演練' })]))
+      await mountAnnouncements(ADMIN, '/announcements/manage/history')
+      await click(document.body.querySelector<HTMLElement>('button[role="row"]')!)
+      await typeInto(field('新的下架時間'), TOMORROW)
+      const publishing = deferred<Awaited<ReturnType<typeof api.createAnnouncement>>>()
+      createAnnouncement.mockReturnValue(publishing.promise)
+      await click(buttonNamed('重新發布'))
+      expect(buttonNamed('發布中…').disabled).toBe(true)
+      expect(field('標題').disabled).toBe(true)
+      expect(field('內文').disabled).toBe(true)
+      await click(buttonNamed('發布中…'))
+      expect(createAnnouncement).toHaveBeenCalledTimes(1)
+      publishing.resolve({ ok: false, reason: 'failed', message: '沒有權限執行這個操作' })
+      await settle()
+      expect(buttonNamed('重新發布').disabled).toBe(false)
+      expect(field('標題').disabled).toBe(false)
+    })
+
     it('重新發布時後端沒有完成：訊息顯示在視窗裡，表單內容保留', async () => {
       fetchHistoryPage.mockResolvedValue(pageOf([past('7', { title: '消防演練' })]))
       await mountAnnouncements(ADMIN, '/announcements/manage/history')
@@ -479,6 +512,61 @@ describe('後端模式', () => {
     })
 
     // spectra-scenario: announcement-api / 別人的公告不顯示管理按鈕
+    // spectra-scenario: announcement-api / 公告已不存在或已看不到時不留舊內容
+    it('成功 → 403 或 404：不再顯示原本的內容，開著的確認視窗關閉，頁籤關閉回到列表', async () => {
+      fetchAnnouncement.mockResolvedValue(item('42', { title: '週會改期', content: '改到週四下午' }))
+      const app = await mountAnnouncements(ADMIN, '/announcements/manage/42')
+      await click(buttonNamed('刪除'))
+      expect(pageText()).toContain('刪除此公告？')
+      fetchAnnouncement.mockResolvedValue(null)
+      await advance(TICK_MS)
+      expect(pageText()).not.toContain('刪除此公告？')
+      expect(pageText()).not.toContain('改到週四下午')
+      expect(app.path()).toBe('/announcements/manage')
+      expect(deleteAnnouncement).not.toHaveBeenCalled()
+    })
+
+    it('成功 → 後端說已經不能管理：管理按鈕消失，開著的確認視窗關閉；權限恢復後不會自己再跳出來', async () => {
+      const shown = item('42', { title: '週會改期' })
+      fetchAnnouncement.mockResolvedValue(shown)
+      await mountAnnouncements(ADMIN, '/announcements/manage/42')
+      await click(buttonNamed('提前下架'))
+      expect(hasButton('確認下架')).toBe(true)
+      fetchAnnouncement.mockResolvedValue({ ...shown, can_manage: false })
+      await advance(TICK_MS)
+      expect(hasButton('確認下架')).toBe(false)
+      expect(hasButton('提前下架')).toBe(false)
+      expect(hasButton('編輯')).toBe(false)
+      expect(pageText()).toContain('週會改期')
+      fetchAnnouncement.mockResolvedValue(shown)
+      await advance(TICK_MS)
+      expect(hasButton('提前下架')).toBe(true)
+      expect(hasButton('確認下架')).toBe(false)
+    })
+
+    it('成功 → 暫時斷線：原本的詳情與管理按鈕都還在', async () => {
+      fetchAnnouncement.mockResolvedValue(item('42', { title: '週會改期' }))
+      await mountAnnouncements(ADMIN, '/announcements/manage/42')
+      fetchAnnouncement.mockRejectedValue(OFFLINE)
+      await advance(TICK_MS)
+      expect(pageText()).toContain('週會改期')
+      expect(hasButton('編輯')).toBe(true)
+    })
+
+    // spectra-scenario: announcement-api / 沒有選取的詳情頁籤也跟著重讀
+    it('沒有選取的詳情頁籤：公告到期後，下一次定時重讀就從頂部列消失', async () => {
+      fetchAnnouncement.mockImplementation(async (id) => item(id))
+      const app = await mountAnnouncements(ADMIN, '/announcements/manage/42')
+      await act(async () => {
+        await app.router?.navigate('/announcements/manage/43')
+      })
+      await settle()
+      expect(app.tabs()?.map((tab) => tab.id)).toEqual(['main', 'detail:42', 'detail:43'])
+      fetchAnnouncement.mockImplementation(async (id) => item(id, id === '42' ? { status: 'expired' } : {}))
+      await advance(TICK_MS)
+      expect(app.tabs()?.map((tab) => tab.id)).toEqual(['main', 'detail:43'])
+    })
+
     it('can_manage 為 false：沒有編輯、提前下架、刪除', async () => {
       // 建立者 id 和登入者相同也一樣：以後端的判斷為準
       fetchAnnouncement.mockResolvedValue(item('42', { can_manage: false, created_by: CHEN.id }))
@@ -585,6 +673,27 @@ describe('後端模式', () => {
     })
 
     // spectra-scenario: announcement-api / 欄位沒填好時不送出
+    // spectra-scenario: announcement-api / 寫入期間表單鎖定
+    it('發布的結果回來之前：欄位與按鈕停用並顯示「發布中…」，內容不能再改；失敗後恢復', async () => {
+      await mountAnnouncements(CHEN, '/announcements/manage/new')
+      await fillAndPreview()
+      const publishing = deferred<Awaited<ReturnType<typeof api.createAnnouncement>>>()
+      createAnnouncement.mockReturnValue(publishing.promise)
+      await click(buttonNamed('確認發布'))
+      expect(buttonNamed('發布中…').disabled).toBe(true)
+      expect(field('標題').disabled).toBe(true)
+      expect(field('內文').disabled).toBe(true)
+      expect(field('下架時間').disabled).toBe(true)
+      await click(buttonNamed('發布中…'))
+      expect(createAnnouncement).toHaveBeenCalledTimes(1)
+
+      publishing.resolve({ ok: false, reason: 'failed', message: '沒有權限執行這個操作' })
+      await settle()
+      expect(buttonNamed('預覽並發布').disabled).toBe(false)
+      expect(field('內文').disabled).toBe(false)
+      expect((field('內文') as HTMLTextAreaElement).value).toBe('12/30 晚上六點')
+    })
+
     it('標題是空的：顯示「請輸入標題」，不開預覽也不發請求', async () => {
       await mountAnnouncements(CHEN, '/announcements/manage/new')
       await click(buttonNamed('預覽並發布'))
@@ -770,10 +879,9 @@ describe('後端模式', () => {
       updateAnnouncement.mockReturnValue(saving.promise)
       await click(buttonNamed('儲存變更'))
 
-      // 定時重讀發現公告已經不在了
-      fetchAnnouncement.mockResolvedValue(null)
+      // 定時重讀發現公告已經下架
+      fetchAnnouncement.mockResolvedValue({ ...original, status: 'expired' })
       await advance(TICK_MS)
-      expect(app.ctx().announcementState('42')).toBe('missing')
       expect(app.path()).toBe('/announcements/manage/42')
       expect(pageText()).toContain('編輯公告')
       expect((field('內文') as HTMLTextAreaElement).value).toBe('新內容')
@@ -781,6 +889,174 @@ describe('後端模式', () => {
       saving.resolve({ ok: false, reason: 'expired' })
       await settle()
       expect(pageText()).toContain('這則公告已下架，無法再修改')
+      expect((field('內文') as HTMLTextAreaElement).value).toBe('新內容')
+    })
+
+    // spectra-scenario: announcement-api / 編輯途中公告已不存在或已看不到
+    describe('編輯途中公告已不存在、看不到或不能管理', () => {
+      it('編輯中 → 404：不再顯示原文也不能儲存，自己改過的內容還看得到；有改動時不發 PATCH、不顯示更新成功', async () => {
+        const app = await openEditor()
+        fetchAnnouncement.mockResolvedValue(null)
+        await advance(TICK_MS)
+        expect(app.ctx().announcementState('42')).toBe('missing')
+        // 頁籤還在：草稿沒有被丟掉
+        expect(app.path()).toBe('/announcements/manage/42')
+        expect(pageText()).toContain('這則公告已不存在，或你已無法查看或管理它')
+        expect(pageText()).toContain('新內容')
+        // 沒改過的欄位是後端的原文，不再顯示
+        expect(pageText()).not.toContain('週會改期')
+        expect(pageText()).not.toContain('舊內容')
+        expect(document.body.querySelector('textarea')).toBeNull()
+        expect(hasButton('儲存變更')).toBe(false)
+        expect(hasButton('提前下架')).toBe(false)
+        expect(hasButton('刪除')).toBe(false)
+        expect(updateAnnouncement).not.toHaveBeenCalled()
+        expect(pageText()).not.toContain('✓ 公告已更新')
+
+        await click(buttonNamed('放棄草稿'))
+        expect(app.path()).toBe('/announcements/manage')
+      })
+
+      it('編輯中 → 404，還沒改任何內容：直接關閉頁籤，不發 PATCH、不顯示更新成功', async () => {
+        fetchAnnouncement.mockResolvedValue(original)
+        const app = await mountAnnouncements(CHEN, '/announcements/manage/42')
+        await click(buttonNamed('編輯'))
+        fetchAnnouncement.mockResolvedValue(null)
+        await advance(TICK_MS)
+        expect(app.path()).toBe('/announcements/manage')
+        expect(updateAnnouncement).not.toHaveBeenCalled()
+        expect(pageText()).not.toContain('✓ 公告已更新')
+      })
+
+      it('畫面還沒更新就原樣按儲存、後端其實已經 404：不發 PATCH、不顯示更新成功', async () => {
+        fetchAnnouncement.mockResolvedValue(original)
+        const app = await mountAnnouncements(CHEN, '/announcements/manage/42')
+        await click(buttonNamed('編輯'))
+        fetchAnnouncement.mockResolvedValue(null)
+        await click(buttonNamed('儲存變更'))
+        expect(updateAnnouncement).not.toHaveBeenCalled()
+        expect(pageText()).not.toContain('✓ 公告已更新')
+        expect(app.path()).toBe('/announcements/manage')
+      })
+
+      it('編輯中 → 後端說已經不能管理：表單換成草稿，不能儲存；放棄草稿後回到唯讀的詳情', async () => {
+        const app = await openEditor()
+        fetchAnnouncement.mockResolvedValue({ ...original, can_manage: false })
+        await advance(TICK_MS)
+        expect(pageText()).toContain('這則公告已不存在，或你已無法查看或管理它')
+        expect(pageText()).toContain('新內容')
+        expect(hasButton('儲存變更')).toBe(false)
+        await click(buttonNamed('放棄草稿'))
+        expect(app.path()).toBe('/announcements/manage/42')
+        expect(pageText()).toContain('舊內容')
+        expect(hasButton('編輯')).toBe(false)
+      })
+
+      it('編輯中 → 暫時斷線：表單與草稿都保留，可以繼續儲存', async () => {
+        await openEditor()
+        fetchAnnouncement.mockRejectedValue(OFFLINE)
+        await advance(TICK_MS)
+        expect(pageText()).toContain('編輯公告')
+        expect((field('內文') as HTMLTextAreaElement).value).toBe('新內容')
+        expect((field('標題') as HTMLInputElement).value).toBe('週會改期')
+        expect(hasButton('儲存變更')).toBe(true)
+      })
+    })
+
+    // spectra-scenario: announcement-api / 送出時公告剛好發布
+    describe('排程中的公告在送出時已經發布', () => {
+      const scheduled = item('42', { title: '週會改期', content: '舊內文', publishIn: 30 })
+      const LOCKED = { ok: false, reason: 'locked_fields_changed' } as const
+      async function saveLocked(expire?: string) {
+        fetchAnnouncement.mockResolvedValue(scheduled)
+        const app = await mountAnnouncements(CHEN, '/announcements/manage/42')
+        await click(buttonNamed('編輯'))
+        await typeInto(field('標題'), '改過的標題')
+        await typeInto(field('內文'), '新內文')
+        if (expire) await typeInto(field('下架時間'), expire)
+        // 第一次 PATCH 被後端拒絕；收到之後的重讀先不回來
+        updateAnnouncement.mockResolvedValueOnce(LOCKED)
+        const reread = deferred<Announcement | null>()
+        fetchAnnouncement.mockClear()
+        fetchAnnouncement.mockReturnValue(reread.promise)
+        await click(buttonNamed('儲存變更'))
+        return { app, reread }
+      }
+
+      it('第一次被拒絕後立即重讀；重讀回來之前就確認：第二次 PATCH 只有內文，成功後只顯示一次更新成功', async () => {
+        const { reread } = await saveLocked()
+        expect(updateAnnouncement.mock.calls[0][1]).toEqual({ title: '改過的標題', content: '新內文' })
+        expect(fetchAnnouncement).toHaveBeenCalledTimes(1)
+        expect(pageText()).toContain('公告已發布，目前只能修改內文與下架時間')
+
+        const published = { ...scheduled, status: 'published' as const, content: '新內文' }
+        updateAnnouncement.mockResolvedValueOnce({ ok: true, updated: published })
+        await click(buttonNamed('只儲存內文與下架時間'))
+        expect(updateAnnouncement).toHaveBeenCalledTimes(2)
+        // 完整比對：標題、範圍、部門、發布時間、置頂都沒有送出
+        expect(updateAnnouncement.mock.calls[1][1]).toEqual({ content: '新內文' })
+        reread.resolve(published)
+        await settle()
+        expect(pageText().split('✓ 公告已更新')).toHaveLength(2)
+        await click(buttonNamed('確定'))
+        expect(pageText()).not.toContain('✓ 公告已更新')
+        expect(updateAnnouncement).toHaveBeenCalledTimes(2)
+      })
+
+      it('有改下架時間時才多送 expire_at', async () => {
+        const later = toLocalInputValue(new Date(NOW.getTime() + 3 * 86_400_000))
+        await saveLocked(later)
+        updateAnnouncement.mockResolvedValueOnce({ ok: true, updated: null })
+        await click(buttonNamed('只儲存內文與下架時間'))
+        expect(updateAnnouncement.mock.calls[1][1]).toEqual({ content: '新內文', expire_at: new Date(later).toISOString() })
+      })
+
+      it('取消確認（繼續編輯）：草稿保留，不送第二次 PATCH', async () => {
+        await saveLocked()
+        await click(buttonNamed('繼續編輯'))
+        expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+        expect((field('標題') as HTMLInputElement).value).toBe('改過的標題')
+        expect((field('內文') as HTMLTextAreaElement).value).toBe('新內文')
+        expect(pageText()).not.toContain('✓ 公告已更新')
+      })
+
+      it('重讀已確認公告下架：確認後不送出，草稿保留', async () => {
+        const { reread } = await saveLocked()
+        reread.resolve({ ...scheduled, status: 'expired' })
+        await settle()
+        await click(buttonNamed('只儲存內文與下架時間'))
+        expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+        expect(pageText()).toContain('這則公告已下架，無法再修改')
+        expect((field('內文') as HTMLTextAreaElement).value).toBe('新內文')
+      })
+
+      it('重讀已確認不能管理：不能再送出，自己改過的內容還看得到', async () => {
+        const { reread } = await saveLocked()
+        reread.resolve({ ...scheduled, status: 'published', can_manage: false })
+        await settle()
+        expect(hasButton('只儲存內文與下架時間')).toBe(false)
+        expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+        expect(pageText()).toContain('新內文')
+        expect(pageText()).toContain('改過的標題')
+      })
+    })
+
+    // spectra-scenario: announcement-api / 寫入期間表單鎖定
+    it('儲存的結果回來之前：欄位與儲存按鈕停用並顯示「儲存中…」；失敗後恢復，草稿還在', async () => {
+      await openEditor()
+      const saving = deferred<Awaited<ReturnType<typeof api.updateAnnouncement>>>()
+      updateAnnouncement.mockReturnValue(saving.promise)
+      await click(buttonNamed('儲存變更'))
+      expect(buttonNamed('儲存中…').disabled).toBe(true)
+      expect(field('內文').disabled).toBe(true)
+      expect(field('下架時間').disabled).toBe(true)
+      await click(buttonNamed('儲存中…'))
+      expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+
+      saving.resolve({ ok: false, reason: 'failed', message: '沒有權限執行這個操作' })
+      await settle()
+      expect(buttonNamed('儲存變更').disabled).toBe(false)
+      expect(field('內文').disabled).toBe(false)
       expect((field('內文') as HTMLTextAreaElement).value).toBe('新內容')
     })
 

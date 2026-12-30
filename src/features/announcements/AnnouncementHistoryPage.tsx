@@ -70,7 +70,7 @@ export function AnnouncementHistoryPage() {
       {history.state === 'loading' ? (
         <Loading />
       ) : history.state === 'error' ? (
-        <LoadFailed onReload={() => reload('history')} />
+        <LoadFailed denied={history.denied} onReload={() => reload('history')} />
       ) : history.total === 0 ? (
         <div className="wrap-anywhere">
           <EmptyState

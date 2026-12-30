@@ -37,6 +37,8 @@ export function CreateAnnouncementPage() {
 
   /** 寫入進行中：避免連按兩次發布成兩則 */
   const busy = useRef(false)
+  /** 寫入進行中（畫面用）：欄位與發布按鈕停用，送出的內容和畫面上的一致；結果回來才恢復 */
+  const [submitting, setSubmitting] = useState(false)
   /** 排隊中的寫入；離開表單（放棄變更、關閉頁籤或視窗）時取消，放棄的內容才不會在之後被寫入 */
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -48,6 +50,7 @@ export function CreateAnnouncementPage() {
     setPreviewing(false)
     if (!check()) return
     busy.current = true
+    setSubmitting(true)
     const controller = new AbortController()
     pending.current = controller
     // 登記到頁籤：確認「放棄變更？」或關閉頁籤的當下就取消，不必等表單卸載
@@ -55,6 +58,7 @@ export function CreateAnnouncementPage() {
     const result = await createAnnouncement(form.values, 'create', { signal: controller.signal }).finally(() => {
       busy.current = false
     })
+    setSubmitting(false)
     if (result.ok) setCreated(result.created)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
     else if (result.reason === 'failed') setNotice(result.message)
@@ -71,6 +75,7 @@ export function CreateAnnouncementPage() {
         setField={form.setField}
         now={trustLocalClock ? now : null}
         departments={departmentOptions(currentUser)}
+        disabled={submitting || !!created}
       />
       <div className="flex items-center justify-end gap-2">
         {notice && (
@@ -81,7 +86,9 @@ export function CreateAnnouncementPage() {
         <Button variant="secondary" onClick={() => requestClose('new')}>
           取消
         </Button>
-        <Button onClick={preview}>預覽並發布</Button>
+        <Button disabled={submitting || !!created} onClick={preview}>
+          {submitting ? '發布中…' : '預覽並發布'}
+        </Button>
       </div>
 
       {previewing && (

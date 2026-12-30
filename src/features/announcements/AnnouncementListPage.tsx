@@ -71,7 +71,7 @@ export function AnnouncementListPage() {
       {manage.state === 'loading' ? (
         <Loading />
       ) : manage.state === 'error' ? (
-        <LoadFailed onReload={() => reload('manage')} />
+        <LoadFailed denied={manage.denied} onReload={() => reload('manage')} />
       ) : (
         <>
           <p className="text-[13px] leading-5 wrap-anywhere text-ink-2">

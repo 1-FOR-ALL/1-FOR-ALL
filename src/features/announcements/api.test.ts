@@ -187,6 +187,11 @@ describe('單則公告', () => {
     expect(request).toHaveBeenCalledWith('/api/announcements/42')
   })
 
+  it('403（後端明確拒絕）也回傳 null：和已不存在一樣，不留著舊內容', async () => {
+    request.mockRejectedValueOnce(new ApiError(403, 'Forbidden'))
+    expect(await fetchAnnouncement('42')).toBeNull()
+  })
+
   it('404（已不存在或看不到）回傳 null；其他失敗照樣丟出', async () => {
     request.mockRejectedValueOnce(new ApiError(404, 'Announcement not found'))
     expect(await fetchAnnouncement('42')).toBeNull()
@@ -262,13 +267,14 @@ describe('新增與重新發布', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
-  it('送出途中取消：回傳 cancelled', async () => {
+  // spectra-scenario: announcement-api / 送出之後取消
+  it('送出途中取消：回傳 cancelled，並標記請求已經送出（後端可能已經完成）', async () => {
     const controller = new AbortController()
     request.mockImplementation(async () => {
       controller.abort()
       throw new DOMException('Aborted', 'AbortError')
     })
-    expect(await createAnnouncement(FORM, { lookup, signal: controller.signal })).toEqual({ ok: false, reason: 'cancelled' })
+    expect(await createAnnouncement(FORM, { lookup, signal: controller.signal })).toEqual({ ok: false, reason: 'cancelled', sent: true })
   })
 
   it('已寫入但回應看不懂：當成無法確認', async () => {
@@ -355,6 +361,28 @@ describe('編輯只送出改過的欄位', () => {
     expect(patch).toEqual({})
     expect(await updateAnnouncement('42', patch, { lookup })).toEqual({ ok: true, updated: null })
     expect(request).not.toHaveBeenCalled()
+  })
+
+  it('已寫入但回應看不懂：和新增一樣當成無法確認，不回報成功', async () => {
+    request.mockResolvedValue({ id: '42' })
+    expect(await updateAnnouncement('42', { content: '新內容' }, { lookup })).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      uncertain: true,
+    })
+  })
+
+  it('送出途中取消：回傳 cancelled，並標記請求已經送出', async () => {
+    const controller = new AbortController()
+    request.mockImplementation(async () => {
+      controller.abort()
+      throw new DOMException('Aborted', 'AbortError')
+    })
+    expect(await updateAnnouncement('42', { content: '新內容' }, { lookup, signal: controller.signal })).toEqual({
+      ok: false,
+      reason: 'cancelled',
+      sent: true,
+    })
   })
 
   it('成功時回傳後端更新後的公告', async () => {
@@ -479,7 +507,6 @@ describe('後端拒絕寫入時的結果', () => {
   it.each([
     [401, undefined, '登入已失效，請重新登入'],
     [403, undefined, '沒有權限執行這個操作'],
-    [500, undefined, '伺服器發生錯誤，請稍後再試'],
     [400, undefined, '伺服器發生錯誤，請稍後再試'],
   ])('任何寫入：狀態碼 %i → 「%s」', async (status, code, message) => {
     for (const write of [() => create(), () => update(), () => endAnnouncement('42'), () => deleteAnnouncement('42')]) {
@@ -504,6 +531,14 @@ describe('無法確認寫入是否完成', () => {
     for (const cause of ['無法連線到伺服器', '伺服器沒有回應', '伺服器回應的格式不正確']) {
       request.mockRejectedValueOnce(new ApiError(0, cause))
       expect(await write()).toEqual({ ok: false, reason: 'failed', uncertain: true, message: cause + SUFFIX })
+    }
+  })
+
+  // spectra-scenario: announcement-api / 後端回 5xx
+  it.each(writes)('%s：後端回 500、502、503、504（可能已經寫入）也標成無法確認', async (_name, write) => {
+    for (const status of [500, 502, 503, 504]) {
+      request.mockRejectedValueOnce(new ApiError(status, 'Bad Gateway'))
+      expect(await write()).toEqual({ ok: false, reason: 'failed', uncertain: true, message: '伺服器發生錯誤' + SUFFIX })
     }
   })
 

@@ -48,6 +48,7 @@ export function AnnouncementFormFields({
   departments,
   lockedPublishAt,
   variant = 'page',
+  disabled = false,
 }: {
   values: AnnouncementFormValues
   errors: AnnouncementFormErrors
@@ -58,8 +59,12 @@ export function AnnouncementFormFields({
   departments: Department[]
   lockedPublishAt?: string
   variant?: 'page' | 'dialog'
+  /** 寫入進行中：所有欄位停用，送出的內容和畫面上的一致 */
+  disabled?: boolean
 }) {
   const locked = !!lockedPublishAt
+  /** 鎖定欄位（已發布）或整份表單停用 */
+  const off = locked || disabled
   const inDialog = variant === 'dialog'
   const minValue = now ? toLocalInputValue(now) : undefined
   const titleCount = countChars(values.title.trim())
@@ -74,7 +79,7 @@ export function AnnouncementFormFields({
         placeholder="請輸入公告標題"
         counter={`${titleCount} / ${TITLE_MAX}`}
         counterOver={titleCount > TITLE_MAX}
-        disabled={locked}
+        disabled={off}
         error={errors.title}
       />
 
@@ -82,16 +87,11 @@ export function AnnouncementFormFields({
         <FieldLabel locked={locked}>公告範圍 *</FieldLabel>
         <div className="flex items-start gap-8">
           <div className="flex h-9 items-center gap-8" role="radiogroup" aria-label="公告範圍">
-            <RadioOption
-              checked={values.scope === 'company'}
-              label="全公司"
-              disabled={locked}
-              onChange={() => setField('scope', 'company')}
-            />
+            <RadioOption checked={values.scope === 'company'} label="全公司" disabled={off} onChange={() => setField('scope', 'company')} />
             <RadioOption
               checked={values.scope === 'department'}
               label="部門"
-              disabled={locked}
+              disabled={off}
               onChange={() => setField('scope', 'department')}
             />
           </div>
@@ -105,7 +105,7 @@ export function AnnouncementFormFields({
               label: departmentLabels[value],
             }))}
             onChange={(value) => setField('department_id', value)}
-            disabled={locked || values.scope !== 'department'}
+            disabled={off || values.scope !== 'department'}
             error={errors.department_id}
           />
         </div>
@@ -126,10 +126,16 @@ export function AnnouncementFormFields({
           ) : (
             <div className="flex items-start gap-8">
               <div className="flex h-9 items-center gap-8" role="radiogroup" aria-label="發布時間">
-                <RadioOption checked={values.publish_mode === 'now'} label="立即發布" onChange={() => setField('publish_mode', 'now')} />
+                <RadioOption
+                  checked={values.publish_mode === 'now'}
+                  label="立即發布"
+                  disabled={disabled}
+                  onChange={() => setField('publish_mode', 'now')}
+                />
                 <RadioOption
                   checked={values.publish_mode === 'scheduled'}
                   label="排程發布"
+                  disabled={disabled}
                   onChange={() => setField('publish_mode', 'scheduled')}
                 />
               </div>
@@ -142,6 +148,7 @@ export function AnnouncementFormFields({
                   min={minValue}
                   value={values.publish_at}
                   onChange={(event) => setField('publish_at', event.target.value)}
+                  disabled={disabled}
                   error={errors.publish_at}
                 />
               )}
@@ -157,13 +164,14 @@ export function AnnouncementFormFields({
           min={minValue}
           value={values.expire_at}
           onChange={(event) => setField('expire_at', event.target.value)}
+          disabled={disabled}
           error={errors.expire_at}
         />
       </div>
 
       {/* 重新發布彈窗（畫板 5-1）沒有置頂 */}
       {!inDialog && (
-        <Checkbox checked={values.is_pinned} disabled={locked} onChange={(event) => setField('is_pinned', event.target.checked)}>
+        <Checkbox checked={values.is_pinned} disabled={off} onChange={(event) => setField('is_pinned', event.target.checked)}>
           置頂此公告（排在列表最前面）{locked && ' 🔒'}
         </Checkbox>
       )}
@@ -175,6 +183,7 @@ export function AnnouncementFormFields({
         onChange={(event) => setField('content', event.target.value)}
         placeholder="請輸入內文"
         counter={`${contentCount} / ${CONTENT_MAX}`}
+        disabled={disabled}
         error={errors.content}
       />
     </div>

@@ -175,7 +175,10 @@ export async function fetchHistoryPage(query: HistoryQuery, lookup: DepartmentLo
   return fetchPage('history', [...(await regionParams(query.region, lookup)), ...searchParam(query.search)], query.page)
 }
 
-/** 單則公告；後端回 404（已不存在或目前登入者看不到）時回傳 null，其他失敗丟出 ApiError */
+/**
+ * 單則公告；後端回 404（已不存在或目前登入者看不到）或 403（明確拒絕）時回傳 null，其他失敗丟出 ApiError。
+ * 兩種都是後端的答覆「這位登入者現在不能看這一則」，和連不上（不知道現在的狀況）不同。
+ */
 export async function fetchAnnouncement(id: string): Promise<Announcement | null> {
   try {
     const announcement = toAnnouncement(await authorizedRequest<unknown>(`${BASE}/${encodeURIComponent(id)}`))
@@ -183,12 +186,14 @@ export async function fetchAnnouncement(id: string): Promise<Announcement | null
     return announcement
   } catch (error) {
     // id 不是後端的格式（例如示範資料的 id）時後端回 400，同樣是「沒有這則公告」
-    if (error instanceof ApiError && (error.status === 404 || error.status === 400)) return null
+    if (error instanceof ApiError && (error.status === 404 || error.status === 403 || error.status === 400)) return null
     throw error
   }
 }
 
 const CANCELLED: CancelledResult = { ok: false, reason: 'cancelled' }
+/** 請求送出之後才取消：前端不再等結果，但後端可能已經完成，資料層要重新讀取 */
+const CANCELLED_AFTER_SENT: CancelledResult = { ok: false, reason: 'cancelled', sent: true }
 const failed = (message: string): FailedResult => ({ ok: false, reason: 'failed', message })
 /** 請求可能已經送到後端，無法確認有沒有完成：提醒先查看目前的公告，避免重複送出 */
 const uncertain = (cause: string): FailedResult => ({
@@ -228,13 +233,16 @@ function writeFailure(
   period: { publishAt: Date | null; expireAt: Date | null } | null,
   signal?: AbortSignal,
 ): CancelledResult | FailedResult | InvalidResult {
-  if (isAbort(error, signal)) return CANCELLED
+  // 走到這裡的取消都發生在請求送出之後（送出前的取消在呼叫端就回傳了）
+  if (isAbort(error, signal)) return CANCELLED_AFTER_SENT
   if (!(error instanceof ApiError)) return failed(SERVER_ERROR)
   // 狀態 0 的訊息已經是中文。暫時讀不到登入憑證時請求還沒送出；
   // 連線中斷、逾時、回應看不懂時後端可能已經完成，認不出來的情況也當成無法確認
   if (error.status === 0) return NOT_SENT.some((text) => error.message.includes(text)) ? failed(error.message) : uncertain(error.message)
   // 登出與導向登入頁由共用登入狀態處理，這裡只負責提示
   if (error.status === 401) return failed('登入已失效，請重新登入')
+  // 5xx：後端可能已經寫入，只是在取回資料或回傳時出錯——和連線中斷一樣無法確認
+  if (error.status >= 500) return uncertain('伺服器發生錯誤')
   switch (error.code) {
     case 'PUBLISH_IN_PAST':
       return invalid({ publish_at: '發布時間不可早於現在' })
@@ -358,8 +366,8 @@ export function changedFields(values: AnnouncementFormValues, current: Announcem
 }
 
 /**
- * 編輯（PATCH）：只送出改過的欄位；沒有改動時不發請求，回傳目前的公告。
- * 成功時回傳後端更新後的公告（回應看不懂時為 null，資料層重新讀取就會拿到）。
+ * 編輯（PATCH）：只送出改過的欄位；沒有改動時不發請求（updated 為 null）。
+ * 成功時回傳後端更新後的公告；已寫入但回應看不懂時和新增一樣當成無法確認，資料層接著重新讀取就會看到實際結果。
  */
 export async function updateAnnouncement(
   id: string,
@@ -379,10 +387,8 @@ export async function updateAnnouncement(
     if (signal?.aborted) return CANCELLED
   }
   try {
-    return {
-      ok: true,
-      updated: toAnnouncement(await authorizedRequest<unknown>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', body, signal })),
-    }
+    const updated = toAnnouncement(await authorizedRequest<unknown>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', body, signal }))
+    return updated ? { ok: true, updated } : uncertain(BAD_FORMAT)
   } catch (error) {
     if (error instanceof ApiError && !isAbort(error, signal)) {
       if (error.code === 'LOCKED_FIELDS_CHANGED') return { ok: false, reason: 'locked_fields_changed' }

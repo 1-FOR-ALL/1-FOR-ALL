@@ -11,13 +11,16 @@ export function Loading() {
   )
 }
 
-/** 載入失敗（畫板 1 載入失敗）：從未讀到資料而讀取失敗時顯示 */
-export function LoadFailed({ onReload }: { onReload: () => void }) {
+/**
+ * 載入失敗（畫板 1 載入失敗）：從未讀到資料而讀取失敗時顯示。
+ * denied：後端明確拒絕（沒有權限）——原本讀到的資料已經清掉，文字不說是網路問題。
+ */
+export function LoadFailed({ onReload, denied = false }: { onReload: () => void; denied?: boolean }) {
   return (
     <EmptyState
       icon={WifiOff}
-      title="公告載入失敗"
-      description="請檢查網路連線後再試一次"
+      title={denied ? '沒有權限查看公告' : '公告載入失敗'}
+      description={denied ? '你目前的身分無法查看這裡的公告；權限恢復後可以重新載入' : '請檢查網路連線後再試一次'}
       action={
         <Button variant="secondary" onClick={onReload}>
           重新載入

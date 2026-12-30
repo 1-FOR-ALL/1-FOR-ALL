@@ -11,6 +11,8 @@ import { DeleteDialog, UnpublishDialog } from './EndDialogs'
 import { displayTitle, scopeLabel } from './format'
 import { InfoCard } from './InfoCard'
 import { LoadFailed, Loading } from './LoadFailed'
+import { draftChanges } from './draftChanges'
+import { LostDraft } from './LostDraft'
 import { canManageAnnouncement, getAnnouncementStatus } from './logic'
 import { SuccessDialog } from './PublishDialogs'
 import type { Announcement } from './types'
@@ -91,7 +93,10 @@ function failureText(failure: EndFailure): { title: string; body: string } {
   return { title: failure.uncertain ? '無法確認是否完成' : '無法完成這個操作', body: failure.message }
 }
 
-/** 公告詳情頁籤：公告不存在、已下架或目前使用者看不到時，關閉頁籤回列表；還沒讀到或讀取失敗時不關閉 */
+/**
+ * 公告詳情頁籤：公告不存在、已下架或目前使用者看不到時，關閉頁籤回列表；還沒讀到或讀取失敗時不關閉。
+ * 後端說已不存在或看不到之後，資料層不再提供原本的內容，這裡也就不再顯示；編輯到一半時只留使用者自己改過的欄位（LostDraft）。
+ */
 export function AnnouncementDetailPage() {
   const { id = '' } = useParams()
   // 以 id 為 key：從一則詳情切到另一則時，對話框等狀態不沿用
@@ -118,7 +123,17 @@ function DetailPage({ id }: { id: string }) {
   const visible = !!announcement && state === 'ready' && getAnnouncementStatus(announcement, now) !== 'expired'
   const manageable = !!announcement && canManageAnnouncement(currentUser, announcement)
   // 編輯模式存在頁籤裡：切到其他頁籤再回來仍在編輯；編輯途中公告下架時保留草稿，不自動關閉頁籤
-  const editing = manageable && getDraft(tabId)?.mode === 'edit'
+  const draft = getDraft(tabId)
+  const editing = manageable && draft?.mode === 'edit'
+  /**
+   * 編輯到一半，公告已不存在、看不到或不能管理：不能再顯示表單（裡面有公告原文）也不能儲存，
+   * 只留使用者自己改過的欄位；沒有改過任何內容時不必留，照一般情況處理。
+   */
+  const changes = draft?.mode === 'edit' && draft.values && draft.base ? draftChanges(draft.values, draft.base) : []
+  const lost = changes.length > 0 && !unknown && !manageable
+  // 權限或狀態變了，開著的確認視窗已經失效：關掉，之後權限恢復也不會自己再跳出來
+  const published = !!announcement && getAnnouncementStatus(announcement, now) === 'published'
+  if (confirming && (!manageable || !visible || (confirming === 'unpublish' && !published))) setConfirming(null)
 
   /** 提前下架或刪除寫入中：公告會先從列表消失，等結果出來再決定顯示完成或關閉頁籤 */
   const [writing, setWriting] = useState(false)
@@ -126,8 +141,8 @@ function DetailPage({ id }: { id: string }) {
   const busy = useRef(false)
 
   useEffect(() => {
-    if (!visible && !unknown && !ended && !failed && !editing && !writing) closeTab(tabId)
-  }, [visible, unknown, ended, failed, editing, writing, tabId, closeTab])
+    if (!visible && !unknown && !ended && !failed && !editing && !writing && !lost) closeTab(tabId)
+  }, [visible, unknown, ended, failed, editing, writing, lost, tabId, closeTab])
 
   /** 寫入成功才顯示完成；被擋下時說明原因，公告不變 */
   const finish = async (kind: Ended['kind'], snapshot: Announcement, write: () => Promise<ManageResult>) => {
@@ -172,6 +187,10 @@ function DetailPage({ id }: { id: string }) {
         )}
       </>
     )
+  }
+  if (lost) {
+    // 公告還看得到（只是不能管理）時回到唯讀的詳情；已不存在或看不到時關閉頁籤
+    return <LostDraft changes={changes} onDiscard={() => (visible ? saveDraft(tabId, { mode: 'view' }, false) : closeTab(tabId))} />
   }
   if (announcement && editing) {
     return <EditAnnouncementForm key={announcement.id} announcement={announcement} tabId={tabId} onSaved={() => setSaved(true)} />

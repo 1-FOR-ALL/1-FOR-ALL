@@ -20,6 +20,7 @@ const EXPIRED_NOTICE = '這則公告已下架，無法再修改，變更沒有�
  * 編輯公告（畫板 4-1、4-1b）：在詳情頁籤內切換。已發布只開放下架時間與內文；排程中全部可改。
  * 取消：沒有修改直接回詳情；有修改先問「放棄變更？」，放棄後回詳情。
  * 編輯途中公告已下架：不能儲存，保留草稿並提示。
+ * 儲存的結果回來之前欄位與儲存按鈕停用（顯示「儲存中…」）；取消仍然可以按，離開後這次寫入的結果不再顯示。
  */
 export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announcement: Announcement; tabId: TabId; onSaved: () => void }) {
   const { currentUser } = useCurrentUser()
@@ -67,9 +68,12 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
   // 其他分頁存過同一則時，也只套用這份表單實際改過的欄位
   /** 寫入進行中：避免連按兩次 */
   const busy = useRef(false)
+  /** 寫入進行中（畫面用）：欄位與儲存按鈕停用，送出的內容和畫面上的一致；結果回來才恢復 */
+  const [saving, setSaving] = useState(false)
   const write = async (onlyUnlocked: boolean) => {
     if (busy.current) return
     busy.current = true
+    setSaving(true)
     const controller = new AbortController()
     pending.current = controller
     trackWrite(tabId, controller)
@@ -77,6 +81,7 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
     const result = await updateAnnouncement(announcement.id, form.values, options).finally(() => {
       busy.current = false
     })
+    setSaving(false)
     handle(result)
   }
 
@@ -100,6 +105,7 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
         now={trustLocalClock ? now : null}
         departments={departmentOptions(currentUser)}
         lockedPublishAt={published ? announcement.publish_at : undefined}
+        disabled={saving}
       />
       <div className="flex items-center justify-end gap-2">
         {shownNotice && (
@@ -110,7 +116,9 @@ export function EditAnnouncementForm({ announcement, tabId, onSaved }: { announc
         <Button variant="secondary" onClick={() => (form.dirty ? setConfirmDiscard(true) : backToDetail())}>
           取消
         </Button>
-        <Button onClick={save}>儲存變更</Button>
+        <Button disabled={saving} onClick={save}>
+          {saving ? '儲存中…' : '儲存變更'}
+        </Button>
       </div>
       {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={backToDetail} />}
       {lockedPrompt && (
