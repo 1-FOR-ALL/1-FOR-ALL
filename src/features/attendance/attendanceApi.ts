@@ -18,6 +18,8 @@ import { API_PROOF_LIMIT, MAX_ATTACHMENTS, readProof } from './proof'
 import { DAY_MS, usesCalendarDays } from './leavePolicy'
 import { removeAttachment, uploadProof } from './attachments'
 
+export const LEAVE_RESULT_UNKNOWN = '尚未收到建單確認，請先查看「待審核申請」及審核結果，避免重複送件。'
+
 const leaves = '/api/leaves'
 const corrections = '/api/attendance/corrections'
 
@@ -338,6 +340,29 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     return [...unique.values()]
   }
 
+  function resolvePendingConflicts(rows: AttendanceRequest[], previous: AttendanceRequest[]) {
+    // 清單尚未同步時，409 是唯一可用的待審資訊。取得該次補登後交由實際單據控制。
+    for (const item of rows) {
+      const { application } = item
+      if (item.employeeId !== user.id || application.type !== 'correction') continue
+      const pending = pendingConflicts.get(application.date)
+      if (!pending) continue
+      // 同一天可能曾有被駁回的舊單，它不能解除這次送件收到的衝突。
+      for (const [punch] of correctionTimes(application)) {
+        const conflict = pending.get(punch)
+        if (!conflict || conflict.earlier.has(item.id)) continue
+        // 員工電腦可能走得比伺服器快。時間無法確認時，等兩次成功查詢都讀到同一張新單的結案結果。
+        const decision = item.decision
+        const resolvedSinceSubmit = decision?.decidedAt && Date.parse(decision.decidedAt) >= conflict.submittedAt
+        const confirmed = previous.some((row) => row.id === item.id && row.decision?.status === decision?.status)
+        if (!decision || decision.status === 'approved' || resolvedSinceSubmit || confirmed) {
+          pending.delete(punch)
+        }
+      }
+      if (!pending.size) pendingConflicts.delete(application.date)
+    }
+  }
+
   function reconcile(source: AttendanceSource, rows: AttendanceRequest[]) {
     // 其他審核人完成的單據也可能先出現在歷史清單，再從舊的待審核清單回來。
     if (source === 'processedLeaves' || source === 'processedCorrections') {
@@ -372,6 +397,8 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     if (source === 'personalLeaves' || source === 'personalCorrections') {
       // 個人申請及歷史紀錄連續兩次成功讀取都缺少才移除，避免一次漏列讓撤回時間消失。
       const previous = lastPersonalRows.get(source) ?? []
+      // 先處理實際回傳的補登，避免把下方補回的舊資料當作第二次確認。
+      if (source === 'personalCorrections' && pendingConflicts.size) resolvePendingConflicts(rows, previous)
       const present = new Set(rows.map((row) => row.id))
       lastPersonalRows.set(source, rows.slice())
       for (const row of previous) {
@@ -456,27 +483,6 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       lists.set(source, reconcile(source, patch.requests))
       patch.requests = mergedRequests()
     }
-    if (source === 'personalCorrections' && patch.requests) {
-      // 清單尚未同步時，409 是唯一可用的待審資訊。取得該次補登後交由實際單據控制。
-      for (const item of patch.requests) {
-        const { application } = item
-        if (item.employeeId !== user.id || application.type !== 'correction') continue
-        const pending = pendingConflicts.get(application.date)
-        if (!pending) continue
-        // 同一天可能曾有被駁回的舊單，它不能解除這次送件收到的衝突。
-        for (const [punch] of correctionTimes(application)) {
-          const conflict = pending.get(punch)
-          if (!conflict || conflict.earlier.has(item.id)) continue
-          // 初次載入的駁回、撤回也可能是舊單，必須能確認處理時間晚於送件。
-          const decision = item.decision
-          const resolvedSinceSubmit = decision?.decidedAt && Date.parse(decision.decidedAt) >= conflict.submittedAt
-          if (!decision || decision.status === 'approved' || resolvedSinceSubmit) {
-            pending.delete(punch)
-          }
-        }
-        if (!pending.size) pendingConflicts.delete(application.date)
-      }
-    }
     if (source === 'records' || source === 'personalCorrections') {
       // 從原始出勤資料套用補登，單獨重讀申請清單也能移除已撤銷的時間。
       if (patch.records) serverRecords = patch.records
@@ -549,6 +555,11 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       return ''
     } catch (error) {
       if (error instanceof ApiError) {
+        // 建單請求可能已寫入，回應遺失時不能讓使用者直接重送，也不能猜測單號上傳附件。
+        if (source === 'personalLeaves' && !pendingId && (error.status === 0 || error.status === 408 || error.status >= 500)) {
+          if (sameSession()) await reload('personalLeaves')
+          return LEAVE_RESULT_UNKNOWN
+        }
         const leftPending = error.code === 'ALREADY_REVIEWED' || error.code === 'NOT_PENDING'
         const lostAccess = history && (error.code === 'NOT_REVIEWER' || (error.status === 403 && error.code !== 'SELF_REVIEW'))
         const blocked = leftPending || lostAccess || (history && error.code === 'SELF_REVIEW')
@@ -698,6 +709,7 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
               reason: application.reason.trim(),
             },
           })
+          if (!result?.id) throw new ApiError(0, '未取得假單編號。')
           const created = newSubmission(result, application, type.requires_attachment)
           onCreated?.(created.id)
           if (!files.length) return created
