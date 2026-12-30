@@ -19,9 +19,34 @@ function readToday() {
   return companyDate.format(new Date())
 }
 
+// 首頁與日期檢視分開載入。導覽期間保留同帳號上一批資料，由畫面依新區間展開。
+function useEventQuery(range: string, today: string) {
+  const [revision, retry] = useReducer((v: number) => v + 1, 0)
+  const [result, setResult] = useState<{ key: string; events: CalendarEvent[]; error: string }>()
+  const key = today + '|' + range + '|' + revision
+  useEffect(() => {
+    if (!range) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const [from, to] = range.split('|')
+    listEvents(from, to, signal).then(
+      (rows) => {
+        if (signal.aborted) return
+        const unique = new Map(rows.map((event) => [event.id, event]))
+        setResult({ key, events: [...unique.values()], error: '' })
+      },
+      () => {
+        if (!signal.aborted) setResult({ key, events: [], error: '行事曆載入失敗' })
+      },
+    )
+    return () => controller.abort()
+  }, [key, range])
+  const loading = result?.key !== key
+  return { events: result?.events ?? [], loading, error: loading ? '' : result.error, retry }
+}
+
 function RemoteCalendar({ children }: { children: ReactNode }) {
   const [range, setRange] = useState('')
-  const [revision, retry] = useReducer((v: number) => v + 1, 0)
   const [today, setToday] = useState(readToday)
   useEffect(() => {
     let timer: number
@@ -40,34 +65,25 @@ function RemoteCalendar({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', updateDay)
     }
   }, [])
-  const key = today + '|' + range + '|' + revision
-  const [result, setResult] = useState<{ key: string; events: CalendarEvent[]; error: string }>()
-  useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    const [from, to] = range.split('|')
-    const requests = []
-    if (!range || today < from || today > to) requests.push(listEvents(today, today, signal))
-    if (range) requests.push(listEvents(from, to, signal))
-    Promise.all(requests)
-      .then((groups) => {
-        if (signal.aborted) return
-        const unique = new Map(groups.flat().map((e) => [e.id, e]))
-        setResult({ key, events: [...unique.values()], error: '' })
-      })
-      .catch(() => {
-        if (!signal.aborted) setResult({ key, events: [], error: '行事曆載入失敗' })
-      })
-    return () => controller.abort()
-  }, [key, range, today])
-  const active = result?.key === key ? result : undefined
+  const [from, to] = range.split('|')
+  const coversToday = !!range && from <= today && today <= to
+  const selected = useEventQuery(range, today)
+  const daily = useEventQuery(coversToday ? '' : today + '|' + today, today)
+  // 今天落在檢視內時，首頁沿用檢視的結果與重試。其餘情況只查當天。
+  const home = coversToday ? selected : daily
+  const view = range ? selected : home
+  // 表單送出後刷新所有使用中的查詢，錯誤畫面的 retry 只處理該檢視。
+  function refresh() {
+    view.retry()
+    if (range && !coversToday) home.retry()
+  }
   const value = {
-    events: active?.events ?? [],
+    events: view.events,
     notices: [],
     dispatch: () => {},
     markEventRead: () => {},
     unreadNoticesByEvent: new Map<string, string>(),
-    remote: { today, loading: !active, error: active?.error ?? '', retry, setRange },
+    remote: { today, home, loading: view.loading, error: view.error, retry: view.retry, refresh, setRange },
   }
   return <CalendarEventsContext.Provider value={value}>{children}</CalendarEventsContext.Provider>
 }

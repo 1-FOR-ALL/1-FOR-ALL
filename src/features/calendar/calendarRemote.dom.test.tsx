@@ -199,11 +199,11 @@ it('shares changes with home and removes moved and deleted rows on refresh', asy
     .mockReset()
     .mockImplementation(async (from, to) => rows.filter((e) => e.date >= from && e.date <= to))
   function Reload() {
-    const { remote, events } = useCalendarEvents()
+    const { remote } = useCalendarEvents()
     return (
       <div>
-        <button onClick={remote?.retry}>reload</button>
-        <span>{events.filter((e) => e.date === remote?.today).map((e) => e.title)}</span>
+        <button onClick={remote?.refresh}>reload</button>
+        <span>{remote?.home.events.filter((e) => e.date === remote.today).map((e) => e.title)}</span>
       </div>
     )
   }
@@ -220,9 +220,17 @@ it('shares changes with home and removes moved and deleted rows on refresh', asy
     )
     expect(host.querySelector('span')?.textContent).toBe('Moved')
     await act(async () => host.querySelectorAll('button')[0].click())
+    vi.mocked(listEvents).mockClear()
     rows = [{ ...event, date: '2026-01-30' }]
     await act(async () => host.querySelectorAll('button')[2].click())
+    expect(
+      vi
+        .mocked(listEvents)
+        .mock.calls.map(([from]) => from)
+        .sort(),
+    ).toEqual(['2026-01-01', '2026-05-01'])
     expect(host.querySelector('span')?.textContent).toBe('')
+    expect(host.textContent).toContain('Moved')
     rows = []
     await act(async () => host.querySelectorAll('button')[2].click())
     expect(host.textContent).not.toContain('Moved')

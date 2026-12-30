@@ -39,10 +39,11 @@ const FILTERS: { id: CalendarFilter; label: string; color?: string }[] = [
 // 組合目前日期、檢視及篩選狀態。
 export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   const { currentUser } = useCurrentUser()
-  const [visibleDate, setVisibleDate] = useState(() => (requestedDay ? new Date(`${requestedDay}T00:00:00`) : new Date()))
+  const { remote, events, dispatch, unreadNoticesByEvent, markEventRead } = useCalendarEvents()
+  const todayKey = remote?.today ?? getDateKey(new Date())
+  const [visibleDate, setVisibleDate] = useState(() => new Date(`${requestedDay ?? todayKey}T00:00:00`))
   const [view, setView] = useState<CalendarView>(requestedDay ? 'day' : 'month')
   const [previousRequestedDay, setPreviousRequestedDay] = useState(requestedDay)
-  const { remote, events, dispatch, unreadNoticesByEvent, markEventRead } = useCalendarEvents()
   const [isCreateTabOpen, setIsCreateTabOpen] = useState(false)
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
@@ -96,7 +97,6 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       setActiveTab('calendar')
     }
   }
-  const todayKey = getDateKey(new Date())
   const year = visibleDate.getFullYear()
   const month = visibleDate.getMonth()
   const label = VIEW_LABELS[view]
@@ -149,9 +149,9 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
     setSelectedDateKey(null)
   }
 
-  // 讀取電腦的當地日期並移動到包含今天的檢視。
+  // 依目前模式的日期移動到包含今天的檢視。
   function returnToToday() {
-    const today = new Date()
+    const today = new Date(`${todayKey}T00:00:00`)
     setVisibleDate(today)
     setSelectedDateKey(null)
   }
@@ -186,10 +186,10 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       setActiveTab('calendar')
       setOpenedEvent(null)
       setCheck(undefined)
-      remote.retry()
+      remote.refresh()
     } else if (recovery.kind === 'review' || recovery.kind === 'blocked') {
       setCheck({ draft, source, reviewed: recovery.kind === 'review' })
-      remote.retry()
+      remote.refresh()
     }
   }
 
@@ -212,7 +212,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       setReturnFocusKey(null)
       if (saved) openDay(new Date(saved.date + 'T00:00'))
       setSuccess(saved ? '行程已儲存' : '行程已刪除')
-      remote.retry()
+      remote.refresh()
     } catch (error) {
       if (!controller.signal.aborted) await reconcile(error, draft, source, controller.signal)
     } finally {
@@ -386,7 +386,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
           </button>
         </p>
       )}
-      {remote && !remote.loading && !remote.error && !Object.values(eventsByDate).some((day) => day.length) && (
+      {remote && view !== 'day' && !remote.loading && !remote.error && !Object.values(eventsByDate).some((day) => day.length) && (
         <p role="status">此區間沒有行程</p>
       )}
       {isCreateTabOpen && (
@@ -596,6 +596,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
                   dates={view === 'week' ? weekDates : [visibleDate]}
                   eventsByDate={eventsByDate}
                   todayKey={todayKey}
+                  showEmpty={!remote || (!remote.loading && !remote.error)}
                   onOpenDay={openDay}
                   onOpenEvent={openEvent}
                   unreadEventIds={unreadEventIds}
