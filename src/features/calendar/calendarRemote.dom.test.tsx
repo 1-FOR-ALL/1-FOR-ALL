@@ -176,3 +176,60 @@ it('reloads once after company midnight and resume', async () => {
     vi.unstubAllGlobals()
   }
 })
+
+// spectra-scenario: calendar-api / Save and remove / Move
+it('shares changes with home and removes moved and deleted rows on refresh', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-05-01T01:00:00Z'))
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const event = {
+    id: '42',
+    createdBy: '14',
+    title: 'Moved',
+    scope: 'personal' as const,
+    date: '2026-05-01',
+    time: '09:00',
+    endTime: '10:00',
+  }
+  let rows = [event]
+  vi.mocked(listEvents)
+    .mockReset()
+    .mockImplementation(async (from, to) => rows.filter((e) => e.date >= from && e.date <= to))
+  function Reload() {
+    const { remote, events } = useCalendarEvents()
+    return (
+      <div>
+        <button onClick={remote?.retry}>reload</button>
+        <span>{events.filter((e) => e.date === remote?.today).map((e) => e.title)}</span>
+      </div>
+    )
+  }
+  try {
+    await act(async () =>
+      root.render(
+        <CurrentUserContext.Provider value={{ currentUser: mockUsers[0], setCurrentUserId: () => {} }}>
+          <CalendarProvider>
+            <Probe />
+            <Reload />
+          </CalendarProvider>
+        </CurrentUserContext.Provider>,
+      ),
+    )
+    expect(host.querySelector('span')?.textContent).toBe('Moved')
+    await act(async () => host.querySelectorAll('button')[0].click())
+    rows = [{ ...event, date: '2026-01-30' }]
+    await act(async () => host.querySelectorAll('button')[2].click())
+    expect(host.querySelector('span')?.textContent).toBe('')
+    rows = []
+    await act(async () => host.querySelectorAll('button')[2].click())
+    expect(host.textContent).not.toContain('Moved')
+  } finally {
+    await act(async () => root.unmount())
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  }
+})

@@ -1,3 +1,4 @@
+import { ApiError } from '../../lib/api/client'
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -134,6 +135,8 @@ it('從跨日重複行程的詳情返回時，焦點回到原本點選的場次'
 })
 
 // spectra-scenario: calendar-api / Read-only boundaries / Scope
+// spectra-scenario: calendar-api / Save and remove / Move
+// spectra-scenario: calendar-api / Refresh failure after success / Reload
 it('blocks remote export and unmanaged actions', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
@@ -155,8 +158,175 @@ it('blocks remote export and unmanaged actions', async () => {
       ),
     )
     expect(host.textContent).not.toContain('匯出行事曆')
-    expect(host.textContent).not.toContain('新增行程')
+    expect(host.textContent).toContain('新增行程')
+    const create = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '新增行程')!
+    await act(async () => create.click())
+    expect(host.querySelector('form')).not.toBeNull()
+    expect(host.querySelector('.event-form-scope-options')?.textContent).toBe('個人')
+    expect(host.textContent).not.toContain('示範行程')
+    const save = vi
+      .spyOn(api, 'savePersonal')
+      .mockResolvedValue({ id: '42', title: 'Saved', scope: 'personal', date: '2099-05-29', time: '10:00', endTime: '11:00' })
+    const form = host.querySelector('form')!
+    const field = (name: string) => form.querySelector<HTMLInputElement>('[name="' + name + '"]')!
+    field('title').value = 'Saved'
+    field('date').value = '2099-05-29'
+    field('endDate').value = '2099-05-29'
+    field('time').value = '10:00'
+    field('endTime').value = '11:00'
+    const before = read.mock.calls.length
+    read.mockRejectedValue(new Error('500'))
+    const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await act(async () => {
+      submit()
+      submit()
+    })
+    expect(save).toHaveBeenCalledTimes(1)
     expect(host.querySelector('form')).toBeNull()
+    expect(read.mock.calls.length).toBeGreaterThan(before)
+    expect(host.textContent).toContain('已儲存')
+    read.mockResolvedValue([])
+    const retry = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '重新載入')!
+    await act(async () => retry.click())
+    expect(host.querySelector('[role=alert]')).toBeNull()
+    expect(save).toHaveBeenCalledTimes(1)
+    save.mockRestore()
+  } finally {
+    await act(async () => root.unmount())
+    router.dispose()
+    read.mockRestore()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  }
+})
+
+// spectra-scenario: calendar-api / Series action / Series
+it('opens the original series and only writes after confirmation', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  const api = await import('./calendarApi')
+  const original: CalendarEvent = {
+    id: '42',
+    createdBy: '14',
+    title: 'Series42',
+    date: '2026-01-30',
+    endDate: '2026-01-30',
+    time: '10:00',
+    endTime: '11:00',
+    scope: 'personal',
+    repeat: { frequency: 'monthly', interval: 1 },
+    canManage: true,
+  }
+  const read = vi.spyOn(api, 'listEvents').mockResolvedValue([original])
+  const save = vi.spyOn(api, 'savePersonal').mockResolvedValue(original)
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+  vi.stubGlobal('confirm', confirm)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const router = createMemoryRouter([{ path: '/calendar', element: <CalendarRoute /> }], { initialEntries: ['/calendar?day=2026-05-29'] })
+  try {
+    await act(async () =>
+      root.render(
+        <CurrentUserContext.Provider value={{ currentUser: activeUser, setCurrentUserId: () => {} }}>
+          <TopBarTabsContext.Provider value={{ tabs: null, setTabs: () => {} }}>
+            <CalendarProvider>
+              <RouterProvider router={router} />
+            </CalendarProvider>
+          </TopBarTabsContext.Provider>
+        </CurrentUserContext.Provider>,
+      ),
+    )
+    await act(async () => host.querySelector<HTMLButtonElement>('.timeline-event')!.click())
+    await act(async () =>
+      Array.from(host.querySelectorAll('button'))
+        .find((b) => b.textContent?.trim() === '編輯行程')!
+        .click(),
+    )
+    const form = host.querySelector('form')!
+    expect(form.querySelector<HTMLInputElement>('[name=date]')!.value).toBe('2026-01-30')
+    const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await act(async () => {
+      submit()
+    })
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => {
+      submit()
+      submit()
+    })
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ date: '2026-01-30' }), original)
+  } finally {
+    await act(async () => root.unmount())
+    router.dispose()
+    host.remove()
+    save.mockRestore()
+    read.mockRestore()
+    confirm.mockRestore()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  }
+})
+
+// spectra-scenario: calendar-api / Failed save / Errors
+it.each([400, 401, 403, 404, 0])('protects the current account draft on status %i', async (status) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  const api = await import('./calendarApi')
+  const read = vi.spyOn(api, 'listEvents').mockResolvedValue([])
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const router = createMemoryRouter([{ path: '/calendar', element: <CalendarRoute /> }], { initialEntries: ['/calendar?day=2026-05-29'] })
+  try {
+    await act(async () =>
+      root.render(
+        <CurrentUserContext.Provider value={{ currentUser: activeUser, setCurrentUserId: () => {} }}>
+          <TopBarTabsContext.Provider value={{ tabs: null, setTabs: () => {} }}>
+            <CalendarProvider>
+              <RouterProvider router={router} />
+            </CalendarProvider>
+          </TopBarTabsContext.Provider>
+        </CurrentUserContext.Provider>,
+      ),
+    )
+    expect(host.textContent).not.toContain('匯出行事曆')
+    expect(host.textContent).toContain('新增行程')
+    const create = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '新增行程')!
+    await act(async () => create.click())
+    expect(host.querySelector('form')).not.toBeNull()
+    expect(host.querySelector('.event-form-scope-options')?.textContent).toBe('個人')
+    expect(host.textContent).not.toContain('示範行程')
+    const save = vi
+      .spyOn(api, 'savePersonal')
+      .mockResolvedValue({ id: '42', title: 'Saved', scope: 'personal', date: '2099-05-29', time: '10:00', endTime: '11:00' })
+    const form = host.querySelector('form')!
+    const field = (name: string) => form.querySelector<HTMLInputElement>('[name="' + name + '"]')!
+    field('title').value = 'Saved'
+    field('date').value = '2099-05-29'
+    field('endDate').value = '2099-05-29'
+    field('time').value = '10:00'
+    field('endTime').value = '11:00'
+
+    save.mockRejectedValueOnce(new ApiError(status, 'input', undefined, [{ field: 'title', message: 'invalid' }]))
+    const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    const before = read.mock.calls.length
+    await act(async () => {
+      submit()
+    })
+    expect(save).toHaveBeenCalledTimes(1)
+    if (status === 400 || status === 0) {
+      expect(field('title').value).toBe('Saved')
+      expect(host.textContent).toContain(status === 400 ? 'title' : '核對')
+      if (!status) {
+        expect(read.mock.calls.length).toBeGreaterThan(before)
+        await act(async () => {
+          submit()
+        })
+        expect(save).toHaveBeenCalledTimes(1)
+      }
+    } else {
+      expect(host.querySelector('form')).toBeNull()
+      if (status !== 401) expect(read.mock.calls.length).toBeGreaterThan(before)
+    }
+    save.mockRestore()
   } finally {
     await act(async () => root.unmount())
     router.dispose()

@@ -1,7 +1,8 @@
 /** EIP 行事曆，提供月／週／日導覽、範圍篩選與示範行程。 */
 import { CalendarHolidayLabel } from './components/CalendarHolidayLabel'
-import { queryRange } from './calendarApi'
-import { useEffect, useMemo, useState } from 'react'
+import { queryRange, recoverWrite, savePersonal, removePersonal } from './calendarApi'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { CalendarDatePicker } from './components/CalendarDatePicker'
 import { CalendarEventDetail } from './components/CalendarEventDetail'
@@ -46,20 +47,36 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
-  const allowWrite = !remote
-  const canEditDraft = Boolean(allowWrite && editingEvent && canEditEvent(editingEvent, currentUser))
+  const [check, setCheck] = useState<{ draft: CalendarEventDraft | null; source?: CalendarEvent; reviewed: boolean }>()
+  const [success, setSuccess] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [writeMessage, setWriteMessage] = useState('')
+  const inFlight = useRef<AbortController | null>(null)
+  useEffect(
+    () => () => {
+      inFlight.current?.abort()
+      inFlight.current = null
+    },
+    [currentUser.id],
+  )
+
+  const canEditDraft = Boolean(editingEvent && canEditEvent(editingEvent, currentUser))
   const activeTab = selectedTab === 'edit' && !canEditDraft ? 'calendar' : selectedTab
   const [selectedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
   const visibleEvents = events.filter((event) => canViewEvent(event, currentUser))
   const originalEvent = visibleEvents.find((event) => event.id === selectedEvent?.id)
   const openedEvent = originalEvent ? selectedEvent : null
-  const editableEvent = allowWrite && originalEvent && canEditEvent(originalEvent, currentUser) ? originalEvent : undefined
+  const editableEvent = originalEvent && canEditEvent(originalEvent, currentUser) ? originalEvent : undefined
   const [returnFocusKey, setReturnFocusKey] = useState<string | null>(null)
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(requestedDay ?? null)
   const [filter, setFilter] = useState<CalendarFilter>('all')
   const [previousUserId, setPreviousUserId] = useState(currentUser.id)
   if (currentUser.id !== previousUserId) {
     setPreviousUserId(currentUser.id)
+    setCheck(undefined)
+    setWriteMessage('')
+    setSuccess('')
+    setBusy(false)
     setIsCreateTabOpen(false)
     setEditingEvent(null)
     setExportRange(null)
@@ -158,9 +175,56 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
     setOpenedEvent(null)
   }
 
-  // 建立示範行程，並回到可看到它的日檢視。
+  // 依回應保留或清除草稿，寫入狀態不明時先核對。
+  async function reconcile(error: unknown, draft: CalendarEventDraft | null, source: CalendarEvent | undefined, signal: AbortSignal) {
+    const recovery = await recoverWrite(error, draft, source)
+    if (signal.aborted || !remote) return
+    setWriteMessage(recovery.message)
+    if (recovery.kind === 'discard') {
+      setEditingEvent(null)
+      setIsCreateTabOpen(false)
+      setActiveTab('calendar')
+      setOpenedEvent(null)
+      setCheck(undefined)
+      remote.retry()
+    } else if (recovery.kind === 'review' || recovery.kind === 'blocked') {
+      setCheck({ draft, source, reviewed: recovery.kind === 'review' })
+      remote.retry()
+    }
+  }
+
+  async function persist(draft: CalendarEventDraft | null, source?: CalendarEvent) {
+    if (!remote || check || inFlight.current || (!draft && !source)) return
+    if (source && !canEditEvent(source, currentUser)) return
+    if (draft && (source?.repeat || draft.repeat) && !window.confirm('儲存會套用至整個重複系列，確定繼續？')) return
+    const controller = new AbortController()
+    inFlight.current = controller
+    setBusy(true)
+    setWriteMessage('')
+    setSuccess('')
+    try {
+      const saved = draft ? await savePersonal(draft, source) : undefined
+      if (!draft && source) await removePersonal(source)
+      if (controller.signal.aborted) return
+      if (source) closeEditTab()
+      else closeCreateTab()
+      setOpenedEvent(null)
+      setReturnFocusKey(null)
+      if (saved) openDay(new Date(saved.date + 'T00:00'))
+      setSuccess(saved ? '行程已儲存' : '行程已刪除')
+      remote.retry()
+    } catch (error) {
+      if (!controller.signal.aborted) await reconcile(error, draft, source, controller.signal)
+    } finally {
+      if (!controller.signal.aborted) {
+        inFlight.current = null
+        setBusy(false)
+      }
+    }
+  }
+
   function createEvent(draft: CalendarEventDraft) {
-    if (!allowWrite) return
+    if (remote) return void persist(draft)
     const event = {
       ...draft,
       id: crypto.randomUUID(),
@@ -213,6 +277,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   // 覆寫同一筆本機行程，並移到修改後的開始日期。
   function updateEvent(draft: CalendarEventDraft) {
     if (!editingEvent || !canEditDraft || !canChangeEventScope(editingEvent, currentUser, draft.scope)) return
+    if (remote) return void persist(draft, editingEvent)
     const updated = { ...editingEvent, ...draft }
     dispatch({
       type: 'update',
@@ -230,6 +295,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   // 移除原始行程後，從同一天的時間軸繼續瀏覽。
   function deleteEvent() {
     if (!editableEvent) return
+    if (remote) return void persist(null, editableEvent)
     dispatch({
       type: 'cancel',
       eventId: editableEvent.id,
@@ -259,6 +325,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
         selected: activeTab === id,
         onSelect: () => setActiveTab(id),
         onClose: () => {
+          if (busy || check) return
           if (id === 'create') setIsCreateTabOpen(false)
           if (id === 'edit') setEditingEvent(null)
           if (id === 'export') setExportRange(null)
@@ -267,11 +334,49 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       })
     }
     return items
-  }, [activeTab, canEditDraft, exportRange, isCreateTabOpen])
+  }, [busy, check, activeTab, canEditDraft, exportRange, isCreateTabOpen])
   useTopBarTabs(tabs)
 
   return (
-    <div className="calendar-page">
+    <div className="calendar-page" aria-busy={busy}>
+      {success && (
+        <p role="status">
+          {success}
+          {remote?.error && '，清單更新失敗，請重新載入。'}
+        </p>
+      )}
+      {busy && <p role="status">正在更新行程…</p>}
+      {writeMessage && (
+        <div role="alert">
+          {writeMessage}
+          {check && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (check.reviewed) {
+                  setCheck(undefined)
+                  setWriteMessage('')
+                  return
+                }
+                const operation = new AbortController()
+                inFlight.current = operation
+                setBusy(true)
+                try {
+                  await reconcile(new Error('核對'), check.draft, check.source, operation.signal)
+                } finally {
+                  if (!operation.signal.aborted) {
+                    inFlight.current = null
+                    setBusy(false)
+                  }
+                }
+              }}
+            >
+              {check.reviewed ? '已核對，解除送出鎖定' : '重新核對行程'}
+            </button>
+          )}
+        </div>
+      )}
       {remote?.loading && <p role="status">載入行程中…</p>}
       {remote?.error && (
         <p role="alert">
@@ -284,14 +389,22 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       {remote && !remote.loading && !remote.error && !Object.values(eventsByDate).some((day) => day.length) && (
         <p role="status">此區間沒有行程</p>
       )}
-      {allowWrite && isCreateTabOpen && (
+      {isCreateTabOpen && (
         <div hidden={activeTab !== 'create'}>
-          <CalendarEventForm initialDate={getDateKey(visibleDate)} onSave={createEvent} onCancel={closeCreateTab} />
+          <CalendarEventForm
+            busy={busy || !!check}
+            personalOnly={!!remote}
+            initialDate={getDateKey(visibleDate)}
+            onSave={createEvent}
+            onCancel={closeCreateTab}
+          />
         </div>
       )}
       {editingEvent && canEditDraft && (
         <div hidden={activeTab !== 'edit'}>
           <CalendarEventForm
+            busy={busy || !!check}
+            personalOnly={!!remote}
             key={editingEvent.id}
             initialDate={editingEvent.date}
             editingEvent={editingEvent}
@@ -318,8 +431,8 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
           <CalendarEventDetail
             event={openedEvent}
             onBack={returnToDay}
-            onEdit={editableEvent ? openEditTab : undefined}
-            onDelete={editableEvent ? deleteEvent : undefined}
+            onEdit={!busy && editableEvent ? openEditTab : undefined}
+            onDelete={!busy && editableEvent ? deleteEvent : undefined}
           />
         ) : (
           <>
@@ -402,7 +515,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
                     匯出行事曆
                   </button>
                 )}
-                {allowWrite && (
+                {
                   <button
                     type="button"
                     className="event-form-primary"
@@ -413,7 +526,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
                   >
                     新增行程
                   </button>
-                )}
+                }
               </div>
 
               {view === 'month' ? (
