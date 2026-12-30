@@ -1,3 +1,4 @@
+import { departmentLabels, type Department } from '../../types'
 import { authorizedRequest } from '../../auth/authApi'
 import type { CalendarEvent } from './calendar'
 
@@ -21,6 +22,11 @@ type EventRow = {
   repeat: CalendarEvent['repeat'] | null
 }
 
+function displayDepartment(code: string | null) {
+  if (!code) return undefined
+  return Object.hasOwn(departmentLabels, code) ? departmentLabels[code as Department] : code
+}
+
 export function fromRow(row: EventRow): CalendarEvent {
   return {
     id: String(row.id),
@@ -31,7 +37,7 @@ export function fromRow(row: EventRow): CalendarEvent {
     canManage: row.can_manage === true,
     title: row.title,
     scope: row.scope,
-    department: row.department ?? undefined,
+    department: displayDepartment(row.department),
     description: row.description ?? '',
     meetingLink: row.meeting_link ?? '',
     location: row.location ?? '',

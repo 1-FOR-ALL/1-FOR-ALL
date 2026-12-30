@@ -102,8 +102,10 @@ export function HomePage() {
   // 置頂公告內優先顯示首頁主打的尾牙，其餘維持公告區排序。
   const featured = visibleAnnouncements.find((item) => item.id === YEAR_END_PARTY_ANNOUNCEMENT_ID && item.is_pinned)
   const carouselItems = featured ? [featured, ...visibleAnnouncements.filter((item) => item !== featured)] : visibleAnnouncements
+  const { events, remote } = useCalendarEvents()
+  const home = remote?.home
   const { snapshot, loading: attendanceLoading, error: attendanceError } = useAttendance()
-  const day = getDateKey(new Date())
+  const day = remote?.today ?? getDateKey(new Date())
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const index = attendance.records.indexOf(day)
   const today = index >= 0 ? attendance.records.slice(index, 1)[0] : undefined
@@ -111,14 +113,12 @@ export function HomePage() {
   const leaveReviewCount = attendanceReviewer ? pendingLeaveRequests(snapshot, currentUser).length : 0
   const personalLeaveCount = attendance.pending.filter(({ application }) => application.type === 'leave').length
   const pendingApprovals = usePendingApprovalCount(currentUser.id)
-  const { events, remote } = useCalendarEvents()
-  const scheduleDay = remote?.today ?? day
   const dailyEvents =
     getCalendarOccurrences(
-      events.filter((event) => canViewEvent(event, currentUser)),
-      scheduleDay,
-      scheduleDay,
-    )[scheduleDay] ?? []
+      (home?.events ?? events).filter((event) => canViewEvent(event, currentUser)),
+      day,
+      day,
+    )[day] ?? []
   const taskSnapshot = useTaskStats()
   // 訂閱專案封存與復原，讓可審核的任務成果筆數同步更新。
   useProjects()
@@ -128,8 +128,8 @@ export function HomePage() {
   const managedIds = new Set(workspace.tasks.map((task) => task.id))
   const visibleTasks = [...workspace.tasks, ...workspace.mine.filter(({ id }) => !managedIds.has(id))]
   const latest = latestTaskResult(visibleTasks.filter(({ id }) => !pendingReviewIds.has(id)))
-  const schedule = dailySchedule(scheduleDay, dailyEvents)
-  const calendarDay = `/calendar?day=${scheduleDay}`
+  const schedule = dailySchedule(day, dailyEvents)
+  const calendarDay = `/calendar?day=${day}`
   const attendanceStatus = attendanceLoading ? '讀取中' : attendanceError ? '暫時無法讀取' : undefined
   const leaveNotice = attendanceStatus && `請假申請${attendanceStatus}`
   const pending: DashboardItem[] = []
@@ -186,12 +186,12 @@ export function HomePage() {
           </Section>
 
           <Section id="home-schedule" title="今日行程">
-            {remote?.loading ? (
+            {home?.loading ? (
               <p role="status">載入行程中…</p>
-            ) : remote?.error ? (
+            ) : home?.error ? (
               <p role="alert">
-                {remote.error}{' '}
-                <button type="button" onClick={remote.retry}>
+                {home.error}{' '}
+                <button type="button" onClick={home.retry}>
                   重新載入
                 </button>
               </p>

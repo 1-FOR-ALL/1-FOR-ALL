@@ -4,6 +4,7 @@ import type { CalendarState, calendarReducer } from './calendarState'
 type CalendarContextValue = CalendarState & {
   remote?: {
     today: string
+    home: Pick<CalendarState, 'events'> & { loading: boolean; error: string; retry: () => void }
     loading: boolean
     error: string
     retry: () => void

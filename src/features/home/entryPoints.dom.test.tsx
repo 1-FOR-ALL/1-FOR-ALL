@@ -1,3 +1,4 @@
+import * as calendarApi from '../calendar/calendarApi'
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -70,6 +71,7 @@ afterEach(async () => {
   router?.dispose()
   router = undefined
   container.remove()
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -303,4 +305,39 @@ it('關閉部門公告後保留部門頁籤，無權查看的連結只清除公�
   expect(dialog()).toBeNull()
   expect(page.state.location.search).toBe('?source=home')
   expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('業務部')
+})
+// spectra-scenario: calendar-api / Company navigation / Taipei
+it('opens the same Taipei day from the home schedule when UTC is still yesterday', async () => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.setSystemTime(new Date('2026-05-28T18:00:00Z'))
+  const read = vi
+    .spyOn(calendarApi, 'listEvents')
+    .mockResolvedValue([
+      { id: '1', createdBy: '99', scope: 'personal', title: '台北晨會', date: '2026-05-29', time: '10:00', endTime: '11:00' },
+    ])
+  try {
+    await openAs(8)
+    const link = container.querySelector('a[href="/calendar?day=2026-05-29"]')
+    expect(link?.textContent).toContain('台北晨會')
+    expect(read).toHaveBeenCalledWith('2026-05-29', '2026-05-29', expect.any(AbortSignal))
+  } finally {
+    read.mockRestore()
+  }
+})
+// spectra-scenario: calendar-api / Independent home and date queries / Independent retry
+it('retries a failed home query and restores the schedule link', async () => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  const read = vi.spyOn(calendarApi, 'listEvents').mockRejectedValueOnce(new Error('500')).mockResolvedValue([])
+  try {
+    await openAs(8)
+    const schedule = container.querySelector('[aria-labelledby=home-schedule]')!
+    expect(schedule.querySelector('[role=alert]')).not.toBeNull()
+    expect(schedule.querySelector('a')).toBeNull()
+    await click(button(schedule, '重新載入'))
+    expect(schedule.querySelector('[role=alert]')).toBeNull()
+    expect(schedule.querySelector('a')).not.toBeNull()
+    expect(read).toHaveBeenCalledTimes(2)
+  } finally {
+    read.mockRestore()
+  }
 })
