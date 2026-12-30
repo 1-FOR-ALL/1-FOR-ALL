@@ -1,14 +1,36 @@
 import { mockUsers } from '../../mocks/users.ts'
 import type { User } from '../../types.ts'
-import { countLeaveDays, coversFullWorkday, DAY_MS, LEAVE_DAYS, leaveCoverage, leavePeriodsOnDay, matchesLeaveDay, usesCalendarDays } from './leavePolicy.ts'
-import { correctionTimes, DEMO_MONTH, type AttendanceRecord, type AttendanceRequest, type AttendanceSnapshot, type LeaveType } from './model.ts'
+import {
+  countLeaveDays,
+  coversFullWorkday,
+  DAY_MS,
+  LEAVE_DAYS,
+  leaveCoverage,
+  leavePeriodsOnDay,
+  matchesLeaveDay,
+  usesCalendarDays,
+} from './leavePolicy.ts'
+import {
+  correctionTimes,
+  DEMO_MONTH,
+  type AttendanceRecord,
+  type AttendanceRequest,
+  type AttendanceSnapshot,
+  type LeaveType,
+} from './model.ts'
 
 export const RECORDS_PER_PAGE = 5
 
 export function correctionNeedsCalendar(snapshot: AttendanceSnapshot, employeeId: number, date: string) {
-  return snapshot.requests.some(({ employeeId: owner, application, decision, remote }) =>
-    owner === employeeId && remote && decision?.status === 'approved' && application.type === 'leave' &&
-    application.start < date + 'T24:00' && application.end > date + 'T00:00' && !usesCalendarDays(application.leaveType),
+  return snapshot.requests.some(
+    ({ employeeId: owner, application, decision, remote }) =>
+      owner === employeeId &&
+      remote &&
+      decision?.status === 'approved' &&
+      application.type === 'leave' &&
+      application.start < date + 'T24:00' &&
+      application.end > date + 'T00:00' &&
+      !usesCalendarDays(application.leaveType),
   )
 }
 
@@ -148,7 +170,12 @@ export function attendanceForEmployee(snapshot: AttendanceSnapshot, employeeId: 
   const byDay = new Map<number, AttendanceRow>()
   for (const record of snapshot.records) {
     if (record.employeeId !== employeeId || (month && !record.date.startsWith(month))) continue
-    byDay.set(calendarDay(record.date), { ...record, hasPunchRecord: record.status !== 'leave' || !!record.clockIn || !!record.clockOut, corrected: false, leave: [] })
+    byDay.set(calendarDay(record.date), {
+      ...record,
+      hasPunchRecord: record.status !== 'leave' || !!record.clockIn || !!record.clockOut,
+      corrected: false,
+      leave: [],
+    })
   }
   const monthStart = month ? new Date(`${firstDate}T00:00:00Z`) : null
   const firstDay = monthStart ? dayNumber(monthStart.getTime()) : -Infinity

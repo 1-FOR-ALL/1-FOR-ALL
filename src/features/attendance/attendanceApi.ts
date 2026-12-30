@@ -2,12 +2,21 @@ import { authorizedRequest } from '../../auth/authApi'
 import { readApiSession } from '../../auth/apiSession'
 import { ApiError } from '../../lib/api/client'
 import type { User } from '../../types'
-import { correctionTimes, type Application, type AttendanceRequest, type AttendanceSnapshot, type Decision, type LeaveOption, type LeaveType, type Punch } from './model'
+import {
+  correctionTimes,
+  type Application,
+  type AttendanceRequest,
+  type AttendanceSnapshot,
+  type Decision,
+  type LeaveOption,
+  type LeaveType,
+  type Punch,
+} from './model'
 import { isAttendanceReviewer } from './queries'
 import type { AttendanceIssues, AttendanceSource, AttendanceState, LeaveOperation, AttendanceStore } from './storage'
-import { readProof } from './proof'
+import { API_PROOF_LIMIT, MAX_ATTACHMENTS, readProof } from './proof'
 import { DAY_MS, usesCalendarDays } from './leavePolicy'
-import { uploadProof } from './attachments'
+import { removeAttachment, uploadProof } from './attachments'
 
 const leaves = '/api/leaves'
 const corrections = '/api/attendance/corrections'
@@ -55,7 +64,13 @@ interface RecordRow {
 }
 
 const companyTime = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle:'h23',
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
 })
 
 function localTime(value: string) {
@@ -69,7 +84,9 @@ function decisionOf(row: LeaveRow | CorrectionRow): Decision | null {
     return { status: 'withdrawn', decidedAt: time && Number.isFinite(Date.parse(time)) ? time : null }
   }
   const metadata = { reviewerId: Number(row.approver_id), decidedAt: row.reviewed_at || null }
-  return row.status === 'approved' ? { ...metadata, status: 'approved' } : { ...metadata, status: 'rejected', reason: row.review_comment ?? '' }
+  return row.status === 'approved'
+    ? { ...metadata, status: 'approved' }
+    : { ...metadata, status: 'rejected', reason: row.review_comment ?? '' }
 }
 
 function mergeDecision(known: Decision | null | undefined, incoming: Decision | null): Decision | null {
@@ -92,24 +109,39 @@ function mergeDecision(known: Decision | null | undefined, incoming: Decision | 
 
 function requestOf(row: LeaveRow | CorrectionRow, reviewer: boolean, user: User): AttendanceRequest {
   const leave = 'leave_type' in row
-  const application: Application = leave ? {
-    type: 'leave', leaveType: row.leave_type as LeaveType, start: localTime(row.start_at), end: localTime(row.end_at),
-    reason: row.reason ?? '', proof: null,
-  } : {
-    type: 'correction', date: row.attendance_date, punch: row.requested_clock_in_time ? 'clockIn' : 'clockOut',
-    time: localTime(row.requested_clock_in_time ?? row.requested_clock_out_time!).slice(11),
-    secondTime: row.requested_clock_in_time && row.requested_clock_out_time ? localTime(row.requested_clock_out_time).slice(11) : undefined,
-    reason: row.reason ?? '',
-  }
+  const application: Application = leave
+    ? {
+        type: 'leave',
+        leaveType: row.leave_type as LeaveType,
+        start: localTime(row.start_at),
+        end: localTime(row.end_at),
+        reason: row.reason ?? '',
+        proof: null,
+      }
+    : {
+        type: 'correction',
+        date: row.attendance_date,
+        punch: row.requested_clock_in_time ? 'clockIn' : 'clockOut',
+        time: localTime(row.requested_clock_in_time ?? row.requested_clock_out_time!).slice(11),
+        secondTime:
+          row.requested_clock_in_time && row.requested_clock_out_time ? localTime(row.requested_clock_out_time).slice(11) : undefined,
+        reason: row.reason ?? '',
+      }
   return {
-    id: application.type + '-' + row.id, employeeId: Number(row.employee_id),
-    submittedAt: row.created_at, application, decision: decisionOf(row),
+    id: application.type + '-' + row.id,
+    employeeId: Number(row.employee_id),
+    submittedAt: row.created_at,
+    application,
+    decision: decisionOf(row),
     remote: {
-      id: String(row.id), reviewer, name: reviewer ? row.name ?? '未知員工' : user.name,
-      department: reviewer ? row.department ?? null : user.department,
-      attachmentCount: leave ? row.attachment_count : 0, requiresAttachment: leave && row.requires_attachment,
+      id: String(row.id),
+      reviewer,
+      name: reviewer ? (row.name ?? '未知員工') : user.name,
+      department: reviewer ? (row.department ?? null) : user.department,
+      attachmentCount: leave ? row.attachment_count : 0,
+      requiresAttachment: leave && row.requires_attachment,
       hours: leave ? row.hours : undefined,
-    }
+    },
   }
 }
 
@@ -121,15 +153,18 @@ async function loadRecords() {
   const today = currentDay()
   const from = new Date(Date.parse(today) - 30 * 86400000).toISOString().slice(0, 10)
   const rows = await authorizedRequest<RecordRow[]>('/api/attendance/me?from=' + from + '&to=' + today)
-  const records = rows
-    .map((row) => ({
-      employeeId: Number(row.employee_id),
-      date: row.attendance_date,
-      status: row.status,
-      inProgress: (row.status === 'in_progress' || row.status === 'late') && row.attendance_date === today && !!row.clock_in_time && !row.clock_out_time,
-      clockIn: row.clock_in_time ? localTime(row.clock_in_time).slice(11) : null,
-      clockOut: row.clock_out_time ? localTime(row.clock_out_time).slice(11) : null,
-    }))
+  const records = rows.map((row) => ({
+    employeeId: Number(row.employee_id),
+    date: row.attendance_date,
+    status: row.status,
+    inProgress:
+      (row.status === 'in_progress' || row.status === 'late') &&
+      row.attendance_date === today &&
+      !!row.clock_in_time &&
+      !row.clock_out_time,
+    clockIn: row.clock_in_time ? localTime(row.clock_in_time).slice(11) : null,
+    clockOut: row.clock_out_time ? localTime(row.clock_out_time).slice(11) : null,
+  }))
   return { records, month: today.slice(0, 7) }
 }
 
@@ -141,25 +176,42 @@ async function loadWorkdays(requests: AttendanceRequest[]) {
     years.add(application.start.slice(0, 4))
   }
   const workdays = new Map<number, boolean>()
-  const calendars = await Promise.all([...years].map((year) =>
-    authorizedRequest<{ special_date: string; is_workday: boolean }[]>('/api/holidays?year=' + year),
-  ))
+  const calendars = await Promise.all(
+    [...years].map((year) => authorizedRequest<{ special_date: string; is_workday: boolean }[]>('/api/holidays?year=' + year)),
+  )
   for (const entry of calendars.flat()) {
     workdays.set(Date.parse(entry.special_date) / DAY_MS, entry.is_workday)
   }
   return { workdays }
 }
 
+export async function companyAttendance(date: string) {
+  const rows = await authorizedRequest<(RecordRow & { employee_no: string; name: string; department: string | null })[]>(
+    '/api/attendance?from=' + date + '&to=' + date,
+  )
+  return rows.map((row) => ({
+    id: row.employee_id,
+    name: row.name,
+    employeeNumber: row.employee_no,
+    department: row.department,
+    status: row.status,
+    clockIn: row.clock_in_time ? localTime(row.clock_in_time).slice(11) : '—',
+    clockOut: row.clock_out_time ? localTime(row.clock_out_time).slice(11) : '—',
+  }))
+}
+
+type AttendanceResult = Partial<AttendanceSnapshot> & { limited?: boolean }
+
 function attendanceLoaders(user: User) {
   function applications(path: string, status?: 'pending' | 'processed') {
     return async () => {
       const url = status ? path + '?status=' + status : path + '/me'
       const rows = await authorizedRequest<(LeaveRow | CorrectionRow)[]>(url)
-      return { requests: rows.map((row) => requestOf(row, !!status, user)) }
+      return { requests: rows.map((row) => requestOf(row, !!status, user)), limited: rows.length >= (status ? 200 : 100) }
     }
   }
 
-  const loaders: Partial<Record<AttendanceSource, () => Promise<Partial<AttendanceSnapshot>>>> = {
+  const loaders: Partial<Record<AttendanceSource, () => Promise<AttendanceResult>>> = {
     records: loadRecords,
     leaveTypes: async () => ({ leaveTypes: await authorizedRequest<LeaveOption[]>(leaves + '/types') }),
     personalLeaves: applications(leaves),
@@ -174,9 +226,21 @@ function attendanceLoaders(user: User) {
   return loaders
 }
 
-export function attendanceError(error:unknown) {
+export function attendanceError(error: unknown) {
   if (!(error instanceof ApiError)) return '無法連線至出缺勤服務，請稍後再試。'
   const messages: Record<string, string> = {
+    LEAVE_NOT_YET_AVAILABLE: '申請日期早於這個假別的開放日期，請調整日期。',
+    WHOLE_DAYS_REQUIRED: '此假別須以整天申請，起訖時間請選擇午夜零時。',
+    PERIOD_TOO_LONG: '請假期間超過單次上限，請縮短申請期間。',
+    SPANS_TWO_YEARS: '請假期間跨年度，請依年度分開申請。',
+    NO_WORKING_HOURS: '所選時段沒有工作時數，請重新選擇。',
+    WHOLE_HOURS_REQUIRED: '此假別須以整小時為單位申請。',
+    INVALID_LEAVE_TYPE: '假別無效，請重新選擇。',
+    FIXED_QUOTA: '此假別的額度固定，無法調整。',
+    FILE_TOO_LARGE: '證明文件超過 5 MB，請縮小檔案後重試。',
+    UNSUPPORTED_FILE_TYPE: '不支援此檔案格式，請選擇 PDF、PNG 或 JPEG。',
+    FILE_REQUIRED: '請選擇要上傳的證明文件。',
+    TOO_MANY_ATTACHMENTS: '每張假單最多可上傳 5 個附件，請先移除多餘的檔案。',
     CLOCK_IN_REQUIRED: '請先核准同一天的上班補登，再核准下班補登。',
     CORRECTION_INVALID: '下班時間不能早於上班時間，請確認當日打卡和補登時間。',
     CORRECTION_PENDING: '這次打卡已有待審核的補登申請，請勿重複送件。',
@@ -192,9 +256,11 @@ export function attendanceError(error:unknown) {
     INSUFFICIENT_BALANCE: '可用的請假時數不足，請先確認假別與額度。',
   }
   if (error.code && Object.hasOwn(messages, error.code)) return messages[error.code]
+  if (error.status === 413) return messages.FILE_TOO_LARGE
+  if (error.status === 415) return messages.UNSUPPORTED_FILE_TYPE
   if (error.status === 409) return '申請時段重疊或狀態已變更，請重新確認清單。'
   if (error.status === 403) return '你沒有操作這筆出缺勤資料的權限。'
-  return error.errors.map(item=>item.message).join('、') || error.message
+  return error.errors.map((item) => item.message).join('、') || error.message
 }
 
 export function createApiAttendanceStore(user: User): AttendanceStore {
@@ -219,7 +285,7 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
   const awaitingSync = new Map<AttendanceSource, Map<string, UnsyncedRequest>>()
   const reviewedIds = new Set<string>()
   const noLongerPending = new Set<string>()
-  const uploadedProofs = new Set<string>()
+  const uploadedProofs = new Map<string, number>()
   // 下載失敗依單號和附件 ID 記錄，保留到同一個登入工作階段的重試成功。
   const proofIssues = new Map<string, Map<string, string>>()
   const knownDecisions = new Map<AttendanceSource, Map<string, Decision>>()
@@ -247,7 +313,7 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
 
   function publish(next: AttendanceState) {
     state = next
-    listeners.forEach(listener=>listener())
+    listeners.forEach((listener) => listener())
   }
 
   function sameSession() {
@@ -285,16 +351,21 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       row.decision = mergeDecision(known, row.decision)
       // 只在首次收到撤銷時解除該次補登，避免舊撤銷單反覆清掉後來的補登。
       const { application } = row
-      if (source === 'personalCorrections' && application.type === 'correction' && row.employeeId === user.id &&
-          row.decision?.status === 'withdrawn' && known?.status !== 'withdrawn') {
+      if (
+        source === 'personalCorrections' &&
+        application.type === 'correction' &&
+        row.employeeId === user.id &&
+        row.decision?.status === 'withdrawn' &&
+        known?.status !== 'withdrawn'
+      ) {
         const completed = completedCorrections.get(application.date)
         for (const [punch] of correctionTimes(application)) completed?.delete(punch)
         if (!completed?.size) completedCorrections.delete(application.date)
       }
       if (row.decision) decisions.set(row.id, row.decision)
       // 已核准的假單仍可能讀到零件數的舊副本，只保留本人已成功上傳的證明。
-      if (source === 'personalLeaves' && row.remote && uploadedProofs.has(row.id)) {
-        row.remote.attachmentCount = Math.max(1, row.remote.attachmentCount ?? 0)
+      if (source === 'personalLeaves' && row.remote && uploadedProofs.has(row.id) && (row.decision || saved?.has(row.id))) {
+        row.remote.attachmentCount = Math.max(uploadedProofs.get(row.id) ?? 0, row.remote.attachmentCount ?? 0)
       }
     }
     knownDecisions.set(source, decisions)
@@ -326,7 +397,9 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       }
       // 審核狀態與附件件數分開同步，保留已上傳的證明，並立即採用新的審核結果。
       const count = confirmed.remote?.attachmentCount ?? 0
-      if (server.remote && count > server.remote.attachmentCount) {
+      // 刪除附件後第一次重讀仍可能包含舊件數。
+      if (server.remote && count !== server.remote.attachmentCount && entry.misses === 0) {
+        entry.misses += 1
         server.remote.attachmentCount = count
         entry.request = server
       } else {
@@ -347,10 +420,13 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     }
 
     let patch: Partial<AttendanceSnapshot>
+    let reachedLimit: boolean | undefined
     let failure: AttendanceIssues[AttendanceSource]
     try {
       checkUser()
-      patch = await load()
+      const { limited: atLimit, ...result } = await load()
+      patch = result
+      reachedLimit = atLimit
       checkUser()
     } catch (error) {
       const denied = !sameSession() || (error instanceof ApiError && (error.status === 401 || error.status === 403))
@@ -423,7 +499,8 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     else delete issues[source]
     // 假單先回來時，舊行事曆還不能用來判斷這次核准的請假日期。
     if (source === 'personalLeaves' && !failure) issues.holidays = 'loading'
-    publish({ ...state, snapshot: { ...state.snapshot, ...patch }, issues })
+    const limited = reachedLimit === undefined ? state.limited : { ...state.limited, [source]: reachedLimit }
+    publish({ ...state, snapshot: { ...state.snapshot, ...patch }, issues, limited })
     if (source === 'personalLeaves' && (!failure || failure === 'denied')) await reload('holidays')
   }
 
@@ -453,14 +530,16 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
         // 審核成功與歷史清單的讀取權限分開處理，無權讀取時只保留操作結果。
         if (!history || (!targetChanged && state.issues?.[target] !== 'denied')) {
           const confirmed = awaitingSync.get(target) ?? new Map<string, UnsyncedRequest>()
-          if (target === 'personalLeaves' && saved.remote?.attachmentCount) uploadedProofs.add(saved.id)
+          if (target === 'personalLeaves' && saved.remote?.attachmentCount !== undefined)
+            uploadedProofs.set(saved.id, saved.remote.attachmentCount)
           confirmed.set(saved.id, { request: saved, misses: 0 })
           awaitingSync.set(target, confirmed)
           lists.set(target, [saved, ...withoutSaved(target)])
         }
-        const lastReview = history && saved.decision && saved.decision.status !== 'withdrawn'
-          ? { id: saved.id, status: saved.decision.status }
-          : state.lastReview
+        const lastReview =
+          history && saved.decision && saved.decision.status !== 'withdrawn'
+            ? { id: saved.id, status: saved.decision.status }
+            : state.lastReview
         publish({ ...state, lastReview, snapshot: { ...state.snapshot, requests: mergedRequests() } })
         if (history) void reload(history)
         void reload(source)
@@ -494,11 +573,28 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     }
   }
 
-  function withUploadedProof(original: AttendanceRequest) {
+  function editableLeave(id: string, expectedCount: number) {
+    checkUser()
+    const request = lists.get('personalLeaves')?.find((item) => item.id === id)
+    if (
+      !request?.remote ||
+      request.employeeId !== user.id ||
+      request.remote.reviewer ||
+      request.remote.awaitingStatus ||
+      request.decision ||
+      request.application.type !== 'leave' ||
+      (request.remote.attachmentCount ?? 0) !== expectedCount
+    ) {
+      throw new ApiError(409, '假單狀態或附件已變更。')
+    }
+    return { request, leaveId: request.remote.id }
+  }
+
+  function withAttachmentCount(original: AttendanceRequest, count: number) {
     // 上傳過程中可能已撤回或完成審核，只更新附件資訊。
     const latest = lists.get('personalLeaves')?.find((item) => item.id === original.id) ?? original
     if (!latest.remote) return latest
-    return { ...latest, remote: { ...latest.remote, attachmentCount: Math.max(1, latest.remote.attachmentCount ?? 0) } }
+    return { ...latest, remote: { ...latest.remote, attachmentCount: count } }
   }
 
   function newSubmission(result: LeaveRow | CorrectionRow, application: Application, requiresAttachment = false): AttendanceRequest {
@@ -511,31 +607,40 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       application: application.type === 'leave' ? { ...application, proof: null } : application,
       decision: result.status ? decisionOf(result) : null,
       remote: {
-        id: String(result.id), reviewer: false, name: user.name, department: user.department,
-        attachmentCount: 0, requiresAttachment, awaitingStatus: !result.status,
+        id: String(result.id),
+        reviewer: false,
+        name: user.name,
+        department: user.department,
+        attachmentCount: 0,
+        requiresAttachment,
+        awaitingStatus: !result.status,
       },
     }
   }
 
-  function endpoint(id:string) {
+  function endpoint(id: string) {
     if (noLongerPending.has(id)) throw new ApiError(409, '這筆申請已不在待審核清單。', 'NOT_PENDING')
-    const request = state.snapshot.requests.find(item=>item.id===id)
-    if (!request?.remote || request.decision) throw new ApiError(409,'這筆申請已處理。')
-    return (request.application.type==='leave'?leaves:corrections) + '/' + request.remote.id
+    const request = state.snapshot.requests.find((item) => item.id === id)
+    if (!request?.remote || request.decision) throw new ApiError(409, '這筆申請已處理。')
+    return (request.application.type === 'leave' ? leaves : corrections) + '/' + request.remote.id
   }
 
   return {
-    getState:()=>state,
-    subscribe(listener){
+    getState: () => state,
+    subscribe(listener) {
       listeners.add(listener)
-      return ()=>{ listeners.delete(listener) }
+      return () => {
+        listeners.delete(listener)
+      }
     },
     refresh,
-    async update(){return '請透過出缺勤 API 更新資料。'},
-    remote:{
+    async update() {
+      return '請透過出缺勤 API 更新資料。'
+    },
+    remote: {
       proofIssues,
       retry: reload,
-      async submit(application, onCreated) {
+      async submit(application, onCreated, proofs) {
         if (application.type === 'correction') {
           const punches = correctionTimes(application).map(([punch]) => punch)
           if (punches.some((punch) => pendingConflicts.get(application.date)?.has(punch))) {
@@ -580,6 +685,8 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
         if (state.issues?.leaveTypes || !state.snapshot.leaveTypes) return '請重新讀取假別選項後再送出。'
         const type = state.snapshot.leaveTypes.find((item) => item.id === application.leaveTypeId)
         if (!type || type.name !== application.leaveType) return '假別已變更，請重新選擇假別。'
+        const files = proofs ?? (application.proof ? [application.proof] : [])
+        if (files.length > MAX_ATTACHMENTS) return '每張假單最多可上傳 5 個附件。'
         let attachmentError = ''
         const error = await save('personalLeaves', async () => {
           const result = await authorizedRequest<LeaveRow>(leaves, {
@@ -593,37 +700,56 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
           })
           const created = newSubmission(result, application, type.requires_attachment)
           onCreated?.(created.id)
-          const proof = application.proof
-          if (proof) {
-            try {
-              await withLeaveOperation(created.id, 'uploading', () => uploadProof(String(result.id), proof, user.id))
-              return withUploadedProof(created)
-            } catch (failure) {
-              attachmentError = attendanceError(failure)
+          if (!files.length) return created
+          let uploaded = 0
+          await withLeaveOperation(created.id, 'uploading', async () => {
+            for (const file of files) {
+              try {
+                checkUser()
+                await uploadProof(String(result.id), file, user.id)
+                uploaded++
+              } catch (failure) {
+                attachmentError = file.name + '：' + attendanceError(failure)
+                break
+              }
             }
-          }
-          return created
+          })
+          return withAttachmentCount(created, uploaded)
         })
-        if (attachmentError) return '假單已建立，附件上傳失敗。請從「待審核申請」補傳附件。' + attachmentError
+        if (attachmentError) return '假單已建立，附件上傳失敗。請從「待審核申請」確認已上傳的檔案並補傳剩餘附件。' + attachmentError
         return error
       },
-      attach(id, input) {
-        return save('personalLeaves', () => withLeaveOperation(id, 'uploading', async () => {
-          let proof
-          try {
-            proof = 'data' in input ? input : await readProof(input)
-          } catch (error) {
-            throw new ApiError(400, error instanceof Error ? error.message : '無法讀取證明文件，請重新選擇。')
-          }
-          checkUser()
-          const request = state.snapshot.requests.find((item) => item.id === id)
-          if (!request?.remote || request.employeeId !== user.id || request.decision || request.application.type !== 'leave') {
-            throw new ApiError(409, '無法補傳附件。')
-          }
-          if (request.remote.attachmentCount) throw new ApiError(409, '這筆假單已上傳證明文件。')
-          await uploadProof(request.remote.id, proof, user.id)
-          return withUploadedProof(request)
-        }))
+      attach(id, input, expectedCount = 0) {
+        return save(
+          'personalLeaves',
+          () =>
+            withLeaveOperation(id, 'uploading', async () => {
+              let proof
+              try {
+                proof = 'data' in input ? input : await readProof(input, API_PROOF_LIMIT)
+              } catch (error) {
+                throw new ApiError(400, error instanceof Error ? error.message : '無法讀取證明文件，請重新選擇。')
+              }
+              const { request, leaveId } = editableLeave(id, expectedCount)
+              if (expectedCount >= MAX_ATTACHMENTS) throw new ApiError(409, '已達附件上限。', 'TOO_MANY_ATTACHMENTS')
+              await uploadProof(leaveId, proof, user.id)
+              return withAttachmentCount(request, expectedCount + 1)
+            }),
+          id,
+        )
+      },
+      removeProof(id, fileId, expectedCount) {
+        return save(
+          'personalLeaves',
+          () =>
+            withLeaveOperation(id, 'uploading', async () => {
+              const { request, leaveId } = editableLeave(id, expectedCount)
+              if (expectedCount < 1) throw new ApiError(409, '附件已移除。')
+              await removeAttachment(leaveId, fileId, user.id)
+              return withAttachmentCount(request, expectedCount - 1)
+            }),
+          id,
+        )
       },
       withdraw(id) {
         const request = state.snapshot.requests.find((item) => item.id === id)
@@ -635,7 +761,7 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
           // 清單可能在撤回請求完成之前，已先取得伺服器記錄的撤回時間。
           return { ...request, decision }
         }
-        return save(source, () => source === 'personalLeaves' ? withLeaveOperation(id, 'withdrawing', cancel) : cancel(), id)
+        return save(source, () => (source === 'personalLeaves' ? withLeaveOperation(id, 'withdrawing', cancel) : cancel()), id)
       },
       review(id, choice) {
         const request = state.snapshot.requests.find((item) => item.id === id)
@@ -647,17 +773,21 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
           return Promise.resolve('必要證明文件下載失敗，請先重試該份文件。')
         }
         if (state.issues?.[source]) return Promise.resolve('請重新讀取待審核清單，再進行審核。')
-        return save(source, async () => {
-          const result = await authorizedRequest<LeaveRow | CorrectionRow>(endpoint(id) + '/review', {
-            method: 'PUT',
-            body: { decision: choice.status, comment: choice.status === 'rejected' ? choice.reason.trim() : undefined },
-          })
-          const confirmed = { ...choice, reviewerId: user.id, decidedAt: null }
-          return {
-            ...request,
-            decision: result?.status ? mergeDecision(confirmed, decisionOf(result)) : confirmed,
-          }
-        }, id)
+        return save(
+          source,
+          async () => {
+            const result = await authorizedRequest<LeaveRow | CorrectionRow>(endpoint(id) + '/review', {
+              method: 'PUT',
+              body: { decision: choice.status, comment: choice.status === 'rejected' ? choice.reason.trim() : undefined },
+            })
+            const confirmed = { ...choice, reviewerId: user.id, decidedAt: null }
+            return {
+              ...request,
+              decision: result?.status ? mergeDecision(confirmed, decisionOf(result)) : confirmed,
+            }
+          },
+          id,
+        )
       },
     },
   }

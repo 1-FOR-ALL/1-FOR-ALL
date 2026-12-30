@@ -62,6 +62,7 @@ export interface AttendanceState {
   leaveOperations?: ReadonlyMap<string, LeaveOperation>
   lastReview?: { id: string; status: 'approved' | 'rejected' }
   issues?: AttendanceIssues
+  limited?: Partial<Record<AttendanceSource, boolean>>
   snapshot: AttendanceSnapshot
   error: string
   loading: boolean
@@ -166,10 +167,15 @@ export type AttendanceStore = ReturnType<typeof createAttendanceStore> & {
   remote?: {
     proofIssues: Map<string, Map<string, string>>
     retry(source: AttendanceSource): Promise<void>
-    submit(application: import('./model.ts').Application, onCreated?: (id: string) => void): Promise<string>
+    submit(
+      application: import('./model.ts').Application,
+      onCreated?: (id: string) => void,
+      proofs?: import('./model.ts').Proof[],
+    ): Promise<string>
     withdraw(id: string): Promise<string>
     review(id: string, choice: import('./actions.ts').ReviewChoice): Promise<string>
-    attach(id: string, proof: File | import('./model.ts').Proof): Promise<string>
+    attach(id: string, proof: File | import('./model.ts').Proof, expectedCount?: number): Promise<string>
+    removeProof(id: string, fileId: string, expectedCount: number): Promise<string>
   }
 }
 

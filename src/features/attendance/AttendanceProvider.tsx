@@ -14,17 +14,20 @@ export function AttendanceProvider({ children }: { children: ReactNode }) {
 
 function AttendanceSession({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
-  const [store] = useState(() => isApiEnabled() ? createApiAttendanceStore(currentUser) : createAttendanceStore(indexedAttendanceStorage))
+  const [store] = useState(() => (isApiEnabled() ? createApiAttendanceStore(currentUser) : createAttendanceStore(indexedAttendanceStorage)))
   useEffect(() => {
     const remote = isApiEnabled()
     const unsubscribe = remote ? undefined : subscribeToAttendanceChanges(store.refresh)
     let timer: number | undefined
     function scheduleNextDay() {
       const midnight = Date.parse(currentDay() + 'T00:00:00+08:00') + 86400000
-      timer = window.setTimeout(() => {
-        void store.refresh()
-        scheduleNextDay()
-      }, Math.max(1, midnight - Date.now()))
+      timer = window.setTimeout(
+        () => {
+          void store.refresh()
+          scheduleNextDay()
+        },
+        Math.max(1, midnight - Date.now()),
+      )
     }
     if (remote) scheduleNextDay()
     window.addEventListener('focus', store.refresh)

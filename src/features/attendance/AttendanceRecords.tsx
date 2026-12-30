@@ -55,7 +55,11 @@ export function AttendanceRecords({
                 <dd className="font-mono tabular-nums">{record.clockOut ?? '—'}</dd>
                 <dt className="text-ink-2 @[112px]:col-span-2">狀態</dt>
                 <dd className="min-w-0 @[112px]:col-span-2">
-                  <RecordStatus record={record} pending={pending} onCorrection={canCorrect?.(record.date) === false ? undefined : onCorrection} />
+                  <RecordStatus
+                    record={record}
+                    pending={pending}
+                    onCorrection={canCorrect?.(record.date) === false ? undefined : onCorrection}
+                  />
                 </dd>
               </dl>
             </li>
@@ -88,7 +92,11 @@ export function AttendanceRecords({
                 <td className="font-mono tabular-nums">{record.clockIn ?? '—'}</td>
                 <td className="font-mono tabular-nums">{record.clockOut ?? '—'}</td>
                 <td>
-                  <RecordStatus record={record} pending={pending} onCorrection={canCorrect?.(record.date) === false ? undefined : onCorrection} />
+                  <RecordStatus
+                    record={record}
+                    pending={pending}
+                    onCorrection={canCorrect?.(record.date) === false ? undefined : onCorrection}
+                  />
                 </td>
               </tr>
             ))}
@@ -183,7 +191,11 @@ function RecordStatus({
       ))}
       {missing.map((punch) => {
         if (record.completedCorrections?.includes(punch)) {
-          return <AttendanceTag key={punch} tone="approved">{PUNCH_LABELS[punch]}補登已完成，等待出勤同步</AttendanceTag>
+          return (
+            <AttendanceTag key={punch} tone="approved">
+              {PUNCH_LABELS[punch]}補登已完成，等待出勤同步
+            </AttendanceTag>
+          )
         }
         const matching = pending.find(
           ({ application }) =>

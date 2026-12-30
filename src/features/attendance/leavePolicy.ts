@@ -103,7 +103,14 @@ export function countDemoWorkdays(first: number, last: number) {
   return countLeaveDays(first, last, LEAVE_DAYS.workdays)
 }
 
-export function leavePeriodsOnDay(day: number, start: number, end: number, rules: number, workHours: boolean, overrides = workdayOverrides) {
+export function leavePeriodsOnDay(
+  day: number,
+  start: number,
+  end: number,
+  rules: number,
+  workHours: boolean,
+  overrides = workdayOverrides,
+) {
   if ((allowedDayRules(isWeekday(day), overrides.get(day)) & rules) !== rules) return []
 
   const midnight = day * DAY_MS
@@ -194,9 +201,10 @@ export function leavePeriodsOverlap(left: LeaveApplication, right: LeaveApplicat
 export function leaveCoverage(application: LeaveApplication, overrides = workdayOverrides, calendarDays?: boolean) {
   const start = localInstant(application.start)
   const end = localInstant(application.end)
-  const { rules, workHours } = calendarDays === undefined
-    ? leaveSchedule(application)
-    : { rules: calendarDays ? LEAVE_DAYS.calendar : LEAVE_DAYS.workdays, workHours: !calendarDays }
+  const { rules, workHours } =
+    calendarDays === undefined
+      ? leaveSchedule(application)
+      : { rules: calendarDays ? LEAVE_DAYS.calendar : LEAVE_DAYS.workdays, workHours: !calendarDays }
   let first = Math.floor(start / DAY_MS)
   let last = Math.floor((end - 1) / DAY_MS)
   while (first <= last && leavePeriodsOnDay(first, start, end, rules, workHours, overrides).length === 0) first++

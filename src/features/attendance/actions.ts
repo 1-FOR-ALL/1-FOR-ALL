@@ -42,7 +42,13 @@ export async function submitCorrection(
     const known = { clockIn: record.clockIn, clockOut: record.clockOut }
     for (const item of snapshot.requests) {
       const other = item.application
-      if (item.employeeId !== user.id || other.type !== 'correction' || other.date !== application.date || !isPendingOrApproved(item.decision)) continue
+      if (
+        item.employeeId !== user.id ||
+        other.type !== 'correction' ||
+        other.date !== application.date ||
+        !isPendingOrApproved(item.decision)
+      )
+        continue
       for (const [field, time] of correctionTimes(other)) {
         if (times.some(([punch]) => punch === field)) {
           return item.decision ? '這次打卡已完成補登。' : '這次打卡已有待審核的補登申請，請勿重複送件。'
@@ -93,8 +99,9 @@ export async function submitLeave(
   user: User,
   application: Extract<Application, { type: 'leave' }>,
   onCreated?: (id: string) => void,
+  proofs?: import('./model.ts').Proof[],
 ) {
-  if (store.remote) return store.remote.submit(application, onCreated)
+  if (store.remote) return store.remote.submit(application, onCreated, proofs)
   const error = validateLeave(application.leaveType, application.start, application.end)
   if (error) return error
   if (application.proof && !isProof(application.proof, PROOF_LIMIT)) return '請選擇有效的證明文件。'

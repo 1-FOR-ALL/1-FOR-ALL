@@ -22,7 +22,7 @@ export function EmployeeAttendance({
 }) {
   const { currentUser } = useCurrentUser()
   const admin = currentUser.role === 'admin'
-  const { snapshot, issues, store } = useAttendance()
+  const { snapshot, issues, store, limited } = useAttendance()
   const incomplete = issues?.personalLeaves || issues?.personalCorrections
   const [applicationsView, setApplicationsView] = useState<'pending' | 'withdrawn' | 'processed' | null>(null)
   const [correction, setCorrection] = useState<{ date: string; punch: Punch } | null>(null)
@@ -66,7 +66,10 @@ export function EmployeeAttendance({
         </div>
         <AttendanceLoadStatus sources={['leaveTypes', 'personalLeaves', 'personalCorrections', 'records', 'holidays']} />
         <div className="mt-3 grid grid-cols-1 divide-y divide-line rounded-lg border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <AttendanceSummary label={`${Number((snapshot.month ?? DEMO_MONTH).slice(5))} 月出勤`} value={issues?.records ? '—' : `${attendance.completedDays} 天`} />
+          <AttendanceSummary
+            label={`${Number((snapshot.month ?? DEMO_MONTH).slice(5))} 月出勤`}
+            value={issues?.records ? '—' : `${attendance.completedDays} 天`}
+          />
           <AttendanceSummary label="本月異常紀錄" value={issues?.records ? '—' : `${attendance.anomalies} 筆`} />
           <button
             ref={pendingApplicationsButton}
@@ -78,7 +81,9 @@ export function EmployeeAttendance({
           >
             <span className="block text-sm text-ink-2">待審核申請</span>
             <strong className="font-mono tabular-nums mt-2 block text-[28px] leading-[38px] font-bold">
-              {incomplete && !pendingCount ? '—' : `${incomplete ? '已載入 ' : ''}${pendingCount} 筆`}
+              {incomplete && !pendingCount
+                ? '—'
+                : `${incomplete || limited?.personalLeaves || limited?.personalCorrections ? '已載入 ' : ''}${pendingCount} 筆`}
             </strong>
             {syncing > 0 && <span className="block text-sm text-ink-2">另有 {syncing} 筆狀態同步中</span>}
           </button>

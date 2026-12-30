@@ -25,11 +25,18 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
   const formId = useId()
   const label = PUNCH_LABELS[punch]
   const record = snapshot.records.find((item) => item.date === date && item.employeeId === currentUser.id)
-  const pending = record?.pendingCorrections?.includes(punch) || snapshot.requests.some((request) => {
-    const other = request.application
-    return request.employeeId === currentUser.id && !request.decision && other.type === 'correction' && other.date === date &&
-      correctionTimes(other).some(([field]) => field === punch)
-  })
+  const pending =
+    record?.pendingCorrections?.includes(punch) ||
+    snapshot.requests.some((request) => {
+      const other = request.application
+      return (
+        request.employeeId === currentUser.id &&
+        !request.decision &&
+        other.type === 'correction' &&
+        other.date === date &&
+        correctionTimes(other).some(([field]) => field === punch)
+      )
+    })
   const completed = Boolean(store.remote && (record?.completedCorrections?.includes(punch) || record?.[punch]))
   const close = () => {
     if (!saving) onClose()
@@ -54,9 +61,7 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
           審核狀態 <RequestStatus decision={decision} />
         </div>
         {decision === null && (
-          <p className="mt-3 text-sm text-ink-2">
-            申請將由{leaveReviewerRole(currentUser) === 'admin' ? '管理員' : '人資主管'}審核。
-          </p>
+          <p className="mt-3 text-sm text-ink-2">申請將由{leaveReviewerRole(currentUser) === 'admin' ? '管理員' : '人資主管'}審核。</p>
         )}
         <AttendanceLoadStatus sources={['personalCorrections']} />
       </AttendanceDialog>
@@ -86,7 +91,10 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
           event.preventDefault()
           if (saving || completed || pending) return
           startSaving(async () => {
-            if(store.remote && !reason.trim()) {setError('請填寫補登原因。');return}
+            if (store.remote && !reason.trim()) {
+              setError('請填寫補登原因。')
+              return
+            }
             const failure = await submitCorrection(store, currentUser, { type: 'correction', date, punch, time, reason }, setSubmittedId)
             setError(failure)
             if (!failure) setSubmitted(true)
@@ -106,7 +114,16 @@ export function CorrectionDialog({ date, punch, onClose }: { date: string; punch
           value={time}
           onChange={(event) => setTime(event.target.value)}
         />
-        {store.remote && <TextField label="補登原因 *" required maxLength={500} value={reason} disabled={saving} onChange={event=>setReason(event.target.value)}/>}
+        {store.remote && (
+          <TextField
+            label="補登原因 *"
+            required
+            maxLength={500}
+            value={reason}
+            disabled={saving}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        )}
         {error && <FieldError>{error}</FieldError>}
       </form>
     </AttendanceDialog>

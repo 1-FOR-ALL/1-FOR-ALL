@@ -5,6 +5,7 @@ import { useAttendance } from './attendanceContext'
 import { downloadAttachment, listAttachments, sameAttachments, type Attachment } from './attachments'
 import { attendanceError } from './attendanceApi'
 import type { AttendanceRequest } from './model'
+import { MAX_ATTACHMENTS } from './proof'
 import { ProofButton } from './ProofButton'
 
 export type AttachmentCheck = { files: Attachment[]; ready: boolean }
@@ -22,6 +23,7 @@ export function RequestAttachments({
   const operation = leaveOperations?.get(request.id)
   const [loaded, setLoaded] = useState<{ source: AttendanceRequest['remote']; files: Attachment[]; changed: boolean }>()
   const [error, setError] = useState('')
+  const [editError, setEditError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [saving, startSaving] = useTransition()
   const { remote, application } = request
@@ -120,7 +122,7 @@ export function RequestAttachments({
         if (activeDownloads.current.get(attachmentId) !== file) return
         const link = document.createElement('a')
         link.href = url
-        link.target = '_blank'
+        link.download = file.file_name
         link.rel = 'noopener noreferrer'
         link.click()
         activeDownloads.current.delete(attachmentId)
@@ -163,11 +165,27 @@ export function RequestAttachments({
               <button
                 type="button"
                 className="text-left font-bold wrap-anywhere underline"
-                disabled={downloadIssues.get(file.id) === ''}
+                disabled={downloadIssues.get(file.id) === '' || Boolean(operation)}
                 onClick={() => void openFile(file)}
               >
                 {file.file_name}
               </button>
+              {editable && !request.decision && (
+                <button
+                  type="button"
+                  className="ml-2 text-sm underline"
+                  disabled={saving || Boolean(operation) || request.remote?.awaitingStatus || downloadIssues.get(file.id) === ''}
+                  onClick={() => {
+                    const api = store.remote
+                    if (!api || !count || !window.confirm('確定移除「' + file.file_name + '」？移除後可重新補傳。')) return
+                    startSaving(async () => {
+                      setEditError(await api.removeProof(request.id, file.id, count))
+                    })
+                  }}
+                >
+                  移除附件
+                </button>
+              )}
               {downloadIssues.get(file.id) && <FieldError>{downloadIssues.get(file.id) + ' 請點選此檔名重試。'}</FieldError>}
             </div>
           ))}
@@ -177,31 +195,37 @@ export function RequestAttachments({
       ) : (
         '—'
       )}
-      {editable && !request.decision && !count && (
+      {editable && !request.decision && (count ?? 0) < MAX_ATTACHMENTS && (
         <label className="cursor-pointer text-sm font-bold underline focus-within:outline-2">
-          {saving || operation === 'uploading' ? '上傳中…' : '補傳證明文件'}
+          {saving || operation === 'uploading' ? '上傳中…' : count ? '新增證明文件' : '補傳證明文件'}
           <input
             type="file"
             className="sr-only"
             accept="application/pdf,image/png,image/jpeg"
-            disabled={saving || Boolean(operation)}
+            disabled={saving || Boolean(operation) || (!!count && !files) || request.remote?.awaitingStatus}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
               if (!file || !store.remote) return
               const api = store.remote
               startSaving(async () => {
-                setError('')
+                setEditError('')
                 try {
-                  setError(await api.attach(request.id, file))
+                  setEditError(await api.attach(request.id, file, count ?? 0))
                 } catch (failure) {
-                  setError(failure instanceof Error ? failure.message : '上傳失敗，請重試。')
+                  setEditError(failure instanceof Error ? failure.message : '上傳失敗，請重試。')
                 }
               })
             }}
           />
         </label>
       )}
+      {editable && !request.decision && (
+        <span className="text-xs text-ink-2">
+          每個檔案上限 5 MB，最多 5 個。{count === MAX_ATTACHMENTS && '已達上限，請先移除附件再補傳。'}
+        </span>
+      )}
+      {editError && <FieldError>{editError}</FieldError>}
       {error && <FieldError>{error}</FieldError>}
       {!!count && error && (
         <button type="button" className="text-left text-sm font-bold underline" onClick={retry}>

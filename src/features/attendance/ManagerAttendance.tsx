@@ -13,7 +13,14 @@ import { RequestAttachments, type AttachmentCheck } from './RequestAttachments'
 import { listAttachments, sameAttachments } from './attachments'
 import { reviewRequest, type ReviewChoice } from './actions'
 import { useAttendance } from './attendanceContext'
-import { applicationPeriod, correctionLabel, DECISION_LABELS, formatLeaveQuotaHours, formatSubmittedDate, formatWithdrawalTime } from './format'
+import {
+  applicationPeriod,
+  correctionLabel,
+  DECISION_LABELS,
+  formatLeaveQuotaHours,
+  formatSubmittedDate,
+  formatWithdrawalTime,
+} from './format'
 import { firstLeaveDate, usesPersonalLeaveQuota } from './leavePolicy'
 import type { AttendanceRequest } from './model'
 import { attendanceForEmployee, canReview, newestApplicationFirst, newestDecisionFirst, pendingLeaveRequests } from './queries'
@@ -23,26 +30,35 @@ function sameLeaveForReview(previous: AttendanceRequest, current: AttendanceRequ
   const before = previous.application
   const after = current.application
   return (
-    before.type === 'leave' && after.type === 'leave' &&
-    previous.employeeId === current.employeeId && previous.submittedAt === current.submittedAt &&
-    before.leaveType === after.leaveType && before.start === after.start && before.end === after.end && before.reason === after.reason &&
-    previous.remote.name === current.remote.name && previous.remote.department === current.remote.department &&
-    previous.remote.hours === current.remote.hours && previous.remote.requiresAttachment === current.remote.requiresAttachment &&
+    before.type === 'leave' &&
+    after.type === 'leave' &&
+    previous.employeeId === current.employeeId &&
+    previous.submittedAt === current.submittedAt &&
+    before.leaveType === after.leaveType &&
+    before.start === after.start &&
+    before.end === after.end &&
+    before.reason === after.reason &&
+    previous.remote.name === current.remote.name &&
+    previous.remote.department === current.remote.department &&
+    previous.remote.hours === current.remote.hours &&
+    previous.remote.requiresAttachment === current.remote.requiresAttachment &&
     previous.remote.attachmentCount === current.remote.attachmentCount
   )
 }
 
 function applicantName(request: AttendanceRequest) {
-  if(request.remote) return request.remote.name
-  const id=request.employeeId
+  if (request.remote) return request.remote.name
+  const id = request.employeeId
   return mockUsers.find((user) => user.id === id)?.name ?? '未知申請人'
 }
 
 export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean; onShowAll: () => void }) {
   const { currentUser } = useCurrentUser()
-  const { snapshot, issues, lastReview } = useAttendance()
-  const pendingIncomplete = issues?.pendingLeaves || (!leaveOnly && issues?.pendingCorrections)
-  const historyIncomplete = issues?.processedLeaves || issues?.processedCorrections
+  const { snapshot, issues, limited, lastReview } = useAttendance()
+  const pendingIncomplete =
+    issues?.pendingLeaves || limited?.pendingLeaves || (!leaveOnly && (issues?.pendingCorrections || limited?.pendingCorrections))
+  const historyIncomplete =
+    issues?.processedLeaves || issues?.processedCorrections || limited?.processedLeaves || limited?.processedCorrections
   const reviewerLabel = currentUser.role === 'admin' ? '管理員' : '人資主管'
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [unavailableId, setUnavailableId] = useState<string | null>(null)
@@ -114,7 +130,11 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
             )}
           />
         )}
-        {pending.length > 0 && <p className="font-mono tabular-nums mt-4 text-center text-sm text-ink-2">{pendingIncomplete ? '已載入' : '共'} {pending.length} 筆</p>}
+        {pending.length > 0 && (
+          <p className="font-mono tabular-nums mt-4 text-center text-sm text-ink-2">
+            {pendingIncomplete ? '已載入' : '共'} {pending.length} 筆
+          </p>
+        )}
       </section>
       {!leaveOnly && (history.length > 0 || historyIncomplete) && (
         <section className="mt-8">
@@ -132,7 +152,11 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
                   </Button>
                 ) : (
                   <Button type="button" aria-haspopup="dialog" variant="secondary" onClick={() => setOpenedId(request.id)}>
-                    {request.decision?.status === 'approved' ? '查看詳情' : request.decision?.status === 'withdrawn' ? '查看撤回紀錄' : '查看駁回原因'}
+                    {request.decision?.status === 'approved'
+                      ? '查看詳情'
+                      : request.decision?.status === 'withdrawn'
+                        ? '查看撤回紀錄'
+                        : '查看駁回原因'}
                   </Button>
                 )
               }
@@ -146,32 +170,34 @@ export function ManagerAttendance({ leaveOnly, onShowAll }: { leaveOnly: boolean
         <AttendanceDialog
           title={DECISION_LABELS[lastReview.status]}
           onClose={close}
-          footer={<Button type="button" onClick={close}>返回審核清單</Button>}
+          footer={
+            <Button type="button" onClick={close}>
+              返回審核清單
+            </Button>
+          }
         >
           <p role="status">已成功送出審核結果，目前無法顯示審核紀錄。</p>
         </AttendanceDialog>
-      ) : unavailableId && (
-        <AttendanceDialog
-          title="申請清單已變更"
-          onClose={close}
-          footer={<Button type="button" onClick={close}>返回審核清單</Button>}
-        >
-          <p>這筆申請已無法審核，請返回審核清單確認最新狀態。</p>
-        </AttendanceDialog>
+      ) : (
+        unavailableId && (
+          <AttendanceDialog
+            title="申請清單已變更"
+            onClose={close}
+            footer={
+              <Button type="button" onClick={close}>
+                返回審核清單
+              </Button>
+            }
+          >
+            <p>這筆申請已無法審核，請返回審核清單確認最新狀態。</p>
+          </AttendanceDialog>
+        )
       )}
     </>
   )
 }
 
-function ReviewDialog({
-  request,
-  onClose,
-  onPreview,
-}: {
-  request: AttendanceRequest
-  onClose: () => void
-  onPreview: () => void
-}) {
+function ReviewDialog({ request, onClose, onPreview }: { request: AttendanceRequest; onClose: () => void; onPreview: () => void }) {
   const { currentUser } = useCurrentUser()
   const { store, issues } = useAttendance()
   const [screen, setScreen] = useState<'detail' | 'approve' | 'reject' | 'confirmReject'>('detail')
@@ -262,7 +288,7 @@ function ReviewDialog({
         }
       >
         {summary}
-        {request.remote && <RequestDetails request={request}/>}
+        {request.remote && <RequestDetails request={request} />}
         {decision.status === 'rejected' && (
           <div className="mt-4 rounded border border-line p-3 text-sm">
             <p className="font-bold">駁回原因</p>
@@ -276,8 +302,7 @@ function ReviewDialog({
         )}
         {decision.status === 'withdrawn' && (
           <p className="mt-4 text-sm text-ink-2">
-            撤回時間{' '}
-            {decision.decidedAt ? <time dateTime={decision.decidedAt}>{formatWithdrawalTime(decision.decidedAt)}</time> : '未提供'}
+            撤回時間 {decision.decidedAt ? <time dateTime={decision.decidedAt}>{formatWithdrawalTime(decision.decidedAt)}</time> : '未提供'}
           </p>
         )}
       </AttendanceDialog>
@@ -295,7 +320,13 @@ function ReviewDialog({
             <Button type="button" variant="secondary" disabled={saving} onClick={back}>
               取消
             </Button>
-            <Button type="button" className="min-w-28" disabled={saving || blocked || changed || listIncomplete || missingProof} aria-busy={saving} onClick={() => decide({ status: 'approved' })}>
+            <Button
+              type="button"
+              className="min-w-28"
+              disabled={saving || blocked || changed || listIncomplete || missingProof}
+              aria-busy={saving}
+              onClick={() => decide({ status: 'approved' })}
+            >
               {saving ? '儲存中…' : '確認核准'}
             </Button>
           </>
@@ -424,7 +455,13 @@ function ReviewDialog({
   )
 }
 
-function RequestDetails({ request, onFilesLoaded }: { request: AttendanceRequest; onFilesLoaded?: (check: AttachmentCheck | undefined) => void }) {
+function RequestDetails({
+  request,
+  onFilesLoaded,
+}: {
+  request: AttendanceRequest
+  onFilesLoaded?: (check: AttachmentCheck | undefined) => void
+}) {
   const { application } = request
   return (
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-3 text-sm [&_dt]:text-ink-2">
@@ -440,8 +477,13 @@ function RequestDetails({ request, onFilesLoaded }: { request: AttendanceRequest
         <>
           <dt>假別</dt>
           <dd>{application.leaveType}</dd>
-          {request.remote && <><dt>請假時數</dt><dd>{request.remote.hours} 小時</dd></>}
-{!request.remote && usesPersonalLeaveQuota(application.leaveType) && (
+          {request.remote && (
+            <>
+              <dt>請假時數</dt>
+              <dd>{request.remote.hours} 小時</dd>
+            </>
+          )}
+          {!request.remote && usesPersonalLeaveQuota(application.leaveType) && (
             <>
               <dt>示範扣帳時數</dt>
               <dd>{formatLeaveQuotaHours(application)}</dd>
@@ -462,7 +504,12 @@ function RequestDetails({ request, onFilesLoaded }: { request: AttendanceRequest
         </>
       ) : (
         <>
-          {application.reason && <><dt>補登原因</dt><dd className="wrap-anywhere whitespace-pre-wrap">{application.reason}</dd></>}
+          {application.reason && (
+            <>
+              <dt>補登原因</dt>
+              <dd className="wrap-anywhere whitespace-pre-wrap">{application.reason}</dd>
+            </>
+          )}
           <dt>打卡異常</dt>
           <dd>
             <AttendanceTag tone="missing">缺{correctionLabel(application)}打卡</AttendanceTag>

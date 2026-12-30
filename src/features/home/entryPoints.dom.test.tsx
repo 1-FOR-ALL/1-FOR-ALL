@@ -45,8 +45,13 @@ vi.mock('../attendance/indexedAttendanceStorage', () => {
           ...mine,
           id: 'leave-syncing',
           remote: {
-            id: 'syncing', reviewer: false, name: '測試申請人', department: null,
-            attachmentCount: 0, requiresAttachment: false, awaitingStatus: true,
+            id: 'syncing',
+            reviewer: false,
+            name: '測試申請人',
+            department: null,
+            attachmentCount: 0,
+            requiresAttachment: false,
+            awaitingStatus: true,
           },
         })
       }

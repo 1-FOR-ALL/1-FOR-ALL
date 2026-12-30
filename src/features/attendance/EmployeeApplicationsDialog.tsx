@@ -25,7 +25,7 @@ export function EmployeeApplicationsDialog({
   onClose: () => void
 }) {
   const { currentUser } = useCurrentUser()
-  const { snapshot, store, issues, leaveOperations } = useAttendance()
+  const { snapshot, store, issues, limited, leaveOperations } = useAttendance()
   const pendingList = useRef<HTMLUListElement>(null)
   const returnFocusId = useRef<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -59,7 +59,12 @@ export function EmployeeApplicationsDialog({
     const label = application.type === 'leave' ? '請假' : '補登'
     const status = selected.decision?.status
     const operation = leaveOperations?.get(selected.id)
-    const hasReservedHours = application.type === 'leave' && !store.remote && !status && usesPersonalLeaveQuota(application.leaveType) && leaveQuotaHours(application) > 0
+    const hasReservedHours =
+      application.type === 'leave' &&
+      !store.remote &&
+      !status &&
+      usesPersonalLeaveQuota(application.leaveType) &&
+      leaveQuotaHours(application) > 0
     return (
       <AttendanceDialog
         title={status ? DECISION_LABELS[status] : `確定撤回${label}？`}
@@ -95,7 +100,9 @@ export function EmployeeApplicationsDialog({
         <p className="mt-1 font-mono text-sm text-ink-2 tabular-nums">{applicationPeriod(application)}</p>
         {status ? (
           <div role="status" className="mt-4 space-y-2 text-sm text-ink-2">
-            <p>這筆{label}申請{DECISION_LABELS[status]}。</p>
+            <p>
+              這筆{label}申請{DECISION_LABELS[status]}。
+            </p>
             {selected.decision?.status === 'rejected' && (
               <div className="rounded border border-line p-3">
                 <p className="font-bold text-ink">駁回原因</p>
@@ -125,7 +132,9 @@ export function EmployeeApplicationsDialog({
                 撤回時間{' '}
                 {request.decision.decidedAt ? (
                   <time dateTime={request.decision.decidedAt}>{formatWithdrawalTime(request.decision.decidedAt)}</time>
-                ) : '未提供'}
+                ) : (
+                  '未提供'
+                )}
               </p>
             )}
           </div>
@@ -140,7 +149,7 @@ export function EmployeeApplicationsDialog({
     </Button>
   )
 
-  const historyIncomplete = issues?.personalLeaves || issues?.personalCorrections
+  const historyIncomplete = issues?.personalLeaves || issues?.personalCorrections || limited?.personalLeaves || limited?.personalCorrections
   if (view === 'processed') {
     const processed = snapshot.requests.filter(
       (request) => request.employeeId === currentUser.id && request.decision && request.decision.status !== 'withdrawn',
@@ -148,9 +157,7 @@ export function EmployeeApplicationsDialog({
     return (
       <AttendanceDialog title="審核結果" onClose={onClose} footer={closeButton}>
         <AttendanceLoadStatus sources={['personalLeaves', 'personalCorrections']} />
-        {!historyIncomplete && processed.length === 0 && (
-          <p role="status">審核結果已更新，目前沒有可顯示的紀錄。</p>
-        )}
+        {!historyIncomplete && processed.length === 0 && <p role="status">審核結果已更新，目前沒有可顯示的紀錄。</p>}
         <ul className="space-y-3">
           {processed.map((request) => (
             <li key={request.id} className="rounded border border-line p-3">
@@ -170,7 +177,9 @@ export function EmployeeApplicationsDialog({
       <AttendanceDialog title="撤回紀錄" onClose={onClose} footer={closeButton}>
         <AttendanceLoadStatus sources={['personalLeaves', 'personalCorrections']} />
         {(!historyIncomplete || withdrawn.length > 0) && (
-          <p className="mb-3 font-mono text-sm text-ink-2 tabular-nums">{historyIncomplete ? '已載入' : '共'} {withdrawn.length} 筆</p>
+          <p className="mb-3 font-mono text-sm text-ink-2 tabular-nums">
+            {historyIncomplete ? '已載入' : '共'} {withdrawn.length} 筆
+          </p>
         )}
         {history}
       </AttendanceDialog>
@@ -178,7 +187,8 @@ export function EmployeeApplicationsDialog({
   }
 
   const leaveOnly = view === 'pending-leave'
-  const incomplete = issues?.personalLeaves || (!leaveOnly && issues?.personalCorrections)
+  const incomplete =
+    issues?.personalLeaves || limited?.personalLeaves || (!leaveOnly && (issues?.personalCorrections || limited?.personalCorrections))
   const { pendingCount, syncing } = applicationCounts(pending)
   return (
     <AttendanceDialog title={leaveOnly ? '待審核請假' : '待審核申請'} onClose={onClose} footer={closeButton}>
@@ -224,7 +234,10 @@ export function EmployeeApplicationsDialog({
       )}
       {!leaveOnly && withdrawn.length > 0 && (
         <details className="mt-5 border-t border-line pt-3" open={notice ? true : undefined}>
-          <summary className="cursor-pointer text-sm font-bold">撤回紀錄（{historyIncomplete ? '已載入 ' : ''}{withdrawn.length} 筆）</summary>
+          <summary className="cursor-pointer text-sm font-bold">
+            撤回紀錄（{historyIncomplete ? '已載入 ' : ''}
+            {withdrawn.length} 筆）
+          </summary>
           <div className="mt-3">{history}</div>
         </details>
       )}
@@ -238,7 +251,7 @@ function ApplicationSummary({ request }: { request: AttendanceRequest }) {
     <div className="min-w-0">
       <p className="font-bold">{applicationTitle(application)}</p>
       <p className="mt-1 font-mono text-sm text-ink-2 tabular-nums">{applicationPeriod(application)}</p>
-      {application.type === 'leave' && (request.remote || application.proof) && <RequestAttachments request={request} editable/>}
+      {application.type === 'leave' && (request.remote || application.proof) && <RequestAttachments request={request} editable />}
     </div>
   )
 }

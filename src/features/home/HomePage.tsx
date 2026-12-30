@@ -9,7 +9,13 @@ import { YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { approvalPaths } from '../approvals/routes'
 import { usePendingApprovalCount } from '../approvals/store/hooks'
 import { useAttendance } from '../attendance/attendanceContext'
-import { applicationCounts, attendanceForEmployee, isAttendanceReviewer, leaveReviewerRole, pendingLeaveRequests } from '../attendance/queries'
+import {
+  applicationCounts,
+  attendanceForEmployee,
+  isAttendanceReviewer,
+  leaveReviewerRole,
+  pendingLeaveRequests,
+} from '../attendance/queries'
 import { pendingLeavePath, pendingPersonalLeavePath } from '../attendance/routes'
 import { canViewEvent, EVENT_SCOPE_LABELS } from '../calendar/calendar'
 import { useCalendarEvents } from '../calendar/calendarEventsContext'
@@ -103,7 +109,7 @@ export function HomePage() {
   // 置頂公告內優先顯示首頁主打的尾牙，其餘維持公告區排序。
   const featured = visibleAnnouncements.find((item) => item.id === YEAR_END_PARTY_ANNOUNCEMENT_ID && item.is_pinned)
   const carouselItems = featured ? [featured, ...visibleAnnouncements.filter((item) => item !== featured)] : visibleAnnouncements
-  const { snapshot, loading: attendanceLoading, error: attendanceError, issues } = useAttendance()
+  const { snapshot, loading: attendanceLoading, error: attendanceError, issues, limited } = useAttendance()
   const day = getDateKey(new Date())
   const attendance = attendanceForEmployee(snapshot, currentUser.id)
   const index = attendance.records.indexOf(currentDay())
@@ -223,13 +229,29 @@ export function HomePage() {
             <SectionHeading id="home-pending" title="待我處理" />
             <div className={`${cardClass} flex-1 overflow-hidden`}>
               <section aria-labelledby="home-pending" className="py-2">
-                <DashboardItems items={pending} empty="目前沒有待處理項目" notice={attendanceReviewer && reviewStatus ? `請假申請${reviewStatus}` : undefined} />
+                <DashboardItems
+                  items={pending}
+                  empty="目前沒有待處理項目"
+                  notice={
+                    attendanceReviewer && reviewStatus
+                      ? `請假申請${reviewStatus}`
+                      : attendanceReviewer && limited?.pendingLeaves
+                        ? '待審請假已達查詢上限'
+                        : undefined
+                  }
+                />
               </section>
               <section aria-labelledby="home-progress" className="border-t border-line py-2">
                 <h3 id="home-progress" className="px-4 py-2 text-base leading-6 font-bold @5xl:px-6">
                   進度追蹤
                 </h3>
-                <DashboardItems items={progress} empty="暫無進度更新" notice={personalLeaveStatus && `我的請假${personalLeaveStatus}`} />
+                <DashboardItems
+                  items={progress}
+                  empty="暫無進度更新"
+                  notice={
+                    personalLeaveStatus ? `我的請假${personalLeaveStatus}` : limited?.personalLeaves ? '我的請假已達查詢上限' : undefined
+                  }
+                />
               </section>
             </div>
           </div>

@@ -28,7 +28,9 @@ export function formatFullDate(date: string) {
 }
 
 export function correctionLabel(application: Correction) {
-  return correctionTimes(application).map(([punch]) => PUNCH_LABELS[punch]).join('與')
+  return correctionTimes(application)
+    .map(([punch]) => PUNCH_LABELS[punch])
+    .join('與')
 }
 
 export function applicationTitle(application: Application) {

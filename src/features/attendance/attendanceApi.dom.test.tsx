@@ -8,6 +8,8 @@ import { CurrentUserContext } from '../../auth/currentUserContext'
 import * as apiClient from '../../lib/api/client'
 import { ApiError } from '../../lib/api/client'
 import { mockUsers } from '../../mocks/users'
+import { CompanyRecords } from './CompanyRecords'
+import { API_PROOF_LIMIT, readProof } from './proof'
 import { AttendanceProvider } from './AttendanceProvider'
 import { AttendanceContext, useAttendance } from './attendanceContext'
 import { attendanceError, createApiAttendanceStore } from './attendanceApi'
@@ -87,7 +89,9 @@ it.each(['leave', 'correction'])('撤銷 %s 先同步，晚到的核准與舊歷
   const row = { ...(kind === 'leave' ? leave : correction), id: '11', employee_id: leave.employee_id }
   const cancelledAt = '2026-11-11T08:15:16Z'
   let finish!: (value: unknown) => void
-  const response = new Promise((resolve) => { finish = resolve })
+  const response = new Promise((resolve) => {
+    finish = resolve
+  })
   let status = 'pending'
   request.mockImplementation(async (path) => {
     if (path === pending && status === 'pending') return [row]
@@ -113,7 +117,10 @@ it.each(['leave', 'correction'])('撤銷 %s 先同步，晚到的核准與舊歷
 
 it('證明甲無權下載，乙成功也不能核准，甲重試成功才解除限制', async () => {
   const { store, display } = setup()
-  const files = [{ id: '31', file_name: 'first.png' }, { id: '32', file_name: 'second.pdf' }]
+  const files = [
+    { id: '31', file_name: 'first.png' },
+    { id: '32', file_name: 'second.pdf' },
+  ]
   request.mockImplementation(async (path) => {
     if (path === pendingLeaves) return [{ ...leave, requires_attachment: true, attachment_count: 2 }]
     if (path.endsWith('/attachments')) return files
@@ -128,9 +135,13 @@ it('證明甲無權下載，乙成功也不能核准，甲重試成功才解除�
   fireEvent.click(screen.getAllByRole('button', { name: '查看詳情' })[0])
   const first = await screen.findByText('first.png')
   const disabled = () => screen.getByRole('button', { name: '核准' }).hasAttribute('disabled')
-  await act(async () => { fireEvent.click(first) })
+  await act(async () => {
+    fireEvent.click(first)
+  })
   expect(disabled()).toBe(true)
-  await act(async () => { fireEvent.click(screen.getByText('second.pdf')) })
+  await act(async () => {
+    fireEvent.click(screen.getByText('second.pdf'))
+  })
   expect(link).toHaveBeenCalledTimes(1)
   expect(disabled()).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: '關閉' }))
@@ -140,7 +151,9 @@ it('證明甲無權下載，乙成功也不能核准，甲重試成功才解除�
   expect(await store.remote!.review('leave-11', { status: 'approved' })).not.toBe('')
   expect(request.mock.calls.some(([path]) => path.endsWith('/review'))).toBe(false)
   expect(screen.getByRole('dialog').textContent).toContain('權限')
-  await act(async () => { fireEvent.click(reopened) })
+  await act(async () => {
+    fireEvent.click(reopened)
+  })
   expect(disabled()).toBe(false)
   expect(screen.getByRole('dialog').textContent).not.toContain('權限')
 })
@@ -152,9 +165,14 @@ it('後端確認已補登後刷新兩個來源，資料仍落後也不再送同�
   let status = ''
   request.mockImplementation(async (path) => {
     if (path === personalCorrections && status) return [{ ...correction, employee_id: String(admin.id), status }]
-    if (path.startsWith('/api/attendance/me?')) return [{
-      ...missingPunches, status: 'absent', clock_in_time: synced ? correction.requested_clock_in_time : null,
-    }]
+    if (path.startsWith('/api/attendance/me?'))
+      return [
+        {
+          ...missingPunches,
+          status: 'absent',
+          clock_in_time: synced ? correction.requested_clock_in_time : null,
+        },
+      ]
     if (path === post) throw new ApiError(409, 'Conflict', 'ALREADY_CORRECTED')
     return []
   })
@@ -167,12 +185,16 @@ it('後端確認已補登後刷新兩個來源，資料仍落後也不再送同�
   fireEvent.change(dialog.querySelector('input[maxlength="500"]')!, { target: { value: '忘記打卡' } })
   request.mockClear()
   const send = () => fireEvent.click(screen.getByRole('button', { name: '送出申請' }))
-  await act(async () => { send() })
+  await act(async () => {
+    send()
+  })
   expect(dialog.textContent).toContain('已完成補登')
   expect(request.mock.calls.some(([path]) => path.startsWith('/api/attendance/me?'))).toBe(true)
   expect(request.mock.calls.some(([path]) => path === personalCorrections)).toBe(true)
   expect(screen.getByRole('button', { name: '送出申請' }).hasAttribute('disabled')).toBe(true)
-  await act(async () => { send() })
+  await act(async () => {
+    send()
+  })
   expect(request.mock.calls.filter(([path]) => path === post)).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(buttons()).toHaveLength(0)
@@ -186,9 +208,15 @@ it('後端確認已補登後刷新兩個來源，資料仍落後也不再送同�
   await act(async () => store.refresh())
   expect(store.getState().snapshot.records[0].clockIn).toBe('09:00')
   expect(buttons()).toHaveLength(0)
-  expect(await store.remote!.submit({
-    type: 'correction', date: correction.attendance_date, punch: 'clockIn', time: '09:00', reason: '忘記打卡',
-  })).toContain('已完成補登')
+  expect(
+    await store.remote!.submit({
+      type: 'correction',
+      date: correction.attendance_date,
+      punch: 'clockIn',
+      time: '09:00',
+      reason: '忘記打卡',
+    }),
+  ).toContain('已完成補登')
   expect(request.mock.calls.filter(([path]) => path === post)).toHaveLength(1)
   status = 'cancelled'
   await act(async () => store.remote!.retry('personalCorrections'))
@@ -217,10 +245,14 @@ it('補登回覆已有待審申請，清單仍空時鎖定同一天的打卡方�
   fireEvent.change(dialog.querySelector('input[type="time"]')!, { target: { value: '09:00' } })
   fireEvent.change(dialog.querySelector('input[maxlength="500"]')!, { target: { value: '忘記打卡' } })
   const send = () => fireEvent.click(screen.getByRole('button', { name: '送出申請' }))
-  await act(async () => { send() })
+  await act(async () => {
+    send()
+  })
   expect(dialog.textContent).toContain('待審核')
   expect(screen.getByRole('button', { name: '送出申請' }).hasAttribute('disabled')).toBe(true)
-  await act(async () => { send() })
+  await act(async () => {
+    send()
+  })
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   await act(async () => store.refresh())
   expect(buttons()).toHaveLength(0)
@@ -291,9 +323,14 @@ it('補登只有單號時出勤及申請清單均標示同步中，讀取失敗�
 it.each(['leave', 'correction'])('撤回 %s 的時間與紀錄容許一次成功漏列，連續兩次漏列才移除', async (kind) => {
   const { store, display } = setup()
   const source = kind === 'leave' ? personalLeaves : personalCorrections
-  const entry = { ...(kind === 'leave' ? leave : correction), employee_id: String(admin.id), status: 'cancelled', cancelled_at: '2026-11-12T10:00:00Z' }
+  const entry = {
+    ...(kind === 'leave' ? leave : correction),
+    employee_id: String(admin.id),
+    status: 'cancelled',
+    cancelled_at: '2026-11-12T10:00:00Z',
+  }
   let missing = false
-  request.mockImplementation(async (path) => path === source && !missing ? [entry] : [])
+  request.mockImplementation(async (path) => (path === source && !missing ? [entry] : []))
   await store.refresh()
   render(display(false))
   fireEvent.click(screen.getByRole('button', { name: '查看撤回紀錄' }))
@@ -326,7 +363,9 @@ it.each([
   render(display(true))
   fireEvent.click(screen.getAllByRole('button', { name: '查看詳情' })[0])
   fireEvent.click(screen.getByRole('button', { name: '核准' }))
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確認核准' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '確認核准' }))
+  })
   await act(async () => store.refresh())
   expect(screen.queryByRole('button', { name: '確認核准' })).toBeNull()
   expect(screen.getByRole('dialog').textContent).toContain('這筆申請已無法審核')
@@ -341,7 +380,9 @@ it.each(['leave', 'correction'])('撤回 %s 的寫入回應晚到且缺時間，
   const mine = { ...(kind === 'leave' ? leave : correction), id: '11', employee_id: String(admin.id) }
   const cancelledAt = '2026-11-13T09:00:13Z'
   let finish!: (value: unknown) => void
-  const cancellation = new Promise((resolve) => { finish = resolve })
+  const cancellation = new Promise((resolve) => {
+    finish = resolve
+  })
   let status = 'pending'
   request.mockImplementation(async (path) => {
     if (path.endsWith('/cancel')) return cancellation
@@ -374,10 +415,14 @@ it.each(['leave', 'correction'])('撤回 %s 收到 ALREADY_REVIEWED 時，不再
   render(display(false))
   fireEvent.click(screen.getByRole('button', { name: '待審核申請' }))
   fireEvent.click(screen.getByRole('button', { name: /撤回(請假|補登)/ }))
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確認撤回' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '確認撤回' }))
+  })
   expect(screen.queryByRole('button', { name: '確認撤回' })).toBeNull()
   expect(screen.getByRole('dialog').textContent).toContain('已經審核')
-  await act(async () => { expect(await store.remote!.withdraw(kind + '-11')).not.toBe('') })
+  await act(async () => {
+    expect(await store.remote!.withdraw(kind + '-11')).not.toBe('')
+  })
   expect(request.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1)
   status = 'approved'
   await act(async () => store.refresh())
@@ -425,15 +470,17 @@ it('假單只回傳單號且清單延遲時，待審申請仍提示必傳附件'
     return []
   })
   await store.refresh()
-  expect(await store.remote!.submit({
-    type: 'leave',
-    leaveType: '事假',
-    leaveTypeId: '1',
-    start: '2026-11-10T09:00',
-    end: '2026-11-10T10:00',
-    reason: '事由',
-    proof: null,
-  })).toBe('')
+  expect(
+    await store.remote!.submit({
+      type: 'leave',
+      leaveType: '事假',
+      leaveTypeId: '1',
+      start: '2026-11-10T09:00',
+      end: '2026-11-10T10:00',
+      reason: '事由',
+      proof: null,
+    }),
+  ).toBe('')
   await store.refresh()
   render(display(false))
   fireEvent.click(screen.getByRole('button', { name: '待審核申請' }))
@@ -498,10 +545,11 @@ it('假別讀取失敗可在確認視窗重試，保留草稿並在送件後顯�
       sent = true
       return { id: leave.id }
     }
-    if (path === personalLeaves && sent && synced) return [
-      { ...leave, id: '99', employee_id: String(admin.id), status: 'approved' },
-      { ...leave, employee_id: String(admin.id), status: rejected ? 'rejected' : 'pending', review_comment: '日期有誤' },
-    ]
+    if (path === personalLeaves && sent && synced)
+      return [
+        { ...leave, id: '99', employee_id: String(admin.id), status: 'approved' },
+        { ...leave, employee_id: String(admin.id), status: rejected ? 'rejected' : 'pending', review_comment: '日期有誤' },
+      ]
     return []
   })
   await store.refresh()
@@ -520,8 +568,12 @@ it('假別讀取失敗可在確認視窗重試，保留草稿並在送件後顯�
   expect(confirm().hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('dialog').textContent).not.toContain('假別已變更')
   offline = false
-  await act(async () => { fireEvent.click(screen.getByRole('dialog').querySelector('button[aria-label^="重新讀取"]')!) })
-  await act(async () => { fireEvent.click(confirm()) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('dialog').querySelector('button[aria-label^="重新讀取"]')!)
+  })
+  await act(async () => {
+    fireEvent.click(confirm())
+  })
   expect(request).toHaveBeenCalledWith('/api/leaves', expect.objectContaining({ body: expect.objectContaining({ reason: '保留原因' }) }))
   expect(screen.getByRole('dialog').textContent).toContain('暫時無法確認')
   expect(screen.getByRole('dialog').textContent).not.toContain('待審核')
@@ -543,7 +595,8 @@ it('補登送出後無權讀取個人清單，完成視窗不推測狀態，重�
   let sent = false
   let denied = true
   request.mockImplementation(async (path) => {
-    if (path.startsWith('/api/attendance/me?')) return [{ ...missingPunches, attendance_date: correction.attendance_date, status: 'absent' }]
+    if (path.startsWith('/api/attendance/me?'))
+      return [{ ...missingPunches, attendance_date: correction.attendance_date, status: 'absent' }]
     if (path === '/api/attendance/corrections') {
       sent = true
       return { id: correction.id }
@@ -560,7 +613,9 @@ it('補登送出後無權讀取個人清單，完成視窗不推測狀態，重�
   const dialog = screen.getByRole('dialog')
   fireEvent.change(dialog.querySelector('input[type="time"]')!, { target: { value: '09:00' } })
   fireEvent.change(dialog.querySelector('input[maxlength="500"]')!, { target: { value: '忘記打卡' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送出申請' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '送出申請' }))
+  })
   expect(screen.getByRole('dialog').textContent).toContain('暫時無法確認')
   expect(screen.getByRole('dialog').textContent).not.toMatch(/待審核|申請將由/)
   denied = false
@@ -583,7 +638,10 @@ it('駁回後收到不完整的歷史資料，保留審核時間、審核人和�
   partial = true
   await store.refresh()
   expect(store.getState().snapshot.requests[0].decision).toEqual({
-    status: 'rejected', reviewerId: 1, decidedAt: reviewed.reviewed_at, reason: '先補件',
+    status: 'rejected',
+    reviewerId: 1,
+    decidedAt: reviewed.reviewed_at,
+    reason: '先補件',
   })
 })
 
@@ -591,7 +649,7 @@ it('核准假單暫時漏列仍保留出勤，重新出現不重複，撤銷與�
   const { store } = setup()
   const mine = { ...leave, status: 'approved', employee_id: String(admin.id) }
   let rows = [mine]
-  request.mockImplementation(async (path) => path === personalLeaves ? rows : [])
+  request.mockImplementation(async (path) => (path === personalLeaves ? rows : []))
   const read = () => store.remote!.retry('personalLeaves')
   const records = () => attendanceForEmployee(store.getState().snapshot, admin.id).records.count
   await read()
@@ -736,25 +794,29 @@ it('一般員工只讀取個人資料，補登清單失敗仍可送出請假申�
   expect(request.mock.calls).toHaveLength(4)
   expect(request.mock.calls.some(([path]) => path.includes('?status='))).toBe(false)
   request.mockClear()
-  expect(await store.remote!.submit({
-    type: 'leave',
-    leaveType: '事假', leaveTypeId: '1',
-    start: '2026-11-09T09:00',
-    end: '2026-11-09T10:00',
-    reason: '測試',
-    proof: null,
-  })).toBe('')
+  expect(
+    await store.remote!.submit({
+      type: 'leave',
+      leaveType: '事假',
+      leaveTypeId: '1',
+      start: '2026-11-09T09:00',
+      end: '2026-11-09T10:00',
+      reason: '測試',
+      proof: null,
+    }),
+  ).toBe('')
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/leaves', personalLeaves])
   expect(store.getState().issues?.personalCorrections).toBe('error')
 })
-
 
 const both = { ...correction, requested_clock_out_time: correction.attendance_date + 'T18:00:00+08:00' }
 const missingPunches = { employee_id: '1', attendance_date: correction.attendance_date, clock_in_time: null, clock_out_time: null }
 
 function waitForResponse() {
   let finish!: () => void
-  const response = new Promise<void>((resolve) => { finish = resolve })
+  const response = new Promise<void>((resolve) => {
+    finish = resolve
+  })
   return { response, finish }
 }
 
@@ -762,30 +824,35 @@ const proofLeave = { ...leave, attachment_count: 1, requires_attachment: true }
 const originalFile = { id: '7', file_name: 'before.png' }
 const replacement = { id: '8', file_name: 'after.png' }
 
-it.each(['approved', 'rejected'] as const)('主管確認 %s 時，新增的附件還未出現在待審清單也要擋下送出，回到詳情查看新檔', async (decision) => {
-  const { store, display } = setup()
-  const approve = decision === 'approved'
-  let uploaded = false
-  request.mockImplementation(async (path) => {
-    if (path === pendingLeaves) return [{ ...leave, requires_attachment: !approve, attachment_count: Number(uploaded) }]
-    if (path.endsWith('/attachments')) return uploaded ? [originalFile] : []
-    if (path.endsWith('/review')) return { ...leave, status: decision }
-    return []
-  })
-  await store.refresh()
-  render(display(true))
-  fireEvent.click(screen.getAllByRole('button', { name: '查看詳情' })[0])
-  fireEvent.click(screen.getByRole('button', { name: approve ? '核准' : '駁回' }))
-  if (!approve) {
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: '尚未提供證明文件' } })
-    fireEvent.click(screen.getByRole('button', { name: '確認駁回' }))
-  }
-  uploaded = true
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: approve ? '確認核准' : '確定駁回' })) })
-  expect(request.mock.calls.some(([path]) => path.endsWith('/review'))).toBe(false)
-  await screen.findByText(originalFile.file_name)
-  expect(screen.getByRole('dialog').textContent).toContain('證明文件已變更')
-})
+it.each(['approved', 'rejected'] as const)(
+  '主管確認 %s 時，新增的附件還未出現在待審清單也要擋下送出，回到詳情查看新檔',
+  async (decision) => {
+    const { store, display } = setup()
+    const approve = decision === 'approved'
+    let uploaded = false
+    request.mockImplementation(async (path) => {
+      if (path === pendingLeaves) return [{ ...leave, requires_attachment: !approve, attachment_count: Number(uploaded) }]
+      if (path.endsWith('/attachments')) return uploaded ? [originalFile] : []
+      if (path.endsWith('/review')) return { ...leave, status: decision }
+      return []
+    })
+    await store.refresh()
+    render(display(true))
+    fireEvent.click(screen.getAllByRole('button', { name: '查看詳情' })[0])
+    fireEvent.click(screen.getByRole('button', { name: approve ? '核准' : '駁回' }))
+    if (!approve) {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '尚未提供證明文件' } })
+      fireEvent.click(screen.getByRole('button', { name: '確認駁回' }))
+    }
+    uploaded = true
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: approve ? '確認核准' : '確定駁回' }))
+    })
+    expect(request.mock.calls.some(([path]) => path.endsWith('/review'))).toBe(false)
+    await screen.findByText(originalFile.file_name)
+    expect(screen.getByRole('dialog').textContent).toContain('證明文件已變更')
+  },
+)
 
 it('選填附件由零件變一件時，確認核准立即失效，返回詳情查看後才能再送', async () => {
   const { store, display } = setup()
@@ -810,7 +877,9 @@ it('選填附件由零件變一件時，確認核准立即失效，返回詳情�
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   await screen.findByText(originalFile.file_name)
   approve()
-  await act(async () => { fireEvent.click(confirm()) })
+  await act(async () => {
+    fireEvent.click(confirm())
+  })
   expect(request.mock.calls.filter(([path]) => path.endsWith('/review'))).toHaveLength(1)
 })
 
@@ -905,45 +974,74 @@ it('主管失去清單權限後若同筆重新出現，提示仍保留，必須�
   expect(screen.getByRole('button', { name: '核准' })).toBeTruthy()
 })
 
-it.each(['leave', 'correction'] as const)('建單 %s 按後端 HTTP 201 的 message、data 讀取完整單據，個人清單未同步時不必再送件', async (kind) => {
-  const { store } = setup()
-  const isLeave = kind === 'leave'
-  const post = isLeave ? '/api/leaves' : '/api/attendance/corrections'
-  const meta = {
-    employee_id: String(admin.id), status: 'pending', approver_id: null, reviewed_at: null,
-    review_comment: null, cancelled_at: null, reason: '實際原因',
-  }
-  const data = isLeave
-    ? { ...leave, ...meta, leave_type_id: '1', hours: 1, attachment_count: 0, requires_attachment: true,
-        revoked_at: null, revoked_by: null, revoke_reason: null }
-    : { ...correction, ...meta, attendance_id: '9', requested_clock_out_time: null }
-  const message = isLeave ? 'Leave request submitted successfully' : 'Correction request submitted successfully'
-  vi.stubEnv('VITE_API_BASE_URL', 'https://example.invalid')
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ message, data }, { status: 201 }))
-  try {
-    request.mockImplementation(async (path) => {
-      if (path === '/api/leaves/types') return responses[path]
-      if (path === post) return apiClient.apiRequest(path, { method: 'POST' })
-      return []
-    })
-    await store.refresh()
-    const result = await store.remote!.submit(isLeave
-      ? { type: 'leave', leaveType: '事假', leaveTypeId: '1', start: '2026-11-10T09:00', end: '2026-11-10T10:00', reason: meta.reason, proof: null }
-      : { type: 'correction', date: correction.attendance_date, punch: 'clockIn', time: '09:00', reason: meta.reason })
-    expect(result).toBe('')
-    await store.refresh()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(store.getState().snapshot.requests).toHaveLength(1)
-    expect(store.getState().snapshot.requests[0]).toMatchObject({
-      id: kind + '-' + data.id, decision: null, employeeId: admin.id,
-      application: isLeave
-        ? { type: 'leave', leaveType: leave.leave_type, start: '2026-11-10T09:00', end: '2026-11-10T10:00' }
-        : { type: 'correction', date: correction.attendance_date, punch: 'clockIn', time: '09:00' },
-    })
-  } finally {
-    vi.unstubAllEnvs()
-  }
-})
+it.each(['leave', 'correction'] as const)(
+  '建單 %s 按後端 HTTP 201 的 message、data 讀取完整單據，個人清單未同步時不必再送件',
+  async (kind) => {
+    const { store } = setup()
+    const isLeave = kind === 'leave'
+    const post = isLeave ? '/api/leaves' : '/api/attendance/corrections'
+    const meta = {
+      employee_id: String(admin.id),
+      status: 'pending',
+      approver_id: null,
+      reviewed_at: null,
+      review_comment: null,
+      cancelled_at: null,
+      reason: '實際原因',
+    }
+    const data = isLeave
+      ? {
+          ...leave,
+          ...meta,
+          leave_type_id: '1',
+          hours: 1,
+          attachment_count: 0,
+          requires_attachment: true,
+          revoked_at: null,
+          revoked_by: null,
+          revoke_reason: null,
+        }
+      : { ...correction, ...meta, attendance_id: '9', requested_clock_out_time: null }
+    const message = isLeave ? 'Leave request submitted successfully' : 'Correction request submitted successfully'
+    vi.stubEnv('VITE_API_BASE_URL', 'https://example.invalid')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ message, data }, { status: 201 }))
+    try {
+      request.mockImplementation(async (path) => {
+        if (path === '/api/leaves/types') return responses[path]
+        if (path === post) return apiClient.apiRequest(path, { method: 'POST' })
+        return []
+      })
+      await store.refresh()
+      const result = await store.remote!.submit(
+        isLeave
+          ? {
+              type: 'leave',
+              leaveType: '事假',
+              leaveTypeId: '1',
+              start: '2026-11-10T09:00',
+              end: '2026-11-10T10:00',
+              reason: meta.reason,
+              proof: null,
+            }
+          : { type: 'correction', date: correction.attendance_date, punch: 'clockIn', time: '09:00', reason: meta.reason },
+      )
+      expect(result).toBe('')
+      await store.refresh()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(store.getState().snapshot.requests).toHaveLength(1)
+      expect(store.getState().snapshot.requests[0]).toMatchObject({
+        id: kind + '-' + data.id,
+        decision: null,
+        employeeId: admin.id,
+        application: isLeave
+          ? { type: 'leave', leaveType: leave.leave_type, start: '2026-11-10T09:00', end: '2026-11-10T10:00' }
+          : { type: 'correction', date: correction.attendance_date, punch: 'clockIn', time: '09:00' },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  },
+)
 
 it('補班日全日假已核准，行事曆未完成或失敗時只封鎖受影響日期，送件也要檢查', async () => {
   const { store, display } = setup()
@@ -951,18 +1049,28 @@ it('補班日全日假已核准，行事曆未完成或失敗時只封鎖受影�
   const date = '2026-11-07'
   let unavailable = true
   request.mockImplementation(async (path) => {
-    if (path.startsWith('/api/attendance/me?')) return [date, '2026-11-06'].map((day) => ({
-      ...missingPunches, employee_id: String(admin.id), attendance_date: day, status: 'absent',
-    }))
+    if (path.startsWith('/api/attendance/me?'))
+      return [date, '2026-11-06'].map((day) => ({
+        ...missingPunches,
+        employee_id: String(admin.id),
+        attendance_date: day,
+        status: 'absent',
+      }))
     if (path.startsWith('/api/holidays?')) {
       await calendar.response
       if (unavailable) throw new Error('offline')
       return [{ special_date: date, is_workday: true }]
     }
-    if (path === personalLeaves) return [{
-      ...leave, employee_id: String(admin.id), status: 'approved',
-      start_at: date + 'T09:00:00+08:00', end_at: date + 'T18:00:00+08:00',
-    }]
+    if (path === personalLeaves)
+      return [
+        {
+          ...leave,
+          employee_id: String(admin.id),
+          status: 'approved',
+          start_at: date + 'T09:00:00+08:00',
+          end_at: date + 'T18:00:00+08:00',
+        },
+      ]
     return []
   })
   const loading = store.refresh()
@@ -973,7 +1081,10 @@ it('補班日全日假已核准，行事曆未完成或失敗時只封鎖受影�
   expect(buttons('11/07')).toHaveLength(0)
   expect(buttons('11/06').length).toBeGreaterThan(0)
   expect(await submitCorrection(store, admin, form)).toContain('行事曆')
-  await act(async () => { calendar.finish(); await loading })
+  await act(async () => {
+    calendar.finish()
+    await loading
+  })
   expect(store.getState().issues?.holidays).toBe('error')
   expect(await submitCorrection(store, admin, form)).toContain('行事曆')
   unavailable = false
@@ -992,9 +1103,15 @@ it('待審衝突後直接讀到同秒駁回結果，後端時間省略毫秒仍�
   request.mockImplementation(async (path) => {
     if (path.startsWith('/api/attendance/me?')) return [{ ...missingPunches, status: 'absent' }]
     if (path === post) throw new ApiError(409, 'Conflict', 'CORRECTION_PENDING')
-    if (path === personalCorrections && rejected) return [{
-      ...correction, employee_id: String(admin.id), status: 'rejected', reviewed_at: '2026-11-09T03:00:00Z',
-    }]
+    if (path === personalCorrections && rejected)
+      return [
+        {
+          ...correction,
+          employee_id: String(admin.id),
+          status: 'rejected',
+          reviewed_at: '2026-11-09T03:00:00Z',
+        },
+      ]
     return []
   })
   await store.refresh()
@@ -1019,7 +1136,9 @@ it('審核收到沒有錯誤代碼的 403，停止操作並重讀清單，舊回
   render(display(true))
   fireEvent.click(screen.getAllByRole('button', { name: '查看詳情' })[0])
   fireEvent.click(screen.getByRole('button', { name: '核准' }))
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確認核准' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '確認核准' }))
+  })
   expect(screen.queryByRole('button', { name: '確認核准' })).toBeNull()
   expect(screen.queryByRole('button', { name: '查看詳情' })).toBeNull()
   expect(request.mock.calls.filter(([path]) => path === pendingLeaves)).toHaveLength(2)
@@ -1111,7 +1230,9 @@ it('員工開啟待審核申請時，同件數換檔後更新檔名與下載目�
   file = replacement
   await act(async () => store.refresh())
   expect(screen.queryByText(originalFile.file_name)).toBeNull()
-  await act(async () => { fireEvent.click(screen.getByText(replacement.file_name)) })
+  await act(async () => {
+    fireEvent.click(screen.getByText(replacement.file_name))
+  })
   expect(download).toHaveBeenCalledWith(leave.id, replacement.id)
 })
 
@@ -1170,7 +1291,9 @@ it('舊駁回單首次出現不能解除待審衝突，該次補登駁回後才�
   await act(async () => store.refresh())
   expect(buttons().length).toBeGreaterThan(0)
   // 本次補登也可能在清單同步前已駁回，跳過待審狀態直接回傳審核時間。
-  await act(async () => { await store.remote!.submit(form) })
+  await act(async () => {
+    await store.remote!.submit(form)
+  })
   expect(buttons()).toHaveLength(0)
   rows = [{ ...row, id: '23', status: 'rejected', reviewed_at: new Date().toISOString() }]
   await act(async () => store.refresh())
@@ -1263,9 +1386,17 @@ it('個人出勤與異常筆數依同一月份計算，跨月紀錄仍能查看'
   const { store } = setup()
   request.mockImplementation(async (path) => {
     if (!path.startsWith('/api/attendance/me?')) return []
-    return [missingPunches, { ...missingPunches, attendance_date: '2026-10-30' }, {
-      ...missingPunches, attendance_date: '2026-11-09', status: 'leave', clock_in_time: leave.start_at, clock_out_time: leave.end_at,
-    }]
+    return [
+      missingPunches,
+      { ...missingPunches, attendance_date: '2026-10-30' },
+      {
+        ...missingPunches,
+        attendance_date: '2026-11-09',
+        status: 'leave',
+        clock_in_time: leave.start_at,
+        clock_out_time: leave.end_at,
+      },
+    ]
   })
   await store.refresh()
   const current = { ...store.getState().snapshot, month: '2026-11' }
@@ -1341,10 +1472,22 @@ it('送件後個人清單斷線仍保留舊單與新單，重讀成功後不重�
     return responses[path.split('?from=')[0]] ?? []
   })
   await store.refresh()
-  const application = { type: 'leave', leaveType: '事假', leaveTypeId: '1', start: '2026-11-10T09:00', end: '2026-11-10T10:00', reason: '', proof: null } as const
+  const application = {
+    type: 'leave',
+    leaveType: '事假',
+    leaveTypeId: '1',
+    start: '2026-11-10T09:00',
+    end: '2026-11-10T10:00',
+    reason: '',
+    proof: null,
+  } as const
   expect(await store.remote!.submit(application)).toBe('')
   const personal = () => store.getState().snapshot.requests.filter((r) => r.employeeId === admin.id && r.application.type === 'leave')
-  expect(personal().map((row) => row.id).sort()).toEqual(['leave-12', 'leave-13'])
+  expect(
+    personal()
+      .map((row) => row.id)
+      .sort(),
+  ).toEqual(['leave-12', 'leave-13'])
   const page = render(display(false))
   await screen.findByText(/我的請假申請更新失敗/)
   failure = 0
@@ -1420,9 +1563,15 @@ it('首次送出補登後收到較舊空清單，仍然保留伺服器回傳的�
   })
   await store.refresh()
   await act(async () => {
-    expect(await store.remote!.submit({
-      type: 'correction', date: correction.attendance_date, punch: 'clockIn', time: '09:00', reason: '忘記打卡',
-    })).toBe('')
+    expect(
+      await store.remote!.submit({
+        type: 'correction',
+        date: correction.attendance_date,
+        punch: 'clockIn',
+        time: '09:00',
+        reason: '忘記打卡',
+      }),
+    ).toBe('')
   })
   expect(store.getState().snapshot.requests.map((item) => item.id)).toEqual(['correction-21'])
 })
@@ -1455,12 +1604,22 @@ it('連送兩張假單後，清單多次落後也不會弄丟已建立的單號�
   await store.refresh()
   for (const date of ['2026-11-10', '2026-11-11']) {
     const result = await store.remote!.submit({
-      type: 'leave', leaveType: '事假', leaveTypeId: '1', start: date + 'T09:00', end: date + 'T10:00', reason: '', proof: null,
+      type: 'leave',
+      leaveType: '事假',
+      leaveTypeId: '1',
+      start: date + 'T09:00',
+      end: date + 'T10:00',
+      reason: '',
+      proof: null,
     })
     expect(result).toBe('')
   }
   await store.refresh()
-  const mineIds = () => store.getState().snapshot.requests.map(({ id }) => id).sort()
+  const mineIds = () =>
+    store
+      .getState()
+      .snapshot.requests.map(({ id }) => id)
+      .sort()
   expect(mineIds()).toEqual(['leave-31', 'leave-32'])
   rows = [{ ...mine('31'), status: 'approved' }]
   await store.refresh()
@@ -1477,9 +1636,13 @@ it('連送兩張假單後，清單多次落後也不會弄丟已建立的單號�
 it('切回視窗後，舊清單不能再為已送出的補登顯示送件按鈕', async () => {
   const { store, display } = setup()
   request.mockImplementation(async (path) => {
-    if (path === '/api/attendance/corrections') return {
-      ...correction, attendance_date: '2026-11-09', requested_clock_in_time: null, requested_clock_out_time: '2026-11-09T18:00:00+08:00',
-    }
+    if (path === '/api/attendance/corrections')
+      return {
+        ...correction,
+        attendance_date: '2026-11-09',
+        requested_clock_in_time: null,
+        requested_clock_out_time: '2026-11-09T18:00:00+08:00',
+      }
     return path.startsWith('/api/attendance/me?') ? responses['/api/attendance/me'] : []
   })
   await store.refresh()
@@ -1506,7 +1669,9 @@ it.each([true, false])('核准成功後審核紀錄回傳 403，保留成功提�
   render(display(true))
   fireEvent.click(screen.getAllByRole('button', { name: '查看詳情' })[0])
   fireEvent.click(screen.getByRole('button', { name: '核准' }))
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確認核准' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '確認核准' }))
+  })
   expect(store.getState().issues?.processedLeaves).toBe('denied')
   const dialog = screen.getByRole('dialog')
   expect(dialog.textContent).toContain('已核准')
@@ -1519,9 +1684,16 @@ it('員工開著審核結果，最後一筆駁回紀錄移除後顯示更新提�
   const { store, display } = setup()
   let present = true
   request.mockImplementation(async (path) => {
-    if (path === personalLeaves && present) return [{
-      ...leave, employee_id: String(admin.id), status: 'rejected', review_comment: '先補件', reviewed_at: leave.created_at,
-    }]
+    if (path === personalLeaves && present)
+      return [
+        {
+          ...leave,
+          employee_id: String(admin.id),
+          status: 'rejected',
+          review_comment: '先補件',
+          reviewed_at: leave.created_at,
+        },
+      ]
     return []
   })
   await store.refresh()
@@ -1563,7 +1735,11 @@ it('出勤中、遲到、早退與缺卡依後端狀態顯示；下班前不開�
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date())
   const [lateDate, earlyDate] = ['01', '02', '03'].map((day) => today.slice(0, 8) + day).filter((date) => date !== today)
   const row = {
-    employee_id: String(admin.id), attendance_date: today, clock_in_time: leave.start_at, clock_out_time: null, status: 'in_progress',
+    employee_id: String(admin.id),
+    attendance_date: today,
+    clock_in_time: leave.start_at,
+    clock_out_time: null,
+    status: 'in_progress',
   }
   request.mockImplementation(async (path) => {
     if (!path.startsWith('/api/attendance/me?')) return []
@@ -1610,9 +1786,13 @@ it('附件清單載入中、讀取失敗或件數不符不能核准，重試成�
   expect(approval()).toBe(true)
   expect(screen.getByRole('button', { name: '駁回' }).hasAttribute('disabled')).toBe(false)
   const retry = () => fireEvent.click(screen.getByRole('button', { name: '重新讀取證明文件' }))
-  await act(async () => { retry() })
+  await act(async () => {
+    retry()
+  })
   expect(approval()).toBe(true)
-  await act(async () => { retry() })
+  await act(async () => {
+    retry()
+  })
   expect(screen.getByText('proof.png')).toBeTruthy()
   expect(approval()).toBe(false)
 })
@@ -1657,10 +1837,16 @@ it('下班補登早於打卡或另一張待審核的上班補登時，直接擋�
   const dialog = screen.getByRole('dialog')
   fireEvent.change(dialog.querySelector('input[type="time"]')!, { target: { value: '08:50' } })
   fireEvent.change(dialog.querySelector('input[maxlength="500"]')!, { target: { value: '忘記打卡' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送出申請' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '送出申請' }))
+  })
   expect(dialog.textContent).toMatch(/下班時間不能早於上班時間/)
   const result = await submitCorrection(store, admin, {
-    type: 'correction', punch: 'clockOut', time: '08:50', date: correction.attendance_date, reason: '補登',
+    type: 'correction',
+    punch: 'clockOut',
+    time: '08:50',
+    date: correction.attendance_date,
+    reason: '補登',
   })
   expect(result).toMatch(/下班時間不能早於上班時間/)
   expect(mockSubmit).not.toHaveBeenCalled()
@@ -1706,13 +1892,27 @@ it('下班補登核准早於出勤同步，能顯示補登時間且停止顯示�
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date())
   let empty = false
   request.mockImplementation(async (path) => {
-    if (path.startsWith('/api/attendance/me?') && !empty) return [{
-      employee_id: String(admin.id), attendance_date: date, clock_in_time: date + 'T09:00:00+08:00', clock_out_time: null, status: 'in_progress',
-    }]
-    if (path === personalCorrections) return [{
-      ...correction, employee_id: String(admin.id), attendance_date: date, requested_clock_in_time: null,
-      requested_clock_out_time: date + 'T11:00:00+08:00', status: 'approved',
-    }]
+    if (path.startsWith('/api/attendance/me?') && !empty)
+      return [
+        {
+          employee_id: String(admin.id),
+          attendance_date: date,
+          clock_in_time: date + 'T09:00:00+08:00',
+          clock_out_time: null,
+          status: 'in_progress',
+        },
+      ]
+    if (path === personalCorrections)
+      return [
+        {
+          ...correction,
+          employee_id: String(admin.id),
+          attendance_date: date,
+          requested_clock_in_time: null,
+          requested_clock_out_time: date + 'T11:00:00+08:00',
+          status: 'approved',
+        },
+      ]
     return []
   })
   await store.refresh()
@@ -1745,20 +1945,31 @@ it('跨週末假單依行事曆處理放假與補班，重試只讀取行事曆�
   const { store } = setup()
   let offline = true
   const approved = {
-    ...leave, status: 'approved', employee_id: String(admin.id), start_at: '2026-11-13T09:00:00+08:00', end_at: '2026-11-16T18:00:00+08:00',
+    ...leave,
+    status: 'approved',
+    employee_id: String(admin.id),
+    start_at: '2026-11-13T09:00:00+08:00',
+    end_at: '2026-11-16T18:00:00+08:00',
   }
   request.mockImplementation(async (path) => {
     if (path === personalLeaves) return [approved]
     if (path === '/api/holidays?year=2026') {
       if (offline) throw new Error('offline')
-      return [{ special_date: '2026-11-14', is_workday: true }, { special_date: '2026-11-16', is_workday: false }]
+      return [
+        { special_date: '2026-11-14', is_workday: true },
+        { special_date: '2026-11-16', is_workday: false },
+      ]
     }
     return []
   })
   await store.refresh()
   const records = () => attendanceForEmployee(store.getState().snapshot, admin.id).records
   expect(store.getState().issues?.holidays).toBe('error')
-  expect(records().slice(0, 5).map((row) => row.date)).toEqual(['2026-11-16', '2026-11-13'])
+  expect(
+    records()
+      .slice(0, 5)
+      .map((row) => row.date),
+  ).toEqual(['2026-11-16', '2026-11-13'])
   offline = false
   request.mockClear()
   await store.remote!.retry('holidays')
@@ -1767,7 +1978,7 @@ it('跨週末假單依行事曆處理放假與補班，重試只讀取行事曆�
   expect(records().indexOf('2026-11-16')).toBe(-1)
   expect(records().indexOf('2026-11-14')).toBe(0)
   expect(records().slice(1, 1)[0].date).toBe('2026-11-13')
-  request.mockImplementation(async (path) => path === personalLeaves ? [{ ...approved, leave_type: '產假' }] : [])
+  request.mockImplementation(async (path) => (path === personalLeaves ? [{ ...approved, leave_type: '產假' }] : []))
   await store.refresh()
   expect(records().count).toBe(4)
 })
@@ -1789,7 +2000,9 @@ it('個人可確認撤回補登，清單重讀後缺卡可重新送件，撤回�
   render(display(false))
   fireEvent.click(screen.getByRole('button', { name: '待審核申請' }))
   fireEvent.click(screen.getByRole('button', { name: /撤回補登/ }))
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確認撤回' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '確認撤回' }))
+  })
   expect(request).toHaveBeenCalledWith(path, { method: 'PUT' })
   expect(screen.getByRole('dialog').textContent).toContain('補登已撤回')
   expect(screen.getByRole('dialog').textContent).toMatch(/撤回時間\s*未提供/)
@@ -1817,9 +2030,11 @@ it('個人請假與補登撤回紀錄依台灣時間顯示至秒，跨年午夜�
 
 it('主管查看已撤銷假單時，顯示實際撤銷時間至秒', async () => {
   const { store, display } = setup()
-  request.mockImplementation(async (path) => path === '/api/leaves?status=processed'
-    ? [{ ...leave, status: 'cancelled', revoked_at: '2026-11-12T17:02:03Z', reviewed_at: leave.created_at }]
-    : [])
+  request.mockImplementation(async (path) =>
+    path === '/api/leaves?status=processed'
+      ? [{ ...leave, status: 'cancelled', revoked_at: '2026-11-12T17:02:03Z', reviewed_at: leave.created_at }]
+      : [],
+  )
   await store.refresh()
   render(display(true))
   fireEvent.click(screen.getAllByRole('button', { name: '查看撤回紀錄' })[0])
@@ -1829,11 +2044,15 @@ it('主管查看已撤銷假單時，顯示實際撤銷時間至秒', async () =
 it('撤回紀錄只使用申請人撤回時間或主管撤銷時間，缺值時保留空值', async () => {
   const { store } = setup()
   const time = '2026-11-13T09:00:00+08:00'
-  request.mockImplementation(async (path) => path === personalLeaves ? [
-    { ...leave, status: 'cancelled', reviewed_at: leave.created_at, revoked_at: time },
-    { ...leave, id: '12', status: 'cancelled', cancelled_at: time },
-    { ...leave, id: '13', status: 'cancelled', reviewed_at: leave.created_at },
-  ] : [])
+  request.mockImplementation(async (path) =>
+    path === personalLeaves
+      ? [
+          { ...leave, status: 'cancelled', reviewed_at: leave.created_at, revoked_at: time },
+          { ...leave, id: '12', status: 'cancelled', cancelled_at: time },
+          { ...leave, id: '13', status: 'cancelled', reviewed_at: leave.created_at },
+        ]
+      : [],
+  )
   await store.refresh()
   expect(store.getState().snapshot.requests.map((row) => row.decision?.decidedAt)).toEqual([time, time, null])
 })
@@ -1866,7 +2085,9 @@ it('必要附件同件數換檔，詳情刷新後更新，確認核准前再次�
   expect(screen.getByRole('dialog').textContent).toContain('請確認最新附件')
   const approve = () => fireEvent.click(screen.getByRole('button', { name: '核准' }))
   const confirm = async () => {
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確認核准' })) })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '確認核准' }))
+    })
   }
   approve()
   file = { id: '33', file_name: 'second.pdf' }
@@ -1880,7 +2101,9 @@ it('必要附件同件數換檔，詳情刷新後更新，確認核准前再次�
   expect(screen.getByRole('dialog').textContent).toContain('無法確認最新證明文件')
   expect(approved).toBe(false)
   offline = false
-  await act(async () => { fireEvent.click(screen.getByText('重新讀取證明文件')) })
+  await act(async () => {
+    fireEvent.click(screen.getByText('重新讀取證明文件'))
+  })
   approve()
   await confirm()
   expect(approved).toBe(true)
@@ -1891,7 +2114,9 @@ it('必要附件件數從 1 變成 0 再變回 1，須重新取得清單後才�
   const { store, display } = setup()
   let count = 1
   let resolve!: (value: unknown[]) => void
-  const later = new Promise<unknown[]>((done) => { resolve = done })
+  const later = new Promise<unknown[]>((done) => {
+    resolve = done
+  })
   let calls = 0
   request.mockImplementation(async (path) => {
     if (path === pendingLeaves) return [{ ...leave, attachment_count: count, requires_attachment: true }]
@@ -2004,7 +2229,16 @@ it('補傳成功後核准狀態先到，保留核准結果和附件，等件數�
   vi.spyOn(attachments, 'uploadProof').mockResolvedValue(undefined)
   let approved = false
   request.mockImplementation(async (path) => {
-    if (path === personalLeaves) return [{ ...leave, employee_id: String(admin.id), status: approved ? 'approved' : 'pending', attachment_count: 0, requires_attachment: true }]
+    if (path === personalLeaves)
+      return [
+        {
+          ...leave,
+          employee_id: String(admin.id),
+          status: approved ? 'approved' : 'pending',
+          attachment_count: 0,
+          requires_attachment: true,
+        },
+      ]
     if (path === '/api/leaves/11/attachments') return [{ id: '1', file_name: 'saved.png' }]
     return []
   })
@@ -2041,7 +2275,9 @@ it('撤回成功時收到的時間不會被清單內缺少時間的撤回紀錄�
 it('審核送出後失去清單權限，晚到的成功回應不能重新顯示申請人或寫回審核紀錄', async () => {
   const { store, display } = setup()
   let finish!: (value: unknown) => void
-  const review = new Promise((resolve) => { finish = resolve })
+  const review = new Promise((resolve) => {
+    finish = resolve
+  })
   let denied = false
   request.mockImplementation(async (path) => {
     if (path === '/api/leaves/11/review') return review
@@ -2071,12 +2307,16 @@ it('審核送出後失去清單權限，晚到的成功回應不能重新顯示�
 it.each(['approved', 'cancelled'])('補傳附件較慢時不能覆蓋已同步的假單狀態 %s', async (status) => {
   const { store } = setup()
   let finish!: () => void
-  const upload = new Promise<void>((resolve) => { finish = resolve })
+  const upload = new Promise<void>((resolve) => {
+    finish = resolve
+  })
   vi.spyOn(attachments, 'uploadProof').mockReturnValue(upload)
   let settled = false
   let delayed = false
   let release!: () => void
-  const list = new Promise<void>((resolve) => { release = resolve })
+  const list = new Promise<void>((resolve) => {
+    release = resolve
+  })
   request.mockImplementation(async (path) => {
     if (path !== personalLeaves) return []
     if (delayed) {
@@ -2121,7 +2361,9 @@ it('申請補登視窗開著時全日假核准，送件前會再檢查假單', a
   fireEvent.change(dialog.querySelector('input[maxlength="500"]')!, { target: { value: '忘記打卡' } })
   approved = true
   await act(async () => store.refresh())
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送出申請' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '送出申請' }))
+  })
   expect(dialog.textContent).toContain('出勤狀態已變更')
   expect(request.mock.calls.some(([path]) => path === '/api/attendance/corrections')).toBe(false)
 })
@@ -2132,16 +2374,32 @@ it('台北時間跨月時自動更新出勤，關閉頁面後停止排程', asyn
     vi.setSystemTime(new Date('2026-11-30T23:59:59+08:00'))
     vi.spyOn(apiClient, 'isApiEnabled').mockReturnValue(true)
     const day = '2026-11-30'
-    request.mockImplementation(async (path) => path.startsWith('/api/attendance/me?') ? [{
-      employee_id: String(admin.id), attendance_date: day, clock_in_time: day + 'T09:00:00+08:00', clock_out_time: null, status: 'in_progress',
-    }] : [])
+    request.mockImplementation(async (path) =>
+      path.startsWith('/api/attendance/me?')
+        ? [
+            {
+              employee_id: String(admin.id),
+              attendance_date: day,
+              clock_in_time: day + 'T09:00:00+08:00',
+              clock_out_time: null,
+              status: 'in_progress',
+            },
+          ]
+        : [],
+    )
     function Summary() {
       const { snapshot } = useAttendance()
-      return <div>{snapshot.month} {snapshot.records[0]?.inProgress ? '出勤中' : '已跨日'}</div>
+      return (
+        <div>
+          {snapshot.month} {snapshot.records[0]?.inProgress ? '出勤中' : '已跨日'}
+        </div>
+      )
     }
     const page = render(
       <CurrentUserContext.Provider value={{ currentUser: admin, setCurrentUserId: vi.fn() }}>
-        <AttendanceProvider><Summary /></AttendanceProvider>
+        <AttendanceProvider>
+          <Summary />
+        </AttendanceProvider>
       </CurrentUserContext.Provider>,
     )
     await act(async () => vi.advanceTimersByTimeAsync(0))
@@ -2180,7 +2438,9 @@ it('撤回紀錄顯示清單更新異常及部分筆數，重試成功後再顯�
   expect(dialog.textContent).toMatch(/我的補登申請更新失敗/)
   offline = false
   request.mockClear()
-  await act(async () => { fireEvent.click(dialog.querySelector('button[aria-label^="重新讀取"]')!) })
+  await act(async () => {
+    fireEvent.click(dialog.querySelector('button[aria-label^="重新讀取"]')!)
+  })
   expect(request.mock.calls).toEqual([[personalCorrections]])
   expect(dialog.textContent).toContain('共 2 筆')
   expect(dialog.textContent).not.toContain('更新失敗')
@@ -2188,7 +2448,7 @@ it('撤回紀錄顯示清單更新異常及部分筆數，重試成功後再顯�
 
 it('同帳號降權或調部門會清空原本審核清單，恢復審核角色後重新讀取', async () => {
   vi.spyOn(apiClient, 'isApiEnabled').mockReturnValue(true)
-  request.mockImplementation(async (path) => path === pendingLeaves ? [leave] : [])
+  request.mockImplementation(async (path) => (path === pendingLeaves ? [leave] : []))
   function Summary() {
     const { snapshot } = useAttendance()
     return <div>{snapshot.requests.filter((row) => row.remote?.reviewer).length}</div>
@@ -2197,7 +2457,9 @@ it('同帳號降權或調部門會清空原本審核清單，恢復審核角色�
     vi.mocked(readApiSession).mockReturnValue({ token: 'test', expiresAt: Date.now() + 60000, user })
     return (
       <CurrentUserContext.Provider value={{ currentUser: user, setCurrentUserId: vi.fn() }}>
-        <AttendanceProvider><Summary /></AttendanceProvider>
+        <AttendanceProvider>
+          <Summary />
+        </AttendanceProvider>
       </CurrentUserContext.Provider>
     )
   }
@@ -2206,7 +2468,9 @@ it('同帳號降權或調部門會清空原本審核清單，恢復審核角色�
   request.mockClear()
   await act(async () => page.rerender(session({ ...admin, role: 'employee' })))
   expect(page.container.textContent).toBe('0')
-  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'))
+  })
   expect(request.mock.calls.some(([path]) => path.includes('?status='))).toBe(false)
   await act(async () => page.rerender(session({ ...admin, role: 'manager', department: 'hr' })))
   expect(page.container.textContent).toBe('1')
@@ -2233,20 +2497,32 @@ it.each(['leave', 'correction'])('撤回 %s 收到 NOT_PENDING 後，空清單�
   })
   await store.refresh()
   const application = isLeave
-    ? { type: 'leave', leaveType: '事假', leaveTypeId: '1', start: '2026-11-10T09:00', end: '2026-11-10T10:00', reason: '', proof: null } as const
-    : { type: 'correction', date: correction.attendance_date, punch: 'clockIn', time: '09:00', reason: '忘記打卡' } as const
+    ? ({
+        type: 'leave',
+        leaveType: '事假',
+        leaveTypeId: '1',
+        start: '2026-11-10T09:00',
+        end: '2026-11-10T10:00',
+        reason: '',
+        proof: null,
+      } as const)
+    : ({ type: 'correction', date: correction.attendance_date, punch: 'clockIn', time: '09:00', reason: '忘記打卡' } as const)
   expect(await store.remote!.submit(application)).toBe('')
   await store.refresh()
   render(display(false))
   fireEvent.click(screen.getByRole('button', { name: '待審核申請' }))
   fireEvent.click(screen.getByRole('button', { name: /撤回(請假|補登)/ }))
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確認撤回' })) })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '確認撤回' }))
+  })
   expect(screen.getByRole('dialog').textContent).toContain('已不在待審核清單')
   expect(screen.queryByRole('button', { name: /撤回(請假|補登)/ })).toBeNull()
   status = 'pending'
   await act(async () => store.refresh())
   expect(store.getState().snapshot.requests).toHaveLength(0)
-  await act(async () => { expect(await store.remote!.withdraw(id)).not.toBe('') })
+  await act(async () => {
+    expect(await store.remote!.withdraw(id)).not.toBe('')
+  })
   expect(request.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1)
   status = 'approved'
   await act(async () => store.refresh())
@@ -2259,9 +2535,16 @@ it('上傳與核准均已同步後，舊的附件件數仍不得讓審核結果�
   let approved = false
   let count = 0
   request.mockImplementation(async (path) => {
-    if (path === personalLeaves) return [{
-      ...leave, employee_id: String(admin.id), status: approved ? 'approved' : 'pending', attachment_count: count, requires_attachment: true,
-    }]
+    if (path === personalLeaves)
+      return [
+        {
+          ...leave,
+          employee_id: String(admin.id),
+          status: approved ? 'approved' : 'pending',
+          attachment_count: count,
+          requires_attachment: true,
+        },
+      ]
     if (path === '/api/leaves/11/attachments') return [{ id: '4', file_name: 'confirmed.pdf' }]
     return []
   })
@@ -2283,14 +2566,25 @@ it('首頁已完成上下班打卡，部分時段請假仍顯示出勤和假別�
   const { store } = setup()
   request.mockImplementation(async (path) => {
     if (path === personalLeaves) return [{ ...leave, employee_id: String(admin.id), status: 'approved' }]
-    if (path.startsWith('/api/attendance/me?')) return [{
-      employee_id: String(admin.id), attendance_date: '2026-11-10', clock_in_time: leave.end_at, clock_out_time: '2026-11-10T18:00:00+08:00', status: 'normal',
-    }]
+    if (path.startsWith('/api/attendance/me?'))
+      return [
+        {
+          employee_id: String(admin.id),
+          attendance_date: '2026-11-10',
+          clock_in_time: leave.end_at,
+          clock_out_time: '2026-11-10T18:00:00+08:00',
+          status: 'normal',
+        },
+      ]
     return []
   })
   await store.refresh()
   const today = attendanceForEmployee(store.getState().snapshot, admin.id).records.slice(0, 1)[0]
-  render(<MemoryRouter><AttendanceCard today={today} /></MemoryRouter>)
+  render(
+    <MemoryRouter>
+      <AttendanceCard today={today} />
+    </MemoryRouter>,
+  )
   expect(screen.getByText('正常出勤')).toBeTruthy()
   expect(screen.getByText(/事假 09:00–10:00/)).toBeTruthy()
 })
@@ -2328,14 +2622,146 @@ it('確認送出前同名假別改成新單號時，保留草稿並要求重新�
   expect(screen.getByRole('dialog').textContent).toContain('請重新選擇假別')
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('保留草稿')
   const invalid = await store.remote!.submit({
-    type: 'leave', leaveType: '事假', leaveTypeId: '1', start: '2026-11-10T09:00', end: '2026-11-10T10:00', reason: '', proof: null,
+    type: 'leave',
+    leaveType: '事假',
+    leaveTypeId: '1',
+    start: '2026-11-10T09:00',
+    end: '2026-11-10T10:00',
+    reason: '',
+    proof: null,
   })
   expect(invalid).not.toBe('')
   expect(request.mock.calls.some(([path]) => path === '/api/leaves')).toBe(false)
   selectType()
   submit()
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確定送出' })) })
-  expect(request).toHaveBeenCalledWith('/api/leaves', expect.objectContaining({
-    body: expect.objectContaining({ leave_type_id: 99, reason: '保留草稿', start_at: '2026-11-10T09:00', end_at: '2026-11-10T10:00' }),
-  }))
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '確定送出' }))
+  })
+  expect(request).toHaveBeenCalledWith(
+    '/api/leaves',
+    expect.objectContaining({
+      body: expect.objectContaining({ leave_type_id: 99, reason: '保留草稿', start_at: '2026-11-10T09:00', end_at: '2026-11-10T10:00' }),
+    }),
+  )
+})
+
+it('申請建立一次，多檔上傳中斷保留成功件數及失敗檔名', async () => {
+  const { store } = setup()
+  request.mockImplementation(async (path) => (path === '/api/leaves' ? { id: '55' } : (responses[path] ?? [])))
+  const upload = vi
+    .spyOn(attachments, 'uploadProof')
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new ApiError(413, 'File too large', 'FILE_TOO_LARGE'))
+  await store.refresh()
+  const application = {
+    type: 'leave',
+    leaveType: '事假',
+    leaveTypeId: '1',
+    start: '2026-11-10T09:00',
+    end: '2026-11-10T10:00',
+    reason: '',
+    proof: null,
+  } as const
+  const files = ['a.png', 'b.png', 'c.png'].map((name) => ({ name, type: 'image/png' as const, data: '' }))
+  const message = await store.remote!.submit(application, undefined, files)
+  expect(message).toContain('b.png')
+  expect(message).toContain('5 MB')
+  expect(upload).toHaveBeenCalledTimes(2)
+  expect(store.getState().snapshot.requests.find((row) => row.id === 'leave-55')?.remote?.attachmentCount).toBe(1)
+  expect(await store.remote!.submit(application, undefined, [...files, ...files])).toContain('5')
+  expect(request.mock.calls.filter(([path]) => path === '/api/leaves')).toHaveLength(1)
+})
+
+it('待審本人假單可新增和移除附件，舊件數無法重複操作', async () => {
+  const { store } = setup()
+  let count = 1
+  request.mockImplementation(async (path) =>
+    path === personalLeaves ? [{ ...leave, employee_id: String(admin.id), attachment_count: count }] : [],
+  )
+  const upload = vi.spyOn(attachments, 'uploadProof').mockImplementation(async () => {
+    count++
+  })
+  const remove = vi.spyOn(attachments, 'removeAttachment').mockImplementation(async () => {
+    count--
+  })
+  await store.refresh()
+  const proof = { name: 'second.png', type: 'image/png', data: '' } as const
+  const api = store.remote!
+  expect(await api.attach('leave-11', proof, 1)).toBe('')
+  expect(await api.attach('leave-11', proof, 1)).not.toBe('')
+  expect(upload).toHaveBeenCalledTimes(1)
+  expect(await api.removeProof('leave-11', '22', 2)).toBe('')
+  expect(await api.removeProof('leave-11', '22', 2)).not.toBe('')
+  expect(remove).toHaveBeenCalledOnce()
+  await store.refresh()
+  expect(store.getState().snapshot.requests[0].remote?.attachmentCount).toBe(1)
+})
+
+it('個人假單達上限時提示部分資料，下次完整讀取後解除', async () => {
+  const { store } = setup()
+  const rows = Array.from({ length: 100 }, (_, index) => ({ ...leave, id: String(index + 1), employee_id: String(admin.id) }))
+  request.mockImplementation(async (path) => (path === personalLeaves ? rows : []))
+  await store.refresh()
+  expect(store.getState().limited?.personalLeaves).toBe(true)
+  rows.pop()
+  await store.remote!.retry('personalLeaves')
+  expect(store.getState().limited?.personalLeaves).toBe(false)
+})
+
+it('管理員切換日期後，較晚收到的前一天資料不會覆蓋新的打卡紀錄', async () => {
+  const previous = waitForResponse()
+  const row = {
+    employee_id: '31',
+    employee_no: 'E001',
+    name: '測試員工',
+    department: '人資',
+    clock_in_time: '2026-01-02T01:30:00Z',
+    clock_out_time: null,
+    status: 'normal',
+  }
+  request.mockImplementation(async (path) => {
+    if (path === '/api/attendance?from=2026-01-02&to=2026-01-02') return [row]
+    await previous.response
+    return [{ ...row, name: '前一天員工' }]
+  })
+  render(<CompanyRecords />)
+  fireEvent.change(screen.getByLabelText('出勤日期'), { target: { value: '2026-01-02' } })
+  await screen.findByText('測試員工')
+  await act(async () => previous.finish())
+  expect(screen.queryByText('前一天員工')).toBeNull()
+  expect(screen.getByText('09:30')).toBeTruthy()
+})
+
+it('API 附件可超過示範模式上限，超出 5 MB 就攔下', async () => {
+  const bytes = new Uint8Array(300 * 1024)
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10])
+  const file = new File([bytes], 'proof.png', { type: 'image/png' })
+  vi.stubGlobal('createImageBitmap', async () => ({ close: () => {} }))
+  try {
+    await expect(readProof(file)).rejects.toThrow('256')
+    await expect(readProof(file, API_PROOF_LIMIT)).resolves.toMatchObject({ name: file.name })
+    await expect(readProof(new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.png'), API_PROOF_LIMIT)).rejects.toThrow('5 MB')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('檔案與請假規則錯誤優先顯示中文代碼說明', () => {
+  for (const code of [
+    'LEAVE_NOT_YET_AVAILABLE',
+    'WHOLE_DAYS_REQUIRED',
+    'PERIOD_TOO_LONG',
+    'SPANS_TWO_YEARS',
+    'NO_WORKING_HOURS',
+    'WHOLE_HOURS_REQUIRED',
+    'INVALID_LEAVE_TYPE',
+    'FIXED_QUOTA',
+    'FILE_REQUIRED',
+    'UNSUPPORTED_FILE_TYPE',
+    'FILE_TOO_LARGE',
+    'TOO_MANY_ATTACHMENTS',
+  ]) {
+    expect(attendanceError(new ApiError(400, 'Invalid input', code))).toMatch(/[\u4e00-\u9fff]/)
+  }
+  expect(attendanceError(new ApiError(409, 'Conflict', 'TOO_MANY_ATTACHMENTS'))).toContain('5')
 })

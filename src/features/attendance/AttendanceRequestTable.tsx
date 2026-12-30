@@ -28,7 +28,13 @@ export function AttendanceRequestTable({
     return {
       request,
       name: request.remote?.name ?? employee?.name ?? '未知員工',
-      department: request.remote ? (request.remote.department && request.remote.department in departmentLabels ? departmentLabels[request.remote.department as keyof typeof departmentLabels] : request.remote.department ?? "—") : employee?.department ? departmentLabels[employee.department] : '—',
+      department: request.remote
+        ? request.remote.department && request.remote.department in departmentLabels
+          ? departmentLabels[request.remote.department as keyof typeof departmentLabels]
+          : (request.remote.department ?? '—')
+        : employee?.department
+          ? departmentLabels[employee.department]
+          : '—',
       type: decision || showDepartment ? `${kind}｜${subtype}` : kind,
       period: applicationPeriod(application, !showDepartment && !decision),
       submittedDate: formatSubmittedDate(request.submittedAt, !showDepartment),

@@ -14,11 +14,16 @@ const labels: Record<AttendanceSource, string> = {
 }
 
 export function AttendanceLoadStatus({ sources }: { sources: AttendanceSource[] }) {
-  const { issues, store } = useAttendance()
+  const { issues, store, limited } = useAttendance()
   return sources.map((source) => {
     const issue = issues?.[source]
-    if (!issue) return null
     const label = labels[source]
+    if (!issue)
+      return limited?.[source] ? (
+        <p key={source} role="status" className="my-3 text-sm text-ink-2">
+          {label}已達查詢上限，僅顯示已載入的資料。
+        </p>
+      ) : null
     if (issue === 'loading') {
       return (
         <p key={source} role="status" className="my-3 text-sm text-ink-2">
@@ -27,11 +32,18 @@ export function AttendanceLoadStatus({ sources }: { sources: AttendanceSource[] 
       )
     }
     return (
-      <div key={source} role="alert" className="my-3 flex flex-wrap items-center gap-2 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
+      <div
+        key={source}
+        role="alert"
+        className="my-3 flex flex-wrap items-center gap-2 rounded border border-warning/30 bg-warning/5 p-3 text-sm"
+      >
         {issue === 'stale' ? (
           <span>{label}更新失敗，以下顯示上次取得的資料。</span>
         ) : (
-          <span>{issue === 'denied' ? '你沒有權限讀取' : '無法讀取'}{label}。</span>
+          <span>
+            {issue === 'denied' ? '你沒有權限讀取' : '無法讀取'}
+            {label}。
+          </span>
         )}
         <button
           type="button"
