@@ -1089,4 +1089,148 @@ describe('第五輪審查後補上的行為', () => {
     await settle()
     expect(endButtons()[0].disabled).toBe(false)
   })
+
+  describe('同時結束不同的廣播：每個結果各顯示一次', () => {
+    type End = Awaited<ReturnType<typeof api.endBroadcastById>>
+    const ALREADY = { ok: false as const, reason: 'already_ended' as const }
+    const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')].map((dialog) => dialog.textContent ?? '')
+    const sentIds = () => endBroadcastById.mock.calls.map(([id]) => id)
+    let mounted: Mounted
+
+    /** 廣播 7「尾牙報名」與 8「停電通知」的結束請求都已送出、都還沒回來 */
+    async function bothEnding() {
+      fetchManage.mockResolvedValue([item('7', { message: '尾牙報名' }), item('8', { message: '停電通知' })])
+      const first = deferred<End>()
+      const second = deferred<End>()
+      endBroadcastById.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      mounted = await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      fetchManage.mockResolvedValue([])
+      await click(endButtons()[0])
+      await click(buttonNamed('確認結束'))
+      await click(endButtons()[1])
+      await click(buttonNamed('確認結束'))
+      expect(sentIds()).toEqual(['7', '8'])
+      expect(dialogs()).toEqual([])
+      return { first, second }
+    }
+    /** 目前只有一個結果視窗，內容包含這些文字；按「確定」關掉它 */
+    async function expectResult(...texts: string[]) {
+      expect(dialogs()).toHaveLength(1)
+      for (const text of texts) expect(dialogs()[0]).toContain(text)
+      await click(buttonNamed('確定'))
+    }
+
+    // spectra-scenario: broadcast-api / 同時結束兩則廣播
+    it('兩個結果在同一輪回來：先顯示「尾牙報名」已結束，按確定後才顯示「停電通知」已經下線', async () => {
+      const { first, second } = await bothEnding()
+      await act(async () => {
+        first.resolve({ ok: true })
+        second.resolve(ALREADY)
+      })
+      await settle()
+      expect(dialogs()[0]).not.toContain('停電通知')
+      await expectResult('尾牙報名', '✓ 廣播已結束')
+      await expectResult('停電通知', '這則廣播已經下線')
+      expect(dialogs()).toEqual([])
+      expect(sentIds()).toEqual(['7', '8'])
+    })
+
+    it('回應的順序相反：兩個結果仍各顯示一次，文字和結果配對正確', async () => {
+      const { first, second } = await bothEnding()
+      await act(async () => {
+        second.resolve(ALREADY)
+        first.resolve({ ok: true })
+      })
+      await settle()
+      await expectResult('停電通知', '這則廣播已經下線')
+      await expectResult('尾牙報名', '✓ 廣播已結束')
+      expect(dialogs()).toEqual([])
+      expect(sentIds()).toEqual(['7', '8'])
+    })
+
+    it('結果視窗開著時收到下一筆：第一筆仍顯示，關閉後才看到第二筆', async () => {
+      const { first, second } = await bothEnding()
+      first.resolve({ ok: true })
+      await settle()
+      expect(dialogs()).toHaveLength(1)
+      second.resolve(ALREADY)
+      await settle()
+      expect(dialogs()[0]).not.toContain('這則廣播已經下線')
+      await expectResult('尾牙報名', '✓ 廣播已結束')
+      await expectResult('停電通知', '這則廣播已經下線')
+      expect(dialogs()).toEqual([])
+      expect(sentIds()).toEqual(['7', '8'])
+    })
+
+    it('一筆逾時、一筆成功：同時只有一個結果視窗，逾時那筆保留無法確認的提示，看得出是哪一則', async () => {
+      const { first, second } = await bothEnding()
+      await act(async () => {
+        first.resolve(UNREACHABLE)
+        second.resolve({ ok: true })
+      })
+      await settle()
+      expect(dialogs()[0]).not.toContain('沒有變動')
+      await expectResult('尾牙報名', '無法結束廣播', '無法確認是否已經完成')
+      await expectResult('停電通知', '✓ 廣播已結束')
+      expect(dialogs()).toEqual([])
+      expect(sentIds()).toEqual(['7', '8'])
+    })
+
+    it('一筆被拒絕、一筆成功：被拒絕那筆說明沒有變動，看得出是哪一則', async () => {
+      const { first, second } = await bothEnding()
+      await act(async () => {
+        second.resolve(FORBIDDEN)
+        first.resolve({ ok: true })
+      })
+      await settle()
+      await expectResult('停電通知', '沒有權限執行這個操作。這則廣播沒有變動，可以再試一次。')
+      await expectResult('尾牙報名', '✓ 廣播已結束')
+      expect(dialogs()).toEqual([])
+    })
+
+    // spectra-scenario: broadcast-api / 確認另一則時結果先等著
+    it('正在確認另一則廣播時結果回來：確認視窗關掉之後才顯示結果，兩個對話框不重疊', async () => {
+      fetchManage.mockResolvedValue([item('7', { message: '尾牙報名' }), item('8', { message: '停電通知' })])
+      const first = deferred<End>()
+      endBroadcastById.mockReturnValueOnce(first.promise)
+      await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      await click(buttonNamed('確認結束'))
+      await click(endButtons()[1])
+      first.resolve(FORBIDDEN)
+      await settle()
+      expect(dialogs()).toHaveLength(1)
+      expect(dialogs()[0]).toContain('結束這則廣播？')
+      await click(buttonNamed('取消'))
+      await expectResult('尾牙報名', '無法結束廣播')
+      expect(dialogs()).toEqual([])
+      expect(sentIds()).toEqual(['7'])
+    })
+
+    it('登入者換人：前一位還沒看的結果、之後才回來的結果都不顯示給下一位', async () => {
+      const { first, second } = await bothEnding()
+      first.resolve({ ok: true })
+      await settle()
+      expect(dialogs()).toHaveLength(1)
+      await mounted.setUser(ADMIN)
+      await settle()
+      expect(dialogs()).toEqual([])
+      second.resolve(ALREADY)
+      await settle()
+      expect(dialogs()).toEqual([])
+    })
+
+    it('只結束一則：結果視窗寫出是哪一則廣播', async () => {
+      fetchManage.mockResolvedValue([item('7', { message: '尾牙報名' })])
+      endBroadcastById.mockResolvedValueOnce({ ok: true })
+      await mountBroadcasts(MANAGER, '/broadcasts')
+      await settle()
+      await click(endButtons()[0])
+      await click(buttonNamed('確認結束'))
+      await settle()
+      await expectResult('尾牙報名', '✓ 廣播已結束', '已移到歷史廣播（下線原因：提前結束）')
+    })
+  })
 })

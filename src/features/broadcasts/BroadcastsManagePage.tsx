@@ -1,11 +1,12 @@
 import { Inbox } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { BroadcastRow } from './BroadcastBar'
 import { useBroadcastTabs } from './broadcastTabsContext'
-import { useBroadcasts } from './broadcastsContext'
+import { useBroadcasts, type EndOutcome } from './broadcastsContext'
 import { broadcastCreatorName, formatDateTime } from './format'
 import { LoadStatus } from './LoadStatus'
 import { PageHeader, SectionTitle } from './PageHeader'
@@ -74,25 +75,66 @@ function BroadcastCard({
   )
 }
 
+/** 一則廣播提前結束的結果，連同送出時記下的 id 與內容 */
+type EndResult = Pick<Broadcast, 'id' | 'message'> & { outcome: EndOutcome }
+
+/** 結束後的結果視窗：這次結束成功、確認時已經下線、或無法結束（連不上後端、沒有權限等，廣播維持原狀） */
+function EndResultDialog({ result, onClose }: { result: EndResult; onClose: () => void }) {
+  const { outcome } = result
+  const title = outcome.ok ? '✓ 廣播已結束' : outcome.reason === 'failed' ? '無法結束廣播' : '這則廣播已經下線'
+  const name = result.message.trim() ? `「${shorten(result.message)}」` : `ID ${result.id}`
+  return (
+    <Dialog title={title} onClose={onClose} actions={<Button onClick={onClose}>確定</Button>}>
+      <p className="text-[15px] leading-6">廣播：{name}</p>
+      <p className="text-[15px] leading-6">
+        {outcome.ok
+          ? '已移到歷史廣播（下線原因：提前結束）'
+          : outcome.reason === 'failed'
+            ? // 無法確認有沒有完成時（連線中斷、逾時），訊息已經說明要先查看清單，不能說「沒有變動」
+              `${outcome.message}。${outcome.uncertain ? '' : '這則廣播沒有變動，可以再試一次。'}`
+            : '這則廣播在你確認之前已經下線，原本的下線時間與原因不變，可以到歷史廣播查看。'}
+      </p>
+    </Dialog>
+  )
+}
+
 /** 廣播管理頁（畫板 1、1a、4-1、4-1a） */
 export function BroadcastsManagePage() {
   const { activeBroadcasts, now, endBroadcast, endingIds, loadState, reload } = useBroadcasts()
   const { openTab } = useBroadcastTabs()
   const [ending, setEnding] = useState<Broadcast | null>(null)
-  /** 結束後的結果視窗：done 為這次結束成功；already 為確認時廣播已下線 */
-  const [ended, setEnded] = useState<'done' | 'already' | null>(null)
-  /** 無法結束（連不上後端、沒有權限等）時顯示的原因；廣播維持原狀 */
-  const [endFailure, setEndFailure] = useState<{ message: string; uncertain: boolean } | null>(null)
+  /**
+   * 還沒看過的結束結果，先回來的在前。不同廣播可以同時結束，結果可能在同一輪或前一個視窗還開著時回來，
+   * 所以用佇列一筆一筆顯示，不讓後到的蓋掉先到的
+   */
+  const [results, setResults] = useState<EndResult[]>([])
+  const dismissResult = () => setResults((prev) => prev.slice(1))
+  // 登入者換人：前一位開著的確認視窗與還沒看的結果都清掉，他送出的請求之後才回來的結果也不顯示給下一位。
+  // 依 React 建議在渲染期間比對上一次的值來重設 state
+  const userId = useCurrentUser().currentUser.id
+  const [owner, setOwner] = useState(userId)
+  if (owner !== userId) {
+    setOwner(userId)
+    setResults([])
+    setEnding(null)
+  }
+  const userRef = useRef(userId)
+  useLayoutEffect(() => {
+    userRef.current = userId
+  }, [userId])
+  // 正在確認另一則廣播時先不顯示結果，等確認視窗關掉，兩個對話框才不會疊在一起
+  const result = ending ? undefined : results[0]
 
   const confirmEnd = async (target: Broadcast) => {
     // 先關閉確認視窗，避免寫入完成前連按兩次
     setEnding(null)
     // 這一則的結束請求還沒回來（資料層記著，離開這一頁再回來也算）：不再送一次，也不顯示第二個結果
     if (endingIds.has(target.id)) return
-    const result = await endBroadcast(target.id)
-    if (result.ok) setEnded('done')
-    else if (result.reason === 'failed') setEndFailure({ message: result.message, uncertain: result.uncertain === true })
-    else setEnded('already')
+    const sender = userRef.current
+    const outcome = await endBroadcast(target.id)
+    if (sender !== userRef.current) return
+    // 送出時就記下是哪一則：清單更新後卡片會消失，結果視窗要靠它說明。用函式更新，同一輪回來的兩個結果都留得住
+    setResults((prev) => [...prev, { id: target.id, message: target.message, outcome }])
   }
 
   const historyButton = (
@@ -178,30 +220,7 @@ export function BroadcastsManagePage() {
         </Dialog>
       )}
 
-      {ended === 'done' && (
-        <Dialog title="✓ 廣播已結束" onClose={() => setEnded(null)} actions={<Button onClick={() => setEnded(null)}>確定</Button>}>
-          <p className="text-[15px] leading-6">已移到歷史廣播（下線原因：提前結束）</p>
-        </Dialog>
-      )}
-
-      {ended === 'already' && (
-        <Dialog title="這則廣播已經下線" onClose={() => setEnded(null)} actions={<Button onClick={() => setEnded(null)}>確定</Button>}>
-          <p className="text-[15px] leading-6">這則廣播在你確認之前已經下線，原本的下線時間與原因不變，可以到歷史廣播查看。</p>
-        </Dialog>
-      )}
-
-      {endFailure && (
-        <Dialog
-          title="無法結束廣播"
-          onClose={() => setEndFailure(null)}
-          actions={<Button onClick={() => setEndFailure(null)}>確定</Button>}
-        >
-          {/* 無法確認有沒有完成時（連線中斷、逾時），訊息已經說明要先查看清單，不能說「沒有變動」 */}
-          <p className="text-[15px] leading-6">
-            {endFailure.message}。{!endFailure.uncertain && '這則廣播沒有變動，可以再試一次。'}
-          </p>
-        </Dialog>
-      )}
+      {result && <EndResultDialog key={result.id} result={result} onClose={dismissResult} />}
     </section>
   )
 }
