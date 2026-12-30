@@ -60,6 +60,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
     return () => window.clearTimeout(timer)
   }, [success, remote?.loading, remote?.error])
   const [busy, setBusy] = useState(false)
+  const writeLocked = busy || !!check
   const [writeMessage, setWriteMessage] = useState('')
   const inFlight = useRef<AbortController | null>(null)
   useEffect(
@@ -440,7 +441,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       {isCreateTabOpen && (
         <div hidden={activeTab !== 'create'}>
           <CalendarEventForm
-            busy={busy || !!check}
+            busy={writeLocked}
             personalOnly={!!remote}
             initialDate={getDateKey(visibleDate)}
             onSave={createEvent}
@@ -451,7 +452,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       {editingEvent && canEditDraft && (
         <div hidden={activeTab !== 'edit'}>
           <CalendarEventForm
-            busy={busy || !!check}
+            busy={writeLocked}
             personalOnly={!!remote}
             key={editingEvent.id}
             initialDate={editingEvent.date}
@@ -479,8 +480,8 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
           <CalendarEventDetail
             event={openedEvent}
             onBack={returnToDay}
-            onEdit={!busy && editableEvent ? openEditTab : undefined}
-            onDelete={!busy && editableEvent ? deleteEvent : undefined}
+            onEdit={!writeLocked && editableEvent ? openEditTab : undefined}
+            onDelete={!writeLocked && editableEvent ? deleteEvent : undefined}
           />
         ) : (
           <>

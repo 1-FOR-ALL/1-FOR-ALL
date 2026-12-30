@@ -129,6 +129,7 @@ export function CalendarEventForm({
   // 保留輸入內容，讓使用者修正後在同一頁重送。
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
     if (
       (personalOnly &&
         (scope !== 'personal' || (editingEvent && (editingEvent.scope !== 'personal' || editingEvent.canManage !== true)))) ||
@@ -209,7 +210,7 @@ export function CalendarEventForm({
     <section className="calendar-detail calendar-event-form" aria-label={editingEvent ? '編輯行程' : '新增行程'}>
       <h1>{editingEvent ? '編輯行程' : '新增行程'}</h1>
       <form noValidate onSubmit={submit}>
-        <div className="event-form-columns">
+        <fieldset disabled={busy} className="event-form-columns min-w-0">
           <div className="event-form-fields">
             <label>
               行程標題 *
@@ -441,7 +442,7 @@ export function CalendarEventForm({
                 </>
               ))}
           </div>
-        </div>
+        </fieldset>
         <footer className="event-form-footer">
           <p className="demo-note">
             {repeat && '儲存會套用至整個重複行程。'}

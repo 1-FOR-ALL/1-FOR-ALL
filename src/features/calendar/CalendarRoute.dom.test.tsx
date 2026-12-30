@@ -463,3 +463,77 @@ it('unlocks a long draft only after successful manual verification without anoth
     expect(post.mock.calls.filter(([path]) => path.endsWith('?from=2027-01-01&to=2027-01-01'))).toHaveLength(2)
   })
 })
+const meetingB: CalendarEvent = {
+  id: '42',
+  title: 'EventB',
+  scope: 'personal',
+  date: '2026-05-29',
+  time: '13:00',
+  endTime: '14:00',
+  createdBy: '14',
+  canManage: true,
+}
+it.each(['create', 'edit'])('locks pending %s and preserves rejected input', async (mode) => {
+  const api = await import('./calendarApi')
+  let finish!: (event: CalendarEvent) => void
+  const save = vi
+    .spyOn(api, 'savePersonal')
+    .mockRejectedValueOnce(new ApiError(400, 'invalid'))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+  await withRemotePage([meetingB], async (host) => {
+    if (mode === 'edit') {
+      await act(async () => host.querySelector<HTMLButtonElement>('.timeline-event')!.click())
+      await press(host, '編輯行程')
+    } else await press(host, '新增行程')
+    const form = host.querySelector('form')!
+    const input = (name: string) => form.querySelector<HTMLInputElement>('[name=' + name + ']')!
+    await press(form, '全天')
+    input('date').value = input('endDate').value = '2099-01-01'
+    input('title').value = 'Original'
+    const submit = async () =>
+      act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      })
+    await submit()
+    expect(input('title').value).toBe('Original')
+    expect(input('title').closest('fieldset')!.disabled).toBe(false)
+    input('title').value = 'A'
+    await submit()
+    await submit()
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save.mock.calls[1][0].title).toBe('A')
+    expect(input('title').closest('fieldset')!.disabled).toBe(true)
+    for (const field of form.querySelectorAll('input,select,textarea,.event-form-columns button'))
+      expect(field.closest('fieldset[disabled]')).toBeTruthy()
+    await act(async () => finish(meetingB))
+    expect(host.querySelector('form')).toBeNull()
+  })
+})
+it('locks delete during blocked and review until manual unlock', async () => {
+  const api = await import('./calendarApi')
+  const remove = vi.spyOn(api, 'removePersonal').mockRejectedValueOnce(new ApiError(0, 'timeout')).mockResolvedValueOnce(undefined)
+  vi.spyOn(await import('../../auth/authApi'), 'authorizedRequest')
+    .mockRejectedValueOnce(new ApiError(500, 'lookup'))
+    .mockResolvedValueOnce({ ...meetingB, created_by: 14, can_manage: true, start_date: meetingB.date, participants: [] })
+  await withRemotePage([meetingB], async (host) => {
+    await act(async () => host.querySelector<HTMLButtonElement>('.timeline-event')!.click())
+    const del = async () => {
+      await press(host, '刪除行程')
+      await press(document.body.querySelector('[role=dialog]')!, '刪除行程')
+    }
+    await del()
+    for (const label of ['重新核對行程', '已核對，解除送出鎖定']) {
+      expect(host.textContent).not.toContain('刪除行程')
+      expect(host.textContent).not.toContain('編輯行程')
+      await press(host, label)
+      expect(remove).toHaveBeenCalledTimes(1)
+    }
+    await del()
+    expect(remove.mock.calls.map(([event]) => event.id)).toEqual(['42', '42'])
+  })
+})
