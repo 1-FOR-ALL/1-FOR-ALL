@@ -42,6 +42,8 @@ export function setProjectsOwner(userId: number | null) {
     // 前一位還沒回來的寫入不算在新登入者頭上，否則新登入者讀到的清單會一直不套用
     writes = 0
     skipped = false
+    denied.projects = false
+    denied.archived = false
     setArchivedStatus('ready')
     setUnconfirmedCreate(false)
   }
@@ -75,6 +77,29 @@ export function subscribeArchivedStatus(listener: () => void) {
     archivedListeners.delete(listener)
   }
 }
+
+/**
+ * 後端說沒有權限（403）之後的限制，和讀取狀態（讀取中、載入失敗）分開記：
+ * 重新讀取開始或失敗都不解除，要等那一份清單再讀成功才解除。期間寫入的結果與另一份清單都不能把專案放回 store。
+ * projects：未封存的清單，整個模組都不能用；archived：已封存的清單，只影響已封存的專案。
+ */
+export type DeniedList = 'projects' | 'archived'
+const denied: Record<DeniedList, boolean> = { projects: false, archived: false }
+/** 每收到一次 403 加一：寫入送出時記下，回來時不一樣，就是等待期間權限被收回過，結果不放進 store */
+let denials = 0
+
+export function denyProjects(list: DeniedList) {
+  denied[list] = true
+  denials += 1
+}
+
+export function allowProjects(list: DeniedList) {
+  denied[list] = false
+}
+
+export const areProjectsDenied = (list: DeniedList): boolean => denied[list]
+
+export const projectDenials = (): number => denials
 
 export function projectsBelongTo(userId: number): boolean {
   return owner === null || owner === userId

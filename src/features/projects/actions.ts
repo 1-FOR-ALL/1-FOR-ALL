@@ -6,12 +6,13 @@ import { getProjectStore } from './projectStore'
 import * as remote from './remote'
 import { NO_MEMBERS_SELECTED, NOT_FOUND, validateProjectForm, type ProjectChange } from './store'
 import {
+  areProjectsDenied,
   beginProjectWrite,
   catchUpProjects,
   endProjectWrite,
-  getArchivedStatus,
   invalidateProjectLoads,
   isProjectWriteStale,
+  projectDenials,
   projectsSession,
   reloadProjects,
   setUnconfirmedCreate,
@@ -90,7 +91,8 @@ function failure(result: remote.RemoteFailure): ProjectChange {
  * resolve 把成功的回應變成這次異動的專案，commit 把它放進（或移出）store；之後再重新讀取一次清單。
  * 下列情況只回報成功、不動 store，由接著的重新讀取帶回後端最後的樣子：
  * - 同一個專案（id；新增時沒有）有比較晚送出的寫入已經先回來：這一筆比較舊，不蓋掉它，也不把已經刪掉的專案放回來。
- * - 等待期間後端說沒有權限、專案已經清掉：不把專案放回去。
+ * - 等待期間後端說沒有權限、專案已經清掉：不把專案放回去。看的是 sync.ts 記的權限限制，不是讀取狀態：
+ *   另一筆寫入成功後觸發的重新讀取會把狀態改成讀取中，這時限制還在。
  * 等待期間登入者換了人：這是前一位的寫入，當成已取消。
  */
 let sequence = 0
@@ -105,6 +107,7 @@ async function send<T>(
   const order = ++sequence
   invalidateProjectLoads()
   const startedIn = beginProjectWrite()
+  const denialsBefore = projectDenials()
   let result: remote.RemoteResult<T>
   try {
     result = await request()
@@ -117,9 +120,10 @@ async function send<T>(
   const store = getProjectStore()
   const older = id !== null && (applied.get(id) ?? 0) > order
   const project = (older ? find(id) : undefined) ?? resolve(result.value)
-  if (!older && store.getStatus() !== 'denied') {
+  const revoked = areProjectsDenied('projects') || projectDenials() !== denialsBefore
+  if (!older && !revoked) {
     // 已封存的清單沒有權限讀時，封存後的專案也不留在 store
-    if (isArchived(project) && getArchivedStatus() === 'denied') store.drop(project.id)
+    if (isArchived(project) && areProjectsDenied('archived')) store.drop(project.id)
     else commit(project)
     if (id !== null) applied.set(id, order)
   }

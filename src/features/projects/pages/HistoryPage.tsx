@@ -32,8 +32,11 @@ export function HistoryPage() {
   const write = useCancellableWrite()
   const projectsStatus = useProjectsStatus()
   const archivedStatus = useArchivedStatus()
-  // 未封存的專案讀到了、已封存的清單卻讀不到（或沒有權限）時，這一頁照樣不能說「沒有已封存的專案」
-  const status = projectsStatus === 'ready' ? archivedStatus : projectsStatus
+  // 這一頁看已封存清單自己的狀態：未封存的清單斷線或還沒回來，不影響已經讀到的歷史專案。
+  // 只有後端說整個模組沒有權限時，才跟著顯示沒有權限
+  const status = projectsStatus === 'denied' ? 'denied' : archivedStatus
+  // 確認視窗開著的時候這一頁不能用了（沒有權限、要重新讀取）：關掉視窗，之後恢復也要重新點一次才能送出
+  if (status !== 'ready' && overlay !== null && overlay.kind !== 'done' && !busy) setOverlay(null)
   // 通訊錄讀到之後重新顯示封存者的姓名
   usePeople()
 

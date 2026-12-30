@@ -20,6 +20,7 @@ export type ProjectChange =
 export const NOT_FOUND = '找不到這個專案'
 export const NOT_ALLOWED = '您沒有權限執行這個操作'
 export const NO_LONGER_MANAGEABLE = '這個專案已封存，或您已經不能管理它的成員'
+export const MANAGE_CHANGED = '管理權限剛才變動過，請關閉後重新操作'
 export const NO_MEMBERS_SELECTED = '請至少選擇一位成員'
 export const ALREADY_MEMBERS = '所選的人都已經是專案成員'
 

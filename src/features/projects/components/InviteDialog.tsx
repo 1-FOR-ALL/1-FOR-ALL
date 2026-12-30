@@ -9,7 +9,7 @@ import { projectActions } from '../actions'
 import { departmentOptions } from '../directory'
 import { useCancellableWrite } from '../hooks'
 import { invitableUsers, usePeople, userName } from '../people'
-import { ALREADY_MEMBERS, NO_LONGER_MANAGEABLE, NO_MEMBERS_SELECTED } from '../store'
+import { ALREADY_MEMBERS, NO_MEMBERS_SELECTED } from '../store'
 import type { Project } from '../types'
 import { Dialog } from './ModalDialog'
 import { ErrorNotice, PersonChip } from './parts'
@@ -26,13 +26,13 @@ const groupOptions = [...departmentOptions, { value: ADMIN_GROUP, label: '管理
 export function InviteDialog({
   project,
   user,
-  canManage = true,
+  blocked = '',
   onClose,
 }: {
   project: Project
   user: User
-  /** 對話框開著的時候專案被封存、或管理權限被收回時變成 false：留著對話框說明原因，不能再送出 */
-  canManage?: boolean
+  /** 對話框開著的時候專案被封存、或管理權限被收回（之後恢復也算）時是原因：留著對話框說明，不能再送出 */
+  blocked?: string
   onClose: () => void
 }) {
   const [selectedIds, setSelectedIds] = useState<number[]>([])
@@ -65,7 +65,7 @@ export function InviteDialog({
   }
 
   async function submit() {
-    if (!canManage) return
+    if (blocked) return
     setFailure('')
     if (selectedIds.length === 0) return setError(NO_MEMBERS_SELECTED)
     setSaving(true)
@@ -108,7 +108,7 @@ export function InviteDialog({
           <Button variant="secondary" onClick={leave} disabled={saving && !closable}>
             取消
           </Button>
-          <Button onClick={submit} disabled={saving || !canManage}>
+          <Button onClick={submit} disabled={saving || Boolean(blocked)}>
             {saving ? '送出中…' : '送出邀請'}
           </Button>
         </>
@@ -156,7 +156,7 @@ export function InviteDialog({
         </div>
       </div>
       {failure && <ErrorNotice>{failure}</ErrorNotice>}
-      {!canManage && !saving && <ErrorNotice>{NO_LONGER_MANAGEABLE}</ErrorNotice>}
+      {blocked && !saving && <ErrorNotice>{blocked}</ErrorNotice>}
     </Dialog>
   )
 }

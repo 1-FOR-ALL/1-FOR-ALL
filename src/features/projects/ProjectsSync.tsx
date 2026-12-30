@@ -7,6 +7,9 @@ import { clearPeople, loadPeople } from './people'
 import { getProjectStore } from './projectStore'
 import { fetchArchivedProjects, fetchProjects } from './remote'
 import {
+  allowProjects,
+  areProjectsDenied,
+  denyProjects,
   getArchivedStatus,
   hasPendingProjectWrite,
   mergeLists,
@@ -64,8 +67,17 @@ function RemoteProjects({ children }: { children: ReactNode }) {
     const apply = () => {
       if (mine !== ticket.current) return
       // 後端說沒有權限：不能繼續顯示先前讀到的專案。不等進行中的寫入，也不等另一份清單
-      if (denied(active)) return store.replaceAll([], 'denied')
+      if (denied(active)) {
+        denyProjects('projects')
+        // 已封存的清單也要重新讀到才算數：限制解除之前，歷史專案頁不能拿空的清單說「沒有已封存的專案」
+        if (admin) {
+          archivedLoaded.current = false
+          setArchivedStatus('loading')
+        }
+        return store.replaceAll([], 'denied')
+      }
       if (denied(archived)) {
+        denyProjects('archived')
         archivedLoaded.current = false
         setArchivedStatus('denied')
         const rest = store.getAll().filter((project) => !isArchived(project))
@@ -74,7 +86,16 @@ function RemoteProjects({ children }: { children: ReactNode }) {
       // 有寫入還沒回來：這份清單可能是寫到一半的狀態，不套用；寫入結束後會再讀一次
       if (hasPendingProjectWrite()) return skipProjectLoad()
 
+      const freshActive = active?.status === 'fulfilled' ? active.value : null
+      // 先前後端說沒有權限：未封存的清單再讀成功之前，不把任何專案放回去（已封存的清單先回來、寫入先成功都一樣）。
+      // 這次重新讀取失敗就回到「沒有權限」；還沒回來則維持原狀
+      if (areProjectsDenied('projects')) {
+        if (!freshActive) return active ? store.setStatus('denied') : undefined
+        allowProjects('projects')
+      }
+
       if (archived?.status === 'fulfilled') {
+        allowProjects('archived')
         archivedLoaded.current = true
         setArchivedStatus('ready')
       } else if (archived && !denied(archived) && !archivedLoaded.current) {
@@ -82,17 +103,14 @@ function RemoteProjects({ children }: { children: ReactNode }) {
         setArchivedStatus('error')
       }
 
-      const freshActive = active?.status === 'fulfilled' ? active.value : null
       const freshArchived = archived?.status === 'fulfilled' ? archived.value : null
       // 未封存的清單還沒回來或這次讀不到：先前讀到過就保留畫面上的專案；從未讀到、這次又失敗才顯示載入失敗
       const status = freshActive ? 'ready' : active && store.getStatus() !== 'ready' ? 'error' : store.getStatus()
-      // 先前後端說沒有權限、這次未封存的清單還沒有新的答案：不把任何專案放回去
-      if (status === 'denied') return
       if (!freshActive && !freshArchived) return store.setStatus(status)
 
       const known = store.getAll()
       const activeList = freshActive ?? known.filter((project) => !isArchived(project))
-      const archivedList = freshArchived ?? (denied(archived) ? [] : known.filter(isArchived))
+      const archivedList = freshArchived ?? (areProjectsDenied('archived') ? [] : known.filter(isArchived))
       store.replaceAll(
         mergeLists(activeList, archivedList, freshActive && freshArchived ? 'both' : freshActive ? 'active' : 'archived'),
         status,
@@ -126,7 +144,9 @@ function RemoteProjects({ children }: { children: ReactNode }) {
     }
     loadedFor.current = userId
     setProjectsOwner(userId)
-  }, [userId])
+    // 管理員的已封存清單讀到之前，歷史專案頁顯示載入中（這一頁只看已封存清單的狀態，不等未封存的清單）
+    if (admin && !archivedLoaded.current) setArchivedStatus('loading')
+  }, [userId, admin])
 
   // 登出（或離開需登入的頁面）時 Provider 整個卸載，但專案放在模組層級的 store 不會跟著消失：
   // 這裡清掉專案、人員與記憶體裡的頁籤，下一位登入時從讀取中開始，看不到前一位的資料

@@ -4,7 +4,7 @@ import { Button } from '../../../components/ui/Button'
 import { StatusTag } from '../../../components/ui/StatusTag'
 import { projectActions } from '../actions'
 import { InviteDialog } from '../components/InviteDialog'
-import { NO_LONGER_MANAGEABLE } from '../store'
+import { MANAGE_CHANGED, NO_LONGER_MANAGEABLE } from '../store'
 import { Dialog } from '../components/ModalDialog'
 import { ErrorNotice } from '../components/parts'
 import { useCancellableWrite } from '../hooks'
@@ -36,7 +36,13 @@ function Members() {
   usePeople()
   // 對話框開著的時候狀況變了（專案被封存、管理權限被收回、這個人已經被別人移除）：留著對話框說明原因，不能再送出
   const stillMember = removing !== null && project.members.some((member) => member.userId === removing.userId)
-  const blocked = !canManage ? NO_LONGER_MANAGEABLE : removing && !stillMember ? '這位成員已經不在專案裡' : ''
+  // 對話框開著的時候不能管理了，之後權限又恢復：這個對話框（和裡面選好的人）是權限變動前的，不能直接送出，要關掉重新開
+  const [lapsed, setLapsed] = useState(false)
+  const open = inviting || removing !== null
+  if (open && !canManage && !lapsed) setLapsed(true)
+  if (!open && lapsed) setLapsed(false)
+  const unusable = !canManage ? NO_LONGER_MANAGEABLE : lapsed ? MANAGE_CHANGED : ''
+  const blocked = unusable || (removing && !stillMember ? '這位成員已經不在專案裡' : '')
   const members = [...project.members].sort((a, b) => Number(b.role === 'owner') - Number(a.role === 'owner'))
 
   async function remove(member: ProjectMember) {
@@ -99,7 +105,7 @@ function Members() {
       </div>
       {canManage && <p className="text-[13px] leading-5 text-ink-3">＊擁有者無法移除</p>}
 
-      {inviting && <InviteDialog project={project} user={currentUser} canManage={canManage} onClose={() => setInviting(false)} />}
+      {inviting && <InviteDialog project={project} user={currentUser} blocked={unusable} onClose={() => setInviting(false)} />}
       {removing && (
         <Dialog
           title="確定移除成員？"

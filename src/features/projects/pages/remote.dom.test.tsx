@@ -10,6 +10,7 @@ import { loadPeople } from '../people'
 import { getProjectStore, setProjectStore } from '../projectStore'
 import { RELOAD_MS } from '../ProjectsSync'
 import { createSeedProjects } from '../seed'
+import { reloadProjects } from '../sync'
 import { createBackend, deferred, RAW_DIRECTORY, rawArchived, rawProject, serve, type Backend } from '../test/fakeBackend'
 import { mountProjects, unmountProjects } from '../test/mountProjects'
 
@@ -1703,5 +1704,266 @@ describe('任務與檔案分頁的說明', () => {
     })
     await settle()
     expect(notes()).toEqual([])
+  })
+})
+
+describe('第四輪審查後補上的行為', () => {
+  beforeEach(apiMode)
+  const FORBIDDEN = new ApiError(403, 'Forbidden')
+  const storeIds = () =>
+    getProjectStore()
+      .getAll()
+      .map((project) => project.id)
+  const confirmButton = (text: string) => [...dialog()!.querySelectorAll('button')].find((button) => button.textContent?.trim() === text)!
+  const reload = () =>
+    act(async () => {
+      await reloadProjects()
+    })
+
+  // spectra-scenario: project-api / 沒有權限之後寫入的結果不放回專案
+  it('兩筆寫入還沒回來時後端回 403：兩筆先後成功、接著的重讀都失敗，專案不會被放回來', async () => {
+    const replies = [deferred(), deferred()]
+    const [first, second] = replies
+    serve(backend, [WEBSITE])
+    backend.on('POST', '/api/projects/12/members', () => replies.shift()!.promise)
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    const writeA = projectActions().addMembers(user(MANAGER), '12', [10])
+    const writeB = projectActions().addMembers(user(MANAGER), '12', [10])
+    backend.on('GET', '/api/projects', reject(FORBIDDEN))
+    await becomeVisible()
+    await settle()
+    expect(storeIds()).toEqual([])
+
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    first.resolve(WEBSITE)
+    await act(async () => {
+      await writeA
+    })
+    await settle()
+    expect(storeIds()).toEqual([])
+
+    second.resolve(WEBSITE)
+    let result: Awaited<typeof writeB> | undefined
+    await act(async () => {
+      result = await writeB
+    })
+    await settle()
+    expect(result).toMatchObject({ ok: true })
+    expect(storeIds()).toEqual([])
+    expect(getProjects()).toEqual([])
+    expect(pageText()).toContain('您沒有權限查看專案')
+  })
+
+  it('兩筆寫入的回應順序相反時也一樣：專案不會被放回來', async () => {
+    const replies = [deferred(), deferred()]
+    const [first, second] = replies
+    serve(backend, [WEBSITE])
+    backend.on('POST', '/api/projects/12/members', () => replies.shift()!.promise)
+    await mountProjects('/projects', MANAGER)
+    await settle()
+    const writeA = projectActions().addMembers(user(MANAGER), '12', [10])
+    const writeB = projectActions().addMembers(user(MANAGER), '12', [10])
+    backend.on('GET', '/api/projects', reject(FORBIDDEN))
+    await becomeVisible()
+    await settle()
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    second.resolve(WEBSITE)
+    await act(async () => {
+      await writeB
+    })
+    await settle()
+    first.resolve(WEBSITE)
+    await act(async () => {
+      await writeA
+    })
+    await settle()
+    expect(storeIds()).toEqual([])
+  })
+
+  // spectra-scenario: project-api / 沒有權限之後重新讀取失敗
+  it('沒有權限之後重新讀取：未封存的清單仍讀不到、已封存的清單成功，歷史專案不會被放回來；未封存的清單讀到後才恢復', async () => {
+    serve(backend, [rawProject('1', '春季展會')], [rawArchived('7', '舊案')])
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    backend.on('GET', '/api/projects', reject(FORBIDDEN))
+    await becomeVisible()
+    await settle()
+    expect(storeIds()).toEqual([])
+
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    await reload()
+    await settle()
+    expect(storeIds()).toEqual([])
+    expect(pageText()).toContain('您沒有權限查看專案')
+
+    backend.on('GET', '/api/projects', () => [rawProject('1', '春季展會')])
+    await reload()
+    await settle()
+    expect(storeIds()).toEqual(['1', '7'])
+    expect(pageText()).toContain('春季展會')
+  })
+
+  it('沒有權限之後重新讀取還沒回來：已封存的清單先回來，也不把歷史專案放回來', async () => {
+    serve(backend, [rawProject('1', '春季展會')], [rawArchived('7', '舊案')])
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    backend.on('GET', '/api/projects', reject(FORBIDDEN))
+    await becomeVisible()
+    await settle()
+    expect(pageText()).toContain('您沒有權限查看專案')
+
+    backend.on('GET', '/api/projects', () => new Promise(() => {}))
+    void reloadProjects()
+    await settle()
+    expect(storeIds()).toEqual([])
+    expect(pageText()).not.toContain('沒有已封存的專案')
+    expect(historyNames()).toEqual([])
+  })
+
+  it('已封存的清單沒有權限之後，兩筆封存先後成功、重讀失敗：封存的專案不留在 store', async () => {
+    const replies = [deferred(), deferred()]
+    const [first, second] = replies
+    serve(backend, [rawProject('1', '春季展會'), rawProject('2', '年度報告')], [rawArchived('7', '舊案')])
+    backend.on('PUT', /^\/api\/projects\/\d+\/archive$/, () => replies.shift()!.promise)
+    await mountProjects('/projects', ADMIN)
+    await settle()
+    const writeA = projectActions().archive(user(ADMIN), '1')
+    const writeB = projectActions().archive(user(ADMIN), '2')
+    backend.on('GET', '/api/projects/archived', reject(FORBIDDEN))
+    await becomeVisible()
+    await settle()
+    expect(storeIds()).toEqual(['1', '2'])
+
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    backend.on('GET', '/api/projects/archived', reject(OFFLINE))
+    first.resolve(undefined)
+    await act(async () => {
+      await writeA
+    })
+    await settle()
+    second.resolve(undefined)
+    await act(async () => {
+      await writeB
+    })
+    await settle()
+    expect(
+      getProjectStore()
+        .getAll()
+        .filter((project) => project.archivedAt !== null),
+    ).toEqual([])
+  })
+
+  // spectra-scenario: project-api / 未封存的清單讀不到時歷史專案照樣顯示
+  it('管理員第一次進歷史專案：未封存的清單讀不到、已封存的清單成功，照樣列出歷史專案', async () => {
+    serve(backend, [], [rawArchived('7', '舊案')])
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    expect(pageText()).not.toContain('專案載入失敗')
+    expect(historyNames()).toEqual(['舊案'])
+  })
+
+  it('未封存的清單比較晚才失敗、或一直沒回來：歷史專案都照樣列出', async () => {
+    const pending = deferred()
+    serve(backend, [], [rawArchived('7', '舊案')])
+    backend.on('GET', '/api/projects', () => pending.promise)
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    expect(historyNames()).toEqual(['舊案'])
+    pending.reject(OFFLINE)
+    await settle()
+    expect(historyNames()).toEqual(['舊案'])
+    expect(pageText()).not.toContain('專案載入失敗')
+  })
+
+  it('未封存的清單先失敗、已封存的清單還沒回來：歷史專案顯示載入中，回來後列出', async () => {
+    const pending = deferred()
+    serve(backend, [])
+    backend.on('GET', '/api/projects', reject(OFFLINE))
+    backend.on('GET', '/api/projects/archived', () => pending.promise)
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    expect(pageText()).toContain('載入中…')
+    expect(pageText()).not.toContain('沒有已封存的專案')
+    pending.resolve([rawArchived('7', '舊案')])
+    await settle()
+    expect(historyNames()).toEqual(['舊案'])
+  })
+
+  it('未封存的清單回 403：歷史專案頁仍顯示沒有權限', async () => {
+    serve(backend, [], [rawArchived('7', '舊案')])
+    backend.on('GET', '/api/projects', reject(FORBIDDEN))
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    expect(pageText()).toContain('您沒有權限查看專案')
+    expect(historyNames()).toEqual([])
+  })
+
+  // spectra-scenario: project-api / 權限收回再恢復後舊的對話框不能送出
+  it('邀請對話框開著時管理權限被收回又恢復：選好的人不能直接送出，關掉重開才行', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('＋ 邀請成員'))
+    await check('林冠宇')
+    list[0] = rawProject('12', '官網改版', { can_manage: false, my_role: 'member' })
+    await becomeVisible()
+    await settle()
+    expect(confirmButton('送出邀請').disabled).toBe(true)
+
+    list[0] = WEBSITE
+    await becomeVisible()
+    await settle()
+    expect(confirmButton('送出邀請').disabled).toBe(true)
+    expect(alerts()).toEqual(['管理權限剛才變動過，請關閉後重新操作'])
+    await click(confirmButton('送出邀請'))
+    expect(backend.sent('POST')).toEqual([])
+
+    await click(byText('取消', dialog()!))
+    await click(byText('＋ 邀請成員'))
+    expect(dialog()!.textContent).toContain('已選成員（0）')
+    expect(confirmButton('送出邀請').disabled).toBe(false)
+    expect(alerts()).toEqual([])
+  })
+
+  it('移除確認開著時管理權限被收回又恢復：不能直接送出，關掉重開才行', async () => {
+    const list = [WEBSITE]
+    serve(backend, list)
+    await mountProjects('/projects/12/members', MANAGER)
+    await settle()
+    await click(byText('移除'))
+    list[0] = rawProject('12', '官網改版', { can_manage: false, my_role: 'member' })
+    await becomeVisible()
+    await settle()
+    list[0] = WEBSITE
+    await becomeVisible()
+    await settle()
+    expect(confirmButton('確定移除').disabled).toBe(true)
+    expect(alerts()).toEqual(['管理權限剛才變動過，請關閉後重新操作'])
+    expect(backend.sent('DELETE')).toEqual([])
+
+    await click(byText('取消', dialog()!))
+    await click(byText('移除'))
+    expect(confirmButton('確定移除').disabled).toBe(false)
+  })
+
+  it('歷史專案的確認視窗開著時已封存清單的權限被收回又恢復：視窗已關閉，要重新點才能送出', async () => {
+    serve(backend, [], [rawArchived('7', '舊官網維護', { my_role: null })])
+    await mountProjects('/projects/history', ADMIN)
+    await settle()
+    await click(byLabel('刪除「舊官網維護」'))
+    backend.on('GET', '/api/projects/archived', reject(FORBIDDEN))
+    await becomeVisible()
+    await settle()
+    expect(pageText()).toContain('您沒有權限查看專案')
+
+    backend.on('GET', '/api/projects/archived', () => [rawArchived('7', '舊官網維護', { my_role: null })])
+    await reload()
+    await settle()
+    expect(historyNames()).toEqual(['舊官網維護'])
+    expect(dialog()).toBeNull()
+    expect(backend.sent('DELETE')).toEqual([])
   })
 })
