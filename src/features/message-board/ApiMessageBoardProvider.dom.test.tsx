@@ -1348,3 +1348,224 @@ describe('審查後補上的行為', () => {
     expect(pageText()).toContain('已將「尾牙報名」移至已刪除區')
   })
 })
+
+describe('第二次審查後補上的行為', () => {
+  const titles = (mounted: { tabs: () => { label: string }[] | null }) => mounted.tabs()?.map((tab) => tab.label)
+  const GONE_NOTICE = '這則留言已經無法使用'
+
+  // spectra-scenario: message-board-api / 送出後離開表單
+  it('按「發布」後離開表單：送出期間不能取消，成功時不會被帶到新留言', async () => {
+    const pending = deferred<WriteResult<PostSummary>>()
+    vi.mocked(api.createPost).mockReturnValue(pending.promise)
+    const mounted = await mountMessageBoard(WANG, '/message-board/new')
+    await typeInto(field('標題'), '標題')
+    await typeInto(field('內文'), '內文')
+    await click(buttonNamed('發布'))
+    expect(buttonNamed('取消').disabled).toBe(true)
+    await mounted.navigate('/calendar')
+    pending.resolve({ ok: true, value: summary('88') })
+    await settle()
+    expect(mounted.path()).toBe('/calendar')
+  })
+
+  // spectra-scenario: message-board-api / 送出後離開表單
+  it('按「儲存」後離開編輯表單：成功時不會被帶回詳情', async () => {
+    details.set('42', detail('42', { title: '原標題', body: '原內文' }))
+    const pending = deferred<WriteResult>()
+    vi.mocked(api.updatePost).mockReturnValue(pending.promise)
+    const mounted = await mountMessageBoard(WANG, '/message-board/42/edit')
+    await typeInto(field('標題'), '新標題')
+    await click(buttonNamed('儲存'))
+    expect(buttonNamed('取消').disabled).toBe(true)
+    await mounted.navigate('/message-board')
+    pending.resolve(OK)
+    await settle()
+    expect(mounted.path()).toBe('/message-board')
+  })
+
+  // spectra-scenario: message-board-api / 新開頁籤計一次點擊
+  it('離開詳情後才讀到「找不到」，之後留言還原再打開：不先顯示找不到，有頁籤，也計點擊', async () => {
+    const late = deferred<PostDetail | null>()
+    fetchPost.mockReturnValueOnce(late.promise)
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    await mounted.navigate('/message-board')
+    late.resolve(null)
+    await settle()
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    const reread = deferred<PostDetail | null>()
+    fetchPost.mockReturnValueOnce(reread.promise)
+    await mounted.navigate('/message-board/42')
+    expect(pageText()).not.toContain('找不到這則留言')
+    reread.resolve(detail('42', { title: '尾牙報名' }))
+    await settle()
+    expect(titles(mounted)).toEqual(['留言板', '尾牙報名'])
+    expect(viewPost).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: message-board-api / 留言已不存在或看不到
+  it('離開詳情後才讀到內容，之後留言被刪除再打開：讀到之前不開頁籤，也不送 /view', async () => {
+    const late = deferred<PostDetail | null>()
+    fetchPost.mockReturnValueOnce(late.promise)
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    await mounted.navigate('/message-board')
+    late.resolve(detail('42', { title: '尾牙報名' }))
+    await settle()
+    const reread = deferred<PostDetail | null>()
+    fetchPost.mockReturnValueOnce(reread.promise)
+    await mounted.navigate('/message-board/42')
+    expect(titles(mounted)).toEqual(['留言板'])
+    expect(viewPost).not.toHaveBeenCalled()
+    reread.resolve(null)
+    await settle()
+    expect(pageText()).toContain('找不到這則留言')
+    expect(titles(mounted)).toEqual(['留言板'])
+    expect(viewPost).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: message-board-api / 結果回來前不能重複送出
+  it('儲存回覆後、結果回來前：不能取消', async () => {
+    const mine = reply('r1', { author_id: 9, author_name: '王小明', body: '原本的回覆' })
+    details.set('42', detail('42', { author_id: 10, author_name: '林冠宇', replies: [mine] }))
+    const pending = deferred<WriteResult>()
+    vi.mocked(api.updateReply).mockReturnValue(pending.promise)
+    await mountMessageBoard(WANG, '/message-board/42')
+    await click(buttonNamed('編輯'))
+    await typeInto(field('編輯回覆'), '改過的回覆')
+    await submitFormOf(field('編輯回覆'))
+    expect(buttonNamed('取消').disabled).toBe(true)
+    pending.resolve({ ok: false, uncertain: false, message: '沒有權限，這次的修改沒有儲存' })
+    await settle()
+    expect(buttonNamed('取消').disabled).toBe(false)
+    expect(pageText()).toContain('沒有權限，這次的修改沒有儲存')
+  })
+
+  // spectra-scenario: message-board-api / 離開詳情後不補送已讀
+  it('/read 失敗後離開詳情：之後不補送，留言維持未讀', async () => {
+    posts = [summary('42', { title: '尾牙報名', is_unread: true })]
+    details.set('42', detail('42', { title: '尾牙報名', is_unread: true }))
+    viewPost.mockRejectedValue(OFFLINE)
+    markPostRead.mockRejectedValue(OFFLINE)
+    const mounted = await mountMessageBoard(WANG, '/message-board/42')
+    expect(markPostRead).toHaveBeenCalled()
+    await mounted.navigate('/message-board')
+    const sent = markPostRead.mock.calls.length
+    markPostRead.mockResolvedValue(undefined)
+    await tick()
+    await setFocused(false)
+    await setFocused(true)
+    expect(markPostRead).toHaveBeenCalledTimes(sent)
+    expect(cardLabel('尾牙報名')).toContain('未讀')
+  })
+
+  it('/read 失敗後還停在詳情：下一次重讀後補送', async () => {
+    details.set('42', detail('42', { is_unread: true }))
+    viewPost.mockRejectedValue(OFFLINE)
+    markPostRead.mockRejectedValue(OFFLINE)
+    await mountMessageBoard(WANG, '/message-board/42')
+    const sent = markPostRead.mock.calls.length
+    markPostRead.mockResolvedValue(undefined)
+    await tick()
+    expect(markPostRead.mock.calls.length).toBeGreaterThan(sent)
+  })
+
+  // spectra-scenario: message-board-api / 發布到部門前確認提及的人看得到
+  it('發布前只確認文字裡還在的提及：刪掉「@王小明」後留下「@王小明華」不會被擋', async () => {
+    const wang = { id: 9, name: '王小明', detail: '業務部' }
+    const hua = { id: 99, name: '王小明華', detail: '財務部' }
+    vi.mocked(api.fetchMembers).mockImplementation(async (scope, query) =>
+      (scope === 'company' ? [wang, hua] : [hua]).filter((member) => member.name.includes(query ?? '')),
+    )
+    vi.mocked(api.createPost).mockResolvedValue({ ok: true, value: summary('88', { scope: 'finance' }) })
+    await mountMessageBoard(ADMIN, '/message-board/new?board=dept')
+    await typeInto(field('標題'), '財務公告')
+    await typeInto(field('內文'), '@王')
+    await pressKey(field('內文'), 'Enter')
+    expect(field('內文').value).toBe('@王小明 ')
+    await typeInto(field('內文'), '@王小明 @王')
+    await pressKey(field('內文'), 'ArrowDown')
+    await pressKey(field('內文'), 'Enter')
+    expect(field('內文').value).toBe('@王小明 @王小明華 ')
+    await typeInto(field('內文'), '@王小明華 ')
+    await click(document.querySelector<HTMLElement>('button[aria-haspopup="listbox"]')!)
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.trim() === '財務部')!)
+    await click(buttonNamed('發布'))
+    expect(pageText()).not.toContain('看不到財務部的留言')
+    expect(api.createPost).toHaveBeenCalledWith({ title: '財務公告', body: '@王小明華 ' }, 'finance')
+  })
+
+  // spectra-scenario: message-board-api / 還沒送出的內容在留言不能使用後仍保留
+  it('編輯留言改到一半、留言被封存：表單與改過的字留著，並提示留言已無法使用', async () => {
+    details.set('42', detail('42', { title: '原標題', body: '原內文' }))
+    await mountMessageBoard(WANG, '/message-board/42/edit')
+    await typeInto(field('內文'), '寫了很久的新內文')
+    details.delete('42')
+    await tick()
+    expect(pageText()).not.toContain('找不到這則留言')
+    expect(field('內文').value).toBe('寫了很久的新內文')
+    expect(pageText()).toContain(GONE_NOTICE)
+  })
+
+  it('編輯留言還沒改任何字、留言被封存：顯示找不到這則留言', async () => {
+    details.set('42', detail('42', { title: '原標題', body: '原內文' }))
+    await mountMessageBoard(WANG, '/message-board/42/edit')
+    details.delete('42')
+    await tick()
+    expect(pageText()).toContain('找不到這則留言')
+  })
+
+  // spectra-scenario: message-board-api / 還沒送出的內容在留言不能使用後仍保留
+  it('回覆打到一半、留言被刪除：畫面與回覆框的字留著並顯示提示，清空後才換成找不到', async () => {
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    await mountMessageBoard(WANG, '/message-board/42')
+    await typeInto(field('回覆內容'), '我想報名，但是')
+    details.delete('42')
+    await tick()
+    expect(pageText()).not.toContain('找不到這則留言')
+    expect(field('回覆內容').value).toBe('我想報名，但是')
+    expect(pageText()).toContain(GONE_NOTICE)
+    await typeInto(field('回覆內容'), '')
+    expect(pageText()).toContain('找不到這則留言')
+  })
+
+  // spectra-scenario: message-board-api / 還沒送出的內容在留言不能使用後仍保留
+  it('回覆編輯到一半、還沒按儲存，回覆被別人刪除：編輯框與文字留著', async () => {
+    const mine = reply('r1', { author_id: 9, author_name: '王小明', body: '原本的回覆' })
+    details.set('42', detail('42', { author_id: 10, author_name: '林冠宇', replies: [mine] }))
+    await mountMessageBoard(WANG, '/message-board/42')
+    await click(buttonNamed('編輯'))
+    await typeInto(field('編輯回覆'), '改到一半')
+    details.set('42', detail('42', { author_id: 10, author_name: '林冠宇' }))
+    await tick()
+    expect(field('編輯回覆').value).toBe('改到一半')
+    expect(pageText()).toContain('回覆（0）')
+    await click(buttonNamed('取消'))
+    expect(document.querySelector('[aria-label="編輯回覆"]')).toBeNull()
+  })
+
+  // spectra-scenario: message-board-api / 還沒送出的內容在留言不能使用後仍保留
+  it('管理詳情回覆打到一半、留言被別人刪除：畫面與回覆框的字留著並顯示提示', async () => {
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    await mountMessageBoard(ADMIN, '/message-board/manage/42')
+    await typeInto(field('回覆內容'), '補充說明')
+    details.set('42', detail('42', { title: '尾牙報名', status: 'deleted' }))
+    await tick()
+    expect(pageText()).not.toContain('這則留言在已刪除區')
+    expect(field('回覆內容').value).toBe('補充說明')
+    expect(pageText()).toContain(GONE_NOTICE)
+  })
+
+  it('自己刪除留言成功：換頁前不顯示「已經無法使用」的提示', async () => {
+    details.set('42', detail('42', { title: '尾牙報名' }))
+    const reread = deferred<PostDetail | null>()
+    vi.mocked(api.deletePost).mockImplementation(async () => {
+      details.delete('42')
+      return OK
+    })
+    await mountMessageBoard(WANG, '/message-board/42')
+    await typeInto(field('回覆內容'), '還沒送出')
+    await click(buttonNamed('刪除留言'))
+    fetchPost.mockReturnValueOnce(Promise.resolve(null)).mockReturnValueOnce(reread.promise)
+    await click(buttonNamed('確定刪除'))
+    expect(pageText()).not.toContain(GONE_NOTICE)
+  })
+})

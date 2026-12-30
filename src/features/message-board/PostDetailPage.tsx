@@ -10,7 +10,7 @@ import { TextField } from '../../components/ui/TextField'
 import { FieldError } from '../../components/ui/FieldError'
 import { useConfirm } from './confirmState'
 import { boardPath, formatDateTime, scopeLabel } from './format'
-import { LoadFailed, Loading } from './LoadState'
+import { LoadFailed, Loading, PostGoneNotice } from './LoadState'
 import { useMessageBoard, usePostState } from './messageBoardContext'
 import { MentionText } from './MentionText'
 import { useHeldPost } from './useHeldPost'
@@ -49,7 +49,7 @@ function ReplyItem({
   post: PostDetailData
   reply: ReplyView
   onDelete: () => void
-  /** 這則回覆正在儲存或有沒存成功的修改（true）時，請詳情頁留住畫面與這則回覆 */
+  /** 這則回覆正在編輯、儲存或有沒存成功的修改（true）時，請詳情頁留住畫面與這則回覆 */
   onKeep: (reply: ReplyView, on: boolean) => void
 }) {
   const { currentUser } = useCurrentUser()
@@ -61,7 +61,7 @@ function ReplyItem({
   const [saving, setSaving] = useState(false)
   const mine = canEdit(currentUser, reply)
   const editField = useMentionField(text, setText, post.scope)
-  const unsaved = saving || error !== null
+  const unsaved = editing || saving || error !== null
   useEffect(() => {
     onKeep(reply, unsaved)
     // 元件移除時清掉標記，詳情頁才不會一直留住畫面
@@ -118,7 +118,8 @@ function ReplyItem({
                 <TextField aria-label="編輯回覆" {...editField.fieldProps} autoFocus />
                 {editField.menu}
               </div>
-              <Button variant="secondary" onClick={stopEditing}>
+              {/* 儲存期間不能取消：結果回來時才不會影響已經關掉或重新打開的編輯框 */}
+              <Button variant="secondary" disabled={saving} onClick={stopEditing}>
                 取消
               </Button>
               <Button type="submit" disabled={!text.trim() || saving}>
@@ -137,7 +138,7 @@ function ReplyItem({
   )
 }
 
-function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boolean) => void }) {
+function PostDetail({ post, gone, onKeep }: { post: PostDetailData; gone: boolean; onKeep: (on: boolean) => void }) {
   const { currentUser } = useCurrentUser()
   const { addReply, deletePost, deleteReply, setStatus } = useMessageBoard()
   const { showToast } = useListSearch()
@@ -155,7 +156,7 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
   /** 回覆沒有完成（超過字數、被拒絕或無法確認）：保留輸入的文字，並顯示提示 */
   const [replyError, setReplyError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  /** 正在儲存或有沒存成功修改的回覆 */
+  /** 正在編輯、儲存或有沒存成功修改的回覆 */
   const [unsavedEdits, setUnsavedEdits] = useState<readonly ReplyView[]>([])
   const keepEdit = useCallback(
     (reply: ReplyView, on: boolean) =>
@@ -172,9 +173,11 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
     const after = shownReplies.findIndex((reply) => reply.created_at > kept.created_at)
     shownReplies.splice(after === -1 ? shownReplies.length : after, 0, kept)
   }
-  // 正在送出、或有沒送成功的回覆或確認對話框時留住畫面：留言這時被別人封存或刪除，提示、對話框和打好的字才不會跟著消失；
+  // 回覆框有字、有編輯中的回覆、正在送出，或有沒送成功的回覆或確認對話框時留住畫面：
+  // 留言這時被別人封存或刪除，提示、對話框和打好的字才不會跟著消失；
   // 自己刪除或封存成功時，也留到換頁為止，不會先閃出「找不到這則留言」
-  const unsent = sending || replyError !== null || unsavedEdits.length > 0 || confirming.busy || confirming.error !== null
+  const unsent =
+    replyText.trim() !== '' || sending || replyError !== null || unsavedEdits.length > 0 || confirming.busy || confirming.error !== null
   useEffect(() => onKeep(unsent), [onKeep, unsent])
 
   const sendReply = async (event: FormEvent) => {
@@ -228,6 +231,9 @@ function PostDetail({ post, onKeep }: { post: PostDetailData; onKeep: (on: boole
           )}
         </div>
       </div>
+
+      {/* 自己刪除或封存、結果還沒回來時不顯示：成功後就會換頁 */}
+      {gone && !confirming.busy && <PostGoneNotice />}
 
       <div className="flex items-center justify-between gap-4">
         <AuthorLine name={post.author_name} time={formatDateTime(post.created_at)} />
@@ -358,10 +364,10 @@ export function PostDetailPage() {
   const { reloadPost } = useMessageBoard()
   const state = usePostState(id)
   // 不存在、已封存或刪除、或是自己看不到的留言板（管理員向後端讀得到封存的留言，這裡一樣當作找不到）
-  const { post, keep } = useHeldPost(id, state.status === 'ready' && canSeePost(currentUser, state.post) ? state.post : null)
+  const { post, keep, gone } = useHeldPost(id, state.status === 'ready' && canSeePost(currentUser, state.post) ? state.post : null)
 
   // 以留言 id 當 key：切換到另一則留言時重建元件，回覆草稿、編輯中的回覆與對話框不會帶到新留言
-  if (post) return <PostDetail key={post.id} post={post} onKeep={keep} />
+  if (post) return <PostDetail key={post.id} post={post} gone={gone} onKeep={keep} />
   if (state.status === 'loading') {
     return (
       <section className="px-8 py-8">

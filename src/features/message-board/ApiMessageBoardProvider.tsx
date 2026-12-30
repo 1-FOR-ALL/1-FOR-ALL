@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { FeatureNotification } from '../../app/featureModules'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import * as api from './api'
+import { mentionsName } from './mentions'
 import {
   MessageBoardContext,
   type ListState,
@@ -212,6 +213,9 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
           // 先刪再放：剛讀到的排到最後，peek 才會採用它，而不是另一種詳情留下的舊資料
           const posts = new Map(prev.posts)
           posts.delete(key)
+          // 結果回來時已經沒有頁面在用（使用者離開了）：內容只當舊資料留著，不算「這次打開後讀到的」；
+          // 「找不到」和讀取失敗不留，下次打開重新讀
+          if (!watching.current.has(key)) return { ...prev, posts: next.status === 'ready' ? posts.set(key, next) : posts }
           return { ...prev, posts: posts.set(key, next), fresh: value === FAILED ? prev.fresh : new Set(prev.fresh).add(key) }
         },
       ),
@@ -304,11 +308,14 @@ export function ApiMessageBoardProvider({ children }: { children: ReactNode }) {
     },
     [markedRead],
   )
-  /** 重送先前失敗的 /read（還是未讀、而且使用者正在看這個分頁時才會真的送出） */
+  /**
+   * 重送先前失敗的 /read（還是未讀、而且使用者正在看這個分頁時才會真的送出）。
+   * 使用者已經離開這則留言的詳情時放棄補送：之後才出現的回覆或提及他並沒有看過，留言維持未讀
+   */
   const retryReads = useCallback(() => {
     for (const postId of [...unreadRetries.current]) {
       unreadRetries.current.delete(postId)
-      markRead(postId)
+      if (watching.current.has(postKey(postId, false)) || watching.current.has(postKey(postId, true))) markRead(postId)
     }
   }, [markRead])
 
@@ -513,7 +520,9 @@ function BoardValue({ data, identity, actions, children }: { data: Data; identit
 
 /** 發布到 scope 前，逐一向後端確認經由選單插入、而且文字裡還在的人看得到這個留言板；帶回看不到的人的姓名 */
 async function findUnreachable(scope: BoardScope, body: string, picked: Member[]): Promise<WriteResult<string[]>> {
-  const mentioned = picked.filter((member) => body.includes(`@${member.name}`))
+  // 和畫面上的醒目標示用同一種判斷：「@王小明華」不算提及「王小明」
+  const names = picked.map((member) => member.name)
+  const mentioned = picked.filter((member) => mentionsName(body, member.name, names))
   try {
     const found = await Promise.all(mentioned.map((member) => api.fetchMembers(scope, member.name)))
     const missing = mentioned.filter((member, index) => !found[index].some((item) => item.id === member.id))

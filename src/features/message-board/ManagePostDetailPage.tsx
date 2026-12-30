@@ -8,7 +8,7 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { FieldError } from '../../components/ui/FieldError'
 import { formatDateTime, scopeLabel } from './format'
-import { LoadFailed, Loading } from './LoadState'
+import { LoadFailed, Loading, PostGoneNotice } from './LoadState'
 import { useConfirm } from './confirmState'
 import { DeletePostDialog, DeleteReplyDialog } from './ManageDialogs'
 import { manageTabPath, useManage } from './manageContext'
@@ -59,7 +59,7 @@ function ManageReplyItem({
   )
 }
 
-function ManagePostDetail({ post, onKeep }: { post: PostDetail; onKeep: (on: boolean) => void }) {
+function ManagePostDetail({ post, gone, onKeep }: { post: PostDetail; gone: boolean; onKeep: (on: boolean) => void }) {
   const { currentUser } = useCurrentUser()
   const { addReply, setPinned, setStatus, setReplyDeleted } = useMessageBoard()
   const { showToast, showError } = useManage()
@@ -77,8 +77,8 @@ function ManagePostDetail({ post, onKeep }: { post: PostDetail; onKeep: (on: boo
   /** 回覆沒有完成（超過字數、被拒絕或無法確認）：保留輸入的文字，並顯示提示 */
   const [replyError, setReplyError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  // 正在送出、或有沒送成功的回覆時留住畫面與回覆框：留言這時被別人封存或刪除，提示和打好的字才不會跟著消失
-  const unsent = sending || replyError !== null
+  // 回覆框有字、正在送出，或有沒送成功的回覆時留住畫面與回覆框：留言這時被別人封存或刪除，提示和打好的字才不會跟著消失
+  const unsent = replyText.trim() !== '' || sending || replyError !== null
   // 確認對話框正在送出或有沒完成的提示時也留住畫面（對話框和提示留著；自己刪除成功時留到換頁為止）
   const held = unsent || confirming.busy || confirming.error !== null
   useEffect(() => onKeep(held), [onKeep, held])
@@ -151,6 +151,9 @@ function ManagePostDetail({ post, onKeep }: { post: PostDetail; onKeep: (on: boo
           </div>
         </div>
       </div>
+
+      {/* 自己刪除、結果還沒回來時不顯示：成功後就會換頁 */}
+      {gone && !confirming.busy && <PostGoneNotice />}
 
       <div className="flex items-center justify-between gap-4">
         <AuthorLine name={post.author_name} time={formatDateTime(post.created_at)} />
@@ -240,10 +243,10 @@ export function ManagePostDetailPage() {
   const { reloadPost } = useMessageBoard()
   const state = usePostState(id, true)
   const navigate = useNavigate()
-  const { post, keep } = useHeldPost(id, state.status === 'ready' && state.post.status !== 'deleted' ? state.post : null)
+  const { post, keep, gone } = useHeldPost(id, state.status === 'ready' && state.post.status !== 'deleted' ? state.post : null)
 
   // 以留言 id 當 key：切換到另一則留言的管理頁籤時重建元件，回覆草稿與對話框不會帶過去
-  if (post) return <ManagePostDetail key={post.id} post={post} onKeep={keep} />
+  if (post) return <ManagePostDetail key={post.id} post={post} gone={gone} onKeep={keep} />
   if (state.status === 'loading') {
     return (
       <section className="px-8 py-8">
