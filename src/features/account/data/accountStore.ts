@@ -19,7 +19,6 @@ export interface AccountData {
   jobTitle: string
   email: string
   phone: string
-  hireDate: string
   avatar: string | null
 }
 
@@ -85,7 +84,6 @@ export function mergeAccount(userId: number, stored: StoredAccount | undefined):
   return {
     employeeNo: seed.employeeNo,
     jobTitle: seed.jobTitle,
-    hireDate: seed.hireDate,
     email: stored?.email ?? seed.email,
     phone: stored?.phone ?? seed.phone,
     avatar: stored?.avatar ?? null,

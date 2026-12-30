@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the password and privacy page: the password status with its three-month expiry, the recent login records, and changing the password with live rule checks, all backed by front-end mock data until a backend exists.
+Defines the password and privacy page: the password status with its three-month expiry, the recent login records, and changing the password with live rule checks, backed by front-end mock data, or by the backend API when `VITE_API_BASE_URL` is set.
 
 ## Requirements
 
@@ -123,7 +123,7 @@ tests:
 
 ### Requirement: Password rules checklist
 
-The change password page at `/account/security/password` SHALL show the page title 變更密碼, required fields 舊密碼, 新密碼 and 確認新密碼 (masked), the hint 請再次輸入新密碼 under 確認新密碼, and a 密碼規則 panel listing: 至少 8 個字元, 包含大寫英文字母, 包含小寫英文字母, 包含數字, 包含特殊符號（如 ! @ # $）, 不可與前 3 次密碼相同. While 新密碼 is empty every rule SHALL show a neutral bullet; once it is not empty each rule SHALL show ✓ when met or ✕ in red when not met, updating on every keystroke. A special symbol SHALL be any character that is not an English letter, a digit or whitespace. The last rule SHALL compare against the user's last 3 passwords, including the current one. While the password data cannot be read, the last rule SHALL show the neutral bullet even when 新密碼 is not empty, and SHALL be checked against the stored passwords, keeping the typed value, once the data can be read again; the other rules SHALL keep updating.
+The change password page at `/account/security/password` SHALL show the page title 變更密碼, required fields 舊密碼, 新密碼 and 確認新密碼 (masked), the hint 請再次輸入新密碼 under 確認新密碼, and a 密碼規則 panel listing: 至少 8 個字元, 包含大寫英文字母, 包含小寫英文字母, 包含數字, 包含特殊符號（如 ! @ # $）, 不可與目前密碼相同. While 新密碼 is empty every rule SHALL show a neutral bullet; once it is not empty each rule SHALL show ✓ when met or ✕ in red when not met, updating on every keystroke. A special symbol SHALL be any character that is not an English letter, a digit or whitespace. The last rule SHALL compare against the user's current password only, the same rule as the backend (which keeps no password history); an earlier password MAY be used again. While the password data cannot be read, the last rule SHALL show the neutral bullet even when 新密碼 is not empty, and SHALL be checked against the stored passwords, keeping the typed value, once the data can be read again; the other rules SHALL keep updating.
 
 #### Scenario: Live checklist
 
@@ -139,7 +139,7 @@ The change password page at `/account/security/password` SHALL show the page tit
 | `Abcdefg!`       | 包含數字              |
 | `Abcdefg1`       | 包含特殊符號          |
 | `Ab1!`           | 至少 8 個字元         |
-| current password | 不可與前 3 次密碼相同 |
+| current password | 不可與目前密碼相同     |
 
 <!-- @trace
 source: account-info
@@ -250,7 +250,7 @@ tests:
 
 ### Requirement: Successful password change
 
-When validation passes, the system SHALL compare 舊密碼 with the current password and, when it matches, store for the current user in localStorage `eip.login.v1` (the login module's password data) the new password at the front of the password history (keeping at most 3 entries) and the change time as now, then open a dialog titled 密碼已變更 with the text 新密碼已生效，下次須變更日期為 `YYYY / MM / DD`。 and a single 確定 button. The new password SHALL be the one required by the sign-in page from then on, and the old password SHALL no longer sign in. The dialog SHALL NOT count down or log the user out; the user stays signed in. When the password was changed elsewhere (for example in another tab) after the form was filled, the system SHALL check 舊密碼 and the password history against the latest saved data, and show the same errors as Change password validation instead of saving. When the save fails, the page SHALL show a banner 儲存失敗 with the storage failure message and nothing SHALL change. 確定 SHALL clear the form and navigate to `/account/security`, which shows the new last change time and due date. 取消 on the change password page SHALL clear the form and navigate to `/account/security` without saving. Passwords saved in `eip.account.v1` by earlier versions SHALL be ignored.
+When validation passes, the system SHALL compare 舊密碼 with the current password and, when it matches, store for the current user in localStorage `eip.login.v1` (the login module's password data) the new password as the only stored password and the change time as now, then open a dialog titled 密碼已變更 with the text 新密碼已生效，下次須變更日期為 `YYYY / MM / DD`。 and a single 確定 button. The new password SHALL be the one required by the sign-in page from then on, and the old password SHALL no longer sign in. The dialog SHALL NOT count down or log the user out; the user stays signed in. When the password was changed elsewhere (for example in another tab) after the form was filled, the system SHALL check 舊密碼 and 不可與目前密碼相同 against the latest saved data, and show the same errors as Change password validation instead of saving. When the save fails, the page SHALL show a banner 儲存失敗 with the storage failure message and nothing SHALL change. 確定 SHALL clear the form and navigate to `/account/security`, which shows the new last change time and due date. 取消 on the change password page SHALL clear the form and navigate to `/account/security` without saving. Passwords saved in `eip.account.v1` by earlier versions SHALL be ignored.
 
 #### Scenario: Change password
 
@@ -263,10 +263,10 @@ When validation passes, the system SHALL compare 舊密碼 with the current pass
 - **WHEN** user 9 changed the password from `Passw0rd!` to `Abcdef1!` on the change password page
 - **THEN** signing in as `user009` with `Abcdef1!` succeeds and signing in with `Passw0rd!` fails
 
-#### Scenario: Old password reused
+#### Scenario: Current password reused, earlier password allowed
 
-- **WHEN** the user changed the password from `Passw0rd!` to `Abcdef1!` and then tries `Passw0rd!` as the new password
-- **THEN** the rule 不可與前 3 次密碼相同 shows ✕
+- **WHEN** the user changed the password from `Passw0rd!` to `Abcdef1!` and then types `Abcdef1!`, then `Passw0rd!`, as the new password
+- **THEN** the rule 不可與目前密碼相同 shows ✕ for `Abcdef1!` and ✓ for `Passw0rd!`, and changing back to `Passw0rd!` succeeds
 
 #### Scenario: New password becomes the old password
 
@@ -309,3 +309,53 @@ code:
   - .spectra.yaml
   - .spectra/snapshots/2026-12-14-login-auth-integration/specs/login-signin/spec.md
 -->
+
+---
+
+### Requirement: Backend mode password status and change
+
+When `VITE_API_BASE_URL` is set, the password status and the change password page SHALL use the backend instead of the login module's mock data in localStorage `eip.login.v1`. The backend has no three-month expiry rule (1-FOR-ALL/F2E05_projectData#1), so backend mode SHALL NOT show a due date or the line 密碼每 3 個月須變更.
+
+- The last change time SHALL come from `password_changed_at` of `GET /api/auth/me`, shown in local time as 上次變更時間：`YYYY / MM / DD HH:mm`; `null` SHALL show 上次變更時間：尚未變更過密碼, and a missing or malformed field SHALL show 上次變更時間：—. While loading the page shows 正在讀取密碼資料…; when the request fails it shows 目前無法取得密碼資料，請稍後再試 with a 重新讀取 button. The time SHALL be fetched again after a password change in this tab and whenever the tab becomes active again. When fetching again fails after an earlier success, the page SHALL keep the earlier time and show 目前無法取得最新的密碼資料，上次變更時間可能不是最新的 with a 重新讀取 button; a later successful fetch SHALL remove the notice.
+- The change password page SHALL send `PUT /api/auth/password` with `current_password` and `new_password` using the current sign-in token, and keep the user signed in on success. The rule 不可與目前密碼相同 SHALL be judged against the typed old password; the new password SHALL be at most 128 characters.
+- A 400 response without field errors SHALL show 舊密碼錯誤，請重新輸入 with a banner that repeated wrong old passwords temporarily lock the account. A 400 response with field errors SHALL show 新密碼未符合密碼規則.
+- Only an explicit success response SHALL count as success. When the request fails without a clear answer (connection lost, timeout or 5xx), the page SHALL show 無法確認密碼是否已變更 and disable the fields and the submit button. The lock SHALL stay for this user while the same sign-in token is in use — after leaving and opening the page again, after a reload, and in other tabs — and the status page SHALL show the same notice; it SHALL end only when the user signs in again (a different token), which confirms one of the passwords. The lock SHALL be kept in localStorage `eip.account.passwordOutcomeUnknown.v1` as a hash of the token per user (falling back to memory when localStorage cannot be written) and SHALL NOT store the typed passwords or the token. The page SHALL NOT use the last change time to decide the result: the backend cannot report the result of one request, another device may have changed the password, and the request may still be in progress.
+- While a change request is pending, leaving the change password page and opening it again SHALL keep the submit button disabled and SHALL NOT send another request for the same user; when the pending request finishes, the page shows its result.
+- When the request finishes after the user left the change password page, the status page SHALL show the result (密碼已變更 or 密碼尚未變更 with the reason) until the user chooses 知道了, and opening the change password page SHALL show it once. A result shown on either page SHALL NOT be shown again.
+- A refresh of the last change time that was cancelled (a newer refresh started, or the page left) SHALL NOT overwrite the result of a newer refresh, whether it succeeds or fails.
+- The success dialog SHALL read 新密碼已生效，下次登入請使用新密碼。 without a due date.
+
+#### Scenario: Backend status
+
+- **WHEN** `GET /api/auth/me` returns `password_changed_at` `2026-12-01T02:00:00.000Z` and the user opens `/account/security`
+- **THEN** the page shows 上次變更時間 in local time and no due date
+
+#### Scenario: Backend change
+
+- **WHEN** the user submits a valid change and `PUT /api/auth/password` returns 204
+- **THEN** the success dialog opens without a due date, localStorage `eip.login.v1` is untouched, and after 確定 the status page shows the new last change time
+
+#### Scenario: Result unknown
+
+- **WHEN** the connection is lost after sending the change, even if `GET /api/auth/me` now returns a different `password_changed_at`
+- **THEN** the page shows 無法確認密碼是否已變更, the success dialog does not open, and the submit button stays disabled
+
+#### Scenario: Result unknown is kept until signing in again
+
+- **WHEN** the result was unknown, and the user goes back to the status page, opens the change password page again or reloads, with the same sign-in token
+- **THEN** both pages show 無法確認密碼是否已變更 and the submit button stays disabled; after signing in again the change password page can be submitted
+
+#### Scenario: Request finishes after leaving
+
+- **WHEN** the user submits, chooses 取消 before the backend answers, and the backend then answers 204 or 400 (wrong old password)
+- **THEN** the status page shows 密碼已變更 or 密碼尚未變更 with 舊密碼錯誤 until 知道了 is chosen; when the connection was lost instead, it shows 無法確認密碼是否已變更 and the change password page stays locked
+
+#### Scenario: Leaving while the request is pending
+
+- **WHEN** the user submits, chooses 取消 before the backend answers, and opens the change password page again
+- **THEN** the submit button is disabled, no second `PUT /api/auth/password` is sent, and the success dialog opens when the first request returns 204
+
+#### Scenario: Refresh fails after an earlier success
+
+- **WHEN** the status page showed a last change time, and fetching it again fails after switching back to the tab
+- **THEN** the page keeps the earlier time and shows that it may be outdated with a 重新讀取 button

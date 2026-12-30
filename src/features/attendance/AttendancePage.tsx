@@ -9,6 +9,7 @@ import { EmployeeAttendance } from './EmployeeAttendance'
 import { ManagerAttendance } from './ManagerAttendance'
 import { isAttendanceReviewer } from './queries'
 import { PENDING_LEAVE_VIEW } from './routes'
+import { CompanyRecords } from './CompanyRecords'
 import './attendance.css'
 
 export function AttendancePage() {
@@ -17,7 +18,7 @@ export function AttendancePage() {
 }
 
 function AttendanceWorkspace({ currentUser }: { currentUser: User }) {
-  const { error, loading } = useAttendance()
+  const { error, loading, store } = useAttendance()
   const [overviewFilters, setOverviewFilters] = useState<OverviewFilters>({ department: '', employeeId: '', month: '' })
   const [params, setParams] = useSearchParams()
   const pendingView = params.get('show')
@@ -26,7 +27,7 @@ function AttendanceWorkspace({ currentUser }: { currentUser: User }) {
   const reviewer = isAttendanceReviewer(currentUser)
   const admin = currentUser.role === 'admin'
   const view = params.get('view')
-  const reviewView = reviewer && view !== 'personal' && (!admin || view === 'review' || leaveOnly)
+  const reviewView = reviewer && view !== 'personal' && (!admin || view === 'review' || leaveOnly || (store.remote && view !== 'overview'))
   const overviewView = admin && !reviewView && view !== 'personal'
   function closePending() {
     const next = new URLSearchParams(params)
@@ -48,7 +49,10 @@ function AttendanceWorkspace({ currentUser }: { currentUser: User }) {
       )}
       {error && (
         <p role="alert" className="mb-4 rounded border border-warning/30 bg-warning/5 p-3 text-sm">
-          {error}
+          {error}{' '}
+          <button type="button" className="font-bold underline" onClick={() => void store.refresh()}>
+            重新讀取
+          </button>
         </p>
       )}
       {loading ? (
@@ -56,7 +60,11 @@ function AttendanceWorkspace({ currentUser }: { currentUser: User }) {
           正在讀取出缺勤資料。
         </p>
       ) : overviewView ? (
-        <AdminAttendance filters={overviewFilters} onFiltersChange={setOverviewFilters} />
+        store.remote ? (
+          <CompanyRecords />
+        ) : (
+          <AdminAttendance filters={overviewFilters} onFiltersChange={setOverviewFilters} />
+        )
       ) : reviewView ? (
         <ManagerAttendance leaveOnly={leaveOnly} onShowAll={closePending} />
       ) : (
@@ -95,7 +103,7 @@ function AttendanceReviewerTabs({
         id: 'attendance-overview',
         label: '總覽',
         selected: activeView === 'overview',
-        onSelect: () => setParams({}),
+        onSelect: () => setParams({ view: 'overview' }),
       })
     }
     return tabs

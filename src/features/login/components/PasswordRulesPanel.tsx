@@ -2,7 +2,7 @@ import { PASSWORD_RULES, passwordRules } from '../validation'
 
 /**
  * 密碼規則：未輸入顯示 •，輸入後符合 ✓、不符合紅色 ✕。
- * historyUnknown 為 true 時讀不到密碼紀錄，「不可與前 3 次密碼相同」先顯示 •；只看目前輸入的規則照常更新
+ * historyUnknown 為 true 時讀不到密碼紀錄，「不可與目前密碼相同」先顯示 •；只看目前輸入的規則照常更新。
  */
 export function PasswordRulesPanel({
   password,

@@ -59,6 +59,7 @@ export function AttachmentPreview({ file, onClose }: { file: File; onClose: () =
 export function AttachmentDialog({
   file,
   hasText,
+  messageError,
   onFileChange,
   onClose,
   onDiscard,
@@ -66,6 +67,7 @@ export function AttachmentDialog({
 }: {
   file?: File
   hasText: boolean
+  messageError?: string
   onFileChange: (file: File | undefined) => void
   onClose: () => void
   onDiscard: () => void
@@ -107,7 +109,7 @@ export function AttachmentDialog({
   )
 
   function send() {
-    if (!file || !ready || busy || reader.current) return
+    if (!file || !ready || messageError || busy || reader.current) return
     const nextReader = new FileReader()
     reader.current = nextReader
     setStatus('reading')
@@ -142,7 +144,7 @@ export function AttachmentDialog({
           {failed ? (
             <Button onClick={() => setStatus('select')}>返回重試</Button>
           ) : (
-            <Button onClick={send} disabled={!ready || busy}>
+            <Button onClick={send} disabled={!ready || !!messageError || busy}>
               傳送附件
             </Button>
           )}
@@ -166,6 +168,7 @@ export function AttachmentDialog({
         </p>
       )}
       {error && <FieldError>{error}</FieldError>}
+      {messageError && <FieldError>{messageError}</FieldError>}
       {status === 'reading' && (
         <p role="status" className="text-sm">
           正在讀取附件…

@@ -1,7 +1,7 @@
 /** 週／日檢視共用時間軸，將同日重疊行程分欄顯示。 */
 import { CalendarHolidayLabel } from './CalendarHolidayLabel'
 import { useEffect, useRef, type CSSProperties } from 'react'
-import { EVENT_SCOPE_LABELS, WORKDAY_LABEL, type CalendarEvent } from '../calendar'
+import { EVENT_SCOPE_LABELS, ALL_DAY_LABEL, type CalendarEvent } from '../calendar'
 import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { getEventDayTimes, getOccurrenceKey } from '../utils/calendarOccurrences'
 
@@ -71,7 +71,12 @@ export function CalendarTimeline({
   const columns = dates.map((date) => {
     const key = getDateKey(date)
     const daily = eventsByDate[key] ?? []
-    const events = layoutDay(daily, key, isWeek).map((item) => {
+    const allDayEvents = daily.filter((event) => event.allDay)
+    const events = layoutDay(
+      daily.filter((event) => !event.allDay),
+      key,
+      isWeek,
+    ).map((item) => {
       const unread = unreadEventIds.has(item.event.id)
       const timeRange = `${item.times.start}–${item.times.end}`
       return {
@@ -82,7 +87,7 @@ export function CalendarTimeline({
         markerOnly: isWeek && item.displayEnd - item.displayStart < WEEK_TITLE_MINIMUM_MINUTES,
       }
     })
-    return { date, events, shortEvents: events.filter(({ markerOnly }) => markerOnly) }
+    return { date, events, allDayEvents, shortEvents: events.filter(({ markerOnly }) => markerOnly) }
   })
   const events = columns.flatMap((column) => column.events)
   const earliestHour = Math.min(9, ...events.map((event) => Math.floor(event.displayStart / 60)))
@@ -124,7 +129,41 @@ export function CalendarTimeline({
           <CalendarHolidayLabel date={getDateKey(day)} />
         </h2>
       )}
-      {!isWeek && events.length === 0 && <p className="timeline-empty">當天沒有行程</p>}
+      {columns.some(({ allDayEvents }) => allDayEvents.length > 0) && (
+        <div className="timeline-short-events" aria-label="全天行程">
+          <span>{ALL_DAY_LABEL}</span>
+          {columns.map(({ date, allDayEvents }) => (
+            <ul key={getDateKey(date)} aria-label={getDateKey(date)}>
+              {allDayEvents.map((event) => {
+                const key = getOccurrenceKey(event)
+                const unread = unreadEventIds.has(event.id)
+                return (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      className={event.scope}
+                      aria-label={`${event.title} ${ALL_DAY_LABEL}${unread ? '，未讀行程通知' : ''}`}
+                      ref={!isWeek && key === returnFocusKey ? returnFocus : undefined}
+                      onClick={() => (isWeek ? onOpenDay(date) : onOpenEvent(event))}
+                    >
+                      <strong>
+                        {unread && <span className="dot calendar-invitation-dot" aria-hidden="true" />}
+                        {event.title}
+                      </strong>
+                      <small>
+                        {ALL_DAY_LABEL} · {event.department ?? EVENT_SCOPE_LABELS[event.scope]}
+                      </small>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          ))}
+        </div>
+      )}
+      {!isWeek && events.length === 0 && columns.every(({ allDayEvents }) => allDayEvents.length === 0) && (
+        <p className="timeline-empty">當天沒有行程</p>
+      )}
       <div className="timeline-body" style={{ '--timeline-rows': hours.length } as CSSProperties}>
         <div className="timeline-hours" aria-hidden="true">
           {hours.map((hour) => (
@@ -135,7 +174,7 @@ export function CalendarTimeline({
           <div className="timeline-column" key={getDateKey(date)} aria-label={getDateKey(date)}>
             {dayEvents.map(({ event, start, end, displayStart, displayEnd, lane, lanes, timeRange, unread, weekLabel, markerOnly }) => {
               const key = getOccurrenceKey(event)
-              const title = `${event.title} · ${timeRange}${event.allDay ? ` · ${WORKDAY_LABEL}` : ''}`
+              const title = `${event.title} · ${timeRange}`
               const style = {
                 top: `${((displayStart - firstHour * 60) / (hourCount * 60)) * 100}%`,
                 height: `${((displayEnd - displayStart) / (hourCount * 60)) * 100}%`,
@@ -179,7 +218,6 @@ export function CalendarTimeline({
                   <small>
                     <span className="timeline-event-time">{timeRange}</span>
                     {isWeek ? ' · ' : '　｜　'}
-                    {event.allDay && `${WORKDAY_LABEL} · `}
                     {event.department ?? EVENT_SCOPE_LABELS[event.scope]}
                   </small>
                 </button>

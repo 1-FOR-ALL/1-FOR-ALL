@@ -206,6 +206,16 @@ export function updateItem(updated: FileItem): Promise<ActionResult<FileItem>> {
   })
 }
 
+/** ids 裡目前還存在的項目（依最新讀到的清單），例如派發失敗後拿掉已被刪除的勾選 */
+export function keepExisting(ids: readonly string[]): string[] {
+  const existing = new Set(
+    getFileStore()
+      .getSnapshot()
+      .map((item) => item.id),
+  )
+  return ids.filter((id) => existing.has(id))
+}
+
 /**
  * 派發：把檔案複製到每位對象的個人檔案區根目錄，同名時套用副本規則；上傳者維持派發者。
  * notify 為 true 時，每位對象這次收到的檔案記下同一個 dispatchNotice，對方的通知鈴鐺會出現一則通知。

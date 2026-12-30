@@ -54,7 +54,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
    * 儲存中、欄位錯誤與不屬於任何欄位的失敗原因（目標已不存在、沒有權限、寫入失敗）。
    * 跟著頁籤記在 tabs/tabSaves，不放在這個元件裡：儲存排隊時切到其他頁籤再回來，表單仍是鎖定的
    */
-  const { saving, errors, reason: failure } = useTabSave(tabId)
+  const { saving, errors, reason: failure } = useTabSave(currentUserId, tabId)
   const isSelf = user?.id === currentUserId
 
   const update = (patch: Partial<UserDraft>) => {
@@ -69,7 +69,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
     }
     saveDraft(tabId, next, !sameDraft(next, original), original)
     const fields = Object.keys(patch) as (keyof UserDraft)[]
-    clearTabSaveErrors(tabId, patch.role !== undefined ? [...fields, 'department'] : fields)
+    clearTabSaveErrors(currentUserId, tabId, patch.role !== undefined ? [...fields, 'department'] : fields)
   }
 
   const save = (event: FormEvent) => {

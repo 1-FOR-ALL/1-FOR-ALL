@@ -1,11 +1,10 @@
 import { Outlet } from 'react-router'
 import type { FeatureModule } from '../../app/featureModules'
-import { ForceChangePasswordPage } from './pages/ForceChangePasswordPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { ResetMailPage } from './pages/ResetMailPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { ResetSentPage } from './pages/ResetSentPage'
-import { SignInPage } from './pages/SignInPage'
+import { ChangePasswordRoute, DemoOnlyRoute, SignInRoute } from './pages/SignInRoutes'
 
 /**
  * 登入相關頁面（不需登入、不在共用版面裡），由 module.tsx 以 publicRoutes 註冊。
@@ -15,17 +14,44 @@ export const loginPublicRoutes: NonNullable<FeatureModule['publicRoutes']> = {
   '/login': {
     element: <Outlet />,
     children: [
-      { index: true, element: <SignInPage /> },
-      { path: 'change-password', element: <ForceChangePasswordPage /> },
+      { index: true, element: <SignInRoute /> },
+      { path: 'change-password', element: <ChangePasswordRoute /> },
     ],
   },
   '/forgot-password': {
     element: <Outlet />,
     children: [
-      { index: true, element: <ForgotPasswordPage /> },
-      { path: 'sent', element: <ResetSentPage /> },
-      { path: 'mail', element: <ResetMailPage /> },
+      {
+        index: true,
+        element: (
+          <DemoOnlyRoute>
+            <ForgotPasswordPage />
+          </DemoOnlyRoute>
+        ),
+      },
+      {
+        path: 'sent',
+        element: (
+          <DemoOnlyRoute>
+            <ResetSentPage />
+          </DemoOnlyRoute>
+        ),
+      },
+      {
+        path: 'mail',
+        element: (
+          <DemoOnlyRoute>
+            <ResetMailPage />
+          </DemoOnlyRoute>
+        ),
+      },
     ],
   },
-  '/reset-password': { element: <ResetPasswordPage /> },
+  '/reset-password': {
+    element: (
+      <DemoOnlyRoute>
+        <ResetPasswordPage />
+      </DemoOnlyRoute>
+    ),
+  },
 }

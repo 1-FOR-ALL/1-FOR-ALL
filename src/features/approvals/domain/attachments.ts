@@ -1,3 +1,5 @@
+import { fieldLimits, limitMessages } from './limits'
+
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 export const ATTACHMENT_RULE_MESSAGE = '僅接受 PDF / JPG / PNG，單檔 10MB 以內'
@@ -17,4 +19,14 @@ export function validateAttachmentFile(file: { name: string; type: string; size:
 export function formatFileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+/**
+ * 加入附件時只收到上限為止：currentCount 是已有的附件數，incoming 依序加入，
+ * 超過的不加入並回傳每筆申請最多 10 個附件的訊息。
+ */
+export function withinAttachmentLimit<T>(currentCount: number, incoming: readonly T[]): { accepted: T[]; error: string | null } {
+  const room = Math.max(0, fieldLimits.attachments - currentCount)
+  const accepted = incoming.slice(0, room)
+  return { accepted, error: accepted.length < incoming.length ? limitMessages.attachments : null }
 }

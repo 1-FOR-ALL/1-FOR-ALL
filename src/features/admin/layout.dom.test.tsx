@@ -89,7 +89,7 @@ describe('Closable top bar tabs with drafts', () => {
       jobTitle: '資深業務專員',
       phone: '',
     }
-    sessionStorage.setItem(TABS_KEY, JSON.stringify({ version: 1, tabs: [{ id: 'edit:9', draft, dirty: true }] }))
+    sessionStorage.setItem(TABS_KEY, JSON.stringify({ version: 1, owner: 1, tabs: [{ id: 'edit:9', draft, dirty: true }] }))
     const mounted = await mountAdmin('/admin/users/9', { keepStorage: true })
 
     await click(closeButton('編輯：王小明')!)

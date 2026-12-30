@@ -268,7 +268,7 @@ tests:
 ---
 ### Requirement: Storage failures
 
-The login service SHALL save each change with a single localStorage write, so a failed write changes nothing. A write that fails with `QuotaExceededError` or `NS_ERROR_DOM_QUOTA_REACHED` SHALL be reported as 無法儲存，瀏覽器儲存空間不足; any other write failure SHALL be reported as 無法儲存，瀏覽器已封鎖本機儲存. When localStorage is unavailable (the browser blocks it), the service SHALL keep sign-in checks, failed attempts, locks, password change tickets and reset links in memory for the current page only, and every password change (forced change and reset) SHALL fail with 無法儲存，瀏覽器已封鎖本機儲存 without changing the password. When localStorage exists but a read throws, only that read SHALL fall back to memory and the next read SHALL try localStorage again; data written to memory meanwhile SHALL NOT overwrite the stored data. Each run of failing reads SHALL start from empty memory: once a read succeeds, data kept in memory during that run SHALL be dropped, so failed attempts counted during an earlier run do not return in a later one (without localStorage the memory lasts for the whole page). While a read throws, the reset link pages (the sent notice, the mail preview and 設定新密碼) SHALL NOT treat the link as invalid: they SHALL show 讀取失敗 with 目前讀不到瀏覽器裡的登入資料，讀取恢復後會自動更新。 and, after the login data can be read again, show the link's actual state on the same page without a reload. When 設定新密碼 has already shown its form for a valid link and a later read throws (for example the re-check on `pageshow`), the page SHALL keep the form and what the user typed, show the same 讀取失敗 notice above it, disable 確認重設 and show 不可與前 3 次密碼相同 as neutral; once the login data can be read again it SHALL re-enable 確認重設 with the input kept if the link is still valid, or show 連結已失效 and discard the input if it is not. The full-page 讀取失敗 SHALL only be shown when the page cannot read the link before showing the form. Once 設定新密碼 has confirmed that the link is no longer valid (expired or replaced), a later read that throws SHALL keep showing 連結已失效 and SHALL NOT bring the form back. When the link can be read but the password history read throws, 設定新密碼 SHALL treat it the same way: show the 讀取失敗 notice, disable 確認重設 and show 不可與前 3 次密碼相同 as neutral until the history can be read again. When the read throws only when 確認重設 is pressed, 設定新密碼 SHALL show the same 讀取失敗 notice instead of a save error, keep the input and disable 確認重設, and SHALL clear the notice on its own once the login data can be read again. An operation whose result must be saved (password change, forced change, reset, and a reset link request) SHALL fail with 無法儲存，目前讀不到瀏覽器裡的登入資料，請稍後再試 before comparing passwords or creating a link when its read throws, so a correct current password is never reported as wrong and no link is reported as sent that cannot be found later. A sign-in whose read throws while localStorage exists SHALL NOT compare the password, count a failed attempt, lock the account or issue a password change ticket, because the memory holds only the default password: the sign-in page SHALL show 讀取失敗 with 目前讀不到瀏覽器裡的登入資料，請稍後再試。, keep the typed username and password without a field error, and clear the banner on the next submit like a storage failure. While the lock cannot be read, a locked sign-in page SHALL stay locked, also when it is reloaded, until the lock is read as expired. Once the lock is read as expired, either by the every-second check or when the page opens, the page SHALL also remove the locked username from its location state, based on that same read rather than reading again (keeping `from` and the notice), so a later reload that cannot read the lock does not show the lockout again. Each page SHALL show the reported message as an error banner and stay on the current page. A message from an earlier failed attempt SHALL be cleared when the user submits again, before field validation runs, and SHALL NOT appear after a later successful save. A sign-in with the correct password for an account whose password is not expired SHALL succeed even when the write that clears its failed attempts fails, because that write only tidies stored data; the service SHALL then treat the account as having no failed attempts for the rest of the page and SHALL save that with its next successful write, keeping failed attempts recorded afterwards. The pending clear SHALL apply only to the failed-attempt record read when that sign-in succeeded (nothing is pending when there was none); a record written afterwards, by another tab or by this page, SHALL be kept even when its count and lock time equal the old record's. A pending clear SHALL survive reads that throw and writes that only reach memory, and SHALL be compared with the stored record once it can be read again. Each written failed-attempt record SHALL carry a new identifier for this; records saved without one by an earlier version SHALL still be read and cleared.
+The login service SHALL save each change with a single localStorage write, so a failed write changes nothing. A write that fails with `QuotaExceededError` or `NS_ERROR_DOM_QUOTA_REACHED` SHALL be reported as 無法儲存，瀏覽器儲存空間不足; any other write failure SHALL be reported as 無法儲存，瀏覽器已封鎖本機儲存. When localStorage is unavailable (the browser blocks it), the service SHALL keep sign-in checks, failed attempts, locks, password change tickets and reset links in memory for the current page only, and every password change (forced change and reset) SHALL fail with 無法儲存，瀏覽器已封鎖本機儲存 without changing the password. When localStorage exists but a read throws, only that read SHALL fall back to memory and the next read SHALL try localStorage again; data written to memory meanwhile SHALL NOT overwrite the stored data. Each run of failing reads SHALL start from empty memory: once a read succeeds, data kept in memory during that run SHALL be dropped, so failed attempts counted during an earlier run do not return in a later one (without localStorage the memory lasts for the whole page). While a read throws, the reset link pages (the sent notice, the mail preview and 設定新密碼) SHALL NOT treat the link as invalid: they SHALL show 讀取失敗 with 目前讀不到瀏覽器裡的登入資料，讀取恢復後會自動更新。 and, after the login data can be read again, show the link's actual state on the same page without a reload. When 設定新密碼 has already shown its form for a valid link and a later read throws (for example the re-check on `pageshow`), the page SHALL keep the form and what the user typed, show the same 讀取失敗 notice above it, disable 確認重設 and show 不可與目前密碼相同 as neutral; once the login data can be read again it SHALL re-enable 確認重設 with the input kept if the link is still valid, or show 連結已失效 and discard the input if it is not. The full-page 讀取失敗 SHALL only be shown when the page cannot read the link before showing the form. Once 設定新密碼 has confirmed that the link is no longer valid (expired or replaced), a later read that throws SHALL keep showing 連結已失效 and SHALL NOT bring the form back. When the link can be read but the stored password read throws, 設定新密碼 SHALL treat it the same way: show the 讀取失敗 notice, disable 確認重設 and show 不可與目前密碼相同 as neutral until the history can be read again. When the read throws only when 確認重設 is pressed, 設定新密碼 SHALL show the same 讀取失敗 notice instead of a save error, keep the input and disable 確認重設, and SHALL clear the notice on its own once the login data can be read again. An operation whose result must be saved (password change, forced change, reset, and a reset link request) SHALL fail with 無法儲存，目前讀不到瀏覽器裡的登入資料，請稍後再試 before comparing passwords or creating a link when its read throws, so a correct current password is never reported as wrong and no link is reported as sent that cannot be found later. A sign-in whose read throws while localStorage exists SHALL NOT compare the password, count a failed attempt, lock the account or issue a password change ticket, because the memory holds only the default password: the sign-in page SHALL show 讀取失敗 with 目前讀不到瀏覽器裡的登入資料，請稍後再試。, keep the typed username and password without a field error, and clear the banner on the next submit like a storage failure. While the lock cannot be read, a locked sign-in page SHALL stay locked, also when it is reloaded, until the lock is read as expired. Once the lock is read as expired, either by the every-second check or when the page opens, the page SHALL also remove the locked username from its location state, based on that same read rather than reading again (keeping `from` and the notice), so a later reload that cannot read the lock does not show the lockout again. Each page SHALL show the reported message as an error banner and stay on the current page. A message from an earlier failed attempt SHALL be cleared when the user submits again, before field validation runs, and SHALL NOT appear after a later successful save. A sign-in with the correct password for an account whose password is not expired SHALL succeed even when the write that clears its failed attempts fails, because that write only tidies stored data; the service SHALL then treat the account as having no failed attempts for the rest of the page and SHALL save that with its next successful write, keeping failed attempts recorded afterwards. The pending clear SHALL apply only to the failed-attempt record read when that sign-in succeeded (nothing is pending when there was none); a record written afterwards, by another tab or by this page, SHALL be kept even when its count and lock time equal the old record's. A pending clear SHALL survive reads that throw and writes that only reach memory, and SHALL be compared with the stored record once it can be read again. Each written failed-attempt record SHALL carry a new identifier for this; records saved without one by an earlier version SHALL still be read and cleared.
 
 #### Scenario: Storage banner clears on the next submit
 
@@ -350,4 +350,117 @@ tests:
   - src/features/login/test/AuthProbe.tsx
   - src/features/login/test/memoryStorage.ts
   - src/features/login/test/mountLogin.tsx
+-->
+
+---
+### Requirement: Backend sign-in page
+
+In backend mode (`VITE_API_BASE_URL` is set; see the `auth-session` specification), `/login` SHALL show the backend sign-in page instead of the demo sign-in page described by the other requirements of this specification: the brand title, an Email field, a 密碼 field (masked), a 忘記密碼？ text button that navigates to `/forgot-password` carrying `from`, and a full-width 登入 button. Submitting SHALL validate that the Email is filled and well-formed and that the password is filled, and SHALL send nothing when either check fails. Otherwise it SHALL send `POST /api/auth/login` with the trimmed Email and the password. When the login response does not carry a usable `expires_in` (missing, not a JSON number — the string `"3600"` does not count — or not greater than 0), the page SHALL treat the sign-in as failed whatever `must_change_password` says: it SHALL show the banner 登入失敗 with 伺服器回應的格式不正確, SHALL NOT request `GET /api/auth/me`, SHALL NOT store a session or a pending sign-in, and SHALL NOT navigate. Failed-attempt counting and lockout are decided by the backend; the page SHALL only show the result and SHALL NOT keep its own counters.
+
+When the login response has `must_change_password` = `false`, the page SHALL request `GET /api/auth/me` with the returned token. Only when both requests succeed and the token's expiry time (the time of the login response plus `expires_in` seconds) is still in the future SHALL the page store the session (`writeApiSession`), call `useAuth().signIn(user.id)`, and navigate with history replace to `from` under the same rule as the demo page. When the shared sign-in state changed at any time between sending `POST /api/auth/login` and the answer to `GET /api/auth/me` (another tab signed in as anyone, or signed out, including signing in and then out again), the other tab's state SHALL win: the page SHALL NOT store this attempt's session, detecting the change in the same way as the first-sign-in password change (notifications received during the wait, plus the token before and after). When the other tab left a session, this page SHALL follow it and go on to `from` as that user; when it left none, the page SHALL stay on `/login` with the banner 登入狀態已在其他分頁變更 and the entered Email and password kept. The same check SHALL be made before entering the first-sign-in password change (`must_change_password` = `true`): when the shared sign-in state changed while `POST /api/auth/login` was pending, the page SHALL NOT store a pending sign-in and SHALL NOT navigate to the change-password page; otherwise the watch that started at submit SHALL be handed to the change-password page and continue until the password change is finished.
+
+"Cannot read the shared record" SHALL NOT be treated as "there is no session". Before storing the session the page SHALL re-read a shared record that cannot be read (up to 3 more times, 150 ms apart). If the record could not be read at submit but can be read now and holds a usable session, the page SHALL treat it as another tab's sign-in and SHALL NOT store this attempt's session. If the record still cannot be read: when local storage cannot be written either (storage is blocked altogether, so the session can only live in this page and cannot overwrite anyone), the page SHALL sign in as usual; when local storage can be written, the page SHALL NOT store the session, SHALL stay on `/login` with the banner 暫時無法確認登入狀態 and SHALL keep the entered Email and password. Storing the session, entering the first-sign-in password change, and finishing that password change SHALL all use this one decision (including the re-reads and the "could not be read at submit" rule), so that the three paths cannot disagree: when it says the state changed or cannot be confirmed, the page SHALL NOT enter the change-password page either. In every failure case below the visitor SHALL stay signed out, no session SHALL be stored, the page SHALL stay on `/login`, and `from` SHALL be kept. The banner from a failed attempt SHALL be cleared on the next submit.
+
+When the visitor arrives because the shared shell ended the session (`sessionEnded`), the page SHALL show the info notice 登入已逾時. A visitor who is already signed in with a valid session SHALL be sent on to `from` without seeing the form.
+
+#### Scenario: Successful backend sign-in
+
+- **WHEN** the visitor enters ` Tester@Company.com ` and `Passw0rd!`, the backend accepts them, and `GET /api/auth/me` returns employee 21
+- **THEN** `POST /api/auth/login` was sent with email `Tester@Company.com`, the visitor is signed in as employee 21 with the returned token stored, and the location is `/` (or `from` when present)
+
+#### Scenario: Login request is refused
+
+- **WHEN** `POST /api/auth/login` answers with a failure status
+- **THEN** the page shows the matching banner and does not request `GET /api/auth/me`
+
+##### Example: login responses
+
+| Status | Banner title | Password field |
+| --- | --- | --- |
+| 401 | Email 或密碼錯誤 | cleared, with the field error Email 或密碼錯誤，請重新輸入 |
+| 423 | 帳號已暫時鎖定 | kept |
+| 403 | 帳號已停用 | kept |
+| 429 | 嘗試次數過多 | kept |
+| 400 | Email 或密碼的格式不正確 | kept |
+| network error | 無法連線到伺服器 | kept |
+| 500 | 登入失敗 | kept |
+
+#### Scenario: Login succeeds but the signed-in user cannot be fetched
+
+- **WHEN** `POST /api/auth/login` succeeds and `GET /api/auth/me` fails
+- **THEN** the page shows the matching banner, keeps the entered password, and never shows Email 或密碼錯誤
+
+##### Example: `GET /api/auth/me` responses
+
+| Response | Banner title |
+| --- | --- |
+| 401 | 登入憑證已失效 |
+| network error | 無法連線到伺服器 |
+| any other failure | 登入失敗 |
+
+#### Scenario: Token expires while waiting for the signed-in user
+
+- **WHEN** the login response says the token lasts 60 seconds and the `GET /api/auth/me` response arrives 75 seconds later (within the client's 90-second request timeout), with `from` = `/calendar`
+- **THEN** no session is stored, the page stays on `/login` with the banner 登入憑證已失效, the entered password is kept, and `from` is still `/calendar`
+
+#### Scenario: Another tab changes the sign-in state while this page is signing in
+
+- **WHEN** this page has submitted the sign-in for employee 21 and, before `GET /api/auth/me` answers, another tab changes the shared record
+- **THEN** this attempt's session is not stored
+
+##### Example: what the other tab did
+
+| Other tab | Result on this page |
+| --- | --- |
+| stored `tok-b` for employee 22 (its `storage` event not delivered yet) | `tok-b` stays in the shared record; once the event arrives the page goes to `from` as employee 22 |
+| stored `tok-b` before `POST /api/auth/login` answered | the page goes to `from` as employee 22; `tok-b` stays |
+| stored `tok-b` and then removed it | stays on `/login` with 登入狀態已在其他分頁變更; nobody is signed in; Email and password kept |
+| stored `tok-b` and then removed it, and the login response has `must_change_password` = `true` | stays on `/login` with 登入狀態已在其他分頁變更; no pending sign-in; the change-password page is not shown |
+| stored `tok-b` while this page cannot read the shared record but can write it (event not delivered) | `tok-b` stays; stays on `/login` with 暫時無法確認登入狀態; Email and password kept |
+| stored `tok-b` while this page could not read the shared record at submit; reads recover before the login response, which has `must_change_password` = `true` | `tok-b` stays; stays on `/login` with 登入狀態已在其他分頁變更; no pending sign-in |
+
+#### Scenario: Local storage is blocked altogether
+
+- **WHEN** local storage can be neither read nor written and the visitor signs in as employee 21
+- **THEN** the page signs in as employee 21 in this page only and navigates to `from`
+
+#### Scenario: Login response without an expiry
+
+- **WHEN** `POST /api/auth/login` succeeds but the response has no `expires_in`, with `from` = `/calendar`
+- **THEN** the page stays on `/login` with the banner 登入失敗, nothing is stored, `GET /api/auth/me` is not requested, and `from` is still `/calendar`
+
+##### Example: `must_change_password` in that response
+
+| `must_change_password` | Result |
+| --- | --- |
+| `false` | stays on `/login`, no session stored |
+| `true` | stays on `/login`, no pending sign-in, change-password page not opened |
+
+##### Example: `expires_in` values
+
+| `expires_in` | Result |
+| --- | --- |
+| `3600` | accepted |
+| missing | 登入失敗 |
+| `"3600"` (string) | 登入失敗 |
+| `0` or negative | 登入失敗 |
+
+#### Scenario: Demo mode is unchanged
+
+- **WHEN** `VITE_API_BASE_URL` is not set and the visitor opens `/login`
+- **THEN** the demo sign-in page with the 帳號 field is shown
+
+
+<!-- @trace
+source: api-auth (PR #73)
+updated: 2026-12-22
+code:
+  - src/features/login/pages/SignInRoutes.tsx
+  - src/features/login/pages/ApiSignInPage.tsx
+  - src/features/login/routes.tsx
+  - src/auth/authApi.ts
+  - src/auth/apiSession.ts
+  - README.md
+tests:
+  - src/features/login/pages/apiSignIn.dom.test.tsx
 -->

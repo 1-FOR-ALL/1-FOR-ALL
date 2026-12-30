@@ -3,7 +3,7 @@
 export type FieldResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export const EMAIL_FORMAT_ERROR = 'Email 格式不正確，例：name@company.com'
-export const PHONE_FORMAT_ERROR = '請輸入 10 碼手機號碼，例：0912345678'
+export const PHONE_FORMAT_ERROR = '電話只能包含數字、空白與 - +'
 
 export function validateEmail(input: string): FieldResult<string> {
   const value = input.trim()
@@ -12,12 +12,11 @@ export function validateEmail(input: string): FieldResult<string> {
   return { ok: true, value }
 }
 
-/** 去掉空白與連字號後須為 09 開頭 10 碼；成功時回傳 09XX-XXX-XXX */
-export function normalizePhone(input: string): FieldResult<string> {
-  const digits = input.replace(/[\s-]/g, '')
-  if (digits === '') return { ok: false, error: '請輸入電話' }
-  if (!/^09\d{8}$/.test(digits)) return { ok: false, error: PHONE_FORMAT_ERROR }
-  return { ok: true, value: `${digits.slice(0, 4)}-${digits.slice(4, 7)}-${digits.slice(7)}` }
+/** 電話選填：去掉前後空白，只能包含數字、空白、- +（與人員帳號後臺相同）；空白代表不填 */
+export function validatePhone(input: string): FieldResult<string> {
+  const value = input.trim()
+  if (!/^[0-9+\-\s]*$/.test(value)) return { ok: false, error: PHONE_FORMAT_ERROR }
+  return { ok: true, value }
 }
 
 export type PasswordRuleId = 'length' | 'upper' | 'lower' | 'digit' | 'symbol' | 'history'
@@ -35,10 +34,11 @@ export const PASSWORD_RULES: PasswordRule[] = [
   { id: 'lower', label: '包含小寫英文字母', shortLabel: '包含小寫英文字母' },
   { id: 'digit', label: '包含數字', shortLabel: '包含數字' },
   { id: 'symbol', label: '包含特殊符號（如 ! @ # $）', shortLabel: '包含特殊符號' },
-  { id: 'history', label: '不可與前 3 次密碼相同', shortLabel: '不可與前 3 次密碼相同' },
+  // 與後端一致：只比對目前密碼（後端只存目前密碼的雜湊值，沒有密碼歷史）
+  { id: 'history', label: '不可與目前密碼相同', shortLabel: '不可與目前密碼相同' },
 ]
 
-/** 每條規則是否符合；history 為最近 3 次密碼（含目前密碼） */
+/** 每條規則是否符合；history 為新密碼不可相同的密碼（目前密碼） */
 export function passwordRules(password: string, history: string[]): Record<PasswordRuleId, boolean> {
   return {
     length: password.length >= 8,

@@ -12,18 +12,70 @@
  * 同網站換頁都保留，而且不受「封鎖本機儲存」影響。只記在目前頁面的話重新整理就沒了：登出後重新整理會以上一位的
  * 身分恢復登入（舊登入紀錄也清不掉時），登入後重新整理又會被舊的「已登出」標記當成登出（舊標記刪不掉時）。
  * 讀取時 sessionStorage 與 window.name 取序號較新的一份。
+ *
+ * 「已登出」的標記可以附一段備註（SignOutNote）：後端模式手動登出時還沒做完、或之後要用來比對的事，
+ * 跟標記存在同一筆，重新整理後接著處理；標記被下一次登入或登出換掉時備註一起消失，不會套用到別次登出。
+ * 備註只放員工 ID 與憑證的雜湊值，不放 access token（window.name 換到別的網站時對方讀得到）。
  */
 const SIGNED_OUT_KEY = 'eip.auth.signedOut.v1'
 /**
  * window.name 裡的標記：放在最前面的一行 `eip.auth.signedOut.v1=<0|1>:<序號>`，後面接一個換行與原本的內容。
  * 移除時只拿掉這一行和它後面那一個換行，原本的內容（包含開頭的換行）一字不差保留
  */
-const WINDOW_NAME_PATTERN = /^eip\.auth\.signedOut\.v1=([01]):(\d+)(?:\n|$)/
+const WINDOW_NAME_PATTERN = /^eip\.auth\.signedOut\.v1=([01]):(\d+)(?::([a-z0-9,]+))?(?:\n|$)/
+
+/**
+ * 手動登出的備註（後端模式），三種最多只會有一種：
+ * - pendingUserId：登出時讀不到共用存檔，還沒核對要不要清除憑證；值是登出的員工 ID（存檔裡是這一位的才清除）
+ * - pendingKeep：登出的是只存在這個頁面的登入，當時讀不到共用存檔，還沒記下存檔裡留著哪一份憑證
+ * - left：登出時留在共用存檔裡的那一份憑證的雜湊值；存檔裡還是這一份時，這個分頁維持登出
+ */
+export interface SignOutNote {
+  pendingUserId?: number
+  pendingKeep?: boolean
+  left?: string
+}
 
 interface Marker {
   signedOut: boolean
   /** 遞增序號（以時間為基準），越大越新；舊格式沒有序號時為 0 */
   at: number
+  /** 只有「已登出」的標記會有 */
+  note?: SignOutNote
+}
+
+/** 備註寫成 `p<員工 ID>`、`k`、`l<雜湊值>`，用逗號分隔；沒有內容時回傳空字串 */
+function encodeNote(note: SignOutNote | undefined): string {
+  if (!note) return ''
+  const parts: string[] = []
+  if (note.pendingUserId !== undefined) parts.push(`p${note.pendingUserId}`)
+  if (note.pendingKeep) parts.push('k')
+  if (note.left) parts.push(`l${note.left}`)
+  return parts.join(',')
+}
+
+function decodeNote(raw: string | undefined): SignOutNote | undefined {
+  if (!raw) return undefined
+  const note: SignOutNote = {}
+  for (const part of raw.split(',')) {
+    if (/^p\d+$/.test(part)) note.pendingUserId = Number(part.slice(1))
+    else if (part === 'k') note.pendingKeep = true
+    else if (/^l[0-9a-z]+$/.test(part)) note.left = part.slice(1)
+  }
+  return Object.keys(note).length > 0 ? note : undefined
+}
+
+/** 標記的內容：`<0|1>:<序號>`，有備註時再接 `:<備註>` */
+function encodeMarker(marker: Marker): string {
+  const note = marker.signedOut ? encodeNote(marker.note) : ''
+  return `${marker.signedOut ? 1 : 0}:${marker.at}${note ? `:${note}` : ''}`
+}
+
+function decodeMarker(signedOut: string, at: string | undefined, note: string | undefined): Marker {
+  const marker: Marker = { signedOut: signedOut === '1', at: Number(at ?? 0) }
+  const decoded = marker.signedOut ? decodeNote(note) : undefined
+  if (decoded) marker.note = decoded
+  return marker
 }
 
 /** 目前頁面最後一次標記的結果；null 表示這個頁面還沒有登出或登入過，以 sessionStorage 為準 */
@@ -36,8 +88,8 @@ const UNREADABLE = 'unreadable'
 
 function readSession(): Marker | null | typeof UNREADABLE {
   try {
-    const match = /^([01])(?::(\d+))?$/.exec(window.sessionStorage.getItem(SIGNED_OUT_KEY) ?? '')
-    return match ? { signedOut: match[1] === '1', at: Number(match[2] ?? 0) } : null
+    const match = /^([01])(?::(\d+)(?::([a-z0-9,]+))?)?$/.exec(window.sessionStorage.getItem(SIGNED_OUT_KEY) ?? '')
+    return match ? decodeMarker(match[1], match[2], match[3]) : null
   } catch {
     return UNREADABLE
   }
@@ -45,7 +97,7 @@ function readSession(): Marker | null | typeof UNREADABLE {
 
 function readWindowName(): Marker | null {
   const match = WINDOW_NAME_PATTERN.exec(window.name)
-  return match ? { signedOut: match[1] === '1', at: Number(match[2]) } : null
+  return match ? decodeMarker(match[1], match[2], match[3]) : null
 }
 
 /** window.name 去掉標記後的原本內容 */
@@ -70,7 +122,7 @@ function readStored(): Marker | null {
 }
 
 function writeWindowName(marker: Marker) {
-  const line = `${SIGNED_OUT_KEY}=${marker.signedOut ? 1 : 0}:${marker.at}`
+  const line = `${SIGNED_OUT_KEY}=${encodeMarker(marker)}`
   const rest = windowNameWithoutMarker()
   window.name = rest ? `${line}\n${rest}` : line
 }
@@ -92,7 +144,7 @@ function nextMarker(signedOut: boolean): Marker {
  */
 function store(marker: Marker) {
   try {
-    window.sessionStorage.setItem(SIGNED_OUT_KEY, `${marker.signedOut ? 1 : 0}:${marker.at}`)
+    window.sessionStorage.setItem(SIGNED_OUT_KEY, encodeMarker(marker))
     if (readWindowName()) window.name = windowNameWithoutMarker()
   } catch {
     writeWindowName(marker)
@@ -105,10 +157,13 @@ function store(marker: Marker) {
   }
 }
 
-export function markSignedOut() {
+/** 記下「已登出」，可附備註；回傳這次登出的序號（之後更新備註、確認還是不是同一次登出時用） */
+export function markSignedOut(note?: SignOutNote): number {
   inPageOnly = false
   inPage = nextMarker(true)
+  if (note && encodeNote(note)) inPage.note = note
   store(inPage)
+  return inPage.at
 }
 
 export function clearSignedOut() {
@@ -123,9 +178,13 @@ export function clearSignedOut() {
  * 存成「已登出」則重新整理後回到登入頁。目前頁面記同一個序號：序號相同時以目前頁面為準，所以這個頁面仍是登入狀態；
  * 同分頁其他頁面之後寫進的標記序號一定比它大，會蓋過去。不可記成比實際寫入大的序號（例如 +1）：其他頁面登出時
  * 時鐘剛好相同或較早，登出的序號就會等於這個沒寫進任何地方的序號，被當成較舊的標記
+ *
+ * note：後端模式用，記下這時共用存檔裡是哪一份憑證（見 SignOutNote 的 left、pendingKeep）。重新整理後這個分頁是登出狀態，
+ * 存檔裡還是那一份時（只是被更新了姓名、角色）維持登出，不會變成存檔裡的上一位
  */
-export function markSignedInThisPageOnly() {
+export function markSignedInThisPageOnly(note?: SignOutNote) {
   const stored = nextMarker(true)
+  if (note && encodeNote(note)) stored.note = note
   store(stored)
   inPage = { signedOut: false, at: stored.at }
   inPageOnly = true
@@ -148,6 +207,38 @@ export function signOutState(): SignOutState {
   if (stored !== null && stored.at > inPage.at) return stored.signedOut ? 'signedOut' : 'signedIn'
   if (inPageOnly) return 'thisPageOnly'
   return inPage.signedOut ? 'signedOut' : 'signedIn'
+}
+
+/** 目前生效的「已登出」標記（判斷方式同 signOutState）；不是已登出時為 null */
+function currentSignedOutMarker(stored: Marker | null): Marker | null {
+  if (inPage === null || (stored !== null && stored.at > inPage.at)) return stored?.signedOut ? stored : null
+  return !inPageOnly && inPage.signedOut ? inPage : null
+}
+
+/**
+ * 這個分頁目前生效的那次登出：序號與備註。不是已登出時為 null；讀不到存下來的標記時為 unknown
+ * （不知道同分頁其他頁面有沒有寫下更新的標記）
+ */
+export function signOutRecord(): { at: number; note: SignOutNote | undefined } | null | 'unknown' {
+  const stored = readStoredOnce()
+  if (stored === UNREADABLE) return 'unknown'
+  const current = currentSignedOutMarker(stored)
+  return current ? { at: current.at, note: current.note } : null
+}
+
+/**
+ * 更新序號為 at 的那次登出的備註（undefined 表示清掉）。目前生效的已不是那次登出（之後登入過，或同分頁其他頁面
+ * 寫下了更新的標記）、或這次讀不到存下來的標記時不動：不可用舊的登出蓋掉更新的標記
+ */
+export function updateSignOutNote(at: number, note: SignOutNote | undefined) {
+  const stored = readStoredOnce()
+  if (stored === UNREADABLE) return
+  const current = currentSignedOutMarker(stored)
+  if (current === null || current.at !== at) return
+  inPageOnly = false
+  inPage = { signedOut: true, at }
+  if (note && encodeNote(note)) inPage.note = note
+  store(inPage)
 }
 
 export function wasSignedOutHere(): boolean {

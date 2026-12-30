@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# 環境變數檔可能含有密碼、金鑰，一律不追蹤；只有範本 .env.example 會進 git
+.env
+.env.*
+!.env.example
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
