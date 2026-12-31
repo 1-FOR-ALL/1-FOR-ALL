@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetApiSessionInPage, writeApiSession } from '../../../auth/apiSession'
 import { memoryStorage } from '../test/memoryStorage'
 import { createAccountStore, setAccountStore } from './accountStore'
-import { forgetProfileInPage, useProfile, type ProfileView } from './useProfile'
+import { forgetProfileInPage, useProfile } from './useProfile'
 
 /*
  * 後端模式的個人資料（GET /api/auth/me）：同一位登入者、同一份登入憑證只讀一次，多個畫面共用；
@@ -19,11 +19,19 @@ type Reply = { status: number; body?: unknown } | 'network' | Promise<{ status: 
 let replies: Reply[]
 let calls: { authorization: string | undefined }[]
 
-const me = (employeeNo: string, phone: string | null = '0912-345-678') => ({
+const me = (employeeNo: string, phone: string | null = '0912-345-678', avatarUrl: string | null = null) => ({
   status: 200,
   body: {
     message: 'ok',
-    data: { id: '9', employee_no: employeeNo, name: '王小明', job_title: '業務專員', email: 'ming@company.test', phone },
+    data: {
+      id: '9',
+      employee_no: employeeNo,
+      name: '王小明',
+      job_title: '業務專員',
+      email: 'ming@company.test',
+      phone,
+      avatar_url: avatarUrl,
+    },
   },
 })
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -42,7 +50,7 @@ const signIn = (id: number, token: string) =>
 /** 掛上用 useProfile 的畫面；views[i] 記下第 i 個畫面最後一次看到的值 */
 let root: Root
 let container: HTMLElement
-let views: (ProfileView & { retry: () => void })[]
+let views: ReturnType<typeof useProfile>[]
 function Probe({ index, userId }: { index: number; userId: number }) {
   const view = useProfile(userId)
   useEffect(() => {
@@ -166,6 +174,94 @@ describe('useProfile in backend mode', () => {
   })
 })
 
+describe('useProfile: updates after a write', () => {
+  // spectra-scenario: account-profile / Save phone and avatar
+  it('update() replaces the shared data on every screen without another request', async () => {
+    replies.push(me('E0009', '0912-345-678', 'https://files.test/a.jpg'))
+    await render([9, 9])
+    await act(async () => views[0].update({ phone: '0987-654-321', avatarUrl: 'https://files.test/b.jpg' }))
+    for (const view of views) {
+      expect(view).toMatchObject({
+        status: 'ready',
+        profile: { employeeNo: 'E0009', phone: '0987-654-321', avatarUrl: 'https://files.test/b.jpg' },
+      })
+    }
+    expect(calls).toHaveLength(1)
+  })
+
+  // spectra-scenario: account-profile / Another user signs in
+  it("a write that returns after another user signed in is not applied to the new user's data", async () => {
+    replies.push(me('E0009'), me('E0010', '0922-000-111'))
+    await render([9])
+    const updateAsFirstUser = views[0].update
+
+    forgetApiSessionInPage()
+    signIn(10, 'tok-10')
+    await render([10])
+    await act(async () => updateAsFirstUser({ phone: '0987-654-321', avatarUrl: 'https://files.test/ming.jpg' }))
+    expect(views[0]).toMatchObject({ status: 'ready', profile: { employeeNo: 'E0010', phone: '0922-000-111', avatarUrl: null } })
+  })
+})
+
+describe('useProfile: expired avatar address', () => {
+  // spectra-scenario: account-profile / Expired avatar address
+  it('reads again once in the background, keeps the fields shown, and shows the new address', async () => {
+    replies.push(me('E0009', '0912-345-678', 'https://files.test/old.jpg'))
+    await render([9])
+    const reread = deferred()
+    replies.push(reread.promise)
+    await act(async () => views[0].reportAvatarError('https://files.test/old.jpg'))
+    expect(views[0]).toMatchObject({ status: 'ready', profile: { avatarUrl: 'https://files.test/old.jpg' } })
+    // 同一個網址再失敗（例如另一個畫面也載入失敗）不再送請求
+    await act(async () => views[0].reportAvatarError('https://files.test/old.jpg'))
+    expect(calls).toHaveLength(2)
+
+    await act(async () => reread.resolve(me('E0009', '0912-345-678', 'https://files.test/new.jpg')))
+    await settle()
+    expect(views[0]).toMatchObject({ status: 'ready', profile: { avatarUrl: 'https://files.test/new.jpg' } })
+  })
+
+  it('the address from that new read failing too does not read again', async () => {
+    replies.push(me('E0009', null, 'https://files.test/old.jpg'), me('E0009', null, 'https://files.test/new.jpg'))
+    await render([9])
+    await act(async () => views[0].reportAvatarError('https://files.test/old.jpg'))
+    await settle()
+    await act(async () => views[0].reportAvatarError('https://files.test/new.jpg'))
+    await settle()
+    expect(calls).toHaveLength(2)
+    expect(views[0]).toMatchObject({ status: 'ready', profile: { avatarUrl: 'https://files.test/new.jpg' } })
+  })
+
+  it('an address that is no longer shown does not read again', async () => {
+    replies.push(me('E0009', null, 'https://files.test/a.jpg'))
+    await render([9])
+    await act(async () => views[0].reportAvatarError('https://files.test/other.jpg'))
+    expect(calls).toHaveLength(1)
+  })
+
+  // spectra-scenario: account-profile / Save phone and avatar
+  it('a background read that returns after a write does not replace the written data', async () => {
+    replies.push(me('E0009', '0912-345-678', 'https://files.test/old.jpg'))
+    await render([9])
+    const reread = deferred()
+    replies.push(reread.promise)
+    await act(async () => views[0].reportAvatarError('https://files.test/old.jpg'))
+    await act(async () => views[0].update({ phone: '0987-654-321' }))
+    // 背景重讀在寫入前就送出，回應是寫入前的舊資料
+    await act(async () => reread.resolve(me('E0009', '0912-345-678', 'https://files.test/new.jpg')))
+    await settle()
+    expect(views[0]).toMatchObject({ status: 'ready', profile: { phone: '0987-654-321' } })
+  })
+
+  it('a failed background read keeps the data shown and no failure message', async () => {
+    replies.push(me('E0009', null, 'https://files.test/old.jpg'), 'network')
+    await render([9])
+    await act(async () => views[0].reportAvatarError('https://files.test/old.jpg'))
+    await settle()
+    expect(views[0]).toMatchObject({ status: 'ready', profile: { employeeNo: 'E0009', avatarUrl: 'https://files.test/old.jpg' } })
+  })
+})
+
 describe('useProfile in demo mode', () => {
   it('uses the account data (mock and eip.account.v1) and sends no request', async () => {
     vi.stubEnv('VITE_API_BASE_URL', '')
@@ -173,7 +269,13 @@ describe('useProfile in demo mode', () => {
     expect(calls).toHaveLength(0)
     expect(views[0]).toMatchObject({
       status: 'ready',
-      profile: { employeeNo: 'EMP-000009', jobTitle: '業務專員', email: 'xiaoming.wang@company.com', phone: '0912-345-678' },
+      profile: {
+        employeeNo: 'EMP-000009',
+        jobTitle: '業務專員',
+        email: 'xiaoming.wang@company.com',
+        phone: '0912-345-678',
+        avatarUrl: null,
+      },
     })
   })
 })

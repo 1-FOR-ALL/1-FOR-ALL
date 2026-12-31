@@ -4,17 +4,18 @@ import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Dialog } from '../../../components/ui/Dialog'
 import { TextField } from '../../../components/ui/TextField'
-import { isApiEnabled } from '../../../lib/api/client'
+import { ApiError, isApiEnabled } from '../../../lib/api/client'
 import { AvatarCropDialog } from '../components/AvatarCropDialog'
 import { ProfileStatus } from '../components/ProfileStatus'
 import { Avatar, Card, ErrorBanner, Page } from '../components/ui'
 import { AccountStorageError, type StoredAccount } from '../data/accountStore'
 import { useAccount } from '../data/useAccount'
+import { removeAvatar, updatePhone, uploadAvatar } from '../data/profileApi'
 import { profileOf, useProfile } from '../data/useProfile'
 import { departmentText } from '../profileText'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
-import { avatarFileError, formatMegabytes, validatePhone } from '../validation'
+import { BACKEND_PHONE_FORMAT_ERROR, avatarFileError, formatMegabytes, validateBackendPhone, validatePhone } from '../validation'
 
 /** 頭像在這次編輯中的狀態：沒動、已移除、選了新圖（按儲存才生效） */
 type PendingAvatar = { kind: 'unchanged' } | { kind: 'removed' } | { kind: 'selected'; dataUrl: string; fileName: string; size: number }
@@ -25,11 +26,31 @@ interface FieldErrors {
 
 type SavedDialog = 'avatar' | 'data' | null
 
+const UNKNOWN_RESULT = '無法確認是否已儲存，請重新載入確認，或再按一次「儲存」'
+
+/**
+ * 後端寫入失敗的提示；401 回傳 null（交給共用的登入流程）。
+ * 電話的 400 不在這裡處理（顯示在電話欄位下方）。
+ */
+function saveErrorMessage(error: unknown, part: 'phone' | 'avatar'): string | null {
+  if (!(error instanceof ApiError)) return '伺服器暫時無法儲存，請稍後再試'
+  if (error.status === 401) return null
+  // 連不上、逾時、回應格式不正確：不知道後端有沒有收到；三支 API 重送結果都相同，可以直接再按一次
+  if (error.status === 0) return UNKNOWN_RESULT
+  if (error.status === 403 && error.code === 'PASSWORD_CHANGE_REQUIRED') return '請先變更密碼後再修改資料'
+  if (part === 'avatar') {
+    if (error.status === 413) return '頭像檔案超過 2MB'
+    if (error.status === 415) return '頭像只支援 JPG / PNG'
+    if (error.status === 400) return '頭像檔案無法上傳，請重新選擇'
+  }
+  return '伺服器暫時無法儲存，請稍後再試'
+}
+
 /**
  * 編輯資料：姓名、員工編號、部門、職稱、Email 唯讀（Email 是登入帳號，只能由人員帳號後臺修改）；
  * 電話選填可改；頭像上傳、裁切、移除。
- * 後端模式：員工編號、職稱、Email、電話來自後端（GET /api/auth/me）且都唯讀（後端還沒有本人修改電話的 API，F2E05_projectData#17），
- * 頭像只存在這台瀏覽器，「儲存」只存頭像
+ * 後端模式：員工編號、職稱、Email、電話、頭像來自後端（GET /api/auth/me）；電話（09XX-XXX-XXX）與頭像存到後端，
+ * 先送電話、成功後再送頭像，部分失敗時保留還沒存的部分
  */
 export function ProfileEditPage() {
   const navigate = useNavigate()
@@ -50,8 +71,15 @@ export function ProfileEditPage() {
   const [cropFile, setCropFile] = useState<File | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saved, setSaved] = useState<SavedDialog>(null)
+  // 後端模式：電話欄位的內容；null 表示還沒改過，顯示後端的值（個人資料讀到後才有）
+  const [apiPhoneInput, setApiPhoneInput] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
 
-  const shownAvatar = pending.kind === 'selected' ? pending.dataUrl : pending.kind === 'removed' ? null : account.avatar
+  const apiPhone = apiPhoneInput ?? profile?.phone ?? ''
+  const shownAvatar = pending.kind === 'selected' ? pending.dataUrl : pending.kind === 'removed' ? null : (profile?.avatarUrl ?? null)
+  // 後端模式：個人資料讀到、且電話或頭像有變動時才能儲存（基準值是共用的個人資料，儲存成功後跟著更新）
+  const apiCanSave = profile !== undefined && !saving && (apiPhone.trim() !== profile.phone || pending.kind !== 'unchanged')
   const errorCount = Object.values(errors).filter(Boolean).length
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -68,19 +96,66 @@ export function ProfileEditPage() {
     setCropFile(null)
   }
 
-  const save = () => {
-    // 後端模式：電話唯讀、不存，只存頭像；頭像沒動時「儲存」是停用的
-    if (api && pending.kind === 'unchanged') return
-    let savedPhone: string | undefined
-    if (!api) {
-      const phoneResult = validatePhone(phone)
-      setErrors({ phone: phoneResult.ok ? undefined : phoneResult.error })
-      if (!phoneResult.ok) return
-      savedPhone = phoneResult.value
+  /** 後端模式的儲存：先送電話、成功後再送頭像；寫入成功的部分更新共用的個人資料 */
+  const saveToBackend = async () => {
+    if (savingRef.current || !profile) return
+    const phoneResult = validateBackendPhone(apiPhone)
+    setErrors({ phone: phoneResult.ok ? undefined : phoneResult.error })
+    if (!phoneResult.ok) return
+    const phoneChanged = (phoneResult.value ?? '') !== profile.phone
+    const avatar = pending
+    // 寫入結果要套用到送出時的登入者（換人後才回來的結果不套用）
+    const applyProfile = view.update
+    savingRef.current = true
+    setSaving(true)
+    setSaveError(null)
+    let phoneSaved = false
+    try {
+      if (phoneChanged) {
+        try {
+          applyProfile(await updatePhone(phoneResult.value))
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 400) setErrors({ phone: BACKEND_PHONE_FORMAT_ERROR })
+          else setSaveError(saveErrorMessage(error, 'phone'))
+          return
+        }
+        phoneSaved = true
+        setApiPhoneInput(null)
+      }
+      try {
+        if (avatar.kind === 'selected') applyProfile({ avatarUrl: await uploadAvatar(avatar.dataUrl) })
+        if (avatar.kind === 'removed') {
+          await removeAvatar()
+          applyProfile({ avatarUrl: null })
+        }
+      } catch (error) {
+        const message = saveErrorMessage(error, 'avatar')
+        if (message && phoneSaved) {
+          // 結果不明時不能說「沒有儲存」
+          setSaveError(message === UNKNOWN_RESULT ? `電話已儲存，頭像${UNKNOWN_RESULT}` : `電話已儲存，頭像沒有儲存：${message}`)
+        } else setSaveError(message)
+        return
+      }
+      setPending({ kind: 'unchanged' })
+      setSaved(avatar.kind === 'unchanged' ? 'data' : 'avatar')
+    } finally {
+      savingRef.current = false
+      setSaving(false)
     }
+  }
+
+  const save = () => {
+    if (api) {
+      void saveToBackend()
+      return
+    }
+    const phoneResult = validatePhone(phone)
+    setErrors({ phone: phoneResult.ok ? undefined : phoneResult.error })
+    if (!phoneResult.ok) return
+    const savedPhone = phoneResult.value
 
     const patch: StoredAccount = {}
-    if (savedPhone !== undefined && savedPhone !== baselinePhone.trim()) patch.phone = savedPhone
+    if (savedPhone !== baselinePhone.trim()) patch.phone = savedPhone
     if (pending.kind === 'selected') patch.avatar = pending.dataUrl
     if (pending.kind === 'removed') patch.avatar = null
     try {
@@ -93,10 +168,8 @@ export function ProfileEditPage() {
       throw error
     }
     setSaveError(null)
-    if (savedPhone !== undefined) {
-      setPhone(savedPhone)
-      setBaselinePhone(savedPhone)
-    }
+    setPhone(savedPhone)
+    setBaselinePhone(savedPhone)
     setSaved(pending.kind === 'unchanged' ? 'data' : 'avatar')
   }
 
@@ -109,14 +182,14 @@ export function ProfileEditPage() {
     <Page title="編輯資料">
       <Card className="flex flex-col gap-6">
         <div className="flex items-center gap-6">
-          <Avatar name={currentUser.name} src={shownAvatar} size={80} />
+          <Avatar name={currentUser.name} src={shownAvatar} size={80} onError={view.reportAvatarError} />
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
-              <Button variant="secondary" onClick={() => fileInput.current?.click()}>
+              <Button variant="secondary" disabled={saving} onClick={() => fileInput.current?.click()}>
                 {shownAvatar ? '更換頭像' : '上傳頭像'}
               </Button>
               {shownAvatar && (
-                <Button variant="text" onClick={() => setPending({ kind: 'removed' })}>
+                <Button variant="text" disabled={saving} onClick={() => setPending({ kind: 'removed' })}>
                   移除
                 </Button>
               )}
@@ -130,7 +203,6 @@ export function ProfileEditPage() {
               />
             </div>
             <p className="text-[13px] leading-5 text-ink-2">{avatarNote}</p>
-            {api && <p className="text-[13px] leading-5 text-ink-2">頭像目前只存在這台瀏覽器，其他人與其他裝置看不到</p>}
           </div>
         </div>
         {fileError && <ErrorBanner title="錯誤" message={fileError} />}
@@ -158,25 +230,22 @@ export function ProfileEditPage() {
                 <dt className="text-[12px] leading-4 font-bold text-ink-2">Email</dt>
                 <dd className="text-[15px] leading-6 wrap-anywhere">{profile.email || '—'}</dd>
               </div>
-              {api && (
-                <div className="col-span-4 flex min-w-0 flex-col gap-1">
-                  <dt className="text-[12px] leading-4 font-bold text-ink-2">電話</dt>
-                  <dd className="text-[15px] leading-6 wrap-anywhere">{profile.phone || '—'}</dd>
-                </div>
-              )}
             </dl>
           )}
         </div>
 
-        {!api && (
+        {/* 後端模式：個人資料讀到後才顯示（才知道目前的電話） */}
+        {(!api || profile) && (
           <div className="grid grid-cols-2 gap-6 border-t border-line pt-6">
             <TextField
               label="電話"
-              value={phone}
+              value={api ? apiPhone : phone}
               error={errors.phone}
-              hint="選填，只能包含數字、空白與 - +"
+              hint={api ? '選填，格式為 09XX-XXX-XXX' : '選填，只能包含數字、空白與 - +'}
+              disabled={saving}
               onChange={(event) => {
-                setPhone(event.target.value)
+                if (api) setApiPhoneInput(event.target.value)
+                else setPhone(event.target.value)
                 setErrors((current) => ({ ...current, phone: undefined }))
               }}
             />
@@ -187,10 +256,10 @@ export function ProfileEditPage() {
         {saveError && <ErrorBanner title="儲存失敗" message={saveError} />}
 
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" className="h-11 px-4" onClick={() => navigate(accountPaths.profile)}>
+          <Button variant="secondary" className="h-11 px-4" disabled={saving} onClick={() => navigate(accountPaths.profile)}>
             取消
           </Button>
-          <Button className="h-11 px-4" disabled={api && pending.kind === 'unchanged'} onClick={save}>
+          <Button className="h-11 px-4" disabled={api && !apiCanSave} onClick={save}>
             儲存
           </Button>
         </div>

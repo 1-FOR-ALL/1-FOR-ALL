@@ -1,0 +1,16 @@
+## 1. 後端 API 與個人資料快取
+
+- [x] 1.1 依 design「後端錯誤對應成中文提示」擴充 `src/features/account/data/profileApi.ts`：`fetchProfile` 多回傳 `avatarUrl`（`avatar_url` 為字串或 null，其他值或缺欄位丟出「伺服器回應的格式不正確」）；新增 `updatePhone(phone)` 送 `PATCH /api/auth/me` 並以相同規則解析回應、`uploadAvatar(dataUrl)` 把 JPEG data URL 轉成 Blob 以 `FormData` 欄位 `file` 送 `PUT /api/auth/me/avatar` 並回傳 `avatar_url`、`removeAvatar()` 送 `DELETE /api/auth/me/avatar`，失敗時原樣丟出 `ApiError`（Profile data in backend mode、Saving profile changes to the backend）；驗證：`src/features/account/data/profileApi.test.ts` 新增各 API 的方法、路徑、body、回應解析、錯誤原樣丟出與 `avatar_url` 格式檢查的測試並通過。
+- [x] 1.2 [after: 1.1] 依 design「寫入成功後更新共用的個人資料」與「頭像網址過期時重新讀取個人資料」擴充 `src/features/account/data/useProfile.ts`：提供寫入後更新目前鍵（登入者 id＋憑證）快取的函式，換人或換憑證後才回來的寫入結果不套用；提供背景重讀（保留畫面資料、不切回 loading）且同一個頭像網址只觸發一次的函式（Profile data in backend mode）；驗證：`src/features/account/data/useProfile.dom.test.tsx` 新增寫入後更新、換人後不套用、背景重讀不顯示載入中、同一網址只重讀一次的測試並通過。
+
+## 2. 頁面
+
+- [x] 2.1 [after: 1.2] 依 design「後端模式下頭像存到後端」與「頭像網址過期時重新讀取個人資料」：`src/features/account/components/ui.tsx` 的 `Avatar` 圖片載入失敗時改顯示姓名第一個字並呼叫回呼；帳號資訊首頁與個人資訊頁在後端模式顯示 `avatarUrl`（讀取中、失敗時顯示姓名第一個字），不讀 `eip.account.v1` 的頭像，載入失敗時觸發背景重讀；示範模式不變（Profile data in backend mode）；驗證：`src/features/account/pages/apiProfile.dom.test.tsx` 新增情境 Profile from the backend（含頭像）、Another user signs in（不顯示前一位的頭像）、Expired avatar address 的測試並通過。
+- [x] 2.2 [after: 2.1] 依 design「後端模式下電話可編輯並存到後端」調整編輯頁 `src/features/account/pages/ProfileEditPage.tsx` 與 `src/features/account/validation.ts`：後端模式下個人資料讀到後顯示預填後端值的電話欄位與提示「選填，格式為 09XX-XXX-XXX」，接受 `09XX-XXX-XXX` 或 `09` 開頭的 10 位數字並統一格式、空白表示清除，其他輸入顯示「電話格式為 09XX-XXX-XXX」；頭像區顯示後端頭像、拿掉「只存在這台瀏覽器」提示；「儲存」只在個人資料讀到且電話或頭像有變動時可按；讀取中、失敗時不顯示電話欄位（Edit page fields、Phone validation、Edit page in backend mode）；驗證：`apiProfile.dom.test.tsx` 把原本的電話唯讀、頭像存本機兩項測試改成情境 Phone is editable、Backend phone format（照規格的 Example 表逐列測試），並涵蓋 Cancel editing in backend mode；`validation.test.ts` 新增後端電話格式的測試；全部通過。
+- [x] 2.3 [after: 2.2] 依 design「電話與頭像分開送出，部分失敗時保留未儲存的修改」與「後端錯誤對應成中文提示」實作編輯頁的儲存：先送有改的電話、成功後再送有改的頭像（上傳或移除），送出中停用「儲存」「取消」、頭像按鈕與電話欄位；全部成功開結果對話框並用寫入回應更新共用的個人資料；電話失敗不送頭像；電話成功頭像失敗時顯示「電話已儲存，頭像沒有儲存：原因」、更新電話基準值、下次只送頭像；各錯誤依規格的對照表顯示；後端模式不寫入 `eip.account.v1`（Saving profile changes、Saving profile changes to the backend）；驗證：`apiProfile.dom.test.tsx` 新增情境 Save phone and avatar、Remove the avatar、Avatar fails after the phone is saved、Backend rejects the phone、Result is unknown，以及 413／415／其他 400／403 `PASSWORD_CHANGE_REQUIRED`／5xx 的提示、401 不顯示提示、連按只送一次、存檔後返回個人資訊頁不另外送 `GET /api/auth/me` 的測試並通過。
+
+## 3. 檢查與驗收
+
+- [x] 3.1 [after: 2.3] 全部檢查通過：`npm test`、`npm run lint`、`npm run build`、`npx prettier --no-semi --single-quote --print-width 140 --check src/features/account`、`spectra validate account-profile-write-api`；示範模式的 `src/features/account/pages/profile.dom.test.tsx` 測試內容不修改仍全部通過（只在測試上方加情境標記註解）；驗證：各指令的輸出。
+- [x] 3.2 [after: 3.1] 使用者以後端模式（連已部署的後端）開啟 `/account/profile/edit`，修改並清除電話、上傳並移除頭像，在另一個瀏覽器登入同一帳號確認；驗證：兩個瀏覽器的個人資訊頁都顯示新的電話與頭像，移除後顯示姓名第一個字。
+  - 2026-12-31 經使用者授權，由 agent 代為驗收：clone 以 localhost:5173 連已部署的後端，用 Playwright 開兩個獨立的瀏覽器登入同一帳號（e001），改電話（輸入 0900111222 → 另一個瀏覽器顯示 0900-111-222）、清除電話（顯示 —）、格式不符不送出、上傳頭像（另一個瀏覽器圖片載入成功）、移除頭像（另一個瀏覽器與首頁顯示姓名第一個字）全部通過；請求為 PATCH /api/auth/me 200、PUT /api/auth/me/avatar 200、DELETE /api/auth/me/avatar 204。測完已還原（電話空白、無頭像）。

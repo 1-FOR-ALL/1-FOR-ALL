@@ -3,10 +3,12 @@ import {
   CONFIRM_MISMATCH_ERROR,
   EMAIL_FORMAT_ERROR,
   NEW_PASSWORD_RULE_ERROR,
+  BACKEND_PHONE_FORMAT_ERROR,
   PHONE_FORMAT_ERROR,
   avatarFileError,
   unmetRules,
   validateEmail,
+  validateBackendPhone,
   validatePhone,
   validatePasswordForm,
 } from './validation'
@@ -24,10 +26,12 @@ describe('Email and phone validation', () => {
     expect(validateEmail('  name@company.com ')).toEqual({ ok: true, value: 'name@company.com' })
   })
 
+  // spectra-scenario: account-profile / Invalid phone / validation table
   it.each(['0912a45678', '02-1234-5678#123', '（02）12345678'])('phone %j is rejected', (input) => {
     expect(validatePhone(input)).toEqual({ ok: false, error: PHONE_FORMAT_ERROR })
   })
 
+  // spectra-scenario: account-profile / Invalid phone / validation table
   it.each([
     ['', ''],
     ['  ', ''],
@@ -37,6 +41,26 @@ describe('Email and phone validation', () => {
   ])('phone %j is valid and saved as %j', (input, value) => {
     expect(validatePhone(input)).toEqual({ ok: true, value })
   })
+})
+
+describe('Backend phone format (09XX-XXX-XXX)', () => {
+  // spectra-scenario: account-profile / Backend phone format / phone inputs
+  it.each([
+    ['0912-345-678', '0912-345-678'],
+    [' 0912345678 ', '0912-345-678'],
+    ['', null],
+    ['   ', null],
+  ])('%j is sent as %j', (input, value) => {
+    expect(validateBackendPhone(input)).toEqual({ ok: true, value })
+  })
+
+  // spectra-scenario: account-profile / Backend phone format / phone inputs
+  it.each(['0912 345 678', '+886912345678', '02-1234-5678', '0812-345-678', '091234567', '09123456789', '0912-345678', '0912-345-6789'])(
+    '%j: 電話格式為 09XX-XXX-XXX',
+    (input) => {
+      expect(validateBackendPhone(input)).toEqual({ ok: false, error: BACKEND_PHONE_FORMAT_ERROR })
+    },
+  )
 })
 
 describe('Password rules checklist', () => {

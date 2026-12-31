@@ -5,10 +5,11 @@ import { fetchProfile, type ApiProfile } from './profileApi'
 import { useAccount } from './useAccount'
 
 /*
- * 個人資訊頁、帳號資訊首頁、編輯頁用的員工編號、職稱、Email、電話。
+ * 個人資訊頁、帳號資訊首頁、編輯頁用的員工編號、職稱、Email、電話、頭像。
  * 示範模式：帳號資料（mock 為底、eip.account.v1 覆蓋）。
  * 後端模式：GET /api/auth/me。結果放在模組層級，以「登入者 id＋登入憑證」為鍵，三個頁面共用，切換頁面不重複請求；
  * 換帳號或換憑證時丟掉前一份、取消舊請求，晚到的舊回應不採用。重新載入（retry）才重讀。
+ * 寫入成功後以 update 更新這一份；頭像網址是短效的，圖片載入失敗時以 reportAvatarError 在背景重讀一次。
  */
 
 export type ProfileView =
@@ -21,6 +22,10 @@ interface Entry {
   key: string
   state: ProfileView
   controller: AbortController
+  /** 已因圖片載入失敗而重讀過的頭像網址 */
+  reportedUrls: Set<string>
+  /** 圖片載入失敗後重讀得到的網址；它再失敗就不再重讀 */
+  rereadUrl: string | null
 }
 
 const LOADING: ProfileView = { status: 'loading' }
@@ -71,7 +76,7 @@ function start(target: Entry) {
 function ensure(key: string) {
   if (entry?.key === key) return
   entry?.controller.abort()
-  entry = { key, state: LOADING, controller: new AbortController() }
+  entry = { key, state: LOADING, controller: new AbortController(), reportedUrls: new Set(), rereadUrl: null }
   start(entry)
   notify()
 }
@@ -81,6 +86,37 @@ function retry(key: string) {
   entry.state = LOADING
   start(entry)
   notify()
+}
+
+/** 寫入成功後更新這一份；換人或換憑證後才回來的寫入結果不套用 */
+function update(key: string, change: Partial<ApiProfile>) {
+  if (entry?.key !== key || entry.state.status !== 'ready') return
+  // 還在等的背景重讀是寫入前送出的，回應可能是舊資料：取消，不讓它蓋掉剛寫入的內容
+  entry.controller.abort()
+  entry.state = { status: 'ready', profile: { ...entry.state.profile, ...change } }
+  notify()
+}
+
+/** 畫面上的頭像網址載入失敗：在背景重讀一次（不切回載入中，失敗也維持現有資料） */
+function reportAvatarError(key: string, url: string) {
+  const target = entry
+  if (target?.key !== key || target.state.status !== 'ready') return
+  if (target.state.profile.avatarUrl !== url || target.reportedUrls.has(url) || target.rereadUrl === url) return
+  target.reportedUrls.add(url)
+  target.controller.abort()
+  const controller = new AbortController()
+  target.controller = controller
+  fetchProfile(controller.signal).then(
+    (profile) => {
+      if (entry !== target || controller.signal.aborted) return
+      target.rereadUrl = profile.avatarUrl
+      target.state = { status: 'ready', profile }
+      notify()
+    },
+    () => {
+      // 維持畫面上的資料；401 交給共用的登入流程
+    },
+  )
 }
 
 /** 讀到的個人資料；讀取中、失敗時為 undefined */
@@ -94,8 +130,16 @@ export function forgetProfileInPage() {
   entry = null
 }
 
-/** 登入者的員工編號、職稱、Email、電話；頭像另由 useAccount 讀取 */
-export function useProfile(userId: number): ProfileView & { retry: () => void } {
+export type ProfileHandle = ProfileView & {
+  retry: () => void
+  /** 寫入成功後更新三個頁面共用的資料；用的是呼叫時那一位登入者的鍵（示範模式不做事，資料已存在 eip.account.v1） */
+  update: (change: Partial<ApiProfile>) => void
+  /** 頭像圖片載入失敗時呼叫，傳入失敗的網址 */
+  reportAvatarError: (url: string) => void
+}
+
+/** 登入者的員工編號、職稱、Email、電話、頭像 */
+export function useProfile(userId: number): ProfileHandle {
   const api = isApiEnabled()
   const { account } = useAccount(userId)
   const key = useSyncExternalStore(
@@ -112,12 +156,15 @@ export function useProfile(userId: number): ProfileView & { retry: () => void } 
     if (api) ensure(key)
   }, [api, key])
   const onRetry = useCallback(() => retry(key), [key])
+  const onUpdate = useCallback((change: Partial<ApiProfile>) => update(key, change), [key])
+  const onAvatarError = useCallback((url: string) => reportAvatarError(key, url), [key])
+  const handlers = { retry: onRetry, update: onUpdate, reportAvatarError: onAvatarError }
 
   if (!api) {
-    const { employeeNo, jobTitle, email, phone } = account
-    return { status: 'ready', profile: { employeeNo, jobTitle, email, phone }, retry: onRetry }
+    const { employeeNo, jobTitle, email, phone, avatar } = account
+    return { status: 'ready', profile: { employeeNo, jobTitle, email, phone, avatarUrl: avatar }, ...handlers }
   }
-  return { ...snapshot, retry: onRetry }
+  return { ...snapshot, ...handlers }
 }
 
 const noopSubscribe = () => () => {}

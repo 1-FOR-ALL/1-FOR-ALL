@@ -5,7 +5,6 @@ import { useAuth } from '../../../auth/authContext'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Avatar, Card, Page } from '../components/ui'
-import { useAccount } from '../data/useAccount'
 import { profileOf, useProfile } from '../data/useProfile'
 import { departmentText, subtitleOf } from '../profileText'
 import type { SectionKey } from '../routes'
@@ -20,9 +19,9 @@ const entries: { key: SectionKey; title: string; description: string }[] = [
 /** 帳號資訊首頁：個人摘要、登出、兩張入口卡片 */
 export function AccountHomePage() {
   const { currentUser } = useCurrentUser()
-  const { account } = useAccount(currentUser.id)
-  // 職稱副標：後端模式讀取中、失敗時只顯示部門
-  const profile = profileOf(useProfile(currentUser.id))
+  // 職稱副標：後端模式讀取中、失敗時只顯示部門；頭像在讀取中、失敗時顯示姓名第一個字
+  const view = useProfile(currentUser.id)
+  const profile = profileOf(view)
   const { tabs } = useAccountTabs()
   const { signOut } = useAuth()
   const navigate = useNavigate()
@@ -38,7 +37,7 @@ export function AccountHomePage() {
   return (
     <Page>
       <Card className="flex items-center gap-6">
-        <Avatar name={currentUser.name} src={account.avatar} size={64} />
+        <Avatar name={currentUser.name} src={profile?.avatarUrl ?? null} size={64} onError={view.reportAvatarError} />
         <div className="min-w-0 flex-1">
           <p className="text-[20px] leading-7 font-bold">{currentUser.name}</p>
           <p className="text-[13px] leading-5 text-ink-2">

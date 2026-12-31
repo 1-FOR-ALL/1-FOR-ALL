@@ -4,16 +4,14 @@ import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { ProfileStatus } from '../components/ProfileStatus'
 import { Avatar, Card, Page } from '../components/ui'
-import { useAccount } from '../data/useAccount'
 import { profileOf, useProfile } from '../data/useProfile'
 import { departmentText, subtitleOf } from '../profileText'
 import { accountPaths } from '../routes'
 
-/** 個人資訊：頁首摘要與「基本資料」六個欄位；後端模式下員工編號、職稱、Email、電話來自後端，讀取中、失敗時顯示提示 */
+/** 個人資訊：頁首摘要與「基本資料」六個欄位；後端模式下員工編號、職稱、Email、電話、頭像來自後端，讀取中、失敗時顯示提示 */
 export function ProfilePage() {
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
-  const { account } = useAccount(currentUser.id)
   const view = useProfile(currentUser.id)
   const profile = profileOf(view)
 
@@ -31,7 +29,7 @@ export function ProfilePage() {
   return (
     <Page title="個人資訊">
       <Card className="flex items-center gap-6">
-        <Avatar name={currentUser.name} src={account.avatar} size={64} />
+        <Avatar name={currentUser.name} src={profile?.avatarUrl ?? null} size={64} onError={view.reportAvatarError} />
         <div className="min-w-0 flex-1">
           <p className="text-[20px] leading-7 font-bold">{currentUser.name}</p>
           <p className="text-[13px] leading-5 text-ink-2">
