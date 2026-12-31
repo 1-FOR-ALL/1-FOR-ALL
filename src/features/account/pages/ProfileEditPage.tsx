@@ -11,7 +11,7 @@ import { Avatar, Card, ErrorBanner, Page } from '../components/ui'
 import { AccountStorageError, type StoredAccount } from '../data/accountStore'
 import { useAccount } from '../data/useAccount'
 import { removeAvatar, updatePhone, uploadAvatar } from '../data/profileApi'
-import { currentProfileOwner, profileOf, useProfile } from '../data/useProfile'
+import { profileOf, readProfileOwner, useProfile } from '../data/useProfile'
 import { departmentText } from '../profileText'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
@@ -27,6 +27,8 @@ interface FieldErrors {
 type SavedDialog = 'avatar' | 'data' | null
 
 const UNKNOWN_RESULT = '無法確認是否已儲存，請重新載入確認，或再按一次「儲存」'
+const SIGN_IN_UNCONFIRMED = '暫時無法確認登入狀態，請稍後再按一次「儲存」'
+const PHONE_SAVED_AVATAR_NOT_SENT = '電話已儲存，頭像尚未送出。請稍後再按一次「儲存」'
 
 /**
  * 後端寫入失敗的提示；401 回傳 null（交給共用的登入流程）。
@@ -78,8 +80,13 @@ export function ProfileEditPage() {
 
   const apiPhone = apiPhoneInput ?? profile?.phone ?? ''
   const shownAvatar = pending.kind === 'selected' ? pending.dataUrl : pending.kind === 'removed' ? null : (profile?.avatarUrl ?? null)
+  // 後端模式：欄位和後端的電話一字不差時不檢查格式（後端既有的電話可能不是 09XX-XXX-XXX，只換頭像時不該被擋）；null 表示沒改
+  const apiPhoneResult = profile !== undefined && apiPhone.trim() !== profile.phone ? validateBackendPhone(apiPhone) : null
+  // 換成要送出的寫法後才比較：同一個號碼的另一種寫法（例如沒有連字號）不算改過
+  const apiPhoneChanged =
+    profile !== undefined && apiPhoneResult !== null && (!apiPhoneResult.ok || (apiPhoneResult.value ?? '') !== profile.phone)
   // 後端模式：個人資料讀到、且電話或頭像有變動時才能儲存（基準值是共用的個人資料，儲存成功後跟著更新）
-  const apiCanSave = profile !== undefined && !saving && (apiPhone.trim() !== profile.phone || pending.kind !== 'unchanged')
+  const apiCanSave = profile !== undefined && !saving && (apiPhoneChanged || pending.kind !== 'unchanged')
   const errorCount = Object.values(errors).filter(Boolean).length
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -99,15 +106,31 @@ export function ProfileEditPage() {
   /** 後端模式的儲存：先送電話、成功後再送頭像；寫入成功的部分更新共用的個人資料 */
   const saveToBackend = async () => {
     if (savingRef.current || !profile) return
-    const phoneResult = validateBackendPhone(apiPhone)
-    setErrors({ phone: phoneResult.ok ? undefined : phoneResult.error })
-    if (!phoneResult.ok) return
-    const phoneChanged = (phoneResult.value ?? '') !== profile.phone
+    const phoneResult = apiPhoneResult
+    setErrors({ phone: phoneResult && !phoneResult.ok ? phoneResult.error : undefined })
+    if (phoneResult && !phoneResult.ok) return
+    const phoneChanged = apiPhoneChanged
+    const phoneValue = phoneResult?.value ?? null
     const avatar = pending
     // 按下儲存時的登入者與憑證：要和這個畫面讀資料用的一致；之後每一步都確認沒有換人、換憑證或登出
-    const owner = currentProfileOwner()
-    if (owner === null || owner !== view.ownerKey) return
-    const sameOwner = () => currentProfileOwner() === owner
+    const start = readProfileOwner()
+    // 暫時讀不到登入狀態：不送出，但要說明，保留所有修改讓使用者再按一次
+    if (start.status === 'unknown') {
+      setSaveError(SIGN_IN_UNCONFIRMED)
+      return
+    }
+    if (start.status !== 'known' || start.key !== view.ownerKey) return
+    const owner = start.key
+    // 寫入前要確實讀到同一個登入者與憑證
+    const sameOwner = () => {
+      const now = readProfileOwner()
+      return now.status === 'known' && now.key === owner
+    }
+    // 確定已換人、換憑證或登出：不顯示結果，避免新的登入者看到前一個人的結果；只是暫時讀不到時照常顯示
+    const ownerChanged = () => {
+      const now = readProfileOwner()
+      return now.status === 'none' || (now.status === 'known' && now.key !== owner)
+    }
     // 寫入結果要套用到送出時的登入者（換人後才回來的結果不套用）
     const applyProfile = view.update
     savingRef.current = true
@@ -117,9 +140,9 @@ export function ProfileEditPage() {
     try {
       if (phoneChanged) {
         try {
-          applyProfile(await updatePhone(phoneResult.value))
+          applyProfile(await updatePhone(phoneValue))
         } catch (error) {
-          if (!sameOwner()) return
+          if (ownerChanged()) return
           if (error instanceof ApiError && error.status === 400) setErrors({ phone: BACKEND_PHONE_FORMAT_ERROR })
           else setSaveError(saveErrorMessage(error, 'phone'))
           return
@@ -128,7 +151,11 @@ export function ProfileEditPage() {
         setApiPhoneInput(null)
       }
       // 頭像 API 送出時用的是當下的憑證：換人、換憑證、登出或讀不到登入狀態時不送，避免改到別人的頭像
-      if (avatar.kind !== 'unchanged' && !sameOwner()) return
+      if (avatar.kind !== 'unchanged' && !sameOwner()) {
+        // 只是暫時讀不到：說明頭像還沒送出，保留選好的頭像；電話已是新的基準值，下次只送頭像
+        if (!ownerChanged()) setSaveError(phoneSaved ? PHONE_SAVED_AVATAR_NOT_SENT : SIGN_IN_UNCONFIRMED)
+        return
+      }
       try {
         if (avatar.kind === 'selected') applyProfile({ avatarUrl: await uploadAvatar(avatar.dataUrl) })
         if (avatar.kind === 'removed') {
@@ -136,7 +163,7 @@ export function ProfileEditPage() {
           applyProfile({ avatarUrl: null })
         }
       } catch (error) {
-        if (!sameOwner()) return
+        if (ownerChanged()) return
         const message = saveErrorMessage(error, 'avatar')
         if (message && phoneSaved) {
           // 結果不明時不能說「沒有儲存」
@@ -144,7 +171,8 @@ export function ProfileEditPage() {
         } else setSaveError(message)
         return
       }
-      if (!sameOwner()) return
+      if (ownerChanged()) return
+      setApiPhoneInput(null)
       setPending({ kind: 'unchanged' })
       setSaved(avatar.kind === 'unchanged' ? 'data' : 'avatar')
     } finally {

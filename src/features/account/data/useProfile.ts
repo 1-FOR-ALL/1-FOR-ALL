@@ -53,13 +53,17 @@ function keyOf(userId: number): string {
 }
 
 /**
- * 目前確實讀到的登入者與憑證（格式同 keyOf）。沒有憑證、已到期或這次讀不到存檔（不知道現在是誰）時為 null。
+ * 目前的登入者與憑證。known：這次確實讀到（key 格式同 keyOf）；none：沒有憑證或已到期（已登出）；
+ * unknown：這次讀不到存檔（暫時不知道現在是誰，稍後可能就讀得到）。
  * 寫入途中用它確認登入者沒有換：登入者 id 取自登入憑證本身，不用畫面上的使用者
  */
-export function currentProfileOwner(): string | null {
+export type ProfileOwner = { status: 'known'; key: string } | { status: 'none' } | { status: 'unknown' }
+
+export function readProfileOwner(): ProfileOwner {
   const state = readApiSessionState()
-  if (state.status !== 'ok' || !state.verified) return null
-  return `${state.session.user.id}:${tokenFingerprint(state.session.token)}`
+  if (state.status === 'unreadable' || (state.status === 'ok' && !state.verified)) return { status: 'unknown' }
+  if (state.status !== 'ok') return { status: 'none' }
+  return { status: 'known', key: `${state.session.user.id}:${tokenFingerprint(state.session.token)}` }
 }
 
 function start(target: Entry) {
@@ -157,7 +161,7 @@ export type ProfileHandle = ProfileView & {
   reportAvatarError: (url: string) => void
   /** 頭像圖片載入成功時呼叫，傳入載入的網址 */
   reportAvatarLoad: (url: string) => void
-  /** 這個畫面讀取資料用的登入者與憑證（格式同 currentProfileOwner） */
+  /** 這個畫面讀取資料用的登入者與憑證（格式同 readProfileOwner 的 key） */
   ownerKey: string
 }
 

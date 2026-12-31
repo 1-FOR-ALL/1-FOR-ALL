@@ -377,14 +377,24 @@ tests:
 
 In backend mode the edit page SHALL show 姓名, 員工編號, 部門, 職稱 and Email as read-only under the note 以下資料由人資部門維護，如需修改請聯絡人資, with the values from Requirement: Profile data in backend mode. Once the profile data has been read, the page SHALL show an editable optional field 電話 prefilled with the backend phone (empty when it is null) and the hint 選填，格式為 09XX-XXX-XXX. The avatar area SHALL show the backend avatar and SHALL allow upload, crop and remove, and SHALL NOT show 頭像目前只存在這台瀏覽器，其他人與其他裝置看不到.
 
-The phone SHALL be trimmed; an empty phone means clearing it. A non-empty phone SHALL be accepted as `09XX-XXX-XXX` or as ten digits starting with `09`, and SHALL be sent as `09XX-XXX-XXX`. Any other input SHALL show 電話格式為 09XX-XXX-XXX under the field with the summary banner 有 1 個欄位格式不符, and nothing SHALL be sent. The error SHALL clear when the user edits the field.
+The phone SHALL be trimmed; an empty phone means clearing it. A non-empty phone SHALL be accepted as `09XX-XXX-XXX` or as ten digits starting with `09`, and SHALL be sent as `09XX-XXX-XXX`. A phone whose trimmed text is the same as the backend phone SHALL NOT be checked, so that an existing backend phone in another format does not block saving only the avatar. Any other input SHALL show 電話格式為 09XX-XXX-XXX under the field with the summary banner 有 1 個欄位格式不符, and nothing SHALL be sent. The error SHALL clear when the user edits the field.
 
-儲存 SHALL be enabled only when the profile data has been read and the phone differs from the value at opening (or at the last successful save) or the avatar has been changed. While the profile data is loading or has failed, the read-only section SHALL show the same message and 重新載入 as the profile page, the phone field SHALL NOT be shown, and the avatar SHALL stay selectable.
+儲存 SHALL be enabled only when the profile data has been read and the phone differs from the value at opening (or at the last successful save) or the avatar has been changed. An accepted phone SHALL be compared in the `09XX-XXX-XXX` form it would be sent in, so the same number in another accepted form is not a change; after a successful save the field SHALL show the saved form. While the profile data is loading or has failed, the read-only section SHALL show the same message and 重新載入 as the profile page, the phone field SHALL NOT be shown, and the avatar SHALL stay selectable.
 
 #### Scenario: Phone is editable
 
 - **WHEN** 王小明 opens `/account/profile/edit` in backend mode and `GET /api/auth/me` returns `phone` `0912-345-678`
 - **THEN** the page shows a phone input with `0912-345-678` and the hint 選填，格式為 09XX-XXX-XXX, and 儲存 is disabled until something changes
+
+#### Scenario: Same phone in another form
+
+- **WHEN** the backend phone is `0912-345-678` and the user changes the field to `0912345678`
+- **THEN** 儲存 stays disabled
+
+#### Scenario: Unchanged phone in an old format
+
+- **WHEN** the backend phone is `02-2345-6789` and the user changes only the avatar and clicks 儲存
+- **THEN** no phone format error is shown and only `PUT /api/auth/me/avatar` is sent
 
 #### Scenario: Backend phone format
 
@@ -426,7 +436,7 @@ tests:
 
 In backend mode 儲存 SHALL first send a changed phone with `PATCH /api/auth/me` and body `{ "phone": <value or null> }`, and only after it succeeds SHALL send a changed avatar: a new avatar as the cropped JPEG in multipart field `file` to `PUT /api/auth/me/avatar`, a removed avatar with `DELETE /api/auth/me/avatar`. An unchanged phone or avatar SHALL NOT be sent. While saving, 儲存, 取消, the avatar buttons and the phone field SHALL be disabled, and a second click SHALL NOT send another request.
 
-儲存 SHALL remember the signed-in user and access token when it is clicked, taken from the stored sign-in itself rather than the page's user data, and SHALL send nothing when they do not match the ones the page read its data with. Before sending the avatar request, and before showing any result or message, it SHALL check the current sign-in again; when the user or the access token has changed, the user has signed out, or the sign-in cannot be read, it SHALL stop without sending the avatar request and without showing a result dialog or message, because the avatar requests use the access token current at the time they are sent.
+儲存 SHALL remember the signed-in user and access token when it is clicked, taken from the stored sign-in itself rather than the page's user data, and SHALL send nothing when they do not match the ones the page read its data with. Before sending the avatar request, and before showing any result or message, it SHALL check the current sign-in again, because the avatar requests use the access token current at the time they are sent. When the user or the access token has changed or the user has signed out, it SHALL stop without sending the avatar request and without showing a result dialog or message. When the sign-in cannot be read for the moment, it SHALL NOT send the next request either, and SHALL keep every unsaved change and show in the 儲存失敗 banner 暫時無法確認登入狀態，請稍後再按一次「儲存」 before anything is sent, or 電話已儲存，頭像尚未送出。請稍後再按一次「儲存」 when the phone has been saved and the avatar has not been sent; the saved phone SHALL become the new baseline. Once the avatar request has been sent, a sign-in that cannot be read SHALL NOT hide its result.
 
 When every sent request succeeds, the page SHALL open the result dialog described in Requirement: Saving profile changes. When the phone request fails, the avatar SHALL NOT be sent. When the phone succeeds and the avatar fails, the banner 儲存失敗 SHALL show 電話已儲存，頭像沒有儲存：<reason>, or 電話已儲存，頭像無法確認是否已儲存，請重新載入確認，或再按一次「儲存」 when the avatar request got no response, timed out or got an unreadable response; the saved phone SHALL become the new baseline, the unsaved avatar SHALL stay selected, and the next 儲存 SHALL send only the avatar. Failures SHALL be shown as follows, keeping every unsaved change:
 
@@ -467,6 +477,16 @@ Every message except the phone 400 and 401 SHALL be shown in the 儲存失敗 ba
 
 - **WHEN** 王小明 changes the phone and uploads or removes the avatar, clicks 儲存, and 林冠宇 signs in in another tab (or 王小明 gets a new access token) before `PATCH /api/auth/me` returns successfully
 - **THEN** only `PATCH /api/auth/me` is sent, no `PUT` or `DELETE /api/auth/me/avatar` is sent, no result dialog appears, and 林冠宇's avatar is unchanged
+
+#### Scenario: Sign-in cannot be read when saving
+
+- **WHEN** the stored sign-in cannot be read when the user clicks 儲存
+- **THEN** nothing is sent, the banner shows 暫時無法確認登入狀態，請稍後再按一次「儲存」, the phone and the avatar change are kept, and 儲存 sends them once the sign-in can be read again
+
+#### Scenario: Sign-in cannot be read before the avatar is sent
+
+- **WHEN** the user changes the phone and uploads or removes the avatar, clicks 儲存, and the stored sign-in cannot be read when `PATCH /api/auth/me` returns successfully
+- **THEN** only `PATCH /api/auth/me` is sent, the banner shows 電話已儲存，頭像尚未送出。請稍後再按一次「儲存」, the avatar change is kept, and the next 儲存 sends only the avatar request
 
 #### Scenario: Backend rejects the phone
 

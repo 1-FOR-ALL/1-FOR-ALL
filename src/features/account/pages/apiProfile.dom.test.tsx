@@ -96,6 +96,7 @@ afterEach(() => {
   app?.unmount()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('Profile data in backend mode: pages', () => {
@@ -286,6 +287,11 @@ async function chooseAvatar() {
   })
   await click(byText('確定', dialog() as HTMLElement))
 }
+/** 讓 localStorage 讀取拋錯（暫時讀不到登入資料）；回傳的 spy 用 mockRestore 還原 */
+const breakStorageRead = () =>
+  vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
+    throw new DOMException('blocked', 'SecurityError')
+  })
 const textInputs = () => document.querySelectorAll('main input:not([type="file"])')
 const saveButton = () => byText('儲存', document.querySelector('main')!) as HTMLButtonElement
 
@@ -351,13 +357,40 @@ describe('Edit page in backend mode', () => {
     expect(mainText()).not.toContain('電話格式為 09XX-XXX-XXX')
   })
 
-  it('the same number in another accepted form sends nothing and still shows 資料已更新', async () => {
+  // spectra-scenario: account-profile / Same phone in another form
+  it('the same number in another accepted form is not a change: 儲存 stays disabled', async () => {
     replies.push(me({ phone: '0912-345-678' }))
     await open('/account/profile/edit')
     await type(field('電話'), '0912345678')
+    expect(saveButton().disabled).toBe(true)
+    await type(field('電話'), '0912345679')
+    expect(saveButton().disabled).toBe(false)
+  })
+
+  it('the same number in another form with a new avatar sends only the avatar and the field shows the saved form', async () => {
+    replies.push(me({ phone: '0912-345-678' }))
+    writes.push({ status: 200, body: { message: 'ok', data: { avatar_url: 'https://files.test/b.jpg' } } })
+    await open('/account/profile/edit')
+    await type(field('電話'), '0912345678')
+    await chooseAvatar()
     await click(saveButton())
-    expect(sent).toEqual([])
-    expect(dialog()?.textContent).toContain('資料已更新')
+    await settle()
+    expect(sent.map((request) => request.route)).toEqual(['PUT /api/auth/me/avatar'])
+    expect(dialog()?.textContent).toContain('頭像已更新')
+    expect(field('電話').value).toBe('0912-345-678')
+  })
+
+  // spectra-scenario: account-profile / Unchanged phone in an old format
+  it('a backend phone in an old format is not checked when only the avatar changes', async () => {
+    replies.push(me({ phone: '02-2345-6789' }))
+    writes.push({ status: 200, body: { message: 'ok', data: { avatar_url: 'https://files.test/b.jpg' } } })
+    await open('/account/profile/edit')
+    await chooseAvatar()
+    await click(saveButton())
+    await settle()
+    expect(mainText()).not.toContain('電話格式為 09XX-XXX-XXX')
+    expect(sent.map((request) => request.route)).toEqual(['PUT /api/auth/me/avatar'])
+    expect(dialog()?.textContent).toContain('頭像已更新')
   })
 
   // spectra-scenario: account-profile / Cancel editing in backend mode
@@ -581,6 +614,81 @@ describe('Saving profile changes to the backend', () => {
     await settle()
     expect(sent.map((request) => request.route)).toEqual(['PATCH /api/auth/me'])
     expect(dialog()).toBeNull()
+  })
+
+  // spectra-scenario: account-profile / Sign-in cannot be read when saving
+  it('the sign-in cannot be read when 儲存 is clicked: nothing is sent, a message is shown, and 儲存 works once it can be read', async () => {
+    replies.push(me({ phone: '0912-345-678' }))
+    await open('/account/profile/edit')
+    await type(field('電話'), '0987-654-321')
+    await chooseAvatar()
+    const blocked = breakStorageRead()
+    await click(saveButton())
+    await settle()
+    expect(sent).toEqual([])
+    expect(mainText()).toContain('暫時無法確認登入狀態，請稍後再按一次「儲存」')
+    expect(field('電話').value).toBe('0987-654-321')
+    expect(avatarOf()).toBe('data:image/jpeg;base64,CROPPED')
+    expect(saveButton().disabled).toBe(false)
+
+    blocked.mockRestore()
+    writes.push(me({ phone: '0987-654-321' }), { status: 200, body: { message: 'ok', data: { avatar_url: 'https://files.test/b.jpg' } } })
+    await click(saveButton())
+    await settle()
+    expect(sent.map((request) => request.route)).toEqual(['PATCH /api/auth/me', 'PUT /api/auth/me/avatar'])
+    expect(dialog()?.textContent).toContain('頭像已更新')
+  })
+
+  // spectra-scenario: account-profile / Sign-in cannot be read before the avatar is sent
+  for (const change of ['upload', 'remove'] as const) {
+    it(`the sign-in cannot be read after the phone is saved: the avatar ${change} is not sent, 電話已儲存，頭像尚未送出, and the next 儲存 sends only the avatar`, async () => {
+      replies.push(me({ phone: '0912-345-678', avatar_url: 'https://files.test/ming.jpg' }))
+      const patch = deferred()
+      writes.push(patch.promise)
+      await open('/account/profile/edit')
+      await type(field('電話'), '0987-654-321')
+      if (change === 'upload') await chooseAvatar()
+      else await click(byText('移除'))
+      await click(saveButton())
+
+      const blocked = breakStorageRead()
+      await act(async () => patch.resolve(me({ phone: '0987-654-321', avatar_url: 'https://files.test/ming.jpg' })))
+      await settle()
+      expect(sent.map((request) => request.route)).toEqual(['PATCH /api/auth/me'])
+      expect(mainText()).toContain('電話已儲存，頭像尚未送出。請稍後再按一次「儲存」')
+      expect(dialog()).toBeNull()
+      expect(field('電話').value).toBe('0987-654-321')
+      expect(avatarOf()).toBe(change === 'upload' ? 'data:image/jpeg;base64,CROPPED' : 'initial')
+
+      blocked.mockRestore()
+      writes.push(
+        change === 'upload' ? { status: 200, body: { message: 'ok', data: { avatar_url: 'https://files.test/b.jpg' } } } : { status: 204 },
+      )
+      await click(saveButton())
+      await settle()
+      const avatarRoute = change === 'upload' ? 'PUT /api/auth/me/avatar' : 'DELETE /api/auth/me/avatar'
+      expect(sent.map((request) => request.route)).toEqual(['PATCH /api/auth/me', avatarRoute])
+      expect(dialog()?.textContent).toContain('頭像已更新')
+    })
+  }
+
+  it('the sign-in cannot be read after the avatar request is sent: the result is shown, not 尚未送出', async () => {
+    replies.push(me({ phone: '0912-345-678' }))
+    const put = deferred()
+    writes.push(me({ phone: '0987-654-321' }), put.promise)
+    await open('/account/profile/edit')
+    await type(field('電話'), '0987-654-321')
+    await chooseAvatar()
+    await click(saveButton())
+    await settle()
+    expect(sent.map((request) => request.route)).toEqual(['PATCH /api/auth/me', 'PUT /api/auth/me/avatar'])
+
+    const blocked = breakStorageRead()
+    await act(async () => put.resolve({ status: 200, body: { message: 'ok', data: { avatar_url: 'https://files.test/b.jpg' } } }))
+    await settle()
+    expect(mainText()).not.toContain('尚未送出')
+    expect(dialog()?.textContent).toContain('頭像已更新')
+    blocked.mockRestore()
   })
 
   it('while saving, 儲存, 取消, the avatar buttons and the phone field are disabled, and a second click sends nothing', async () => {
