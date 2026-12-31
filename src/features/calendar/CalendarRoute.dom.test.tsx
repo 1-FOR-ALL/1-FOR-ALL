@@ -132,3 +132,36 @@ it('從跨日重複行程的詳情返回時，焦點回到原本點選的場次'
     vi.unstubAllGlobals()
   }
 })
+
+// spectra-scenario: calendar-api / Read-only boundaries / Scope
+it('blocks remote export and unmanaged actions', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  const api = await import('./calendarApi')
+  const read = vi.spyOn(api, 'listEvents').mockResolvedValue([])
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const router = createMemoryRouter([{ path: '/calendar', element: <CalendarRoute /> }], { initialEntries: ['/calendar?day=2026-05-29'] })
+  try {
+    await act(async () =>
+      root.render(
+        <CurrentUserContext.Provider value={{ currentUser: activeUser, setCurrentUserId: () => {} }}>
+          <TopBarTabsContext.Provider value={{ tabs: null, setTabs: () => {} }}>
+            <CalendarProvider>
+              <RouterProvider router={router} />
+            </CalendarProvider>
+          </TopBarTabsContext.Provider>
+        </CurrentUserContext.Provider>,
+      ),
+    )
+    expect(host.textContent).not.toContain('匯出行事曆')
+    expect(host.textContent).not.toContain('新增行程')
+    expect(host.querySelector('form')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    router.dispose()
+    read.mockRestore()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  }
+})

@@ -5,6 +5,11 @@ import { Button } from '../../../components/ui/Button'
 import { Dialog } from '../../../components/ui/Dialog'
 import { getCalendarDepartments } from '../utils/calendarDepartments'
 
+function detailDepartments(event: CalendarEvent) {
+  if (event.createdBy === undefined) return getCalendarDepartments(event.participants, event.department)
+  return event.department ? [event.department] : []
+}
+
 // 顯示日期、範圍及這筆示範行程已有的詳情。
 export function CalendarEventDetail({
   event,
@@ -20,7 +25,7 @@ export function CalendarEventDetail({
   const heading = useRef<HTMLHeadingElement>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const scope = EVENT_SCOPE_LABELS[event.scope]
-  const departments = event.scope === 'department' ? getCalendarDepartments(event.participants, event.department) : []
+  const departments = event.scope === 'department' ? detailDepartments(event) : []
   const scopeLabel = departments.length > 1 ? '跨部門' : scope
   const endDate = event.endDate ?? event.date
   const startLabel = event.date.replaceAll('-', '/')
@@ -115,7 +120,7 @@ export function CalendarEventDetail({
           </p>
         </Dialog>
       )}
-      <p className="demo-note">畫面行程為假資料，僅供展示</p>
+      {event.createdBy === undefined && <p className="demo-note">畫面行程為假資料，僅供展示</p>}
     </section>
   )
 }
