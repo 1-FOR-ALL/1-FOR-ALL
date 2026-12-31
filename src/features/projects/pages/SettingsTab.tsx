@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useBlocker, useNavigate } from 'react-router'
+import { useBlocker, useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
+import { projectActions } from '../actions'
 import { Dialog } from '../components/ModalDialog'
 import { ErrorNotice } from '../components/parts'
 import { ProjectFields } from '../components/ProjectFields'
-import { submitDelay, submitOnEnter } from '../hooks'
+import { submitOnEnter, useCancellableWrite } from '../hooks'
 import { PROJECTS_PATH, projectSectionPath } from '../paths'
-import { getProjectStore } from '../projectStore'
 import { remainingErrors, validateProjectForm } from '../store'
 import type { Project, ProjectFormErrors, ProjectFormValues } from '../types'
 import { useProjectPage } from './projectPageContext'
@@ -41,6 +41,8 @@ function SettingsForm() {
   const [errors, setErrors] = useState<ProjectFormErrors>({})
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
+  const [archiving, setArchiving] = useState(false)
+  const write = useCancellableWrite()
   const [overlay, setOverlay] = useState<Overlay>(null)
   // 剛在這裡封存成功、正要回工作台：管理員封存後還打得開專案，不能被下面「沒有管理權限就去成員分頁」搶先導走
   const [leaving, setLeaving] = useState(false)
@@ -56,12 +58,17 @@ function SettingsForm() {
     setDraft(Object.fromEntries(Object.entries(draft).filter(([key]) => !settled.includes(key as keyof ProjectFormValues))))
   const values: ProjectFormValues = { ...saved, ...draft }
   const dirty = fieldKeys.some((key) => values[key] !== saved[key])
+  // 失去管理權限（例如專案被別人封存、後端收回權限）時轉到成員分頁。
+  // 先關掉「未儲存的修改」的攔截再導頁：順序反過來的話導頁會被攔下，而詢問的對話框又不會顯示，畫面就空白了。
+  // 自己正在封存或剛封存成功時不轉：封存成功後是回工作台
+  const redirect = !canManage && !leaving && !archiving
+  const membersPath = projectSectionPath(project.id, 'members')
   useEffect(() => {
     guard.current = dirty && canManage
-  }, [dirty, canManage])
+    if (redirect) navigate(membersPath, { replace: true })
+  }, [dirty, canManage, redirect, membersPath, navigate])
 
-  if (leaving) return null
-  if (!canManage) return <Navigate to={projectSectionPath(project.id, 'members')} replace />
+  if (leaving || !canManage) return null
 
   function change(next: ProjectFormValues) {
     // 只記這次輸入改到的欄位；改回已儲存的值時，上面的比對會把它從草稿拿掉
@@ -91,8 +98,9 @@ function SettingsForm() {
       fieldKeys.filter((key) => values[key] !== saved[key]).map((key) => [key, values[key]]),
     )
     setSaving(true)
-    await submitDelay()
-    const result = getProjectStore().update(currentUser, project.id, changes)
+    const result = await projectActions().update(currentUser, project.id, changes, { signal: write.start() })
+    // 離開這一頁時請求已取消：不顯示這次的結果
+    if (!result.ok && result.cancelled) return
     setSaving(false)
     if (result.ok) {
       reset()
@@ -102,8 +110,11 @@ function SettingsForm() {
     if (!result.fields) setFailure(result.error)
   }
 
-  function archive() {
-    const result = getProjectStore().archive(currentUser, project.id)
+  async function archive() {
+    setArchiving(true)
+    const result = await projectActions().archive(currentUser, project.id, { signal: write.start() })
+    if (!result.ok && result.cancelled) return
+    setArchiving(false)
     setOverlay(null)
     if (result.ok) {
       guard.current = false
@@ -112,6 +123,13 @@ function SettingsForm() {
       return navigate(PROJECTS_PATH)
     }
     setFailure(result.error)
+  }
+
+  // 等待後端回應時關掉對話框＝取消這次請求
+  function cancelArchive() {
+    write.cancel()
+    setArchiving(false)
+    setOverlay(null)
   }
 
   return (
@@ -128,7 +146,7 @@ function SettingsForm() {
       <div className="mt-2 flex flex-col items-start gap-1 rounded border border-warning bg-white px-5 py-4">
         <h2 className="text-[15px] leading-6 font-bold text-warning">危險區</h2>
         <p className="text-[13px] leading-5 text-ink-2">封存後專案移到管理者的「歷史專案」，成員都看不到；管理者可以復原或刪除</p>
-        <Button variant="secondary" className="mt-2" disabled={saving} onClick={() => setOverlay('confirmArchive')}>
+        <Button variant="secondary" className="mt-2" disabled={saving || archiving} onClick={() => setOverlay('confirmArchive')}>
           封存專案
         </Button>
       </div>
@@ -203,13 +221,15 @@ function SettingsForm() {
       {overlay === 'confirmArchive' && (
         <Dialog
           title="封存專案？"
-          onClose={() => setOverlay(null)}
+          onClose={cancelArchive}
           actions={
             <>
-              <Button variant="secondary" onClick={() => setOverlay(null)}>
+              <Button variant="secondary" onClick={cancelArchive}>
                 取消
               </Button>
-              <Button onClick={archive}>封存</Button>
+              <Button disabled={archiving} onClick={archive}>
+                {archiving ? '封存中…' : '封存'}
+              </Button>
             </>
           }
         >

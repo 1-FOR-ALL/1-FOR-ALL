@@ -61,6 +61,39 @@ describe('calendar form and all-day regressions', () => {
     vi.unstubAllGlobals()
   })
 
+  // spectra-scenario: calendar-api / Save and remove / Move
+  it('validates personal input using the company clock and preserves the all-day date', async () => {
+    vi.setSystemTime(new Date('2026-12-28T16:20:00Z'))
+    await act(() => root.render(<CalendarEventForm personalOnly initialDate="2026-12-29" onSave={onSave} onCancel={() => {}} />))
+    field('title').value = 'X'.repeat(121)
+    field('date').value = '2026-12-29'
+    field('endDate').value = '2026-12-29'
+    field('time').value = '00:10'
+    field('endTime').value = '00:10'
+    field('meetingLink').value = 'ftp://invalid.test'
+    await submit()
+    for (const name of ['title', 'time', 'endTime', 'meetingLink']) expect(field(name).getAttribute('aria-invalid')).toBe('true')
+    expect(onSave).not.toHaveBeenCalled()
+    field('title').value = 'X'.repeat(120)
+    field('meetingLink').value = 'https://example.test'
+    await act(() => button('全天').click())
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="重複設定"]')!
+    await act(() => {
+      select.value = 'custom'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    for (const value of ['0', '100', '1', '99']) {
+      onSave.mockClear()
+      field('repeatInterval').value = value
+      await submit()
+      if (value === '0' || value === '100') expect(onSave).not.toHaveBeenCalled()
+      else
+        expect(onSave).toHaveBeenCalledWith(
+          expect.objectContaining({ date: '2026-12-29', allDay: true, repeat: expect.objectContaining({ interval: Number(value) }) }),
+        )
+    }
+  })
+
   it('allows an all-day event today even after 23:30, without workday times', async () => {
     await renderForm()
     expect(field('date').value).toBe('2026-12-29')

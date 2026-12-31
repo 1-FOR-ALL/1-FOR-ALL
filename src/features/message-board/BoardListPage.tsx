@@ -8,41 +8,24 @@ import { StatusTag } from '../../components/ui/StatusTag'
 import { Pagination } from '../../components/ui/Pagination'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels } from '../../types'
-import { formatDateTime, scopeLabel, userName } from './format'
+import { SEARCH_MAX, clipSearch, formatDateTime, scopeLabel } from './format'
 import { BoardTabs } from './BoardTabs'
 import { useListSearch } from './listSearchContext'
-import { useMessageBoard } from './messageBoardContext'
+import { ListTruncatedNotice, LoadFailed, Loading } from './LoadState'
+import { useBoardList, useMessageBoard } from './messageBoardContext'
 import { Avatar, AuthorLine, PostStats } from './parts'
-import {
-  ALL_DEPARTMENTS,
-  hasNewMention,
-  isUnread,
-  latestRepliers,
-  latestRepliersText,
-  listPosts,
-  unreadByScope,
-  unreadStats,
-  visibleReplies,
-} from './selectors'
-import type { Post } from './types'
+import { ALL_DEPARTMENTS, listPosts, repliersText } from './selectors'
+import type { BoardScope, PostSummary } from './types'
 
 const PAGE_SIZE = 3
 
 type Board = 'company' | 'dept'
 
-/** showScope：所有部門頁籤在標題旁顯示部門標籤；unread：標題旁顯示紅色「未讀」；mentioned：有新提及時顯示「@ 提及你」 */
-function PostCard({
-  post,
-  unread,
-  mentioned,
-  showScope = false,
-}: {
-  post: Post
-  unread: boolean
-  mentioned: boolean
-  showScope?: boolean
-}) {
-  const repliersText = latestRepliersText(post, userName)
+/** showScope：所有部門頁籤在標題旁顯示部門標籤。未讀時標題旁顯示紅色「未讀」，有新提及時顯示「@ 提及你」 */
+function PostCard({ post, showScope = false }: { post: PostSummary; showScope?: boolean }) {
+  const repliers = repliersText(post)
+  const unread = post.is_unread
+  const mentioned = post.has_new_mention
   return (
     <Link
       to={`/message-board/${post.id}`}
@@ -58,24 +41,22 @@ function PostCard({
         {unread && <StatusTag type="退回錯誤">未讀</StatusTag>}
         {mentioned && <StatusTag type="需我處理">@ 提及你</StatusTag>}
       </div>
-      <AuthorLine userId={post.author_id} time={formatDateTime(post.created_at)} />
+      <AuthorLine name={post.author_name} time={formatDateTime(post.created_at)} />
       <p className="line-clamp-2 text-[15px] leading-6 whitespace-pre-line">{post.body}</p>
       <div className="flex items-center justify-between gap-4">
-        {repliersText ? (
+        {repliers ? (
           <div className="flex items-center gap-2">
             <span className="flex -space-x-1">
-              {latestRepliers(post)
-                .slice(0, 3)
-                .map((id) => (
-                  <Avatar key={id} userId={id} />
-                ))}
+              {post.latest_repliers.slice(0, 3).map((person) => (
+                <Avatar key={person.id} name={person.name} />
+              ))}
             </span>
-            <span className="text-[13px] leading-5 text-ink-2">{repliersText}</span>
+            <span className="text-[13px] leading-5 text-ink-2">{repliers}</span>
           </div>
         ) : (
           <span />
         )}
-        <PostStats replies={visibleReplies(post).length} views={post.view_count} />
+        <PostStats replies={post.reply_count} views={post.view_count} />
       </div>
     </Link>
   )
@@ -84,7 +65,7 @@ function PostCard({
 /** 留言列表（畫板「留言板（公司留言板）」「留言板（部門留言板）」） */
 export function BoardListPage({ board }: { board: Board }) {
   const { currentUser } = useCurrentUser()
-  const { posts, readMarks } = useMessageBoard()
+  const { unread, reloadBoard } = useMessageBoard()
   const { query, setQuery } = useListSearch()
   const navigate = useNavigate()
   const [draft, setDraft] = useState(query)
@@ -93,23 +74,25 @@ export function BoardListPage({ board }: { board: Board }) {
   const department = currentUser.department
   // 管理員沒有部門，第二個頁籤是「所有部門」
   const allDepartments = currentUser.role === 'admin'
+  const scopes: BoardScope[] = board !== 'dept' ? ['company'] : allDepartments ? ALL_DEPARTMENTS : [department ?? 'company']
+  // 範圍與搜尋字交給資料層（後端模式由後端篩選）；這裡再篩一次，資料層回來的是哪一種都顯示一樣的結果
+  const boardList = useBoardList(scopes, query)
   if (board === 'dept' && !department && !allDepartments) return <Navigate to="/message-board" replace />
 
-  const scope = board !== 'dept' ? 'company' : allDepartments ? ALL_DEPARTMENTS : (department ?? 'company')
-  const list = listPosts(posts, scope, query)
+  const list = listPosts(boardList.posts, scopes, query)
   const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
   const visible = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
-  const { unread, mentioned } = unreadStats(posts, currentUser, readMarks)
 
-  const dots = unreadByScope(posts, currentUser, readMarks)
-  const tabs: { value: Board; label: string; dot: boolean }[] = [{ value: 'company', label: '公司留言板', dot: dots.company }]
-  if (allDepartments) tabs.push({ value: 'dept', label: '所有部門', dot: dots.dept })
-  else if (department) tabs.push({ value: 'dept', label: departmentLabels[department], dot: dots.dept })
+  const tabs: { value: Board; label: string; dot: boolean }[] = [{ value: 'company', label: '公司留言板', dot: unread.company }]
+  if (allDepartments) tabs.push({ value: 'dept', label: '所有部門', dot: unread.dept })
+  else if (department) tabs.push({ value: 'dept', label: departmentLabels[department], dot: unread.dept })
 
   const applySearch = (text: string) => {
-    setDraft(text)
-    setQuery(text.trim())
+    const clipped = clipSearch(text)
+    // 超過上限被截掉時，搜尋框也改成實際拿去搜尋的文字
+    setDraft(clipped === text.trim() ? text : clipped)
+    setQuery(clipped)
     setPage(1)
   }
 
@@ -134,14 +117,15 @@ export function BoardListPage({ board }: { board: Board }) {
 
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <p className="text-[13px] leading-5 text-ink-2">
-          未讀留言數：<span className="font-mono font-medium">{unread}</span>｜被提及留言：
-          <span className="font-mono font-medium">{mentioned}</span>
+          未讀留言數：<span className="font-mono font-medium">{unread.total}</span>｜被提及留言：
+          <span className="font-mono font-medium">{unread.mentioned}</span>
         </p>
         <form className="ml-auto flex max-w-full min-w-0 items-center gap-3" role="search" onSubmit={onSubmit}>
           <TextField
             className="w-80 min-w-0 shrink"
             placeholder="搜尋留言標題或內容"
             aria-label="搜尋留言"
+            maxLength={SEARCH_MAX}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />
@@ -151,7 +135,11 @@ export function BoardListPage({ board }: { board: Board }) {
         </form>
       </div>
 
-      {list.length === 0 ? (
+      {boardList.status === 'loading' ? (
+        <Loading />
+      ) : boardList.status === 'error' ? (
+        <LoadFailed onRetry={() => reloadBoard(scopes, query)} />
+      ) : list.length === 0 ? (
         query ? (
           <EmptyState
             icon={SearchX}
@@ -168,15 +156,10 @@ export function BoardListPage({ board }: { board: Board }) {
         )
       ) : (
         <>
+          {boardList.truncated && <ListTruncatedNotice hint="請用搜尋" merged={scopes.length > 1} />}
           <div className="flex flex-col gap-6">
             {visible.map((post) => (
-              <PostCard
-                key={post.id}
-                post={post}
-                unread={isUnread(post, currentUser, readMarks)}
-                showScope={board === 'dept' && allDepartments}
-                mentioned={hasNewMention(post, currentUser, readMarks)}
-              />
+              <PostCard key={post.id} post={post} showScope={board === 'dept' && allDepartments} />
             ))}
           </div>
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">

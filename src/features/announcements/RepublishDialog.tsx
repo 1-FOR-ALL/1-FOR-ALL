@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
+import { FieldError } from '../../components/ui/FieldError'
 import { useAnnouncements } from './announcementsContext'
 import { AnnouncementFormFields } from './AnnouncementFormFields'
 import { DiscardDialog } from './DiscardDialog'
-import { creatorName, formatDateTime } from './format'
+import { announcementCreatorName, formatDateTime } from './format'
 import { departmentOptions, getAnnouncementStatus } from './logic'
 import { SuccessDialog } from './PublishDialogs'
 import type { Announcement } from './types'
@@ -17,7 +18,7 @@ import { emptyForm, useAnnouncementForm } from './useAnnouncementForm'
  */
 export function RepublishDialog({ original, onClose }: { original: Announcement; onClose: () => void }) {
   const { currentUser } = useCurrentUser()
-  const { now, createAnnouncement } = useAnnouncements()
+  const { now, trustLocalClock, createAnnouncement } = useAnnouncements()
   const form = useAnnouncementForm({
     initial: {
       title: original.title,
@@ -33,9 +34,13 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
   })
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [created, setCreated] = useState<Announcement | null>(null)
+  /** 後端沒有完成或無法確認時的訊息；表單內容保留 */
+  const [notice, setNotice] = useState<string | null>(null)
 
   /** 寫入進行中：避免連按兩次發布成兩則 */
   const busy = useRef(false)
+  /** 寫入進行中（畫面用）：欄位與發布按鈕停用，送出的內容和畫面上的一致；結果回來才恢復 */
+  const [submitting, setSubmitting] = useState(false)
   /** 排隊中的寫入；離開表單（放棄變更、關閉頁籤或視窗）時取消，放棄的內容才不會在之後被寫入 */
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -47,17 +52,22 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
   const cancel = () => (form.dirty ? setConfirmDiscard(true) : close())
   const submit = async () => {
     if (busy.current) return
-    if (!form.validate({ now: new Date(), mode: 'republish', allowedDepartments: departmentOptions(currentUser) })) return
+    setNotice(null)
+    if (!form.validate({ now: trustLocalClock ? new Date() : null, mode: 'republish', allowedDepartments: departmentOptions(currentUser) }))
+      return
     busy.current = true
+    setSubmitting(true)
     const controller = new AbortController()
     pending.current = controller
     const result = await createAnnouncement(form.values, 'republish', { signal: controller.signal, sourceId: original.id }).finally(() => {
       busy.current = false
     })
+    setSubmitting(false)
     if (result.ok) setCreated(result.created)
     else if (result.reason === 'invalid') form.showErrors(result.errors)
     // 來源公告已看不到（例如切換身分後）：不建立新公告，關閉視窗
     else if (result.reason === 'unavailable') onClose()
+    else if (result.reason === 'failed') setNotice(result.message)
   }
 
   if (created) {
@@ -87,24 +97,28 @@ export function RepublishDialog({ original, onClose }: { original: Announcement;
             <Button variant="secondary" onClick={cancel}>
               取消
             </Button>
-            <Button onClick={submit}>重新發布</Button>
+            <Button disabled={submitting} onClick={submit}>
+              {submitting ? '發布中…' : '重新發布'}
+            </Button>
           </>
         }
       >
         <p className="text-[13px] leading-5 text-ink-2">
           原公告：原發布 <span className="font-mono">{formatDateTime(original.publish_at)}</span> – 下架{' '}
           <span className="font-mono">{formatDateTime(original.expire_at)}</span>
-          {'\u3000｜\u3000'}建立者：{creatorName(original.created_by)}
+          {'\u3000｜\u3000'}建立者：{announcementCreatorName(original)}
           {'\u3000｜\u3000'}最後更新 <span className="font-mono">{formatDateTime(original.updated_at)}</span>
         </p>
         <AnnouncementFormFields
           values={form.values}
           errors={form.errors}
           setField={form.setField}
-          now={now}
+          now={trustLocalClock ? now : null}
           departments={departmentOptions(currentUser)}
           variant="dialog"
+          disabled={submitting}
         />
+        {notice && <FieldError>{notice}</FieldError>}
       </Dialog>
       {confirmDiscard && <DiscardDialog onKeep={() => setConfirmDiscard(false)} onDiscard={close} />}
     </>

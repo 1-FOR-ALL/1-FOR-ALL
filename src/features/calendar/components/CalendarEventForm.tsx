@@ -11,7 +11,7 @@ import {
 } from '../calendar'
 import { DEMO_DEPARTMENTS } from '../data/mockEvents'
 import { getCalendarDepartments } from '../utils/calendarDepartments'
-import { getDateKey, WEEKDAYS } from '../utils/calendarDates'
+import { companyNow, getDateKey, WEEKDAYS } from '../utils/calendarDates'
 import { CalendarParticipantPicker } from './CalendarParticipantPicker'
 
 const SCOPES = Object.keys(EVENT_SCOPE_LABELS) as EventScope[]
@@ -31,8 +31,9 @@ type FieldErrors = Partial<
 const ORDINALS = ['一', '二', '三', '四', '五']
 
 // 當日期是今天，預填下一個半小時及其結束時間。
-function getInitialTimes(initialDate: string) {
-  const now = new Date()
+
+function getInitialTimes(initialDate: string, personalOnly: boolean) {
+  const now = personalOnly ? companyNow() : new Date()
   const today = getDateKey(now)
   if (initialDate > today) return { date: initialDate, endDate: initialDate, time: '09:00', endTime: '09:30', allDayDate: initialDate }
   const halfHour = 30 * 60_000
@@ -53,16 +54,20 @@ export function CalendarEventForm({
   editingEvent,
   onSave,
   onCancel,
+  busy = false,
+  personalOnly = false,
   disablePersonal = false,
 }: {
   initialDate: string
   editingEvent?: CalendarEvent
+  busy?: boolean
+  personalOnly?: boolean
   disablePersonal?: boolean
   onSave: (event: CalendarEventDraft) => void
   onCancel: () => void
 }) {
   const fieldId = useId()
-  const today = getDateKey(new Date())
+  const today = getDateKey(personalOnly ? companyNow() : new Date())
   const [initial] = useState(() =>
     editingEvent
       ? {
@@ -72,7 +77,7 @@ export function CalendarEventForm({
           time: editingEvent.allDay ? '09:00' : editingEvent.time,
           endTime: editingEvent.allDay ? '09:30' : editingEvent.endTime,
         }
-      : getInitialTimes(initialDate),
+      : getInitialTimes(initialDate, personalOnly),
   )
   const [date, setDate] = useState(initial.date)
   const [endDate, setEndDate] = useState(initial.endDate)
@@ -124,7 +129,14 @@ export function CalendarEventForm({
   // 保留輸入內容，讓使用者修正後在同一頁重送。
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pickingParticipants || (disablePersonal && scope === 'personal')) return
+    if (busy) return
+    if (
+      (personalOnly &&
+        (scope !== 'personal' || (editingEvent && (editingEvent.scope !== 'personal' || editingEvent.canManage !== true)))) ||
+      pickingParticipants ||
+      (disablePersonal && scope === 'personal')
+    )
+      return
     const form = event.currentTarget
     const data = new FormData(form)
     const title = String(data.get('title') ?? '').trim()
@@ -135,11 +147,14 @@ export function CalendarEventForm({
     const endDate = String(data.get('endDate') ?? '')
     const time = allDay ? '' : String(data.get('time') ?? '')
     const endTime = allDay ? '' : String(data.get('endTime') ?? '')
-    const now = new Date()
-    const originalStartDate = editingEvent?.date === date
+    const now = personalOnly ? companyNow() : new Date()
+    const originalStartDate = personalOnly ? !!editingEvent : editingEvent?.date === date
     const interval = frequency === 'custom' ? Number(data.get('repeatInterval')) : 1
     const nextErrors: FieldErrors = {}
     if (!title) nextErrors.title = '行程標題為必填'
+    else if (title.length > 120) nextErrors.title = '最多可輸入 120 字'
+    if (personalOnly && date && (date < '2000-01-01' || date > '2100-12-31')) nextErrors.date = '日期須介於 2000 至 2100 年'
+    if (personalOnly && endDate && (endDate < '2000-01-01' || endDate > '2100-12-31')) nextErrors.endDate = '日期須介於 2000 至 2100 年'
     for (const field of Object.keys(EVENT_FIELD_LIMITS) as (keyof typeof EVENT_FIELD_LIMITS)[]) {
       const value = { description, location, meetingLink }[field]
       if (value.length > EVENT_FIELD_LIMITS[field]) nextErrors[field] = `最多可輸入 ${EVENT_FIELD_LIMITS[field]} 字`
@@ -195,7 +210,7 @@ export function CalendarEventForm({
     <section className="calendar-detail calendar-event-form" aria-label={editingEvent ? '編輯行程' : '新增行程'}>
       <h1>{editingEvent ? '編輯行程' : '新增行程'}</h1>
       <form noValidate onSubmit={submit}>
-        <div className="event-form-columns">
+        <fieldset disabled={busy} className="event-form-columns min-w-0">
           <div className="event-form-fields">
             <label>
               行程標題 *
@@ -383,7 +398,7 @@ export function CalendarEventForm({
             <fieldset>
               <legend>行程範圍</legend>
               <div className="event-form-scope-options">
-                {SCOPES.map((option) => (
+                {SCOPES.filter((option) => !personalOnly || option === 'personal').map((option) => (
                   <button
                     type="button"
                     key={option}
@@ -427,13 +442,16 @@ export function CalendarEventForm({
                 </>
               ))}
           </div>
-        </div>
+        </fieldset>
         <footer className="event-form-footer">
-          <p className="demo-note">{repeat && '儲存會套用至整個重複行程。'}示範行程的變更會保留到頁面重新整理為止。</p>
-          <button type="button" onClick={onCancel}>
+          <p className="demo-note">
+            {repeat && '儲存會套用至整個重複行程。'}
+            {!personalOnly && '示範行程的變更會保留到頁面重新整理為止。'}
+          </p>
+          <button type="button" disabled={busy} onClick={onCancel}>
             取消
           </button>
-          <button className="event-form-primary" type="submit" disabled={pickingParticipants}>
+          <button className="event-form-primary" type="submit" disabled={busy || pickingParticipants}>
             {editingEvent ? '儲存變更' : '建立行程'}
           </button>
         </footer>

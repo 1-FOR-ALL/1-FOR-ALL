@@ -55,7 +55,7 @@ export function updateAnnouncement(list: Announcement[], id: string, values: Ann
         ...item,
         expire_at: fields.expire_at,
         content: fields.content,
-        status: getAnnouncementStatus({ publish_at: item.publish_at, expire_at: fields.expire_at }, now),
+        status: getAnnouncementStatus({ publish_at: item.publish_at, expire_at: fields.expire_at, status: item.status }, now),
         updated_at: now.toISOString(),
       }
     }
