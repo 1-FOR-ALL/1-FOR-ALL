@@ -47,7 +47,7 @@ describe('calendar form and all-day regressions', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    vi.setSystemTime(new Date(2026, 11, 28, 23, 45))
+    vi.setSystemTime(new Date('2026-12-28T23:45:00+08:00'))
     onSave.mockClear()
     container = document.createElement('div')
     document.body.append(container)

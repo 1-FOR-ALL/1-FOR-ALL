@@ -32,8 +32,8 @@ const ORDINALS = ['一', '二', '三', '四', '五']
 
 // 當日期是今天，預填下一個半小時及其結束時間。
 
-function getInitialTimes(initialDate: string, personalOnly: boolean) {
-  const now = personalOnly ? companyNow() : new Date()
+function getInitialTimes(initialDate: string) {
+  const now = companyNow()
   const today = getDateKey(now)
   if (initialDate > today) return { date: initialDate, endDate: initialDate, time: '09:00', endTime: '09:30', allDayDate: initialDate }
   const halfHour = 30 * 60_000
@@ -67,7 +67,7 @@ export function CalendarEventForm({
   onCancel: () => void
 }) {
   const fieldId = useId()
-  const today = getDateKey(personalOnly ? companyNow() : new Date())
+  const today = getDateKey(companyNow())
   const [initial] = useState(() =>
     editingEvent
       ? {
@@ -77,7 +77,7 @@ export function CalendarEventForm({
           time: editingEvent.allDay ? '09:00' : editingEvent.time,
           endTime: editingEvent.allDay ? '09:30' : editingEvent.endTime,
         }
-      : getInitialTimes(initialDate, personalOnly),
+      : getInitialTimes(initialDate),
   )
   const [date, setDate] = useState(initial.date)
   const [endDate, setEndDate] = useState(initial.endDate)
@@ -147,7 +147,7 @@ export function CalendarEventForm({
     const endDate = String(data.get('endDate') ?? '')
     const time = allDay ? '' : String(data.get('time') ?? '')
     const endTime = allDay ? '' : String(data.get('endTime') ?? '')
-    const now = personalOnly ? companyNow() : new Date()
+    const now = companyNow()
     const originalStartDate = personalOnly ? !!editingEvent : editingEvent?.date === date
     const interval = frequency === 'custom' ? Number(data.get('repeatInterval')) : 1
     const nextErrors: FieldErrors = {}
