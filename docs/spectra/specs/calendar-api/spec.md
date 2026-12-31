@@ -114,14 +114,14 @@ The calendar SHALL use authenticated events on the home page and calendar when c
 #### Scenario: Department source
 
 - **WHEN** an API department event includes names matching demo employees
-- **THEN** the system SHALL use only its supplied department, localize known codes, preserve unknown labels and omit missing departments
+- **THEN** the system SHALL use only the department supplied by the API, localize known codes and preserve unknown labels. If the department is missing, it SHALL display only the scope label 部門 without a separator or department name.
 
 ##### Example: Namesakes
 
 | Input | Expected result |
 | --- | --- |
-| hr | 人資部 |
-| 研發部 | 研發部 |
+| hr | 部門｜人資部 |
+| 研發部 | 部門｜研發部 |
 | null | 部門 |
 
 #### Scenario: Overlapping navigation
@@ -140,24 +140,23 @@ The calendar SHALL use authenticated events on the home page and calendar when c
 source: calendar-api-mvp
 updated: 2026-12-31
 code:
-  - calendar-api-read/docs/spectra/changes/calendar-api-mvp/specs/calendar-api/spec.md
-  - calendar-api-read/src/features/calendar/CalendarPage.tsx
-  - calendar-api-read/src/features/calendar/CalendarProvider.tsx
-  - calendar-api-read/src/features/calendar/calendar.ts
-  - calendar-api-read/src/features/calendar/calendarApi.ts
-  - calendar-api-read/src/features/calendar/calendarEventsContext.ts
-  - calendar-api-read/src/features/calendar/components/CalendarEventDetail.tsx
-  - calendar-api-read/src/features/calendar/components/CalendarEventForm.tsx
-  - calendar-api-read/src/features/calendar/components/CalendarTimeline.tsx
-  - calendar-api-read/src/features/calendar/utils/calendarDates.ts
-  - calendar-api-read/src/features/home/HomePage.tsx
-  - calendar-local-api/local-check.cjs
+  - docs/spectra/changes/archive/2026-12-31-calendar-api-mvp/specs/calendar-api/spec.md
+  - src/features/calendar/CalendarPage.tsx
+  - src/features/calendar/CalendarProvider.tsx
+  - src/features/calendar/calendar.ts
+  - src/features/calendar/calendarApi.ts
+  - src/features/calendar/calendarEventsContext.ts
+  - src/features/calendar/components/CalendarEventDetail.tsx
+  - src/features/calendar/components/CalendarEventForm.tsx
+  - src/features/calendar/components/CalendarTimeline.tsx
+  - src/features/calendar/utils/calendarDates.ts
+  - src/features/home/HomePage.tsx
 tests:
-  - calendar-api-read/src/features/calendar/CalendarRoute.dom.test.tsx
-  - calendar-api-read/src/features/calendar/calendarApi.test.ts
-  - calendar-api-read/src/features/calendar/calendarRemote.dom.test.tsx
-  - calendar-api-read/src/features/calendar/calendarReview.dom.test.tsx
-  - calendar-api-read/src/features/home/entryPoints.dom.test.tsx
+  - src/features/calendar/CalendarRoute.dom.test.tsx
+  - src/features/calendar/calendarApi.test.ts
+  - src/features/calendar/calendarRemote.dom.test.tsx
+  - src/features/calendar/calendarReview.dom.test.tsx
+  - src/features/home/entryPoints.dom.test.tsx
 -->
 
 ---
@@ -264,22 +263,21 @@ The calendar SHALL enable API creation only for personal events and restrict upd
 source: calendar-api-mvp
 updated: 2026-12-31
 code:
-  - calendar-api-read/docs/spectra/changes/calendar-api-mvp/specs/calendar-api/spec.md
-  - calendar-api-read/src/features/calendar/CalendarPage.tsx
-  - calendar-api-read/src/features/calendar/CalendarProvider.tsx
-  - calendar-api-read/src/features/calendar/calendar.ts
-  - calendar-api-read/src/features/calendar/calendarApi.ts
-  - calendar-api-read/src/features/calendar/calendarEventsContext.ts
-  - calendar-api-read/src/features/calendar/components/CalendarEventDetail.tsx
-  - calendar-api-read/src/features/calendar/components/CalendarEventForm.tsx
-  - calendar-api-read/src/features/calendar/components/CalendarTimeline.tsx
-  - calendar-api-read/src/features/calendar/utils/calendarDates.ts
-  - calendar-api-read/src/features/home/HomePage.tsx
-  - calendar-local-api/local-check.cjs
+  - docs/spectra/changes/archive/2026-12-31-calendar-api-mvp/specs/calendar-api/spec.md
+  - src/features/calendar/CalendarPage.tsx
+  - src/features/calendar/CalendarProvider.tsx
+  - src/features/calendar/calendar.ts
+  - src/features/calendar/calendarApi.ts
+  - src/features/calendar/calendarEventsContext.ts
+  - src/features/calendar/components/CalendarEventDetail.tsx
+  - src/features/calendar/components/CalendarEventForm.tsx
+  - src/features/calendar/components/CalendarTimeline.tsx
+  - src/features/calendar/utils/calendarDates.ts
+  - src/features/home/HomePage.tsx
 tests:
-  - calendar-api-read/src/features/calendar/CalendarRoute.dom.test.tsx
-  - calendar-api-read/src/features/calendar/calendarApi.test.ts
-  - calendar-api-read/src/features/calendar/calendarRemote.dom.test.tsx
-  - calendar-api-read/src/features/calendar/calendarReview.dom.test.tsx
-  - calendar-api-read/src/features/home/entryPoints.dom.test.tsx
+  - src/features/calendar/CalendarRoute.dom.test.tsx
+  - src/features/calendar/calendarApi.test.ts
+  - src/features/calendar/calendarRemote.dom.test.tsx
+  - src/features/calendar/calendarReview.dom.test.tsx
+  - src/features/home/entryPoints.dom.test.tsx
 -->
