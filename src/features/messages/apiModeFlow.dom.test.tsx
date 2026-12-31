@@ -97,6 +97,8 @@ afterEach(async () => {
   await act(async () => root.unmount())
   document.body.replaceChildren()
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   for (const mock of [rooms, messagesOf, read, send, vi.mocked(fetchDirectory)]) mock.mockReset()
 })
 
@@ -145,6 +147,59 @@ describe('後端模式：開著的聊天室回報已讀', () => {
 })
 
 describe('後端模式：網址沒有指定聊天室', () => {
+  it('寬畫面右側顯示的預設聊天室看得到最新訊息時回報已讀', async () => {
+    rooms.mockResolvedValue([room('1', '11', 1)])
+    messagesOf.mockResolvedValue({ messages: [message('10'), message('11')], hasMore: false })
+    await mount('/messages')
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledWith('1', '11')
+    expect(row('聊天室 1')).not.toContain('則未讀訊息')
+  })
+
+  it('窄畫面只顯示聊天室列表時不回報，聊天區顯示出來後才回報', async () => {
+    let displayed = false
+    vi.spyOn(HTMLElement.prototype, 'checkVisibility').mockImplementation(() => displayed)
+    const resized: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    rooms.mockResolvedValue([room('1', '11', 1)])
+    messagesOf.mockResolvedValue({ messages: [message('10'), message('11')], hasMore: false })
+    await mount('/messages')
+    await wait(5_000)
+    expect(read).not.toHaveBeenCalled()
+    expect(row('聊天室 1')).toContain('1 則未讀訊息')
+
+    // 視窗拉寬，聊天區從隱藏變成顯示
+    displayed = true
+    await act(async () => resized.forEach((notify) => notify()))
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledWith('1', '11')
+  })
+
+  it('分頁在背景或視窗蓋住聊天區時，預設聊天室不回報', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    rooms.mockResolvedValue([room('1', '11', 1)])
+    messagesOf.mockResolvedValue({ messages: [message('10'), message('11')], hasMore: false })
+    await mount('/messages')
+    expect(read).not.toHaveBeenCalled()
+
+    // 回到前景之前先開啟「加入好友」視窗
+    const friend = [...document.querySelectorAll('button')].find((entry) => entry.textContent?.includes('加入好友'))!
+    await act(async () => friend.click())
+    visibility.mockReturnValue('visible')
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    await wait()
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('清單重新排序後，畫面上的聊天室不會被換掉', async () => {
     rooms.mockResolvedValue([room('1', '10'), room('2', '20')])
     messagesOf.mockResolvedValue({ messages: [message('10')], hasMore: false })

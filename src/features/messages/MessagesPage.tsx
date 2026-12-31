@@ -37,10 +37,10 @@ export function MessagesPage() {
   }, [navigate, homeRoomId, atHome, switchingUser])
 
   // 切換完成前，舊帳號的聊天室路由不能觸發新帳號的已讀回報。
-  return <MessagesWorkspace key={currentUser.id} user={currentUser} roomId={switchingUser ? undefined : roomId} />
+  return <MessagesWorkspace key={currentUser.id} user={currentUser} roomId={switchingUser ? undefined : roomId} switching={switchingUser} />
 }
 
-function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
+function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: string; switching: boolean }) {
   const {
     rooms,
     loadState,
@@ -72,7 +72,6 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   const dialogTrigger = useRef<HTMLElement>(null)
   const listHeading = useRef<HTMLHeadingElement>(null)
   const room = rooms.find(({ id }) => id === roomId)
-  const openRoomId = room?.id
   // 網址沒有指定聊天室時顯示第一個，並固定下來：後端的清單會依最新訊息重新排序，
   // 不固定的話別的聊天室來了新訊息，使用者正在打字的聊天室就被換掉
   const [defaultRoomId, setDefaultRoomId] = useState<string>()
@@ -342,7 +341,8 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
               attachment={roomDraft?.attachment}
               onAttachmentChange={(attachment) => updateDraft(activeRoom.id, (current) => ({ ...current, attachment }))}
               onSend={sendMessage}
-              canMarkRead={openRoomId === activeRoom.id && dialog === null}
+              // 網址沒有指定聊天室時，寬畫面右側顯示的預設聊天室也算開著；聊天區有沒有顯示由 ConversationPanel 判斷
+              canMarkRead={!switching && dialog === null}
               onRead={markRead}
               saving={saving}
               features={features}

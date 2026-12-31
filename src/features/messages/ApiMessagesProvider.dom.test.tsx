@@ -467,6 +467,50 @@ describe('後端模式：傳訊息與加入好友', () => {
     expect(context.rooms.map((entry) => entry.id)).toEqual(['5', '1'])
   })
 
+  it('訊息還在讀取時傳送成功，讀取之後才失敗：送出的訊息留在畫面上，重新讀取後補回歷史', async () => {
+    await render()
+    const first = deferred<{ messages: Message[]; hasMore: boolean }>()
+    messagesOf.mockReturnValueOnce(first.promise)
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValue({ ok: true, message: message('11', me.id, '我傳的') })
+    rooms.mockResolvedValue([room('1', { last: '11' })])
+    await run(() => context.sendMessage('1', '我傳的'))
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['11'])
+
+    await run(() => first.reject(new ApiError(500, '伺服器錯誤')))
+    expect(theRoom('1')?.messagesState).toBe('failed')
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['11'])
+    await wait(30_000)
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['11'])
+
+    messagesOf.mockResolvedValue({ messages: [message('10'), message('11', me.id, '我傳的')], hasMore: false })
+    await run(() => context.reloadMessages('1'))
+    expect(theRoom('1')?.messagesState).toBe('ready')
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('訊息還在讀取時傳送成功，讀取之後回來的是較舊的一頁：兩則都在，補抓後不重複', async () => {
+    await render()
+    const first = deferred<{ messages: Message[]; hasMore: boolean }>()
+    messagesOf.mockReturnValueOnce(first.promise)
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValue({ ok: true, message: message('12', me.id, '我傳的') })
+    rooms.mockResolvedValue([room('1', { last: '12' })])
+    await run(() => context.sendMessage('1', '我傳的'))
+
+    await run(() => first.resolve({ messages: [message('10')], hasMore: false }))
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '12'])
+
+    // 同步位置停在後端連續讀到的 10：補抓時從 10 之後讀，別人在我之前傳的 11 不會漏
+    messagesOf.mockClear()
+    messagesOf.mockResolvedValue({ messages: [message('11'), message('12', me.id, '我傳的')], hasMore: false })
+    await wait(30_000)
+    expect(messagesOf).toHaveBeenCalledWith('1', { after: '10', limit: 100 }, expect.anything())
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11', '12'])
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it('訊息讀取失敗的聊天室傳送成功後，把歷史訊息補回來', async () => {
     messagesOf.mockRejectedValueOnce(new ApiError(0, '連線失敗'))
     await render()

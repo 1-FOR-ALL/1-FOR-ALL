@@ -15,6 +15,11 @@ import { contactName, pinnedMessageIds, roomTitle, unreadCount, type MessagesFea
 const followDistance = 64
 const bottomTolerance = 1
 
+/** 聊天區有沒有顯示在畫面上：窄畫面停在聊天室列表時它是隱藏的，沒看到的訊息不能算已讀 */
+function isDisplayed(log: HTMLDivElement) {
+  return typeof log.checkVisibility === 'function' ? log.checkVisibility() : log.getClientRects().length > 0
+}
+
 function distanceFromBottom(log: HTMLDivElement) {
   return log.scrollHeight - log.clientHeight - log.scrollTop
 }
@@ -127,7 +132,14 @@ export function ConversationPanel({
 
   const markVisibleMessagesRead = useCallback(() => {
     const log = timeline.current
-    if (timelineVisible && log && hasUnread && document.visibilityState === 'visible' && distanceFromBottom(log) <= bottomTolerance) {
+    if (
+      timelineVisible &&
+      log &&
+      hasUnread &&
+      document.visibilityState === 'visible' &&
+      isDisplayed(log) &&
+      distanceFromBottom(log) <= bottomTolerance
+    ) {
       onRead(roomId)
     }
   }, [timelineVisible, hasUnread, onRead, roomId])
@@ -231,6 +243,14 @@ export function ConversationPanel({
       >
         {room.messages.length ? (
           <ul className="flex flex-col gap-4">
+            {room.messagesState === 'failed' && (
+              <li className="flex flex-col items-center gap-2 text-sm text-ink-2">
+                <p role="status">無法載入先前的訊息</p>
+                <Button variant="secondary" onClick={onReloadMessages}>
+                  重新讀取
+                </Button>
+              </li>
+            )}
             {room.hasEarlier && (
               <li className="flex justify-center">
                 <Button variant="secondary" disabled={loadingEarlier} onClick={() => void loadEarlier()}>

@@ -192,6 +192,15 @@ describe('訊息分頁的畫面', () => {
     expect(value.reloadMessages).toHaveBeenCalledWith('1')
   })
 
+  it('已經有訊息在畫面上時讀取失敗，訊息保留並提供重新讀取', async () => {
+    const value = contextValue({ rooms: [group({ messagesState: 'failed' })] })
+    await mount(value)
+    expect(text()).toContain('訊息 10')
+    expect(text()).toContain('無法載入先前的訊息')
+    await click('重新讀取')
+    expect(value.reloadMessages).toHaveBeenCalledWith('1')
+  })
+
   // spectra-scenario: messages-api / 載入更早的訊息
   // spectra-scenario: messages-api / 沒有更早的訊息
   it('還有更早的訊息時才顯示「載入更早的訊息」，按下後向資料層要上一頁', async () => {

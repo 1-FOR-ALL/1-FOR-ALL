@@ -268,15 +268,25 @@ function createSession(userId: number) {
     }
     try {
       const page = await fetchMessages(id, {}, signal)
-      if (signal.aborted) return
-      setThread(id, { messages: page.messages, hasEarlier: page.hasMore, state: 'ready', synced: page.messages.at(-1)?.id })
+      // 讀取期間聊天室從清單消失就不用了；讀取期間傳出去的訊息已經在畫面上，和讀到的這一頁合併，不整個取代
+      const current = threads[id]
+      if (signal.aborted || !current) return
+      setThread(id, {
+        messages: mergeMessages(page.messages, current.messages),
+        hasEarlier: page.hasMore,
+        state: 'ready',
+        // 只推進到後端連續讀到的位置：這一頁之後、自己那一則之前別人傳的訊息，下一次補抓才不會被跳過
+        synced: page.messages.at(-1)?.id,
+      })
       emit()
     } catch (error) {
       if (signal.aborted) return
+      const current = threads[id]
       if (before?.state === 'ready') {
         emit({ syncFailed: true })
-      } else {
-        setThread(id, { messages: [], hasEarlier: false, state: 'failed' })
+      } else if (current) {
+        // 讀取期間傳出去的訊息留在畫面上
+        setThread(id, { ...current, state: 'failed' })
         emit()
       }
       // 聊天室已不存在或已不是成員：重新讀取清單，讓它從列表消失
