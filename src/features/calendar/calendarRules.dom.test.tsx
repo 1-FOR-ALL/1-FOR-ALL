@@ -94,6 +94,8 @@ describe('calendar form and all-day regressions', () => {
     }
   })
 
+  // spectra-scenario: calendar-week-start / Taipei event time / New York spring transition
+  // spectra-scenario: calendar-week-start / Taipei event time / Validate the start in Taipei
   it('uses Taipei time during the New York daylight saving gap', async () => {
     vi.setSystemTime(new Date('2026-03-07T18:10:00Z'))
     await renderForm(undefined, false, '2026-03-08')
