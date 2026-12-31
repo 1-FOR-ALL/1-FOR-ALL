@@ -45,3 +45,4 @@
 
 - [x] 8.1 [after: 7.7] 依「送出時帶 attachment_ids，由後端核對附件」修改 Attachments in backend mode：`submitRequest` 帶上 `attachment_ids`（最新內容裡保留的附件加上這次上傳的，沒有附件時帶 `[]`）；`failureOf` 把 409 `ATTACHMENTS_CHANGED` 分類為 `attachmentsChanged`；送出收到它時補讀申請，版本不同依版本衝突處理，附件不同時列出檔名、表單換成最新附件、已上傳的檔案留在草稿裡，讀不到或附件相同時依部分失敗處理。送出前的讀取保留。驗證：API 測試涵蓋送出的 body 與 `ATTACHMENTS_CHANGED` 的分類；store 測試涵蓋 409 後附件被刪、被新增、讀取失敗、附件相同、版本不同；DOM 測試涵蓋送出帶的 `attachment_ids`、「Another tab deleted an attachment right before the submit」「Another tab added an attachment right before the submit」。
 - [x] 8.2 [after: 8.1] 使用者用部署的後端實測：送出一筆有附件的申請，確認 `PUT /api/approvals/:id/submit` 帶 `attachment_ids` 並成功送出；送出前在另一個分頁刪掉附件，確認出現「已在其他地方刪除」的提示且沒有送出。驗證：瀏覽器開發者工具的請求內容與畫面提示。
+- [x] 8.3 [after: 8.2] 審查修正（zxc 審 a5a7dbf 的 2 個建議）：送出前的核對與 409 後的補讀失敗時，改用同一個處理：404 從清單移除並顯示找不到、401 交給共用登入流程、其他依部分失敗處理並用補讀失敗的原因；409 後補讀到的附件和送出的一樣時，原因改為「送出時附件有異動，表單已換成最新內容，請確認後再送出一次」。驗證：store 測試涵蓋 409 後補讀連不上、404、401、附件相同，以及上傳後核對讀到 404。

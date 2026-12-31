@@ -181,7 +181,10 @@ export interface ApiFailure {
 }
 
 export const CHANGED_MESSAGE = '這筆申請的狀態已改變，請確認最新內容後再操作'
-/** 送出時後端回報附件不同（409 ATTACHMENTS_CHANGED），又讀不到最新內容時的原因；讀得到時改列出哪些附件不同 */
+/**
+ * 送出時後端回報附件不同（409 ATTACHMENTS_CHANGED）。store 收到後會補讀申請，改列出哪些附件不同，
+ * 補讀失敗時用補讀的錯誤，所以這段文字只在沒有經過 store 時顯示
+ */
 export const ATTACHMENTS_CHANGED_MESSAGE = '附件已在其他地方異動，請重新載入確認附件後再操作'
 export const INVALID_APPROVER_MESSAGE = '簽核人帳號已停用或不符合資格，請重新選擇'
 export const NETWORK_MESSAGE = '無法連線到伺服器，這次的操作沒有送出，請稍後再試'

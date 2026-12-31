@@ -80,6 +80,9 @@ export function attachmentsChangedMessage(
   return `${parts.join('')}，請確認後再操作一次`
 }
 
+/** 送出時後端回 409 ATTACHMENTS_CHANGED，補讀到的附件卻和送出的一樣（其他分頁又改回來）：表單已是最新內容，再送一次即可 */
+export const ATTACHMENTS_SETTLED_REASON = '送出時附件有異動，表單已換成最新內容，請確認後再送出一次'
+
 /** 異動附件或送出前讀不到最新的申請：什麼都沒做 */
 export function latestCheckFailedMessage(submitAfter: boolean, reason: string): string {
   return `無法確認這筆申請的最新內容（${reason}），這次沒有異動附件${submitAfter ? '，也沒有送出' : ''}，請稍後再操作一次`
@@ -292,6 +295,13 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     notify()
   }
 
+  /** 申請已刪除或沒有權限再看：從清單移除，頁面顯示找不到 */
+  function drop(id: string) {
+    requests = requests.filter((item) => item.id !== id)
+    singles.set(id, 'notFound')
+    notify()
+  }
+
   /**
    * 存草稿、送出、重送：建立（POST）或修改（PATCH，只送有改的欄位）→ 刪除被移除的附件 → 依加入順序上傳新附件 →（送出時）PUT submit。
    * 任何一步失敗就停止。第一步就失敗代表什麼都沒存；之後才失敗則附上已存好的草稿與沒上傳成功的附件。
@@ -495,12 +505,27 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
 
     // 刪除、上傳附件期間（大檔案可能要一段時間），其他分頁仍可能刪除或新增附件，附件異動不增加 revision：
     // 送出前再讀一次，提早告訴使用者附件有變動。這次讀取到送出之間的空檔由後端核對 attachment_ids 擋下（見下方 409 的處理）
+    /**
+     * 再讀一次失敗：申請已不存在（404）時從清單移除並顯示找不到；登入失效交給共用登入流程；
+     * 其他失敗依部分失敗處理，原因用讀取失敗的原因
+     */
+    const recheckFailed = (error: unknown): DispatchResult => {
+      if (gone()) return stale()
+      const failure = failureOf(error)
+      if (failure.kind === 'notFound') {
+        drop(draft.id)
+        return { ok: false, error: failure.error }
+      }
+      if (failure.kind === 'signedOut') return { ok: false, error: failure.error }
+      return partial(failure, draft, [])
+    }
+
     if (submitAfter && filesChanged) {
       let checked: Awaited<ReturnType<typeof recheck>>
       try {
         checked = await recheck(attachments)
       } catch (error) {
-        return partial(failureOf(error), draft, [])
+        return recheckFailed(error)
       }
       if ('done' in checked) return checked.done
       draft = checked.same
@@ -530,12 +555,12 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
         let checked: Awaited<ReturnType<typeof recheck>>
         try {
           checked = await recheck(confirmed)
-        } catch {
-          return partial(failure, draft, [])
+        } catch (readError) {
+          return recheckFailed(readError)
         }
         if ('done' in checked) return checked.done
-        // 補讀到的附件和送出的一樣（其他分頁又改回來了）：仍沒有送出，表單換成最新內容，請使用者再送一次
-        return partial(failure, checked.same, [])
+        // 補讀到的附件和送出的一樣（其他分頁又改回來了）：仍沒有送出，表單已是最新內容，請使用者再送一次
+        return partial({ ...failure, reason: ATTACHMENTS_SETTLED_REASON }, checked.same, [])
       }
       // 版本不同或狀態已改變：不把這份草稿當成已存妥，改讀最新內容，避免重試時一直帶舊版本
       if ((failure.kind === 'stale' || failure.kind === 'changed') && current) return conflict(failure, draft.id)

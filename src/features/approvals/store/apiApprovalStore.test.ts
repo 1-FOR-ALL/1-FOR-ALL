@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ConvertedRequest } from '../api/approvalDto'
-import { ATTACHMENTS_CHANGED_MESSAGE, type Box } from '../api/approvalsApi'
+import { NOT_FOUND_MESSAGE, type Box } from '../api/approvalsApi'
 import { ApiError } from '../../../lib/api/client'
 import type { ApprovalRequest, DraftFields } from '../domain/types'
 import { requestVersion, STALE_MESSAGE } from './approvalStore'
 import {
+  ATTACHMENTS_SETTLED_REASON,
   attachmentsChangedMessage,
   attachmentsGoneMessage,
   createApiApprovalStore,
@@ -679,24 +680,63 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
         api.fetchRequest.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
         throw new ApiError(409, 'Attachments have changed', 'ATTACHMENTS_CHANGED')
       })
+      // 審查（zxc 1）：原因用補讀失敗的原因，和送出前的核對一致
       expect(result).toMatchObject({
         ok: false,
-        error: { message: SAVED_NOT_SUBMITTED + ATTACHMENTS_CHANGED_MESSAGE },
+        error: { message: SAVED_NOT_SUBMITTED + '無法連線到伺服器' },
         savedDraft: { revision: 3, attachments: [{ id: '40' }] },
         failedAttachments: [],
       })
     })
 
+    // 審查（zxc 1）：補讀回 404 時訊息不對，舊草稿也留在清單
+    it('the request read after the 409 is gone (404): shows not found and removes it from the list', async () => {
+      const { store, result } = await submitWhile((api) => {
+        api.fetchRequest.mockRejectedValueOnce(new ApiError(404, 'Not found'))
+        throw new ApiError(409, 'Attachments have changed', 'ATTACHMENTS_CHANGED')
+      })
+      expect(result).toEqual({ ok: false, error: { message: NOT_FOUND_MESSAGE } })
+      expect(ids(store.getSnapshot())).not.toContain('12')
+      expect(store.requestStatus('12')).toBe('notFound')
+    })
+
+    it('signed out while reading after the 409: left to the shared sign-in handling', async () => {
+      const { result } = await submitWhile((api) => {
+        api.fetchRequest.mockRejectedValueOnce(new ApiError(401, 'Unauthorized'))
+        throw new ApiError(409, 'Attachments have changed', 'ATTACHMENTS_CHANGED')
+      })
+      expect(result).toEqual({ ok: false, error: { message: '' } })
+    })
+
+    // 審查（zxc 2）：表單已是最新內容，再送一次即可，不必重新載入
     it('the request read after the 409 has the same attachments: still not submitted, the form shows the latest request', async () => {
       const { api, result } = await submitWhile(() => {
         throw new ApiError(409, 'Attachments have changed', 'ATTACHMENTS_CHANGED')
       })
       expect(result).toMatchObject({
         ok: false,
-        error: { message: SAVED_NOT_SUBMITTED + ATTACHMENTS_CHANGED_MESSAGE },
+        error: { message: SAVED_NOT_SUBMITTED + ATTACHMENTS_SETTLED_REASON },
         savedDraft: { revision: 3, attachments: [{ id: '40' }] },
       })
       expect(api.submitRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it('the check after an upload gets 404: shows not found and removes the request, the same as after the 409', async () => {
+      const existing = request('12', { revision: 3, status: 'draft', currentStageIndex: null, subject: '採購筆電', stages: [stage] })
+      const api = draftApi([existing])
+      const store = await open(api, { b: file('b.pdf') })
+      // 異動附件前的讀取成功，上傳後的核對讀到 404
+      api.fetchRequest.mockResolvedValueOnce(existing).mockRejectedValueOnce(new ApiError(404, 'Not found'))
+      const result = await store.dispatch(
+        '12',
+        { type: 'submit', fields: fields({ description: '說明', attachments: [local('b', 'b.pdf')] }), knownAttachmentIds: [] },
+        5,
+        '3',
+      )
+      expect(api.uploadAttachment).toHaveBeenCalledTimes(1)
+      expect(api.submitRequest).not.toHaveBeenCalled()
+      expect(result).toEqual({ ok: false, error: { message: NOT_FOUND_MESSAGE } })
+      expect(ids(store.getSnapshot())).not.toContain('12')
     })
 
     it('the request read after the 409 has a newer revision: handled as a version conflict', async () => {
