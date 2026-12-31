@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryBackend } from '../../files/store/blobStore'
 import { getApiFileStore, setFileStore } from '../../files/store/fileStore'
 import { byText, click, dialog, pageText, settle, visible } from '../../files/test/mountApp'
 import { createRemoteProjectStore } from '../projectStore'
-import { createBackend, rawProject, serve, type Backend } from '../test/fakeBackend'
+import { ApiError } from '../../../lib/api/client'
+import { createBackend, deferred, rawProject, serve, type Backend } from '../test/fakeBackend'
 import { mountProjects, unmountProjects, type MountedProjects } from '../test/mountProjects'
 
 /*
@@ -21,10 +23,14 @@ vi.mock('../../../auth/authApi', async (original) => ({
 const ADMIN = 1 // 張雅婷，不是專案 4 的成員
 const OWNER = 8 // 陳志豪，專案 4 的擁有者
 const NOT_MEMBER = '只有專案成員可以使用這個專案的檔案'
+const ACCESS_UNKNOWN = '還沒讀到這個專案的檔案權限，請稍後再試'
 const WRITE_BUTTONS = ['＋ 新增文件', '上傳檔案']
+const FILES = '/api/files?area=project&project_id=4'
+const CAN_WRITE = '可以上傳檔案或新增文件。'
 
-/** 專案 4 的檔案區：後端依登入者回傳權限 */
-function listing(member: boolean) {
+/** 專案 4 的檔案區：後端依登入者回傳權限；empty 時沒有檔案 */
+function listing(member: boolean, empty = false) {
+  if (empty) return { can_upload: member, can_create_folder: member, items: [] }
   return {
     can_upload: member,
     can_create_folder: member,
@@ -58,11 +64,11 @@ const hintOf = (element: Element) => element.closest('[title]')?.getAttribute('t
 const notes = () => visible<HTMLElement>('[role="note"]').map((note) => note.textContent)
 
 /** 用後端模式的專案與檔案 store 打開專案 4 的檔案分頁（mountProjects 預設用示範模式的檔案 store，所以從 keep 換掉） */
-async function openFilesTab(userId: number, member: boolean) {
+async function openFilesTab(userId: number, member: boolean, files: () => unknown = () => listing(member)) {
   serve(backend, [
     rawProject('4', '官網改版', { people: [[8, '陳志豪', 'sales', 'owner']], my_role: member ? 'owner' : null, can_manage: member }),
   ])
-  backend.on('GET', '/api/files?area=project&project_id=4', () => listing(member))
+  backend.on('GET', FILES, files)
   const keep = {
     files: getApiFileStore()!,
     projects: createRemoteProjectStore(),
@@ -101,6 +107,48 @@ describe('後端模式的檔案分頁', () => {
   it('專案成員：兩個按鈕可以按，沒有提示', async () => {
     await openFilesTab(OWNER, true)
     expect(pageText()).toContain('報告.pdf')
+    for (const label of WRITE_BUTTONS) {
+      expect(button(label).disabled).toBe(false)
+      expect(hintOf(button(label))).toBeNull()
+    }
+  })
+
+  it('空的檔案區：不是成員的管理員看到不能上傳的原因，成員看到可以上傳', async () => {
+    await openFilesTab(ADMIN, false, () => listing(false, true))
+    expect(pageText()).toContain('這個專案還沒有檔案')
+    expect(pageText()).toContain(NOT_MEMBER)
+    expect(pageText()).not.toContain(CAN_WRITE)
+
+    await openFilesTab(OWNER, true, () => listing(true, true))
+    expect(pageText()).toContain('這個專案還沒有檔案')
+    expect(pageText()).toContain(CAN_WRITE)
+  })
+
+  it('權限還沒讀到、第一次讀取失敗時按鈕停用；按「重新載入」讀到後自動啟用', async () => {
+    const first = deferred()
+    await openFilesTab(OWNER, true, () => first.promise)
+    expect(pageText()).toContain('載入中…')
+    for (const label of WRITE_BUTTONS) {
+      expect(button(label).disabled).toBe(true)
+      expect(hintOf(button(label))).toBe(ACCESS_UNKNOWN)
+    }
+
+    await act(async () => first.reject(new ApiError(500, 'boom')))
+    await settle()
+    expect(pageText()).toContain('無法載入檔案資料')
+    // 不知道有沒有檔案：不顯示「還沒有檔案」，也不說可以上傳
+    expect(pageText()).not.toContain('這個專案還沒有檔案')
+    expect(pageText()).not.toContain(CAN_WRITE)
+    for (const label of WRITE_BUTTONS) {
+      expect(button(label).disabled).toBe(true)
+      expect(hintOf(button(label))).toBe(ACCESS_UNKNOWN)
+    }
+
+    backend.on('GET', FILES, () => listing(true))
+    await click(button('重新載入'))
+    await settle()
+    expect(pageText()).toContain('報告.pdf')
+    expect(pageText()).not.toContain('無法載入檔案資料')
     for (const label of WRITE_BUTTONS) {
       expect(button(label).disabled).toBe(false)
       expect(hintOf(button(label))).toBeNull()

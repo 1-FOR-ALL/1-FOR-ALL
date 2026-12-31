@@ -183,10 +183,15 @@ function ProjectFiles({ project }: { project: Project }) {
       )}
       <AreaStatusNotice area={area} status={status} />
       {status === 'loading' || status === 'unavailable' ? null : rows.length === 0 ? (
-        path.length > 0 ? (
+        // 第一次讀取就失敗：不知道有沒有檔案，只顯示上面的「無法載入檔案資料」，不說「還沒有檔案」
+        status === 'failed' ? null : path.length > 0 ? (
           <EmptyState title="這個資料夾沒有檔案" description="專案已封存，不能再新增檔案。" />
         ) : (
-          <EmptyState title="這個專案還沒有檔案" description={archived ? '專案已封存，不能再新增檔案。' : '可以上傳檔案或新增文件。'} />
+          // 不能上傳時（例如不是成員的管理員）說明原因，不寫「可以上傳檔案或新增文件」
+          <EmptyState
+            title="這個專案還沒有檔案"
+            description={archived ? '專案已封存，不能再新增檔案。' : (uploadHint ?? '可以上傳檔案或新增文件。')}
+          />
         )
       ) : (
         <>
