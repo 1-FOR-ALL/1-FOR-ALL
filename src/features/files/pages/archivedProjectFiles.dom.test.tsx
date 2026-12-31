@@ -1,0 +1,157 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CurrentUserContext } from '../../../auth/currentUserContext'
+import { ApiError } from '../../../lib/api/client'
+import type { User } from '../../../types'
+
+/** 後端模式：管理員打開封存專案的「檔案」分頁時讀取這個專案的檔案區（Loading file areas from the backend） */
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const calls: string[] = []
+let routes: Record<string, unknown> = {}
+
+vi.mock('../../../auth/authApi', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../../auth/authApi')>()
+  return {
+    ...original,
+    authorizedRequest: vi.fn(async (path: string) => {
+      calls.push(path)
+      if (!(path in routes)) throw new ApiError(404, 'not found')
+      return routes[path]
+    }),
+  }
+})
+
+const { featureModule: filesModule } = await import('../module')
+const { featureModule: projectsModule } = await import('../../projects/module')
+const { AppLayout } = await import('../../../layouts/AppLayout')
+const { withModuleProviders } = await import('../test/moduleProviders')
+const { getApiFileStore, setFileStore } = await import('../store/fileStore')
+const { createFilesTabsStore, setFilesTabsStore } = await import('../tabs/useFilesTabs')
+const { setProjectStore } = await import('../../projects/projectStore')
+const { RAW_DEPARTMENTS, rawArchived } = await import('../../projects/test/fakeBackend')
+
+const admin: User = { id: 1, name: '張雅婷', role: 'admin', department: null }
+const ARCHIVED_AREA = '/api/files?area=project&project_id=4'
+
+function file(id: string, name: string) {
+  return {
+    id,
+    kind: 'file',
+    parent_id: null,
+    name,
+    ext: '.pdf',
+    category: '報告',
+    version: 'v1.0',
+    date: '2026-12-01',
+    size: 10,
+    mime_type: 'application/pdf',
+    confidential: false,
+    uploader_id: '8',
+    uploader_name: '陳志豪',
+    created_at: '2026-12-01T00:00:00Z',
+    can_open: false,
+    can_edit: false,
+    can_dispatch: false,
+  }
+}
+const listing = (...items: unknown[]) => ({ can_upload: false, can_create_folder: false, items })
+
+let root: Root | null = null
+let router: ReturnType<typeof createMemoryRouter>
+const settle = async (times = 3) => {
+  for (let i = 0; i < times; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+}
+const text = () => document.querySelector('main')?.textContent ?? ''
+
+async function open(path: string) {
+  router = createMemoryRouter(
+    [
+      {
+        path: '/',
+        element: <AppLayout />,
+        children: [
+          { path: 'files', ...filesModule.routes['/files'] },
+          { path: 'projects', ...projectsModule.routes['/projects'] },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  )
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () =>
+    root!.render(
+      <CurrentUserContext.Provider value={{ currentUser: admin, setCurrentUserId: () => {} }}>
+        {withModuleProviders(<RouterProvider router={router} />)}
+      </CurrentUserContext.Provider>,
+    ),
+  )
+  await settle()
+}
+
+beforeEach(() => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  calls.length = 0
+  routes = {
+    '/api/departments': RAW_DEPARTMENTS,
+    '/api/directory': [],
+    '/api/projects': [],
+    '/api/projects/archived': [rawArchived('4', '檔案區測試', { my_role: null })],
+    '/api/files?area=personal': listing(),
+    [ARCHIVED_AREA]: listing(file('17', '結案報告')),
+  }
+  for (const { id } of RAW_DEPARTMENTS) routes[`/api/files?area=department&department_id=${id}`] = listing()
+  setProjectStore(undefined)
+  setFileStore(null)
+  setFilesTabsStore(createFilesTabsStore(null))
+})
+
+afterEach(() => {
+  act(() => root?.unmount())
+  root = null
+  document.body.innerHTML = ''
+  vi.unstubAllEnvs()
+  setFileStore(null)
+  setProjectStore(undefined)
+})
+
+describe('Files tab of an archived project', () => {
+  // spectra-scenario: file-backend / Files tab of an archived project
+  it('讀取封存專案的檔案區並顯示項目，不會一直停在載入中', async () => {
+    await open('/projects/4/files')
+    expect(calls).toContain(ARCHIVED_AREA)
+    expect(text()).toContain('結案報告.pdf')
+    expect(text()).not.toContain('載入中…')
+  })
+
+  it('進入檔案管理（專案清單更新）後，封存專案的檔案區仍保留', async () => {
+    await open('/projects/4/files')
+    await act(() => router.navigate('/files'))
+    await settle()
+    const api = getApiFileStore()!
+    expect(api.areaStatus({ type: 'project', projectId: '4' })).toBe('ready')
+    expect(api.getSnapshot().some((item) => item.id === '17')).toBe(true)
+  })
+
+  it('換人後清掉，不再讀取', async () => {
+    await open('/projects/4/files')
+    const api = getApiFileStore()!
+    expect(api.getSnapshot().some((item) => item.id === '17')).toBe(true)
+    // 關掉頁面後換人（頁面還開著時會依目前的登入者重新設定）
+    act(() => root?.unmount())
+    root = null
+    await act(async () => api.setViewer({ id: 8, name: '陳志豪', role: 'manager', department: 'sales' }, []))
+    await settle()
+    calls.length = 0
+    await act(async () => api.reload())
+    await settle()
+    expect(api.getSnapshot().some((item) => item.id === '17')).toBe(false)
+    expect(calls).not.toContain(ARCHIVED_AREA)
+  })
+})

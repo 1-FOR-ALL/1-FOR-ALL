@@ -1,7 +1,10 @@
 import type { User } from '../../../types'
 import { descendantsOf } from './listing'
 import { fullName } from './format'
-import { canUseProjectArea } from './projects'
+import { NOT_ALLOWED } from '../store/apiErrors'
+import { peekApiFileStore } from '../store/fileStore'
+import { PROJECT_ARCHIVED } from './messages'
+import { areaArchived, canUseProjectArea, isProjectMember } from './projects'
 import type { FileArea, FileItem } from './types'
 
 /**
@@ -32,14 +35,7 @@ export function can(user: User, action: FileAction, area: FileArea, item?: FileI
   if (area.type === 'project') {
     // 以專案目前的成員為準：被移出專案的人，連自己上傳過的檔案也不能再開啟或變更
     if (!canUseProjectArea(user, area)) return deny(NOT_PROJECT_MEMBER)
-    switch (action) {
-      case 'rename':
-      case 'delete':
-      case 'edit':
-        return isUploader ? ALLOWED : deny('只有上傳者本人可以變更此檔案')
-      default:
-        return ALLOWED
-    }
+    return withBackend(user, action, area, item, projectRule(action, isUploader))
   }
 
   // 管理員在每個部門區都視同該部門主管
@@ -63,6 +59,60 @@ export function can(user: User, action: FileAction, area: FileArea, item?: FileI
     case 'upload':
       return ALLOWED
   }
+}
+
+function projectRule(action: FileAction, isUploader: boolean): PermissionResult {
+  switch (action) {
+    case 'rename':
+    case 'delete':
+    case 'edit':
+      return isUploader ? ALLOWED : deny('只有上傳者本人可以變更此檔案')
+    default:
+      return ALLOWED
+  }
+}
+
+/**
+ * 後端對這個操作的判斷：專案區的項目旗標（can_open、can_edit、can_dispatch）與檔案區旗標（can_upload、can_create_folder）。
+ * 示範模式、還沒讀到、或項目不是來自後端時為 undefined，交給現有規則
+ */
+function backendAllows(action: FileAction, area: FileArea, item?: FileItem): boolean | undefined {
+  const api = peekApiFileStore()
+  if (!api) return undefined
+  switch (action) {
+    case 'upload':
+      return api.areaAccess(area)?.upload
+    case 'createFolder':
+      return api.areaAccess(area)?.createFolder
+    case 'open':
+      return item?.access?.open
+    case 'rename':
+    case 'delete':
+    case 'edit':
+      return item?.access?.edit
+    case 'dispatch':
+      return item?.access?.dispatch
+  }
+}
+
+/**
+ * 後端模式的專案區（Project area permissions from the backend）：現有規則與後端都允許才允許。
+ * 後端規則：管理員不是成員時只能看清單、進入資料夾；封存的專案只能檢視。
+ * 停用原因依序：不是成員的管理員、現有規則的原因、專案已封存、其他。
+ */
+function withBackend(
+  user: User,
+  action: FileAction,
+  area: FileArea & { type: 'project' },
+  item: FileItem | undefined,
+  local: PermissionResult,
+) {
+  const backend = backendAllows(action, area, item)
+  if (backend === undefined) return local
+  if (local.allowed && backend) return ALLOWED
+  if (user.role === 'admin' && !isProjectMember(user, area.projectId)) return deny(NOT_PROJECT_MEMBER)
+  if (!local.allowed) return local
+  return deny(areaArchived(area) ? PROJECT_ARCHIVED : NOT_ALLOWED)
 }
 
 export function allowed(user: User, action: FileAction, area: FileArea, item?: FileItem): boolean {

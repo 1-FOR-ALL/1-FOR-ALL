@@ -53,6 +53,11 @@ export interface FileItem {
   dispatchNotice?: DispatchNotice
   /** 後端模式的項目（來自 /api/files）；示範模式的項目沒有這個欄位 */
   remote?: true
+  /**
+   * 後端模式：後端回傳的這個項目的權限（can_open、can_edit、can_dispatch）。
+   * open = 預覽、下載、列印、複製；edit = 重新命名、刪除、編輯；dispatch = 派發。示範模式沒有
+   */
+  access?: { open: boolean; edit: boolean; dispatch: boolean }
 }
 
 export interface DispatchNotice {

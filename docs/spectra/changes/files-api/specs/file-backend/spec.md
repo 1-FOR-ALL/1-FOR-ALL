@@ -20,7 +20,7 @@ When `VITE_API_BASE_URL` is set (`isApiEnabled()` returns true), the file manage
 
 ### Requirement: Loading file areas from the backend
 
-In backend mode the module SHALL load, for the signed-in user, the personal area, the department areas the user can enter (the own department; every department for an administrator) and the area of every project listed for the user, each with one `GET /api/files` request carrying `area` and, for department and project areas, `department_id` or `project_id`. Department ids SHALL be resolved from `GET /api/departments` by matching the lower-cased `name` to the frontend department code. The items of all loaded areas SHALL be merged into one list used by every page. Each area SHALL have a load status of loading, ready, failed or unavailable. An area that is loading SHALL show 「載入中…」; an area that failed SHALL show 「無法載入檔案資料」 with a 「重新載入」 button and SHALL keep previously loaded items. Areas SHALL be reloaded when the browser tab becomes visible again, when 「重新載入」 is pressed, and after a successful write of the current user that affects them.
+In backend mode the module SHALL load, for the signed-in user, the personal area, the department areas the user can enter (the own department; every department for an administrator) and the area of every project listed for the user, each with one `GET /api/files` request carrying `area` and, for department and project areas, `department_id` or `project_id`. While a project page shows the 「檔案」 tab of an archived project (only administrators can see archived projects), the area of that project SHALL also be loaded the same way, and SHALL stay loaded until the signed-in user changes. Department ids SHALL be resolved from `GET /api/departments` by matching the lower-cased `name` to the frontend department code. The items of all loaded areas SHALL be merged into one list used by every page. Each area SHALL have a load status of loading, ready, failed or unavailable. An area that is loading SHALL show 「載入中…」; an area that failed SHALL show 「無法載入檔案資料」 with a 「重新載入」 button and SHALL keep previously loaded items. Areas SHALL be reloaded when the browser tab becomes visible again, when 「重新載入」 is pressed, and after a successful write of the current user that affects them.
 
 #### Scenario: Areas loaded for an employee
 
@@ -31,6 +31,11 @@ In backend mode the module SHALL load, for the signed-in user, the personal area
 
 - **WHEN** the personal area was loaded with 3 items and the reload after the tab becomes visible fails
 - **THEN** the 3 items remain, the personal area shows 「無法載入檔案資料」 and pressing 「重新載入」 sends the request again
+
+#### Scenario: Files tab of an archived project
+
+- **WHEN** an administrator opens 歷史專案, opens archived project 4 and selects its 「檔案」 tab
+- **THEN** `GET /api/files?area=project&project_id=4` is sent and the tab shows the items of project 4 instead of staying at 「載入中…」
 
 ### Requirement: Switching users clears loaded files
 
@@ -92,6 +97,23 @@ Backend items SHALL be converted to `FileItem` as follows and marked with `remot
 | `version: null`, `size: null` | `version: ""`, `size: 0` | |
 | `uploader_id: "7"`, `uploader_name: "陳志豪"` | `uploaderId: 7`; uploader shown as 陳志豪 | |
 | `mime_type: "application/pdf"` | `mimeType: "application/pdf"` | |
+| `can_open: false`, `can_edit: false`, `can_dispatch: false` | kept with the item for Project area permissions from the backend | a missing flag counts as `true` |
+
+The area response fields `can_upload` and `can_create_folder` SHALL be kept with the loaded area for Project area permissions from the backend.
+
+### Requirement: Project area permissions from the backend
+
+In backend mode, an action in a project area SHALL be allowed only when the existing permission rules allow it and the backend allows it: `can_open` of the item for preview, download, print and copy; `can_edit` of the item for rename, delete and edit; `can_dispatch` of the item for dispatch; `can_upload` of the area for upload, new document and copy; `can_create_folder` of the area for new folder. Entering a folder and viewing the list SHALL stay allowed. A denied action SHALL be shown disabled and no request SHALL be sent for it. Its reason SHALL be, in this order: 「只有專案成員可以使用這個專案的檔案」 when the user is an administrator who is not a member of the project; the reason of the existing rule when the existing rules deny it; 「專案已封存，檔案只能檢視；復原專案後才能異動。」 when the project is archived; 「您沒有權限執行此操作」 otherwise. Personal and department areas, and demo mode, SHALL keep the existing permission rules.
+
+#### Scenario: Administrator who is not a project member
+
+- **WHEN** an administrator who is not a member of project 4 opens its file area in 檔案管理 (`/files?area=project&project=4`), where the backend answers `can_upload: false`, `can_create_folder: false` and `can_open: false` for 報告.pdf
+- **THEN** the list shows 報告.pdf; 預覽, 下載, 複製, 列印, 重新命名 and 刪除檔案 are disabled with 「只有專案成員可以使用這個專案的檔案」; 上傳檔案, 新增文件 and 新增資料夾 are disabled with the same reason; and no download, copy or upload request is sent
+
+#### Scenario: Administrator enters a folder of a project
+
+- **WHEN** an administrator who is not a member of project 4 clicks the folder 會議紀錄 in its file area
+- **THEN** the folder opens and shows its items
 
 ### Requirement: Project areas before the project backend is connected
 

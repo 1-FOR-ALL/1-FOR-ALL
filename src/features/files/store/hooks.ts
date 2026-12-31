@@ -39,7 +39,15 @@ export function useAreaStatus(area: FileArea | null): AreaStatus {
   const api = getApiFileStore()
   const subscribe = api ? api.subscribe : noopSubscribe
   const snapshot = (): AreaStatus => (api && area ? api.areaStatus(area) : 'ready')
-  return useSyncExternalStore(subscribe, snapshot, snapshot)
+  const status = useSyncExternalStore(subscribe, snapshot, snapshot)
+  const readViewer = () => api?.viewerId() ?? null
+  const viewerId = useSyncExternalStore(subscribe, readViewer, readViewer)
+  // 不在專案清單裡的專案檔案區（管理員打開封存專案的「檔案」分頁）：請 store 加入追蹤並讀取，否則會一直是「載入中」
+  const projectId = area?.type === 'project' ? area.projectId : null
+  useEffect(() => {
+    if (api && projectId !== null && viewerId !== null) api.watchArea({ type: 'project', projectId })
+  }, [api, projectId, viewerId])
+  return status
 }
 
 const noopSubscribe = () => () => {}

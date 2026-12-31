@@ -352,6 +352,11 @@ export function setFileStore(store: FileStore | null) {
   singleton = store
 }
 
+/** 已經建立的 API store；還沒建立或示範模式時回傳 null，不會為了查詢而建立 store */
+export function peekApiFileStore(): ApiFileStore | null {
+  return singleton && 'setViewer' in singleton ? (singleton as ApiFileStore) : null
+}
+
 /** 後端模式的 API store；示範模式回傳 null */
 export function getApiFileStore(): ApiFileStore | null {
   const store = getFileStore()

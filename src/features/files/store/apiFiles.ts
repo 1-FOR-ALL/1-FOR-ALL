@@ -30,6 +30,10 @@ export interface FileItemDto {
   created_at: string
   updated_at: string
   body?: string | null
+  /** 登入者對這個項目的權限：開啟（預覽、下載、列印、複製）、變更（改名、刪除、編輯）、派發 */
+  can_open?: boolean
+  can_edit?: boolean
+  can_dispatch?: boolean
 }
 
 const BAD_RESPONSE = '伺服器回應的格式不正確'
@@ -47,6 +51,8 @@ export function positiveId(value: unknown): number | null {
 
 const idString = (value: unknown): string | null => (positiveId(value) === null ? null : String(value))
 const textOr = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback)
+/** 後端的權限旗標；缺少或不是布林值時視為允許（後端仍會擋下不允許的請求） */
+const flag = (value: unknown): boolean => value !== false
 
 /** ISO 時間在台北時區的日期 YYYY-MM-DD；無法解析時回傳 null */
 function taipeiDate(iso: unknown): string | null {
@@ -93,6 +99,7 @@ export function fileItemOf(value: unknown, area: FileArea): { item: FileItem; up
     uploaderId,
     confidential: dto.confidential === true,
     remote: true,
+    access: { open: flag(dto.can_open), edit: flag(dto.can_edit), dispatch: flag(dto.can_dispatch) },
   }
   if (typeof dto.mime_type === 'string' && dto.mime_type) item.mimeType = dto.mime_type
   return { item, uploaderName: typeof dto.uploader_name === 'string' ? dto.uploader_name : null }

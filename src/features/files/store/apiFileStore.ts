@@ -14,6 +14,12 @@ import type { FileStore } from './fileStore'
 /** 檔案區的載入狀態；unavailable 是專案還沒接後端（專案 id 不是數字），不送請求 */
 export type AreaStatus = 'loading' | 'ready' | 'failed' | 'unavailable'
 
+/** 檔案區的權限：upload = 上傳、新增文件、複製到這裡；createFolder = 新增資料夾 */
+export interface AreaAccess {
+  upload: boolean
+  createFolder: boolean
+}
+
 export interface ApiFileStore extends FileStore {
   /**
    * 設定目前的登入者與看得到的專案（null 表示未登入）。換人時先清空再讀；
@@ -21,6 +27,13 @@ export interface ApiFileStore extends FileStore {
    */
   setViewer(user: User | null, projectIds: readonly string[]): void
   areaStatus(area: FileArea): AreaStatus
+  /** 後端回傳的這個檔案區的權限（can_upload、can_create_folder）；還沒讀到時為 undefined */
+  areaAccess(area: FileArea): AreaAccess | undefined
+  /**
+   * 頁面要顯示一個不在專案清單裡的專案檔案區（管理員打開封存專案的「檔案」分頁）：加入追蹤並讀取。
+   * 已在追蹤中、未登入或不是專案區時什麼都不做；加入的檔案區在 setViewer 更新專案清單時保留，換人時清掉
+   */
+  watchArea(area: FileArea): void
   /** 重讀一個檔案區（重新載入按鈕、寫入成功後）；不在追蹤中的檔案區會加入追蹤 */
   reloadArea(area: FileArea): Promise<void>
   /** 清單回傳的上傳者姓名 */
@@ -64,6 +77,8 @@ interface AreaState {
   area: FileArea
   status: AreaStatus
   items: FileItem[]
+  /** 最近一次讀取成功時後端回傳的權限 */
+  access?: AreaAccess
   /** 每次讀取加一；回應晚到且號碼已換時丟棄 */
   request: number
   /**
@@ -99,6 +114,8 @@ export function createApiFileStore(): ApiFileStore {
   let knownToken: string | undefined
   /** 沒有畫面在用清單時記下的待重讀檔案區；檔案頁重新掛載（setViewer）時補讀一次 */
   const deferred = new Set<string>()
+  /** 由 watchArea 加入、不在專案清單裡的專案檔案區；setViewer 不移除 */
+  const watched = new Set<string>()
 
   function notify() {
     snapshot = [...areas.values()].flatMap((state) => state.items)
@@ -180,6 +197,7 @@ export function createApiFileStore(): ApiFileStore {
       if (!current()) return
       const converted = listing.items.map((value) => fileItemOf(value, state.area))
       state.items = converted.map(({ item }) => item)
+      state.access = { upload: listing.canUpload, createFolder: listing.canCreateFolder }
       for (const { item, uploaderName } of converted) if (uploaderName) names.set(item.uploaderId, uploaderName)
       state.status = 'ready'
     } catch {
@@ -204,6 +222,7 @@ export function createApiFileStore(): ApiFileStore {
     names = new Map()
     departments = null
     deferred.clear()
+    watched.clear()
     knownToken = readApiSession()?.token
     notify()
   }
@@ -265,7 +284,7 @@ export function createApiFileStore(): ApiFileStore {
       const wantedKeys = new Set(wanted.map(areaKey))
       let removed = false
       for (const [key, state] of areas) {
-        if (state.area.type === 'project' && !wantedKeys.has(key)) {
+        if (state.area.type === 'project' && !wantedKeys.has(key) && !watched.has(key)) {
           areas.delete(key)
           removed = true
         }
@@ -287,6 +306,14 @@ export function createApiFileStore(): ApiFileStore {
       const state = areas.get(areaKey(area))
       if (state) return state.status
       return area.type === 'project' && positiveId(area.projectId) === null ? 'unavailable' : 'loading'
+    },
+    areaAccess: (area) => areas.get(areaKey(area))?.access,
+    watchArea(area) {
+      if (!viewer || area.type !== 'project' || areas.has(areaKey(area))) return
+      const key = track(area)
+      watched.add(key)
+      notify()
+      void load(key)
     },
     async reloadArea(area) {
       if (!viewer) return

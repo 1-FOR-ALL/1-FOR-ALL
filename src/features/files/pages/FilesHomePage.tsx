@@ -83,6 +83,9 @@ function FilesHome({ search }: { search: string }) {
   const notConnected = status === 'unavailable' ? PROJECT_NOT_CONNECTED : null
   const createFolderPermission = area ? can(currentUser, 'createFolder', area) : null
   const createFolderHint = notConnected ?? (createFolderPermission?.allowed === false ? createFolderPermission.reason : null)
+  // 上傳與新增文件：後端模式的專案區另外看後端的 can_upload（例如不是成員的管理員只能看清單）
+  const uploadPermission = area ? can(currentUser, 'upload', area) : null
+  const uploadHint = notConnected ?? (uploadPermission?.allowed === false ? uploadPermission.reason : null)
   const label = area ? areaLabel(area, projects) : location.area === 'department' ? '部門檔案區' : '專案檔案區'
   const locationText = `${label} / ${path.length > 0 ? path.map((folder) => folder.name).join(' / ') : '根目錄'}`
   const subpageSearch = locationSearch({ ...location, folderId: parentId })
@@ -247,20 +250,16 @@ function FilesHome({ search }: { search: string }) {
                   新增資料夾
                 </Button>
               </DisabledHint>
-              <DisabledHint hint={notConnected}>
-                <Button
-                  variant="secondary"
-                  disabled={notConnected !== null}
-                  onClick={() => navigate(filePaths.newDocument + subpageSearch)}
-                >
+              <DisabledHint hint={uploadHint}>
+                <Button variant="secondary" disabled={uploadHint !== null} onClick={() => navigate(filePaths.newDocument + subpageSearch)}>
                   新增文件
                 </Button>
               </DisabledHint>
               <Button variant="secondary" onClick={() => navigate(filePaths.dispatch + subpageSearch)}>
                 派發
               </Button>
-              <DisabledHint hint={notConnected}>
-                <Button disabled={notConnected !== null} onClick={() => navigate(filePaths.upload + subpageSearch)}>
+              <DisabledHint hint={uploadHint}>
+                <Button disabled={uploadHint !== null} onClick={() => navigate(filePaths.upload + subpageSearch)}>
                   上傳檔案
                 </Button>
               </DisabledHint>

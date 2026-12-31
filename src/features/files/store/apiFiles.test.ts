@@ -87,3 +87,16 @@ describe('fileItemOf', () => {
     expect((caught as ApiError).message).toBe('伺服器回應的格式不正確')
   })
 })
+
+describe('fileItemOf: backend permission flags', () => {
+  // spectra-scenario: file-backend / Field conversion / field conversion
+  it('keeps can_open, can_edit and can_dispatch with the item', () => {
+    const { item } = fileItemOf(dto({ can_open: false, can_edit: false, can_dispatch: true }), personal)
+    expect(item.access).toEqual({ open: false, edit: false, dispatch: true })
+  })
+
+  it('a missing or non-boolean flag counts as allowed', () => {
+    expect(fileItemOf(dto(), personal).item.access).toEqual({ open: true, edit: true, dispatch: true })
+    expect(fileItemOf(dto({ can_open: 'no', can_edit: null }), personal).item.access).toEqual({ open: true, edit: true, dispatch: true })
+  })
+})
