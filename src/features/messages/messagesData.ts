@@ -16,7 +16,27 @@ export interface Message {
   sentAt: string
   attachment?: File
   automated?: boolean
+  /** 後端回傳的發送者姓名；沒有時用 contactName(authorId) */
+  authorName?: string
+  /** 後端模式的附件只有檔名（attachment 不填） */
+  attachmentName?: string
 }
+
+export type MessagesLoadState = 'loading' | 'ready' | 'failed'
+
+/** 還沒串接後端的功能在後端模式先不顯示入口；示範模式全部開啟 */
+export interface MessagesFeatures {
+  /** 建立群組、邀請與移除成員、交接管理權限、離開群組、更換群組頭貼 */
+  groups: boolean
+  /** 傳送、預覽與下載附件 */
+  attachments: boolean
+  /** 釘選訊息 */
+  pins: boolean
+  /** 搜尋訊息 */
+  search: boolean
+}
+
+export const allFeatures: MessagesFeatures = { groups: true, attachments: true, pins: true, search: true }
 
 export interface RoomSettings {
   readCount?: number
@@ -34,15 +54,35 @@ export interface Room {
   pinnedIds?: string[]
   pinnedId?: string
   avatar?: File
+  /** 後端回傳的未讀數；沒有時由 messages 與 readCount 計算 */
+  unread?: number
+  /** 後端回傳的最後一則訊息（列表預覽用）；沒有時用 messages 的最後一則 */
+  lastMessage?: MessagePreview
+  /** 後端還有更早的訊息沒讀進來 */
+  hasEarlier?: boolean
+  /** 這個聊天室的訊息讀取狀態（後端模式）；沒有時視為已讀取完成 */
+  messagesState?: MessagesLoadState
+  /** 這個聊天室上一次傳送沒有成功的原因（後端模式）：只在這個聊天室顯示，直到再次送出 */
+  sendError?: string
+  /** 上一次載入更早的訊息沒有成功的原因（後端模式）：顯示在「載入更早的訊息」旁，成功後清除 */
+  earlierError?: string
+}
+
+export interface MessagePreview {
+  /** 後端的訊息 id：用來判斷開著的聊天室有沒有還沒讀進來的新訊息 */
+  id?: string
+  text: string
+  sentAt: string
 }
 
 export type RoomAction = 'info' | 'search' | 'notifications' | 'transfer' | 'leave'
 
-export function roomActions(room: Room, userId: number): RoomAction[] {
-  const actions: RoomAction[] = ['info', 'search']
+export function roomActions(room: Room, userId: number, features: MessagesFeatures = allFeatures): RoomAction[] {
+  const actions: RoomAction[] = ['info']
+  if (features.search) actions.push('search')
   if (room.kind !== 'notes') {
     actions.push('notifications')
-    if (room.kind === 'group') {
+    if (room.kind === 'group' && features.groups) {
       if (room.managerId === userId) actions.push('transfer')
       actions.push('leave')
     }
@@ -106,16 +146,25 @@ export function contactName(id: number) {
 }
 
 export function roomTitle(room: Room, userId: number) {
-  if (room.kind !== 'direct') return room.title
+  // 後端模式的一對一聊天室已帶對方姓名；示範模式的 title 是空字串，照舊查姓名
+  if (room.kind !== 'direct' || room.title) return room.title
   return contactName(room.memberIds.find((id) => id !== userId) ?? userId)
 }
 
 export function unreadCount(room: Room, userId: number) {
+  if (room.unread !== undefined) return room.unread
   return room.messages.slice(room.settings[userId]?.readCount ?? 0).filter((entry) => entry.authorId !== userId).length
 }
 
 export function messagePreview(message: Message) {
-  return message.text || message.attachment?.name || ''
+  return message.text || message.attachment?.name || message.attachmentName || ''
+}
+
+/** 聊天室列表顯示的最後一則訊息：後端有回傳就用它，否則用已讀取的最後一則 */
+export function latestMessage(room: Room): MessagePreview | undefined {
+  if (room.lastMessage) return room.lastMessage
+  const last = room.messages.at(-1)
+  return last && { text: messagePreview(last), sentAt: last.sentAt }
 }
 
 export function pinnedMessageIds(room: Room) {
