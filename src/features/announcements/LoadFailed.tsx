@@ -12,6 +12,21 @@ export function Loading() {
 }
 
 /**
+ * 清單裡有公告已經變動（不存在了、或不再符合目前的條件）而移除，但向後端重新確認清單失敗：
+ * 畫面上的筆數是推算的，提示使用者並提供重新載入。
+ */
+export function ListOutdated({ onReload }: { onReload: () => void }) {
+  return (
+    <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-warning-strong">
+      清單更新失敗，筆數與內容可能不是最新的
+      <Button variant="secondary" onClick={onReload}>
+        重新載入
+      </Button>
+    </p>
+  )
+}
+
+/**
  * 載入失敗（畫板 1 載入失敗）：從未讀到資料而讀取失敗時顯示。
  * denied：後端明確拒絕（沒有權限）——原本讀到的資料已經清掉，文字不說是網路問題。
  */

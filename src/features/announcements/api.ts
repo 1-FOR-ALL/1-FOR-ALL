@@ -404,9 +404,13 @@ export async function updateAnnouncement(
 }
 
 /** 編輯、提前下架、刪除共用：公告已下架，或已不存在、不是自己能管理的 */
-function goneResult(error: ApiError): { ok: false; reason: 'expired' } | { ok: false; reason: 'unavailable' } | null {
+function goneResult(
+  error: ApiError,
+): { ok: false; reason: 'expired' } | { ok: false; reason: 'unavailable'; cause: 'missing' | 'forbidden' } | null {
   if (error.code === 'ALREADY_EXPIRED') return { ok: false, reason: 'expired' }
-  if (error.status === 404 || error.code === 'NOT_AUTHOR') return { ok: false, reason: 'unavailable' }
+  // 原因分開：已不存在或看不到時，原本讀到的內容不能再顯示；只是不能管理時內容還能看，但管理操作要立刻收回
+  if (error.code === 'NOT_AUTHOR') return { ok: false, reason: 'unavailable', cause: 'forbidden' }
+  if (error.status === 404) return { ok: false, reason: 'unavailable', cause: 'missing' }
   return null
 }
 

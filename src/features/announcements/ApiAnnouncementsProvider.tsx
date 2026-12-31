@@ -15,7 +15,7 @@ import {
   type PageView,
   type UpdateResult,
 } from './announcementsContext'
-import { canManageAnnouncement, departmentOptions, getAnnouncementStatus } from './logic'
+import { canManageAnnouncement, departmentOptions, getAnnouncementStatus, matchesSearch } from './logic'
 import { lockedFieldsChanged } from './store'
 import type { Announcement, RegionFilter } from './types'
 import { announcementToForm, rebaseFormValues } from './useAnnouncementForm'
@@ -37,7 +37,18 @@ interface BoardData {
 
 /** 某一組查詢條件讀到的結果；key 記下是哪一組條件，條件換了之後這份結果就不再顯示 */
 type PageData =
-  | { key: string; failed: false; rows: Announcement[]; total: number; page: number; pageCount: number; hasAny: boolean; ticket: number }
+  | {
+      key: string
+      failed: false
+      rows: Announcement[]
+      total: number
+      page: number
+      pageCount: number
+      hasAny: boolean
+      ticket: number
+      /** 讀到這份結果之後，同一組條件的重讀失敗過（還沒有再讀成功）：這份結果可能已經過時 */
+      refreshFailed?: boolean
+    }
   | { key: string; failed: true; denied?: boolean }
 
 interface Item {
@@ -121,9 +132,14 @@ function keepLockedFields(values: AnnouncementFormValues, item: Announcement): A
  * 後端明確拒絕（401／403）與單則公告已不存在或看不到（404／403）：
  * - 清單被拒絕時清掉那份清單（畫面顯示沒有權限）；一般的連線失敗仍保留上次讀到的資料。
  * - 單則公告已不存在或看不到時變成 missing，不留最後讀到的內容與管理權限，各清單裡的這一則也不再顯示。
+ * - 後端拒絕管理操作時當下就更新快取，不等重讀（重讀可能失敗）：寫入回 404 時這一則變成 missing；
+ *   回 NOT_AUTHOR 時內容留著、管理權限收回（revoke）；公告管理的清單被拒絕時，已經讀到的每一則都收回管理權限。
+ *   收回之後要等後端較晚的成功回應說可以管理才恢復，連不上不會恢復。
  *
  * 清單和單則公告用同一份最新的內容：清單顯示時套用單則快取裡較晚發出的答覆（見 overlay），
  * 發現清單因此少了一則或內容不同時，再讀一次那份清單，讓後端校正筆數、排序與分頁。
+ * 套用時用清單的全部條件（狀態、區域、搜尋字）判斷那一則還符不符合；移除的那幾則先從筆數扣掉，
+ * 重讀失敗時告訴頁面這份清單可能不是最新的（見 viewOf）。
  *
  * 回應的先後（清單、單則讀取、寫入共用同一套規則）：
  * - 每個請求在發出時從同一個計數器取號。單則公告的快取記住每一則最後採用的號碼，號碼比它小的內容不寫入：
@@ -215,6 +231,31 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
     [putItems, claim],
   )
 
+  /**
+   * 收回管理權限：內容還看得到，但後端已經說不能管理。直接改快取裡的 can_manage，
+   * 編輯、提前下架、刪除的入口與寫入前的檢查都看它；之後要等較晚發出的成功回應才會恢復，重讀失敗時維持收回。
+   * ticket 是後端這個答覆的序號：某一則已經採用了更晚發出的內容時不動它。
+   */
+  const revoke = useCallback(
+    (ids: string[], ticket: number) => {
+      const targets = ids.filter((id) => {
+        const item = itemsRef.current[id]
+        return item?.state === 'ready' && item.record && item.record.can_manage !== false && claim(id, ticket)
+      })
+      if (targets.length === 0) return
+      putItems((current) => {
+        const next = { ...current }
+        for (const id of targets) {
+          const item = current[id]
+          if (item?.record) next[id] = { state: 'ready', record: { ...item.record, can_manage: false }, ticket }
+        }
+        return next
+      })
+    },
+    [claim, putItems],
+  )
+  const revokeAll = useCallback((ticket: number) => revoke(Object.keys(itemsRef.current), ticket), [revoke])
+
   /** 剛讀到的清單裡，有沒有哪一則在單則快取已經有更晚發出、而且不同的答覆：有的話這份清單要再讀一次 */
   const outdated = useCallback(
     (rows: Announcement[], ticket: number) => rows.some((row) => newerInCache(row, ticket, itemsRef.current)),
@@ -299,16 +340,20 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         putPages((current) => {
           // 後端明確拒絕：清掉這份清單
           if (isDenied(error)) return { ...current, [scope]: { key, failed: true, denied: true } }
-          // 同一組條件讀到過之後的重讀失敗（連不上）：保留畫面上的資料
+          // 同一組條件讀到過之後的重讀失敗（連不上）：保留畫面上的資料，記下這份結果可能已經過時
           const shown = current[scope]
-          return shown && shown.key === key && !shown.failed ? current : { ...current, [scope]: { key, failed: true } }
+          return shown && shown.key === key && !shown.failed
+            ? { ...current, [scope]: { ...shown, refreshFailed: true } }
+            : { ...current, [scope]: { key, failed: true } }
         })
+        // 公告管理被拒絕：目前的身分已經不能管理公告，先前讀到的管理權限都不能再用
+        if (scope === 'manage' && isDenied(error)) revokeAll(ticket)
         return false
       } finally {
         if (inFlight.current[scope]?.ticket === ticket) inFlight.current[scope] = null
       }
     },
-    [remember, putPages, outdated],
+    [remember, putPages, outdated, revokeAll],
   )
 
   const loadPage = useCallback(
@@ -429,6 +474,16 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
     }
   }, [refresh])
 
+  // 畫面上的清單比單則快取舊（別份清單或寫入帶回了較新的內容）：再讀一次，讓後端校正有哪幾則、筆數與分頁。
+  // 已經在讀就不重複發；重讀失敗過就不再自己重試（等定時重讀或使用者按重新載入），頁面會提示清單可能不是最新的
+  useEffect(() => {
+    for (const scope of ['manage', 'history'] as const) {
+      const data = pages[scope]
+      if (!data || data.failed || data.refreshFailed || inFlight.current[scope]) continue
+      if (data.rows.some((row) => newerInCache(row, data.ticket, items))) void loadPage(scope)
+    }
+  }, [pages, items, loadPage])
+
   const setQuery = useCallback(
     <S extends PagedScope>(scope: S, patch: Partial<(typeof queries.current)[S]>) => {
       const current = queries.current[scope]
@@ -491,7 +546,23 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
       if (!data || data.key !== keyOf(query)) return { state: 'loading', ...empty }
       if (data.failed) return { state: 'error', ...empty, denied: data.denied }
       const rows = overlay(data.rows, data.ticket, items, fits)
-      return { state: 'ready', rows, total: data.total, page: data.page, pageCount: data.pageCount, hasAny: data.hasAny }
+      const removed = data.rows.length - rows.length
+      if (removed === 0) return { state: 'ready', rows, total: data.total, page: data.page, pageCount: data.pageCount, hasAny: data.hasAny }
+      // 有公告因為較新的單則內容而移除：後端的筆數還算著它們，先扣掉（每次都從清單原本的筆數算，不會重複扣）。
+      // 重讀清單成功後由後端校正；重讀失敗時告訴頁面這份清單可能不是最新的
+      const total = Math.max(rows.length, data.total - removed)
+      // 這一頁空了、其他頁還有：要顯示的是別頁的公告，這裡沒有。重讀回來之前是載入中，重讀失敗時請使用者重新載入
+      if (rows.length === 0 && total > 0) return { state: data.refreshFailed ? 'error' : 'loading', ...empty }
+      return {
+        state: 'ready',
+        rows,
+        total,
+        page: data.page,
+        pageCount: total === 0 ? 1 : data.pageCount,
+        // 沒有篩選時，清單空了就是沒有任何公告；有篩選時沿用後端先前的答覆
+        hasAny: total > 0 || (isFiltered(query) && data.hasAny),
+        outdated: data.refreshFailed === true,
+      }
     }
     // 公告區：已發布，而且發給自己（全公司、自己的部門；管理員看得到所有部門）——和後端的條件相同
     const boardItems = overlay(
@@ -527,6 +598,21 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
       return true
     }
     const CANCELLED = { ok: false, reason: 'cancelled' } as const
+    /**
+     * 後端拒絕了管理操作：當下就更新快取，不等接著的重讀（重讀失敗時畫面不能繼續沿用舊的內容與管理權限）。
+     * 已不存在或看不到：這一則變成 missing，各清單裡也不再顯示；還看得到但不能管理：收回管理權限。
+     */
+    const rejected = (id: string, cause: 'missing' | 'forbidden' | undefined) => {
+      if (!cause) return
+      const ticket = ++sequence.current
+      if (cause === 'missing') adopt(id, null, ticket)
+      else revoke([id], ticket)
+    }
+    /** 已經知道這一則不存在、看不到或不能管理：提前下架與刪除不發請求（還沒讀到的照常交給後端判斷） */
+    const notManageable = (id: string) => {
+      const entry = itemsRef.current[id]
+      return entry?.state === 'missing' || (entry?.record !== undefined && !canManageAnnouncement(user.current, entry.record))
+    }
     return {
       now,
       trustLocalClock: false,
@@ -537,7 +623,11 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
           void loadBoard()
           return
         }
-        putPages((current) => (current[scope]?.failed ? { ...current, [scope]: null } : current))
+        // 讀取失敗、或保留著的結果可能已經過時：回到載入中，讀到新的才顯示
+        putPages((current) => {
+          const shown = current[scope]
+          return shown && (shown.failed || shown.refreshFailed) ? { ...current, [scope]: null } : current
+        })
         void loadPage(scope)
       },
       board: { state: board.state, items: boardItems, denied: board.denied },
@@ -551,11 +641,16 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         (record) =>
           statusOf(record) !== 'expired' &&
           (manageQuery.status === 'all' || statusOf(record) === manageQuery.status) &&
-          inRegion(record, manageQuery.region),
+          inRegion(record, manageQuery.region) &&
+          matchesSearch(record, manageQuery.search),
       ),
       setManageQuery: (patch) => setQuery('manage', patch),
       historyQuery,
-      history: viewOf(pages.history, historyQuery, (record) => statusOf(record) === 'expired' && inRegion(record, historyQuery.region)),
+      history: viewOf(
+        pages.history,
+        historyQuery,
+        (record) => statusOf(record) === 'expired' && inRegion(record, historyQuery.region) && matchesSearch(record, historyQuery.search),
+      ),
       setHistoryQuery: (patch) => setQuery('history', patch),
       watchAnnouncement,
       getAnnouncement: (id) => (items[id]?.state === 'missing' ? undefined : items[id]?.record),
@@ -636,6 +731,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         }
         // 後端說鎖定欄位被改（公告在送出前已經發布）：立即重讀這一則，不等下一次定時重讀
         if (result.reason === 'locked_fields_changed') void loadItem(id)
+        if (result.reason === 'unavailable') rejected(id, result.cause)
         // 後端說已下架、已不存在、無法確認，或送出之後才取消（後端可能已經寫入）：重讀讓畫面跟上實際的狀態
         if (
           result.reason === 'expired' ||
@@ -647,6 +743,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         return result
       },
       unpublishAnnouncement: async (id) => {
+        if (notManageable(id)) return UNAVAILABLE
         const from = epoch.current
         const order = beginWrite(id)
         const result = await api.endAnnouncement(id)
@@ -654,11 +751,12 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         if (result.ok) {
           written(id)
           isLatestWrite(id, order)
-        }
+        } else if (result.reason === 'unavailable') rejected(id, result.cause)
         if (result.ok || result.reason !== 'failed' || result.uncertain) afterWrite()
         return result
       },
       deleteAnnouncement: async (id) => {
+        if (notManageable(id)) return UNAVAILABLE
         const from = epoch.current
         const order = beginWrite(id)
         const result = await api.deleteAnnouncement(id)
@@ -667,7 +765,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
           const ticket = written(id)
           isLatestWrite(id, order)
           putItems((current) => ({ ...current, [id]: { state: 'missing', ticket } }))
-        }
+        } else if (result.reason === 'unavailable') rejected(id, result.cause)
         if (result.ok || result.reason !== 'failed' || result.uncertain) afterWrite()
         return result
       },
@@ -690,6 +788,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
     refresh,
     remember,
     adopt,
+    revoke,
     putItems,
     putBoard,
     putPages,

@@ -1086,3 +1086,130 @@ describe('後端模式', () => {
     })
   })
 })
+
+describe('後端模式：後端拒絕管理操作、清單校正失敗（PR 複查後補上）', () => {
+  const original = item('42', { title: '週會改期', content: '舊內容' })
+  beforeEach(() => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+    useFakeClock()
+    fetchBoard.mockResolvedValue([])
+    fetchManagePage.mockResolvedValue(pageOf([]))
+    fetchHistoryPage.mockResolvedValue(pageOf([]))
+    fetchAnnouncement.mockResolvedValue(original)
+  })
+  const confirmDelete = async () => {
+    await click(buttonNamed('刪除'))
+    await typeInto(field('請輸入公告標題'), '週會改期')
+    await click([...document.body.querySelectorAll('button')].filter((button) => button.textContent?.trim() === '刪除').at(-1)!)
+  }
+
+  // spectra-scenario: announcement-api / 後端拒絕管理操作後重讀失敗
+  it('詳情：刪除被拒絕（不是建立者）而重讀斷線——內容還在，編輯、提前下架、刪除都消失，不能再送第二次', async () => {
+    const app = await mountAnnouncements(ADMIN, '/announcements/manage/42')
+    deleteAnnouncement.mockResolvedValue({ ok: false, reason: 'unavailable', cause: 'forbidden' })
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    await confirmDelete()
+    expect(pageText()).toContain('無法完成這個操作')
+    await click(buttonNamed('確定'))
+    expect(app.path()).toBe('/announcements/manage/42')
+    expect(pageText()).toContain('舊內容')
+    expect(hasButton('編輯')).toBe(false)
+    expect(hasButton('提前下架')).toBe(false)
+    expect(hasButton('刪除')).toBe(false)
+    await advance(TICK_MS)
+    expect(hasButton('刪除')).toBe(false)
+    expect(deleteAnnouncement).toHaveBeenCalledTimes(1)
+
+    // 重新授權（後端較晚的成功回應）：按鈕回來
+    fetchAnnouncement.mockResolvedValue(original)
+    await advance(TICK_MS)
+    expect(hasButton('刪除')).toBe(true)
+  })
+
+  it('詳情：提前下架被拒絕（404）而重讀斷線——不再顯示原文，確定後關閉頁籤', async () => {
+    const app = await mountAnnouncements(ADMIN, '/announcements/manage/42')
+    endAnnouncement.mockResolvedValue({ ok: false, reason: 'unavailable', cause: 'missing' })
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    await click(buttonNamed('提前下架'))
+    await click(buttonNamed('確認下架'))
+    expect(pageText()).toContain('無法完成這個操作')
+    expect(pageText()).not.toContain('舊內容')
+    await click(buttonNamed('確定'))
+    expect(app.path()).toBe('/announcements/manage')
+    expect(endAnnouncement).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: announcement-api / 後端拒絕管理操作後重讀失敗
+  it.each([
+    ['404', 'missing', false],
+    ['不是建立者', 'forbidden', true],
+  ] as const)('編輯：儲存被拒絕（%s）而重讀斷線——表單換成自己改過的內容，不能再儲存', async (_name, cause, readable) => {
+    const app = await mountAnnouncements(CHEN, '/announcements/manage/42')
+    await click(buttonNamed('編輯'))
+    await typeInto(field('內文'), '新內容')
+    updateAnnouncement.mockResolvedValue({ ok: false, reason: 'unavailable', cause })
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    await click(buttonNamed('儲存變更'))
+    await advance(TICK_MS)
+    expect(pageText()).toContain('這則公告已不存在，或你已無法查看或管理它')
+    expect(pageText()).toContain('新內容')
+    expect(document.body.querySelector('textarea')).toBeNull()
+    expect(hasButton('儲存變更')).toBe(false)
+    expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+    expect(pageText()).not.toContain('✓ 公告已更新')
+    await click(buttonNamed('放棄草稿'))
+    expect(app.path()).toBe(readable ? '/announcements/manage/42' : '/announcements/manage')
+    if (readable) {
+      expect(pageText()).toContain('舊內容')
+      expect(hasButton('編輯')).toBe(false)
+    }
+  })
+
+  // spectra-scenario: announcement-api / 唯一的搜尋結果被移除
+  it('公告管理：搜尋結果的那一則改名後不符合搜尋、清單重讀失敗——不列出它，筆數跟著扣掉並提示；重新載入成功後提示消失', async () => {
+    const found = item('42', { title: 'original 42' })
+    const other = item('43', { title: 'original 43' })
+    fetchManagePage.mockResolvedValue(pageOf([found, other]))
+    fetchAnnouncement.mockResolvedValue(found)
+    const app = await mountAnnouncements(ADMIN, '/announcements/manage')
+    await search('original')
+    expect(pageText()).toContain('共 2 筆｜搜尋「original」')
+    await act(async () => {
+      app.ctx().watchAnnouncement('42', { poll: true })
+    })
+    await settle()
+
+    fetchManagePage.mockRejectedValue(OFFLINE)
+    fetchAnnouncement.mockResolvedValue({ ...found, title: 'different' })
+    await advance(TICK_MS)
+    expect(cardTitles()).toEqual(['original 43'])
+    expect(pageText()).toContain('共 1 筆｜搜尋「original」')
+    expect(pageText()).toContain('清單更新失敗')
+
+    fetchManagePage.mockResolvedValue(pageOf([other]))
+    await click(buttonNamed('重新載入'))
+    expect(cardTitles()).toEqual(['original 43'])
+    expect(pageText()).toContain('共 1 筆')
+    expect(pageText()).not.toContain('清單更新失敗')
+  })
+
+  it('公告管理：唯一的搜尋結果不存在了、清單重讀失敗——顯示共 0 筆與查無符合，不是「共 1 筆」配空的清單', async () => {
+    const found = item('42', { title: 'original 42' })
+    fetchManagePage.mockResolvedValue(pageOf([found]))
+    fetchAnnouncement.mockResolvedValue(found)
+    const app = await mountAnnouncements(ADMIN, '/announcements/manage')
+    await search('original')
+    await act(async () => {
+      app.ctx().watchAnnouncement('42', { poll: true })
+    })
+    await settle()
+    fetchManagePage.mockRejectedValue(OFFLINE)
+    fetchAnnouncement.mockResolvedValue(null)
+    await advance(TICK_MS)
+    expect(cardTitles()).toEqual([])
+    expect(pageText()).toContain('共 0 筆｜搜尋「original」')
+    expect(pageText()).not.toContain('共 1 筆')
+    expect(pageText()).toContain('查無符合「original」的公告')
+    expect(pageText()).toContain('清單更新失敗')
+  })
+})

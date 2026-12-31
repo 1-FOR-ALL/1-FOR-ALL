@@ -9,7 +9,7 @@ import { Select } from '../../components/ui/Select'
 import { AnnouncementCard } from './AnnouncementCard'
 import { useAnnouncementTabs } from './announcementTabsContext'
 import { useAnnouncements } from './announcementsContext'
-import { LoadFailed, Loading } from './LoadFailed'
+import { ListOutdated, LoadFailed, Loading } from './LoadFailed'
 import { regionLabel, regionOptions } from './logic'
 import { SearchBox } from './SearchBox'
 import type { StatusFilter } from './types'
@@ -77,6 +77,7 @@ export function AnnouncementListPage() {
           <p className="text-[13px] leading-5 wrap-anywhere text-ink-2">
             共 {manage.total} 筆{search && `｜搜尋「${search}」`}
           </p>
+          {manage.outdated && <ListOutdated onReload={() => reload('manage')} />}
           {!manage.hasAny ? (
             <EmptyState
               title="目前沒有公告"

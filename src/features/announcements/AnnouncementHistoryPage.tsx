@@ -8,7 +8,7 @@ import { Select } from '../../components/ui/Select'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { useAnnouncements } from './announcementsContext'
 import { announcementCreatorName, formatDateTime, scopeLabel } from './format'
-import { LoadFailed, Loading } from './LoadFailed'
+import { ListOutdated, LoadFailed, Loading } from './LoadFailed'
 import { regionLabel, regionOptions } from './logic'
 import { RepublishDialog } from './RepublishDialog'
 import { SearchBox } from './SearchBox'
@@ -66,6 +66,7 @@ export function AnnouncementHistoryPage() {
           共 {history.total} 筆{search && `｜搜尋「${search}」`}
         </p>
       )}
+      {history.state === 'ready' && history.outdated && <ListOutdated onReload={() => reload('history')} />}
 
       {history.state === 'loading' ? (
         <Loading />

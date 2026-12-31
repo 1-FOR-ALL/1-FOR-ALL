@@ -474,10 +474,11 @@ describe('後端拒絕寫入時的結果', () => {
     expect(await update()).toEqual({ ok: false, reason: 'locked_fields_changed' })
     reject(409, 'ALREADY_EXPIRED')
     expect(await update()).toEqual({ ok: false, reason: 'expired' })
+    // 原因分開回報：已不存在或看不到（missing）、還看得到但不能管理（forbidden）
     reject(404)
-    expect(await update()).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await update()).toEqual({ ok: false, reason: 'unavailable', cause: 'missing' })
     reject(403, 'NOT_AUTHOR')
-    expect(await update()).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await update()).toEqual({ ok: false, reason: 'unavailable', cause: 'forbidden' })
   })
 
   // spectra-scenario: announcement-api / 依錯誤代碼顯示提示 / 錯誤代碼與提示
@@ -488,9 +489,9 @@ describe('後端拒絕寫入時的結果', () => {
     reject(409, 'ALREADY_EXPIRED')
     expect(await write('42')).toEqual({ ok: false, reason: 'expired' })
     reject(404)
-    expect(await write('42')).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await write('42')).toEqual({ ok: false, reason: 'unavailable', cause: 'missing' })
     reject(403, 'NOT_AUTHOR')
-    expect(await write('42')).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await write('42')).toEqual({ ok: false, reason: 'unavailable', cause: 'forbidden' })
   })
 
   // spectra-scenario: announcement-api / 依錯誤代碼顯示提示 / 錯誤代碼與提示

@@ -1192,3 +1192,290 @@ describe('沒有選取的詳情頁籤', () => {
     expect(fetchAnnouncement.mock.calls.map(([id]) => id)).toEqual(['1'])
   })
 })
+
+describe('後端拒絕管理操作：當下就更新，不等重讀（重讀可能失敗）', () => {
+  const original = item('42', { title: '週會改期', content: '舊內容' })
+  const base = announcementToForm(original)
+  const edited = { ...base, content: '新內容' }
+  const GONE = { ok: false, reason: 'unavailable', cause: 'missing' } as const
+  const NOT_AUTHOR = { ok: false, reason: 'unavailable', cause: 'forbidden' } as const
+
+  /** 管理員開著公告管理與公告 42 的詳情 */
+  async function opened() {
+    fetchBoard.mockResolvedValue([original])
+    fetchManagePage.mockResolvedValue(pageOf([original]))
+    fetchAnnouncement.mockResolvedValue(original)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('manage'))
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(true)
+    return app
+  }
+  /** 之後的重讀都先不回來；回傳讓它們全部斷線的函式 */
+  function holdRereads() {
+    const item42 = deferred<Announcement | null>()
+    const board = deferred<Announcement[]>()
+    const page = deferred<api.AnnouncementPage>()
+    fetchAnnouncement.mockReturnValue(item42.promise)
+    fetchBoard.mockReturnValue(board.promise)
+    fetchManagePage.mockReturnValue(page.promise)
+    return async () => {
+      item42.reject(OFFLINE)
+      board.reject(OFFLINE)
+      page.reject(OFFLINE)
+      await settle()
+    }
+  }
+
+  // spectra-scenario: announcement-api / 後端拒絕管理操作後重讀失敗
+  it('PATCH 回 404 → 重讀斷線：等待中與失敗後都是 missing，取不到舊原文，再按儲存不會多送', async () => {
+    const app = await opened()
+    updateAnnouncement.mockResolvedValue(GONE)
+    const disconnect = holdRereads()
+    expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))).toMatchObject({ reason: 'unavailable' })
+    const check = async () => {
+      expect(app.ctx().announcementState('42')).toBe('missing')
+      expect(app.ctx().getAnnouncement('42')).toBeUndefined()
+      expect(app.ctx().manage.rows).toEqual([])
+      expect(app.ctx().board.items).toEqual([])
+      expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))).toEqual({ ok: false, reason: 'unavailable' })
+      expect(await await run(app, (ctx) => ctx.unpublishAnnouncement('42'))).toEqual({ ok: false, reason: 'unavailable' })
+      expect(await await run(app, (ctx) => ctx.deleteAnnouncement('42'))).toEqual({ ok: false, reason: 'unavailable' })
+    }
+    await check()
+    await disconnect()
+    await check()
+    expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+    expect(endAnnouncement).not.toHaveBeenCalled()
+    expect(deleteAnnouncement).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: announcement-api / 後端拒絕管理操作後重讀失敗
+  it('PATCH 回 NOT_AUTHOR → 重讀斷線：內容還看得到，管理權限收回，再按編輯、下架、刪除都不會送出；重新授權後恢復', async () => {
+    const app = await opened()
+    updateAnnouncement.mockResolvedValue(NOT_AUTHOR)
+    const disconnect = holdRereads()
+    expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))).toMatchObject({ reason: 'unavailable' })
+    const check = async () => {
+      expect(app.ctx().announcementState('42')).toBe('ready')
+      expect(app.ctx().getAnnouncement('42')).toMatchObject({ content: '舊內容', can_manage: false })
+      // 清單上的這一則也跟著收回
+      expect(app.ctx().manage.rows.map((row) => row.can_manage)).toEqual([false])
+      expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))).toEqual({ ok: false, reason: 'unavailable' })
+      expect(await await run(app, (ctx) => ctx.unpublishAnnouncement('42'))).toEqual({ ok: false, reason: 'unavailable' })
+      expect(await await run(app, (ctx) => ctx.deleteAnnouncement('42'))).toEqual({ ok: false, reason: 'unavailable' })
+    }
+    await check()
+    await disconnect()
+    await check()
+    expect(updateAnnouncement).toHaveBeenCalledTimes(1)
+    expect(endAnnouncement).not.toHaveBeenCalled()
+    expect(deleteAnnouncement).not.toHaveBeenCalled()
+
+    // 後端較晚的成功回應說可以管理：恢復
+    fetchAnnouncement.mockResolvedValue(original)
+    fetchBoard.mockResolvedValue([original])
+    fetchManagePage.mockResolvedValue(pageOf([original]))
+    await advance(TICK_MS)
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(true)
+    updateAnnouncement.mockResolvedValue({ ok: true, updated: { ...original, content: '新內容' } })
+    expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))).toEqual({ ok: true })
+    expect(updateAnnouncement).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['提前下架', endAnnouncement, (ctx: ReturnType<Mounted['ctx']>) => ctx.unpublishAnnouncement('42')],
+    ['刪除', deleteAnnouncement, (ctx: ReturnType<Mounted['ctx']>) => ctx.deleteAnnouncement('42')],
+  ] as const)('%s被拒絕（404 或 NOT_AUTHOR）→ 重讀斷線：一樣當下更新，不會再送第二次', async (_name, write, action) => {
+    for (const [rejection, state] of [
+      [NOT_AUTHOR, 'ready'],
+      [GONE, 'missing'],
+    ] as const) {
+      unmountAnnouncements()
+      write.mockClear()
+      const app = await opened()
+      write.mockResolvedValue(rejection)
+      const disconnect = holdRereads()
+      expect(await await run(app, action)).toMatchObject({ reason: 'unavailable' })
+      await disconnect()
+      expect(app.ctx().announcementState('42')).toBe(state)
+      expect(app.ctx().getAnnouncement('42')?.can_manage ?? false).toBe(false)
+      expect(await await run(app, action)).toEqual({ ok: false, reason: 'unavailable' })
+      expect(write).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  // spectra-scenario: announcement-api / 公告管理被拒絕時收回管理權限
+  it('公告管理的清單回 403、同時單則重讀斷線：開著的詳情內容留著、管理權限收回，公告區照常；權限恢復後可以操作', async () => {
+    const app = await opened()
+    fetchManagePage.mockRejectedValue(DENIED)
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    await advance(TICK_MS)
+    expect(app.ctx().manage).toMatchObject({ state: 'error', denied: true, rows: [] })
+    expect(app.ctx().announcementState('42')).toBe('ready')
+    expect(app.ctx().getAnnouncement('42')).toMatchObject({ content: '舊內容', can_manage: false })
+    expect(app.ctx().board.items.map((entry) => entry.id)).toEqual(['42'])
+    expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await await run(app, (ctx) => ctx.deleteAnnouncement('42'))).toEqual({ ok: false, reason: 'unavailable' })
+    expect(updateAnnouncement).not.toHaveBeenCalled()
+    expect(deleteAnnouncement).not.toHaveBeenCalled()
+
+    // 單則繼續斷線：不會自己恢復
+    await advance(TICK_MS)
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(false)
+
+    fetchManagePage.mockResolvedValue(pageOf([original]))
+    fetchAnnouncement.mockResolvedValue(original)
+    await advance(TICK_MS)
+    expect(app.ctx().manage.state).toBe('ready')
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(true)
+  })
+
+  it('單純斷線（沒有被拒絕）：寫入失敗後內容與管理權限都不動', async () => {
+    const app = await opened()
+    updateAnnouncement.mockResolvedValue({ ok: false, reason: 'failed', message: '無法連線到伺服器', uncertain: true })
+    const disconnect = holdRereads()
+    await run(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))
+    await disconnect()
+    expect(app.ctx().announcementState('42')).toBe('ready')
+    expect(app.ctx().getAnnouncement('42')).toMatchObject({ content: '舊內容', can_manage: true })
+  })
+})
+
+describe('詳情更新後，清單用全部條件（含搜尋字）重新判斷，筆數跟著校正', () => {
+  const a42 = item('42', { title: 'original 42' })
+  const a43 = item('43', { title: 'original 43' })
+  const past = (id: string, title: string) => item(id, { title, publishIn: -6000, expireIn: -60 })
+
+  /** 公告管理搜尋 original，讀到 rows；公告 42 的詳情開著 */
+  async function searching(rows: Announcement[]) {
+    fetchManagePage.mockResolvedValue(pageOf(rows))
+    fetchAnnouncement.mockResolvedValue(a42)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('manage'))
+    await run(app, (ctx) => ctx.setManageQuery({ search: 'original' }))
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    expect(app.ctx().manage.rows.map((row) => row.id)).toEqual(rows.map((row) => row.id))
+    return app
+  }
+
+  // spectra-scenario: announcement-api / 改名後不再符合搜尋
+  it('詳情改名後不再符合搜尋：這一則立即從搜尋結果移除，另一則留著；校正失敗時提示，重試成功後恢復', async () => {
+    const app = await searching([a42, a43])
+    const page = deferred<api.AnnouncementPage>()
+    fetchManagePage.mockReturnValue(page.promise)
+    fetchAnnouncement.mockResolvedValue({ ...a42, title: 'different' })
+    await advance(TICK_MS)
+    // 校正還沒回來
+    expect(app.ctx().manage).toMatchObject({ state: 'ready', total: 1 })
+    expect(app.ctx().manage.rows.map((row) => row.id)).toEqual(['43'])
+    expect(app.ctx().manage.outdated).toBeFalsy()
+
+    page.reject(OFFLINE)
+    await settle()
+    expect(app.ctx().manage).toMatchObject({ state: 'ready', total: 1, outdated: true })
+    expect(app.ctx().manage.rows.map((row) => row.id)).toEqual(['43'])
+
+    fetchManagePage.mockResolvedValue(pageOf([a43]))
+    await run(app, (ctx) => ctx.reload('manage'))
+    expect(app.ctx().manage).toMatchObject({ state: 'ready', total: 1, pageCount: 1 })
+    expect(app.ctx().manage.rows.map((row) => row.id)).toEqual(['43'])
+    expect(app.ctx().manage.outdated).toBeFalsy()
+  })
+
+  // spectra-scenario: announcement-api / 唯一的搜尋結果被移除
+  it('唯一的搜尋結果改名、之後又不存在，清單重讀都失敗：不會同時顯示「共 1 筆」和空的清單', async () => {
+    const app = await searching([a42])
+    fetchManagePage.mockRejectedValue(OFFLINE)
+    fetchAnnouncement.mockResolvedValue({ ...a42, title: 'different' })
+    await advance(TICK_MS)
+    expect(app.ctx().manage).toMatchObject({ state: 'ready', rows: [], total: 0, pageCount: 1, hasAny: true, outdated: true })
+
+    fetchAnnouncement.mockResolvedValue(null)
+    await advance(TICK_MS)
+    expect(app.ctx().manage).toMatchObject({ state: 'ready', rows: [], total: 0, pageCount: 1, outdated: true })
+
+    // 重試成功：依後端的結果
+    fetchManagePage.mockResolvedValue(pageOf([]))
+    await run(app, (ctx) => ctx.reload('manage'))
+    expect(app.ctx().manage).toMatchObject({ state: 'ready', rows: [], total: 0 })
+    expect(app.ctx().manage.outdated).toBeFalsy()
+  })
+
+  it('沒有篩選、唯一的公告不存在了而清單重讀失敗：筆數是 0，顯示成沒有任何公告', async () => {
+    fetchManagePage.mockResolvedValue(pageOf([a42]))
+    fetchAnnouncement.mockResolvedValue(a42)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('manage'))
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    fetchManagePage.mockRejectedValue(OFFLINE)
+    fetchAnnouncement.mockResolvedValue(null)
+    await advance(TICK_MS)
+    expect(app.ctx().manage).toMatchObject({ state: 'ready', rows: [], total: 0, hasAny: false, outdated: true })
+  })
+
+  // spectra-scenario: announcement-api / 改名後不再符合搜尋
+  it('歷史公告也一樣：改名後不符合搜尋的移除並扣掉筆數，不存在的也移除', async () => {
+    const h42 = past('42', 'original 42')
+    const h43 = past('43', 'original 43')
+    fetchHistoryPage.mockResolvedValue(pageOf([h42, h43]))
+    fetchAnnouncement.mockResolvedValue(h42)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('history'))
+    await run(app, (ctx) => ctx.setHistoryQuery({ search: 'original' }))
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    expect(app.ctx().history.total).toBe(2)
+
+    const page = deferred<api.AnnouncementPage>()
+    fetchHistoryPage.mockReturnValue(page.promise)
+    fetchAnnouncement.mockResolvedValue({ ...h42, title: 'different' })
+    await advance(TICK_MS)
+    expect(app.ctx().history.rows.map((row) => row.id)).toEqual(['43'])
+    expect(app.ctx().history.total).toBe(1)
+    page.reject(OFFLINE)
+    await settle()
+    expect(app.ctx().history).toMatchObject({ state: 'ready', total: 1, outdated: true })
+
+    fetchHistoryPage.mockRejectedValue(OFFLINE)
+    fetchAnnouncement.mockResolvedValue(null)
+    await advance(TICK_MS)
+    expect(app.ctx().history.rows.map((row) => row.id)).toEqual(['43'])
+    expect(app.ctx().history.total).toBe(1)
+
+    fetchHistoryPage.mockResolvedValue(pageOf([h43]))
+    await run(app, (ctx) => ctx.reload('history'))
+    expect(app.ctx().history).toMatchObject({ state: 'ready', total: 1 })
+    expect(app.ctx().history.outdated).toBeFalsy()
+  })
+
+  // spectra-scenario: announcement-api / 最後一頁清空而重讀失敗
+  it('最後一頁唯一的一則不存在了：重讀回來之前是載入中，重讀失敗顯示載入失敗（不是空的清單配上筆數），重試後回到前一頁', async () => {
+    const last = item('16')
+    fetchManagePage.mockImplementation(async (query: ManageQuery) =>
+      query.page === 2 ? { rows: [last], total: 16, page: 2, pageCount: 2 } : pageOf(many(15), 16),
+    )
+    fetchAnnouncement.mockResolvedValue(last)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('manage'))
+    await run(app, (ctx) => ctx.setManageQuery({ page: 2 }))
+    await run(app, (ctx) => ctx.watchAnnouncement('16', { poll: true }))
+    expect(app.ctx().manage.rows.map((row) => row.id)).toEqual(['16'])
+
+    const page = deferred<api.AnnouncementPage>()
+    fetchManagePage.mockReturnValue(page.promise)
+    fetchAnnouncement.mockResolvedValue(null)
+    await advance(TICK_MS)
+    expect(app.ctx().manage).toMatchObject({ state: 'loading', rows: [] })
+    page.reject(OFFLINE)
+    await settle()
+    expect(app.ctx().manage).toMatchObject({ state: 'error', rows: [] })
+    expect(app.ctx().manage.denied).toBeFalsy()
+
+    fetchManagePage.mockImplementation(async (query: ManageQuery) =>
+      query.page === 2 ? { rows: [], total: 15, page: 2, pageCount: 1 } : pageOf(many(15), 15),
+    )
+    await run(app, (ctx) => ctx.reload('manage'))
+    expect(app.ctx().manage).toMatchObject({ state: 'ready', total: 15, page: 1, pageCount: 1 })
+    expect(app.ctx().manage.rows).toHaveLength(15)
+  })
+})

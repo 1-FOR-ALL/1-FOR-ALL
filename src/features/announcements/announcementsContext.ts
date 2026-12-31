@@ -33,8 +33,11 @@ export type UpdateResult =
   | FailedResult
   /** 公告已發布，草稿改到標題、範圍、部門、發布時間或置頂 */
   | { ok: false; reason: 'locked_fields_changed' }
-  /** 公告已不存在或目前使用者無法管理 */
-  | { ok: false; reason: 'unavailable' }
+  /**
+   * 公告已不存在或目前使用者無法管理。cause 是後端的原因（後端模式）：
+   * missing 是已不存在或看不到（404），forbidden 是還看得到、但不能管理（NOT_AUTHOR）
+   */
+  | { ok: false; reason: 'unavailable'; cause?: 'missing' | 'forbidden' }
   /** 公告已下架（到期或被提前下架），不能再修改 */
   | { ok: false; reason: 'expired' }
 
@@ -43,8 +46,11 @@ export type ManageResult =
   | { ok: true }
   | CancelledResult
   | FailedResult
-  /** 公告已不存在或目前使用者無法管理 */
-  | { ok: false; reason: 'unavailable' }
+  /**
+   * 公告已不存在或目前使用者無法管理。cause 是後端的原因（後端模式）：
+   * missing 是已不存在或看不到（404），forbidden 是還看得到、但不能管理（NOT_AUTHOR）
+   */
+  | { ok: false; reason: 'unavailable'; cause?: 'missing' | 'forbidden' }
   /** 公告已下架（到期或被提前下架）；保留原本的下架時間 */
   | { ok: false; reason: 'expired' }
 
@@ -89,6 +95,11 @@ export interface PageView {
   hasAny: boolean
   /** state 為 error 時：後端明確拒絕（沒有權限），不是連不上；這時原本讀到的資料已經清掉 */
   denied?: boolean
+  /**
+   * 這一頁有公告因為較新的單則內容而移除（已不存在、改名後不符合搜尋…），而向後端重新確認清單失敗（後端模式）：
+   * 筆數是扣掉移除的那幾則之後的推算，頁面要提示清單可能不是最新的，並提供重新載入
+   */
+  outdated?: boolean
 }
 
 /**
