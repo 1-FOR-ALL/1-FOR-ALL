@@ -63,7 +63,11 @@ export function RemoteMessageSearch({
     const request = latest.current
     setMore({ term, state: 'loading' })
     const page = await search(term, oldest.id)
-    if (request !== latest.current) return
+    if (request !== latest.current) {
+      // 這期間關鍵字改過：結果不用了，但要放掉「載入中」，改回同一個關鍵字時才能再按
+      setMore((current) => (current?.term === term ? undefined : current))
+      return
+    }
     if (!page) return setMore({ term, state: 'failed' })
     setOutcome((previous) => {
       if (previous?.term !== term) return previous

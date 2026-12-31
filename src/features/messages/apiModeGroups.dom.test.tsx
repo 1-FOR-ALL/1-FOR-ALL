@@ -276,8 +276,34 @@ describe('後端模式：建立群組', () => {
     const before = directory.mock.calls.length
     await fillAndSubmit()
     expect(dialog()!.textContent).toContain('選擇的成員中有人不存在或帳號已停用，請重新選擇。')
-    expect(directory.mock.calls.length).toBe(before + 1)
+    // 開啟視窗時讀一次，後端說成員無效後再讀一次
+    expect(directory.mock.calls.length).toBe(before + 2)
     expect(router.state.location.pathname).toBe('/messages')
+  })
+})
+
+describe('後端模式：通訊錄沒讀到時', () => {
+  it('建立群組：開啟時重新讀取通訊錄，讀不到時說明讀取失敗而不是找不到員工', async () => {
+    directory.mockRejectedValue(new ApiError(500, 'x'))
+    rooms.mockResolvedValue([groupRoom('1', [me, third])])
+    await mount('/messages')
+    const before = directory.mock.calls.length
+    await click('建立群組')
+    await wait()
+    expect(directory.mock.calls.length).toBe(before + 1)
+    expect(dialog()!.textContent).toContain('無法載入通訊錄，請稍後再試。')
+    expect(dialog()!.textContent).not.toContain('找不到符合的員工')
+  })
+
+  it('邀請成員：開啟時重新讀取通訊錄，讀不到時說明讀取失敗', async () => {
+    directory.mockRejectedValue(new ApiError(500, 'x'))
+    await open(groupRoom('1', [me, other]))
+    await click('查看群組資訊與成員')
+    const before = directory.mock.calls.length
+    await inDialog('邀請成員')
+    await wait()
+    expect(directory.mock.calls.length).toBe(before + 1)
+    expect(dialog()!.textContent).toContain('無法載入通訊錄，請稍後再試。')
   })
 })
 

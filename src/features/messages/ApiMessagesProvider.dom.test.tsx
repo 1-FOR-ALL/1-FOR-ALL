@@ -1030,6 +1030,26 @@ describe('後端模式：釘選', () => {
     expect(theRoom('1')?.pinnedIds).toEqual([])
     expect(context.saving).toBe(false)
   })
+
+  it('失敗的提示只在那一次重新讀取期間不被清掉，之後開啟別的視窗時照常清除', async () => {
+    rooms.mockResolvedValue([pinnedRoom([])])
+    await render()
+    pin.mockResolvedValue({ ok: false, error: '無法確認是否儲存成功，請確認後再試。', refresh: true, refreshDirectory: false })
+    const list = deferred<Room[]>()
+    rooms.mockReturnValueOnce(list.promise)
+    await run(() => context.setPinned('1', '10', true))
+    // 重新讀取還沒回來：視窗若在這次更新裡被關閉，提示要留著
+    await run(() => context.clearWriteError())
+    expect(context.writeError).toBe('無法確認是否儲存成功，請確認後再試。')
+
+    pin.mockResolvedValue({ ok: false, error: '無法確認是否儲存成功，請確認後再試。', refresh: true, refreshDirectory: false })
+    await run(() => list.resolve([pinnedRoom([])]))
+    await run(() => context.setPinned('1', '10', true))
+    await wait()
+    // 重新讀取結束之後，使用者開啟別的視窗：提示清掉，不會出現在不相關的視窗裡
+    await run(() => context.clearWriteError())
+    expect(context.writeError).toBe('')
+  })
 })
 
 describe('後端模式：跳到還沒讀進來的訊息', () => {
@@ -1051,6 +1071,27 @@ describe('後端模式：跳到還沒讀進來的訊息', () => {
     await openWithEarlier()
     expect(await reveal('300')).toBe('found')
     expect(messagesOf).not.toHaveBeenCalled()
+  })
+
+  it('聊天室正在補抓新訊息時：等它結束再往前讀，不當成失敗', async () => {
+    await openWithEarlier()
+    // 清單說有更新的訊息 → 背景補抓，還沒回來
+    const newer = deferred<{ messages: Message[]; hasMore: boolean }>()
+    messagesOf.mockReturnValueOnce(newer.promise)
+    rooms.mockResolvedValue([room('1', { last: '301' })])
+    await wait(30_000)
+    expect(messagesOf).toHaveBeenCalledTimes(1)
+
+    messagesOf.mockResolvedValueOnce({ messages: [message('180'), message('299')], hasMore: true })
+    let result: string | undefined
+    await run(() => void context.revealMessage('1', '180').then((value) => (result = value)))
+    expect(result).toBeUndefined()
+    expect(messagesOf).toHaveBeenCalledTimes(1)
+
+    await run(() => newer.resolve({ messages: [message('301')], hasMore: false }))
+    await wait()
+    expect(result).toBe('found')
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['180', '299', '300', '301'])
   })
 
   it('往前讀 2 次後找到：每次 100 則，讀到的訊息都留在畫面上', async () => {

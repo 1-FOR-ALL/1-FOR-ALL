@@ -264,7 +264,13 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
               >
                 <UserPlus size={16} aria-hidden="true" /> 加入好友
               </Button>
-              <Button variant="secondary" onClick={(event) => openDialog('group', event.currentTarget)}>
+              <Button
+                variant="secondary"
+                onClick={(event) => {
+                  refreshDirectory()
+                  openDialog('group', event.currentTarget)
+                }}
+              >
                 <Plus size={16} aria-hidden="true" /> 建立群組
               </Button>
             </div>
@@ -385,7 +391,16 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
           onAddFriend={addFriend}
         />
       )}
-      {dialog === 'group' && <DirectoryDialog mode="group" contacts={contacts} onClose={closeDialog} onCreateGroup={createGroup} />}
+      {dialog === 'group' && (
+        <DirectoryDialog
+          mode="group"
+          contacts={contacts}
+          loading={directoryState === 'loading'}
+          loadFailed={directoryState === 'failed'}
+          onClose={closeDialog}
+          onCreateGroup={createGroup}
+        />
+      )}
       {actionRoom && dialog && typeof dialog === 'object' && (
         <RoomActionDialog
           action={dialog.action}

@@ -110,6 +110,8 @@ export function RoomActionDialog({
     transferManager,
     setGroupAvatar,
     refreshRoom,
+    refreshDirectory,
+    directoryState,
     leaveGroup,
     setRoomSettings,
     searchMessages,
@@ -169,9 +171,12 @@ export function RoomActionDialog({
   useEffect(() => {
     if (showsMembers) refreshRoom(room.id)
   }, [showsMembers, room.id, refreshRoom])
+  // 邀請的候選名單來自通訊錄：開啟時一併重新讀取
   useEffect(() => {
-    if (inviting) refreshRoom(room.id)
-  }, [inviting, room.id, refreshRoom])
+    if (!inviting) return
+    refreshRoom(room.id)
+    refreshDirectory()
+  }, [inviting, room.id, refreshRoom, refreshDirectory])
   const title = roomTitle(room, userId)
   const feedback = writeError && <FieldError>{writeError}</FieldError>
   const cancel = (
@@ -241,6 +246,8 @@ export function RoomActionDialog({
         <DirectoryDialog
           mode="invite"
           contacts={directory.filter(({ id }) => id !== userId)}
+          loading={directoryState === 'loading'}
+          loadFailed={directoryState === 'failed'}
           members={new Set(room.memberIds)}
           onClose={() => {
             clearWriteError()

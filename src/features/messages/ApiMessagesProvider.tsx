@@ -206,12 +206,34 @@ function createSession(userId: number) {
   const claimed = new Map<string, Set<string>>()
   let localCount = 0
   const busyThreads = new Set<string>()
+  /** 等某個聊天室的讀取結束的人 */
+  const idleWaiters = new Map<string, (() => void)[]>()
+  function release(id: string) {
+    busyThreads.delete(id)
+    const waiters = idleWaiters.get(id)
+    idleWaiters.delete(id)
+    waiters?.forEach((done) => done())
+  }
+  const whenIdle = (id: string) =>
+    new Promise<void>((done) => {
+      if (!busyThreads.has(id)) return done()
+      idleWaiters.set(id, [...(idleWaiters.get(id) ?? []), done])
+    })
   const pinnedLoading = new Set<string>()
   /**
-   * 視窗關閉時會清掉提示。因為寫入失敗而重新讀取清單時，視窗可能跟著關閉，
-   * 那一次的清除要略過，提示才會留在頁面上方
+   * 視窗關閉時會清掉提示。因為寫入失敗而重新讀取清單時，權限或聊天室可能已經不同，
+   * 開著的視窗會在清單更新的那一次畫面更新裡被關閉；那一次的清除要略過，提示才會留在頁面上方。
+   * 只在這次重新讀取期間有效，之後使用者自己開啟或取消視窗時照常清除
    */
   let keepError = false
+  async function refreshKeepingError(keep: boolean) {
+    keepError = keep
+    await refresh()
+    // 視窗的關閉發生在清單更新後的那一次畫面更新，排在它之後才取消
+    window.setTimeout(() => {
+      keepError = false
+    })
+  }
   /** 每個聊天室目前使用的頭貼網址，以及開始使用的時間 */
   const avatars = new Map<string, { url: string; since: number }>()
 
@@ -415,7 +437,7 @@ function createSession(userId: number) {
       // 聊天室已不存在或已不是成員：重新讀取清單，讓它從列表消失
       if (error instanceof ApiError && error.status === 404) void refresh()
     } finally {
-      busyThreads.delete(id)
+      release(id)
     }
   }
 
@@ -439,7 +461,7 @@ function createSession(userId: number) {
     } catch {
       if (!signal.aborted) emit({ syncFailed: true })
     } finally {
-      busyThreads.delete(id)
+      release(id)
     }
   }
 
@@ -471,7 +493,7 @@ function createSession(userId: number) {
       setThread(id, { ...thread, earlierError: '無法載入更早的訊息，請稍後再試。' })
       emit()
     } finally {
-      busyThreads.delete(id)
+      release(id)
     }
   }
 
@@ -479,9 +501,15 @@ function createSession(userId: number) {
   async function revealMessage(id: string, messageId: string): Promise<RevealResult> {
     const loaded = () => threads[id]?.messages.some((entry) => entry.id === messageId) ?? false
     if (loaded()) return 'found'
-    if (threads[id]?.state !== 'ready' || busyThreads.has(id)) return 'failed'
-    busyThreads.add(id)
     const { signal } = controller
+    // 這個聊天室正在讀取訊息（例如背景補抓新訊息）：等它結束再往前讀，不當成失敗
+    while (busyThreads.has(id)) {
+      await whenIdle(id)
+      if (signal.aborted) return 'failed'
+    }
+    if (loaded()) return 'found'
+    if (threads[id]?.state !== 'ready') return 'failed'
+    busyThreads.add(id)
     try {
       for (let round = 0; round < REVEAL_MAX_ROUNDS; round++) {
         const before = threads[id]
@@ -504,7 +532,7 @@ function createSession(userId: number) {
     } catch {
       return 'failed'
     } finally {
-      busyThreads.delete(id)
+      release(id)
     }
   }
 
@@ -677,11 +705,7 @@ function createSession(userId: number) {
     if (signal.aborted) return false
     if (!result.ok) {
       emit({ saving: false, writeError: result.error })
-      if (result.refresh) {
-        // 重新讀取後權限或聊天室可能已經不同，開著的視窗會跟著關閉；這個提示要留給使用者看
-        keepError = !!result.error
-        void refresh()
-      }
+      if (result.refresh) void refreshKeepingError(!!result.error)
       if (result.refreshDirectory) void loadDirectory()
       return false
     }
@@ -784,9 +808,9 @@ function createSession(userId: number) {
     } catch (error) {
       if (signal.aborted || !(error instanceof ApiError) || error.status !== 404) return
       // 聊天室已不存在或已不是成員：重新讀取清單讓它消失（開著的視窗跟著關閉），並在頁面上方提示
-      keepError = true
       emit({ writeError: roomGoneMessage(title) })
-      refreshAfterWrite()
+      staleRequest = requestCount
+      void refreshKeepingError(true)
     }
   }
 
@@ -844,6 +868,8 @@ function createSession(userId: number) {
         controller = new AbortController()
         // 被取消的請求不會再回來更新狀態，把「進行中」的記號清掉，重新開始後才能再讀
         busyThreads.clear()
+        idleWaiters.forEach((waiters) => waiters.forEach((done) => done()))
+        idleWaiters.clear()
         pinnedLoading.clear()
         directoryLoading = false
         window.clearTimeout(timer)

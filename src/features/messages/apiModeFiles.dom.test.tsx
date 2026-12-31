@@ -435,6 +435,24 @@ describe('後端模式：搜尋訊息', () => {
     expect(button('載入更多結果')).toBeUndefined()
   })
 
+  it('載入更多結果還沒回來就改了關鍵字，再改回來：按鈕可以再按', async () => {
+    search.mockResolvedValueOnce({ messages: [message('9', '合約 B')], hasMore: true })
+    await openSearch()
+    await type('合約')
+    await wait(300)
+    let finishMore!: (page: Found) => void
+    search.mockReturnValueOnce(new Promise((resolve) => void (finishMore = resolve)))
+    await click('載入更多結果')
+    search.mockResolvedValue({ messages: [message('9', '合約 B')], hasMore: true })
+    await type('合約書')
+    await wait(300)
+    await act(async () => finishMore({ messages: [message('6', '合約 C')], hasMore: false }))
+    await type('合約')
+    await wait(300)
+    expect(results()).toEqual(['同事合約 B'])
+    expect(button('載入更多結果')!.disabled).toBe(false)
+  })
+
   it('搜尋失敗：顯示提示；關鍵字最多 100 字', async () => {
     search.mockResolvedValue(null)
     await openSearch()
