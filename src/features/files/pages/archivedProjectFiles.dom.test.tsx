@@ -33,7 +33,7 @@ const { withModuleProviders } = await import('../test/moduleProviders')
 const { getApiFileStore, setFileStore } = await import('../store/fileStore')
 const { createFilesTabsStore, setFilesTabsStore } = await import('../tabs/useFilesTabs')
 const { setProjectStore } = await import('../../projects/projectStore')
-const { RAW_DEPARTMENTS, rawArchived } = await import('../../projects/test/fakeBackend')
+const { RAW_DEPARTMENTS, rawArchived, rawProject } = await import('../../projects/test/fakeBackend')
 
 const admin: User = { id: 1, name: '張雅婷', role: 'admin', department: null }
 const ARCHIVED_AREA = '/api/files?area=project&project_id=4'
@@ -128,6 +128,27 @@ describe('Files tab of an archived project', () => {
     expect(calls).toContain(ARCHIVED_AREA)
     expect(text()).toContain('結案報告.pdf')
     expect(text()).not.toContain('載入中…')
+  })
+
+  // spectra-scenario: file-backend / Administrator who is not a project member
+  it('未封存專案的「檔案」分頁列選單：後端不允許的操作停用，原因是只有專案成員可以使用', async () => {
+    routes['/api/projects'] = [rawProject('4', '檔案區測試')]
+    routes['/api/projects/archived'] = []
+    await open('/projects/4/files')
+    await act(async () => (document.querySelector('[aria-label="結案報告.pdf 的操作"]') as HTMLElement).click())
+    const items = new Map(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] > li > [role="menuitem"]')].map((item) => [
+        item.textContent!.replace(/›$/, '').trim(),
+        item.disabled ? item.title : null,
+      ]),
+    )
+    for (const name of ['預覽', '下載', '複製']) expect(items.get(name)).toBe('只有專案成員可以使用這個專案的檔案')
+    const before = calls.length
+    for (const name of ['預覽', '下載']) {
+      const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === name)
+      await act(async () => item?.click())
+    }
+    expect(calls.slice(before).filter((call) => call.includes('/download') || call.includes('/preview'))).toEqual([])
   })
 
   it('進入檔案管理（專案清單更新）後，封存專案的檔案區仍保留', async () => {
