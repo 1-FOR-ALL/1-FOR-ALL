@@ -64,6 +64,11 @@ describe('Sidebar：浮動模式（窄螢幕）', () => {
     expect(onCollapse).not.toHaveBeenCalled()
   })
 
+  it('出現時把焦點移到「收合側欄」', () => {
+    render(true)
+    expect(document.activeElement).toBe(container.querySelector('button[aria-label="收合側欄"]'))
+  })
+
   it('收合鈕仍可使用', () => {
     const onCollapse = render(true)
     click('button[aria-label="收合側欄"]')
@@ -78,6 +83,11 @@ describe('Sidebar：一般模式（寬螢幕）', () => {
     expect(aside.className).toContain('sticky')
     expect(aside.className).not.toContain('fixed')
     expect(container.querySelector('[data-sidebar-backdrop]')).toBeNull()
+  })
+
+  it('出現時不搶焦點', () => {
+    render(false)
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('點選單連結不會收合', () => {

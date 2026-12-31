@@ -1,9 +1,11 @@
 import { PanelLeftOpen } from 'lucide-react'
+import type { Ref } from 'react'
 
 /** 側欄收合時左上角的 64×64 展開鈕 */
-export function ExpandSidebarButton({ onExpand }: { onExpand: () => void }) {
+export function ExpandSidebarButton({ onExpand, ref }: { onExpand: () => void; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onExpand}
       aria-label="展開側欄"

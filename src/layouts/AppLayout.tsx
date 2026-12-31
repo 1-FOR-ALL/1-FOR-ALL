@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { featureModules } from '../app/featureModules'
 import { DevRoleSwitcher } from '../components/DevRoleSwitcher'
@@ -20,6 +20,15 @@ export function AppLayout() {
   const [tabs, setTabs] = useState<TopBarTab[] | null>(null)
   const topBarTabs = useMemo(() => ({ tabs, setTabs }), [tabs])
 
+  // 浮動側欄（窄螢幕）開著時，遮罩後方的內容不能操作也不能取得焦點；關閉後把焦點還給展開鈕
+  const overlayOpen = sidebar.overlay && sidebar.open
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const wasOverlayOpen = useRef(false)
+  useEffect(() => {
+    if (wasOverlayOpen.current && !overlayOpen) expandButton.current?.focus()
+    wasOverlayOpen.current = overlayOpen
+  }, [overlayOpen])
+
   return (
     <TopBarTabsContext.Provider value={topBarTabs}>
       {/* --bar-h：有橫幅（data-app-banner）時為 banner 高度，側欄的黏貼位置與高度依此調整 */}
@@ -27,10 +36,10 @@ export function AppLayout() {
         {featureModules.map(({ name, Banner }) => Banner && <Banner key={name} />)}
         <div className="flex min-h-[calc(100vh-var(--bar-h))] bg-white">
           {sidebar.open && <Sidebar onCollapse={sidebar.collapse} overlay={sidebar.overlay} />}
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-w-0 flex-1 flex-col" inert={overlayOpen}>
             <div className="flex">
               {/* 浮動模式的側欄不佔位置，展開鈕留在原位，頂部列才不會左右跳動 */}
-              {(!sidebar.open || sidebar.overlay) && <ExpandSidebarButton onExpand={sidebar.expand} />}
+              {(!sidebar.open || sidebar.overlay) && <ExpandSidebarButton ref={expandButton} onExpand={sidebar.expand} />}
               <div className="min-w-0 flex-1">
                 <TopBar />
               </div>

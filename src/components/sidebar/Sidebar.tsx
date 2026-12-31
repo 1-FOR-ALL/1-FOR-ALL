@@ -1,17 +1,23 @@
 import { PanelLeftClose } from 'lucide-react'
-import type { MouseEvent } from 'react'
+import { useEffect, useRef, type MouseEvent } from 'react'
 import { ProfileArea } from './ProfileArea'
 import { SidebarNav } from './SidebarNav'
 
 /**
  * 展開狀態的側欄；收合時由 AppLayout 整個隱藏，改顯示 ExpandSidebarButton。
  * overlay（窄螢幕）：側欄浮在內容上方、不佔版面寬度，後方加遮罩；點遮罩或點任何連結都會收合。
+ * 浮動模式出現時把鍵盤焦點移到「收合側欄」，接著按 Tab 才會走進選單（背景由 AppLayout 設成 inert）。
  */
 export function Sidebar({ onCollapse, overlay = false }: { onCollapse: () => void; overlay?: boolean }) {
   // 點目前所在頁的連結時網址不會變，所以浮動模式下連結被點到就直接收合
   const collapseOnLinkClick = (event: MouseEvent<HTMLElement>) => {
     if (overlay && (event.target as Element).closest('a')) onCollapse()
   }
+
+  const collapseButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (overlay) collapseButton.current?.focus()
+  }, [overlay])
 
   return (
     <>
@@ -35,6 +41,7 @@ export function Sidebar({ onCollapse, overlay = false }: { onCollapse: () => voi
         <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-line px-6">
           <img src="/assets/brand/wordmark.svg" alt="1 FOR ALL" width={144} height={24} className="block h-auto w-36 min-w-0" />
           <button
+            ref={collapseButton}
             type="button"
             onClick={onCollapse}
             aria-label="收合側欄"

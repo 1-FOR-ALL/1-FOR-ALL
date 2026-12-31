@@ -132,6 +132,20 @@ describe('useSidebarOpen：窄螢幕（小於 640px）', () => {
     expect(latest.open).toBe(false)
   })
 
+  it('展開後換到別頁再回到原本那一頁（例如瀏覽器上一頁）：仍是收合', () => {
+    installMatchMedia(true)
+    render('/calendar')
+    act(() => latest.expand())
+    expect(latest.open).toBe(true)
+    render('/account')
+    expect(latest.open).toBe(false)
+    render('/calendar')
+    expect(latest.open).toBe(false)
+    // 重設後仍可以再展開
+    act(() => latest.expand())
+    expect(latest.open).toBe(true)
+  })
+
   it('展開時按 Esc 會收合', () => {
     installMatchMedia(true)
     render('/')
@@ -156,6 +170,30 @@ describe('useSidebarOpen：視窗寬度改變', () => {
     act(() => media.setNarrow(false))
     expect(latest.open).toBe(true)
     expect(latest.overlay).toBe(false)
+  })
+
+  it.each([
+    ['展開', 'false', true],
+    ['收合', 'true', false],
+  ])('窄螢幕展開 → 拉寬 → 再縮窄：不會自己展開；寬螢幕沿用原本的偏好（%s），偏好沒有被改寫', (_name, stored, wideOpen) => {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, stored)
+    const media = installMatchMedia(true)
+    render('/calendar')
+    act(() => latest.expand())
+    expect(latest.open).toBe(true)
+
+    act(() => media.setNarrow(false))
+    expect(latest.overlay).toBe(false)
+    expect(latest.open).toBe(wideOpen)
+
+    act(() => media.setNarrow(true))
+    expect(latest.overlay).toBe(true)
+    expect(latest.open).toBe(false)
+    expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe(stored)
+  })
+
+  it('窄螢幕的判斷用 px，不跟著瀏覽器的預設字級變動', () => {
+    expect(NARROW_QUERY).toBe('(width < 640px)')
   })
 
   it('寬螢幕按 Esc 不會收合', () => {
