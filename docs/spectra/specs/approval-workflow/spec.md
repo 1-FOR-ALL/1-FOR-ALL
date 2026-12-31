@@ -273,7 +273,12 @@ tests:
 ---
 ### Requirement: Default approval chain
 
-When an applicant selects a form type, the system SHALL build the default stage list from the applicant and the form type, using the mock users in `src/mocks/users.ts`:
+When an applicant selects a form type, the system SHALL build the default stage list from the applicant and the form type. The people the rule chooses from SHALL depend on the mode:
+
+- When `isApiEnabled()` is false, the mock users in `src/mocks/users.ts`.
+- When `isApiEnabled()` is true, the active employees from `GET /api/directory`. When the directory has not been loaded yet (its first load is in progress or failed), no default stage SHALL be added. Reloading a directory that is already loaded SHALL follow the approval-backend capability (Approver directory and default stages in backend mode).
+
+The rule is the same in both modes:
 
 1. Stage "部門主管": the manager of the applicant's department.
 2. For form types 採購申請, 請款申請, 出差申請 only: stage "財務審核": the manager of the finance department.
@@ -288,7 +293,7 @@ The applicant SHALL be able to insert additional stages at any position and remo
 - **WHEN** the applicant chooses a form type on the create form
 - **THEN** the stage list is replaced by the default chain for that applicant and form type
 
-##### Example: default chains
+##### Example: default chains (demo mode, `src/mocks/users.ts`)
 
 | Applicant | Form type | Default stages |
 | --- | --- | --- |
@@ -299,10 +304,20 @@ The applicant SHALL be able to insert additional stages at any position and remo
 | 劉建宏 (finance manager) | 採購申請 | (none) |
 | 張雅婷 (admin) | 用印申請 | (none) |
 
+#### Scenario: Default chain from the directory in backend mode
+
+- **WHEN** `isApiEnabled()` is true, a sales employee chooses 採購申請, and `GET /api/directory` lists the sales manager 8 and the finance manager 5
+- **THEN** the stage list is 部門主管 with approver 8 and 財務審核 with approver 5, and no one from `src/mocks/users.ts` is used
+
+#### Scenario: Directory not loaded in backend mode
+
+- **WHEN** `isApiEnabled()` is true and the first load of `GET /api/directory` fails, and the applicant chooses 採購申請
+- **THEN** the stage list stays empty and the applicant can add stages after reloading the directory in the add stage dialog
+
 
 <!-- @trace
-source: document-approval
-updated: 2026-12-04
+source: approvals-api
+updated: 2026-12-31
 code:
   - package.json
   - src/features/approvals/components/StageList.tsx
@@ -350,6 +365,7 @@ code:
   - src/features/approvals/domain/attachments.ts
   - src/features/approvals/tabs/useOpenTabs.ts
   - src/features/approvals/store/saveFeedback.ts
+  - src/features/approvals/store/directory.ts
 tests:
   - src/features/approvals/store/approvalStore.test.ts
   - src/features/approvals/store/saveFeedback.test.ts
@@ -367,6 +383,8 @@ tests:
   - src/features/approvals/domain/homeRows.test.ts
   - src/features/approvals/domain/stageEditing.test.ts
   - src/features/approvals/mocks/demoRequests.test.ts
+  - src/features/approvals/store/directory.test.ts
+  - src/features/approvals/pages/backendForm.dom.test.tsx
 -->
 
 ---
@@ -489,9 +507,71 @@ The following limits SHALL match the backend and SHALL be checked in demo mode a
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - package.json
+  - src/features/approvals/components/StageList.tsx
+  - src/features/approvals/store/attachmentFiles.ts
+  - src/features/approvals/approvalRoutes.tsx
+  - src/features/approvals/components/Pagination.tsx
+  - src/features/approvals/pages/ApprovalHomePage.tsx
+  - src/features/approvals/domain/listFilters.ts
+  - src/features/approvals/components/RequestTable.tsx
+  - src/features/approvals/ApprovalTabsOutlet.tsx
+  - src/features/approvals/domain/selectors.ts
+  - src/features/approvals/mocks/demoRequests.ts
+  - src/features/approvals/components/ui.tsx
+  - src/features/approvals/routes.ts
+  - src/features/approvals/domain/homeRows.ts
+  - src/features/approvals/components/StatusTag.tsx
+  - src/features/approvals/pages/RequestFormPage.tsx
+  - src/features/approvals/pages/MyRequestsPage.tsx
+  - src/features/approvals/domain/numbering.ts
+  - src/features/approvals/domain/timeline.ts
+  - src/features/approvals/domain/outcomes.ts
+  - src/features/approvals/components/AttachmentChip.tsx
+  - src/features/approvals/domain/workflow.ts
+  - src/features/approvals/pages/RequestDetailPage.tsx
+  - src/features/approvals/tabs/openTabs.ts
+  - src/features/approvals/components/RequestSummary.tsx
+  - src/features/approvals/components/statusTagContent.ts
+  - src/features/approvals/components/AddStageDialog.tsx
+  - src/features/approvals/domain/defaultChain.ts
+  - src/features/approvals/domain/types.ts
+  - CLAUDE.md
+  - src/features/approvals/components/paging.ts
+  - .spectra.yaml
+  - src/features/approvals/domain/stageEditing.ts
+  - src/features/approvals/components/UploadArea.tsx
+  - src/features/approvals/pages/ApprovalNotFound.tsx
+  - src/features/approvals/pages/PendingListPage.tsx
+  - src/features/approvals/store/approvalStore.ts
+  - src/features/approvals/store/hooks.ts
+  - src/features/approvals/tabs/activeTab.ts
+  - src/features/approvals/format.ts
+  - src/features/approvals/pages/ReviewDetailPage.tsx
+  - src/features/approvals/components/Dialog.tsx
+  - src/features/approvals/components/Timeline.tsx
+  - src/features/approvals/domain/attachments.ts
+  - src/features/approvals/tabs/useOpenTabs.ts
+  - src/features/approvals/store/saveFeedback.ts
+  - src/features/approvals/domain/limits.ts
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/store/approvalStore.test.ts
+  - src/features/approvals/store/saveFeedback.test.ts
+  - src/features/approvals/components/statusTagContent.test.ts
+  - src/features/approvals/pages/pages.render.test.tsx
+  - src/features/approvals/domain/outcomes.test.ts
+  - src/features/approvals/tabs/useOpenTabs.test.ts
+  - src/features/approvals/components/paging.test.ts
+  - src/features/approvals/domain/numbering.test.ts
+  - src/features/approvals/tabs/openTabs.test.ts
+  - src/features/approvals/store/attachmentFiles.test.ts
+  - src/features/approvals/domain/defaultChain.test.ts
+  - src/features/approvals/domain/workflow.test.ts
+  - src/features/approvals/domain/listFilters.test.ts
+  - src/features/approvals/domain/homeRows.test.ts
+  - src/features/approvals/domain/stageEditing.test.ts
+  - src/features/approvals/mocks/demoRequests.test.ts
+  - src/features/approvals/pages/submitDialog.dom.test.tsx
 -->
 
 ---
@@ -792,7 +872,68 @@ When the browser offers IndexedDB, the requests SHALL be stored in IndexedDB (da
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - package.json
+  - src/features/approvals/components/StageList.tsx
+  - src/features/approvals/store/attachmentFiles.ts
+  - src/features/approvals/approvalRoutes.tsx
+  - src/features/approvals/components/Pagination.tsx
+  - src/features/approvals/pages/ApprovalHomePage.tsx
+  - src/features/approvals/domain/listFilters.ts
+  - src/features/approvals/components/RequestTable.tsx
+  - src/features/approvals/ApprovalTabsOutlet.tsx
+  - src/features/approvals/domain/selectors.ts
+  - src/features/approvals/mocks/demoRequests.ts
+  - src/features/approvals/components/ui.tsx
+  - src/features/approvals/routes.ts
+  - src/features/approvals/domain/homeRows.ts
+  - src/features/approvals/components/StatusTag.tsx
+  - src/features/approvals/pages/RequestFormPage.tsx
+  - src/features/approvals/pages/MyRequestsPage.tsx
+  - src/features/approvals/domain/numbering.ts
+  - src/features/approvals/domain/timeline.ts
+  - src/features/approvals/domain/outcomes.ts
+  - src/features/approvals/components/AttachmentChip.tsx
+  - src/features/approvals/domain/workflow.ts
+  - src/features/approvals/pages/RequestDetailPage.tsx
+  - src/features/approvals/tabs/openTabs.ts
+  - src/features/approvals/components/RequestSummary.tsx
+  - src/features/approvals/components/statusTagContent.ts
+  - src/features/approvals/components/AddStageDialog.tsx
+  - src/features/approvals/domain/defaultChain.ts
+  - src/features/approvals/domain/types.ts
+  - CLAUDE.md
+  - src/features/approvals/components/paging.ts
+  - .spectra.yaml
+  - src/features/approvals/domain/stageEditing.ts
+  - src/features/approvals/components/UploadArea.tsx
+  - src/features/approvals/pages/ApprovalNotFound.tsx
+  - src/features/approvals/pages/PendingListPage.tsx
+  - src/features/approvals/store/approvalStore.ts
+  - src/features/approvals/store/hooks.ts
+  - src/features/approvals/tabs/activeTab.ts
+  - src/features/approvals/format.ts
+  - src/features/approvals/pages/ReviewDetailPage.tsx
+  - src/features/approvals/components/Dialog.tsx
+  - src/features/approvals/components/Timeline.tsx
+  - src/features/approvals/domain/attachments.ts
+  - src/features/approvals/tabs/useOpenTabs.ts
+  - src/features/approvals/store/saveFeedback.ts
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/store/approvalStore.test.ts
+  - src/features/approvals/store/saveFeedback.test.ts
+  - src/features/approvals/components/statusTagContent.test.ts
+  - src/features/approvals/pages/pages.render.test.tsx
+  - src/features/approvals/domain/outcomes.test.ts
+  - src/features/approvals/tabs/useOpenTabs.test.ts
+  - src/features/approvals/components/paging.test.ts
+  - src/features/approvals/domain/numbering.test.ts
+  - src/features/approvals/tabs/openTabs.test.ts
+  - src/features/approvals/store/attachmentFiles.test.ts
+  - src/features/approvals/domain/defaultChain.test.ts
+  - src/features/approvals/domain/workflow.test.ts
+  - src/features/approvals/domain/listFilters.test.ts
+  - src/features/approvals/domain/homeRows.test.ts
+  - src/features/approvals/domain/stageEditing.test.ts
+  - src/features/approvals/mocks/demoRequests.test.ts
+  - src/features/approvals/store/storeSelection.test.tsx
 -->

@@ -25,9 +25,11 @@ When `isApiEnabled()` is true, every approval list, request, action, attachment 
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/store/hooks.ts
+  - src/features/approvals/store/approvalStore.ts
+  - src/features/approvals/store/apiApprovalStore.ts
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/store/storeSelection.test.tsx
 -->
 
 ---
@@ -91,9 +93,16 @@ A request in a list that cannot be converted (see Mapping backend requests) SHAL
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/store/apiApprovalStore.ts
+  - src/features/approvals/api/approvalsApi.ts
+  - src/features/approvals/store/hooks.ts
+  - src/features/approvals/components/LoadState.tsx
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/store/apiApprovalStore.test.ts
+  - src/features/approvals/pages/backendLoad.dom.test.tsx
+  - src/features/approvals/api/approvalsApi.test.ts
+  - src/features/approvals/store/storeSelection.test.tsx
+  - src/features/approvals/store/pendingCountHook.dom.test.tsx
 -->
 
 ---
@@ -123,9 +132,12 @@ Each request object returned by the backend SHALL be converted to the module's `
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/api/approvalDto.ts
+  - src/features/approvals/store/validateRequests.ts
+  - src/features/approvals/api/approvalsApi.ts
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/api/approvalDto.test.ts
+  - src/features/approvals/api/approvalsApi.test.ts
 -->
 
 ---
@@ -158,15 +170,22 @@ Stages SHALL be sent in order as `{ name, approver_id }`. After every successful
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/api/approvalsApi.ts
+  - src/features/approvals/store/apiApprovalStore.ts
+  - src/features/approvals/store/pendingCount.ts
+  - src/features/approvals/pages/RequestFormPage.tsx
+  - src/features/approvals/pages/ReviewDetailPage.tsx
+  - src/features/approvals/pages/RequestDetailPage.tsx
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/api/approvalsApi.test.ts
+  - src/features/approvals/store/apiApprovalStore.test.ts
+  - src/features/approvals/store/pendingCountHook.dom.test.tsx
 -->
 
 ---
 ### Requirement: Version conflicts in backend mode
 
-When the backend answers an action with HTTP 409 and code `STALE_DATA`, the action SHALL be reported as not applied with 這筆申請已在其他分頁更新，這次的操作沒有送出，請確認最新內容後再操作, the module SHALL load the latest request with `GET /api/approvals/:id` and show it, and the page SHALL remember the latest revision so that a second action is sent with it. What the user entered (comment, form fields) SHALL be kept. This SHALL apply to every call of an action, including the final `PUT /api/approvals/:id/submit` of submit and resubmit: such a conflict SHALL NOT report the request as a saved draft, and the form SHALL be replaced with the latest request. When the latest request cannot be loaded, the page SHALL show 這筆申請已在其他地方更新，但目前讀不到最新內容，這次的操作沒有送出，請稍後重新載入再操作.
+When the backend answers an action with HTTP 409 and code `STALE_DATA`, the action SHALL be reported as not applied with 這筆申請已在其他分頁更新，這次的操作沒有送出，請確認最新內容後再操作, the module SHALL load the latest request with `GET /api/approvals/:id` and show it, and the page SHALL remember the latest revision so that a second action is sent with it. On the review page, the entered review comment SHALL be kept. On the draft edit form, when the latest request is loaded successfully, its fields SHALL replace the unsaved edits, and the page SHALL show 這筆申請已在其他分頁更新，這次的修改沒有儲存。表單已換成最新內容，請重新修改後再儲存 so the applicant knows the edits were not saved and must be reapplied. This SHALL apply to every call of an action, including the final `PUT /api/approvals/:id/submit` of submit and resubmit: such a conflict SHALL NOT report the request as a saved draft. When the latest request cannot be loaded, the page SHALL show 這筆申請已在其他地方更新，但目前讀不到最新內容，這次的操作沒有送出，請稍後重新載入再操作.
 
 #### Scenario: Another approver acted first
 
@@ -176,16 +195,33 @@ When the backend answers an action with HTTP 409 and code `STALE_DATA`, the acti
 #### Scenario: Submitting an unchanged draft that another tab changed
 
 - **WHEN** the form shows a draft at revision 3 without changes, another tab saved it as revision 4, and the submit call answers 409 `STALE_DATA`
-- **THEN** the form shows the request at revision 4 with the update message, and submitting again sends revision 4
+- **THEN** the form shows the request at revision 4 with the message that the edits were not saved, and submitting again sends revision 4
+
+#### Scenario: Saving a draft with unsaved edits that another tab changed
+
+- **WHEN** tab A edits the description of a draft at revision 3, tab B saves a new subject (revision 4), and tab A saves and receives 409 `STALE_DATA` and the latest request loads
+- **THEN** tab A shows tab B's subject and the backend's latest description with 這筆申請已在其他分頁更新，這次的修改沒有儲存。表單已換成最新內容，請重新修改後再儲存, and when tab A edits the description again and saves, the save is sent with revision 4 and both changes are kept
+
+#### Scenario: The review comment is kept after a conflict
+
+- **WHEN** the approver has typed a review comment and the approve call answers 409 `STALE_DATA`
+- **THEN** the update message is shown with the latest request and the review comment is still in its field
 
 
 <!-- @trace
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/api/approvalsApi.ts
+  - src/features/approvals/store/apiApprovalStore.ts
+  - src/features/approvals/store/seenVersion.ts
+  - src/features/approvals/domain/draftFields.ts
+  - src/features/approvals/pages/ReviewDetailPage.tsx
+  - src/features/approvals/pages/RequestFormPage.tsx
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/store/apiApprovalStore.test.ts
+  - src/features/approvals/store/seenVersion.test.ts
+  - src/features/approvals/domain/draftFields.test.ts
 -->
 
 ---
@@ -230,9 +266,13 @@ The files to upload SHALL be taken when the save starts, so leaving the form whi
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/store/apiApprovalStore.ts
+  - src/features/approvals/api/approvalsApi.ts
+  - src/features/approvals/pages/RequestFormPage.tsx
+  - src/features/approvals/store/attachmentFiles.ts
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/store/apiApprovalStore.test.ts
+  - src/features/approvals/pages/backendForm.dom.test.tsx
 -->
 
 ---
@@ -268,9 +308,16 @@ A 401 answer SHALL be left to the shared sign-in handling and SHALL NOT show an 
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/api/approvalsApi.ts
+  - src/features/approvals/store/apiApprovalStore.ts
+  - src/features/approvals/pages/RequestFormPage.tsx
+  - src/features/approvals/pages/ReviewDetailPage.tsx
+  - src/features/approvals/components/StageList.tsx
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/api/approvalsApi.test.ts
+  - src/features/approvals/store/apiApprovalStore.test.ts
+  - src/features/approvals/pages/backendForm.dom.test.tsx
+  - src/features/approvals/pages/backendReview.dom.test.tsx
 -->
 
 ---
@@ -337,9 +384,16 @@ Downloading an attachment SHALL request `GET /api/approvals/:id/attachments/:att
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/store/apiApprovalStore.ts
+  - src/features/approvals/api/approvalsApi.ts
+  - src/features/approvals/store/attachmentFiles.ts
+  - src/features/approvals/components/AttachmentChip.tsx
+  - src/features/approvals/pages/RequestFormPage.tsx
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/pages/backendAttachments.dom.test.tsx
+  - src/features/approvals/pages/backendForm.dom.test.tsx
+  - src/features/approvals/store/apiApprovalStore.test.ts
+  - src/features/approvals/store/attachmentFiles.test.ts
 -->
 
 ---
@@ -367,9 +421,18 @@ In backend mode the approver choices in the add stage dialog and the default sta
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/store/directory.ts
+  - src/features/approvals/api/approvalsApi.ts
+  - src/features/approvals/domain/defaultChain.ts
+  - src/features/approvals/components/AddStageDialog.tsx
+  - src/features/approvals/pages/RequestFormPage.tsx
+  - src/features/approvals/format.ts
+  - src/features/approvals/store/personNames.ts
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/store/directory.test.ts
+  - src/features/approvals/pages/backendForm.dom.test.tsx
+  - src/features/approvals/api/approvalsApi.test.ts
+  - src/features/approvals/domain/defaultChain.test.ts
 -->
 
 ---
@@ -386,7 +449,11 @@ In backend mode the sidebar dot for 文件簽核 SHALL show `count` from `GET /a
 source: approvals-api
 updated: 2026-12-31
 code:
-  - src/features/attendance/attendanceApi.ts
+  - src/features/approvals/store/pendingCount.ts
+  - src/features/approvals/store/hooks.ts
+  - src/features/approvals/module.tsx
+  - src/features/approvals/api/approvalsApi.ts
 tests:
-  - src/features/attendance/attendanceApi.dom.test.tsx
+  - src/features/approvals/store/pendingCount.test.ts
+  - src/features/approvals/store/pendingCountHook.dom.test.tsx
 -->
