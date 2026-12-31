@@ -1680,7 +1680,7 @@ describe('任務與檔案分頁的說明', () => {
   const notes = () => visible<HTMLElement>('[role="note"]').map((note) => note.textContent)
 
   // spectra-scenario: project-api / 後端模式顯示說明
-  it('後端模式：任務與檔案分頁各自顯示說明', async () => {
+  it('後端模式：任務分頁顯示說明；檔案已接後端，檔案分頁沒有說明（#153）', async () => {
     apiMode()
     serve(backend, [WEBSITE])
     const app = await mountProjects('/projects/12/tasks', EMPLOYEE)
@@ -1691,7 +1691,7 @@ describe('任務與檔案分頁的說明', () => {
       await app.router.navigate('/projects/12/files')
     })
     await settle()
-    expect(notes()).toEqual(['檔案資料尚未連接後端，目前只存在這台瀏覽器，其他人看不到。'])
+    expect(notes()).toEqual([])
   })
 
   // spectra-scenario: project-api / 示範模式不顯示
