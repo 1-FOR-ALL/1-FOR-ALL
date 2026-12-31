@@ -207,11 +207,11 @@ tests:
 ---
 ### Requirement: Copy
 
-「複製」 SHALL create a copy in the same folder named 「<name> (副本)<ext>」, or 「<name> (副本 2)<ext>」 and so on when taken, dated today and uploaded by the current user, sharing the stored content. The notice 「已建立副本「<copy name>」。」 SHALL appear and the total count SHALL increase by 1.
+In demo mode, 「複製」 SHALL create a copy in the same folder named 「<name> (副本)<ext>」, or 「<name> (副本 2)<ext>」 and so on when taken, dated today and uploaded by the current user, sharing the stored content. The notice 「已建立副本「<copy name>」。」 SHALL appear and the total count SHALL increase by 1. In backend mode 「複製」 SHALL send `POST /api/files/:id/copy` without a body; the backend names the copy with the same rule. On success the copy returned by the backend SHALL appear in the list at once and the same notice SHALL be shown; on failure the message SHALL follow Backend error messages.
 
 #### Scenario: Copy names
 
-- **WHEN** a file is copied repeatedly
+- **WHEN** a file is copied repeatedly in demo mode
 - **THEN** names follow the table
 
 ##### Example: copy naming
@@ -222,91 +222,29 @@ tests:
 | 報告.pdf, 報告 (副本).pdf | 報告 (副本 2).pdf |
 | 報告.pdf, 報告 (副本).pdf, 報告 (副本 2).pdf | 報告 (副本 3).pdf |
 
+#### Scenario: Copy in backend mode
+
+- **WHEN** backend mode is on, the user copies 報告.pdf and the backend answers 201 with 報告 (副本).pdf
+- **THEN** `POST /api/files/<id>/copy` is sent, 「已建立副本「報告 (副本).pdf」。」 is shown and the list contains 報告 (副本).pdf
+
 
 <!-- @trace
-source: file-management
-updated: 2026-12-07
+source: files-api
+updated: 2026-12-31
 code:
-  - src/features/files/domain/listing.ts
-  - src/features/files/pages/EditDocumentPage.tsx
-  - src/features/files/components/MessageDialogs.tsx
-  - src/features/files/components/FileDialogs.tsx
-  - src/features/files/domain/availability.ts
-  - src/features/files/domain/types.ts
-  - src/features/files/components/DispatchPeopleDialog.tsx
-  - src/features/files/store/upload.ts
-  - src/features/files/components/UploadCard.tsx
-  - src/features/files/FilesLayout.tsx
-  - src/features/files/store/fileStore.ts
-  - src/features/files/components/NewFolderDialog.tsx
-  - src/features/files/store/download.ts
-  - src/features/files/domain/demoData.ts
-  - src/features/files/domain/locations.ts
-  - src/features/files/domain/docs.ts
-  - src/features/files/tabs/openTabs.ts
-  - src/features/files/domain/docx.ts
-  - src/features/files/components/PreviewDialog.tsx
-  - src/features/files/components/FileTable.tsx
-  - src/features/files/domain/messages.ts
-  - src/features/files/components/Dropzone.tsx
-  - src/features/files/pages/FilesHomePage.tsx
-  - src/features/files/components/DocumentForm.tsx
-  - src/features/files/store/print.ts
-  - src/features/files/components/Browsing.tsx
-  - src/features/files/pages/DispatchPage.tsx
-  - src/features/files/tabs/useFilesTabs.ts
-  - src/features/files/routes.ts
-  - src/features/files/store/actions.ts
-  - src/features/files/childRoutes.tsx
   - src/features/files/domain/permissions.ts
-  - src/features/files/components/TabDialog.tsx
-  - src/features/files/domain/upload.ts
-  - src/features/files/domain/menu.ts
-  - src/features/files/module.tsx
-  - src/features/files/components/ProjectCards.tsx
-  - src/features/files/components/Breadcrumb.tsx
-  - src/features/files/FilesTabsOutlet.tsx
-  - src/features/files/domain/users.ts
-  - src/features/files/store/blobStore.ts
+  - src/features/files/domain/projects.ts
+  - src/features/files/domain/types.ts
+  - src/features/files/pages/FilesHomePage.tsx
+  - src/features/files/store/apiFileStore.ts
+  - src/features/files/store/apiFiles.ts
+  - src/features/files/store/fileStore.ts
   - src/features/files/store/hooks.ts
-  - src/features/files/pages/ProjectLinkPage.tsx
-  - src/features/files/pages/UploadPage.tsx
-  - src/features/files/domain/format.ts
-  - src/features/files/pages/NewDocumentPage.tsx
-  - package.json
-  - src/features/files/tabs/activeTab.ts
-  - src/features/files/components/ui.tsx
-  - src/features/files/tabs/topBarTabs.ts
-  - src/features/files/components/RenameDialog.tsx
-  - src/features/files/components/RowMenu.tsx
 tests:
-  - src/features/files/tabs/topBarTabs.test.ts
-  - src/features/files/domain/docx.test.ts
-  - src/features/files/store/actions.test.ts
-  - src/features/files/domain/demoData.test.ts
-  - src/features/files/pages/dispatch.dom.test.tsx
-  - src/features/files/store/fileStore.test.ts
-  - src/features/files/test/renderApp.tsx
-  - src/features/files/store/blobStore.test.ts
-  - src/features/files/pages/folders.dom.test.tsx
-  - src/features/files/pages/reviewFixes2.dom.test.tsx
-  - src/features/files/pages/documents.dom.test.tsx
-  - src/features/files/store/upload.test.ts
-  - src/features/files/domain/menu.test.ts
-  - src/features/files/pages/home.render.test.tsx
-  - src/features/files/pages/preview.dom.test.tsx
-  - src/features/files/pages/reviewFixes.dom.test.tsx
-  - src/features/files/domain/upload.test.ts
-  - src/features/files/pages/upload.dom.test.tsx
-  - src/features/files/pages/search.dom.test.tsx
-  - src/features/files/domain/permissions.test.ts
-  - src/features/files/pages/projectLink.dom.test.tsx
-  - src/features/files/domain/format.test.ts
-  - src/features/files/test/mountApp.tsx
-  - src/features/files/pages/operations.dom.test.tsx
-  - src/features/files/domain/listing.test.ts
-  - src/features/files/domain/docs.test.ts
-  - src/features/files/tabs/tabs.dom.test.tsx
+  - src/features/files/domain/backendPermissions.test.ts
+  - src/features/files/pages/archivedProjectFiles.dom.test.tsx
+  - src/features/files/pages/projectPermissions.dom.test.tsx
+  - src/features/files/store/apiFiles.test.ts
 -->
 
 ---

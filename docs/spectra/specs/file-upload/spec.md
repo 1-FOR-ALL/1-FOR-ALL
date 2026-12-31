@@ -8,7 +8,7 @@ File upload lets a user add up to 10 files at a time to a file area in two steps
 
 ### Requirement: Choose files with size and count limits
 
-Step 1 「步驟 1／2 選擇檔案」 at `/files/upload` SHALL accept files by drag-and-drop or the 「選擇檔案」 button, with the note 「不限檔案格式，單檔大小上限 50MB，一次最多 10 個檔案」. Selected files SHALL be listed (name, size, remove button) 5 per page with 「已選 N 個檔案」. A file larger than 52,428,800 bytes SHALL NOT be added and SHALL show 「檔案過大，無法上傳：單檔上限 50MB，此檔案為 <size>。請壓縮或分割檔案後再重新選擇。」. When more than 10 files are selected, the page SHALL show 「已選擇 N 個檔案，超過一次最多 10 個的上限。請移除 M 個檔案後再繼續。」 and 「下一步」 SHALL be disabled until the count is 10 or fewer. 「下一步」 SHALL also be disabled with no files.
+Step 1 「步驟 1／2 選擇檔案」 at `/files/upload` SHALL accept files by drag-and-drop or the 「選擇檔案」 button, with the note 「不限檔案格式，單檔大小上限 50MB，一次最多 10 個檔案」. Selected files SHALL be listed (name, size, remove button) 5 per page with 「已選 N 個檔案」. A file larger than 52,428,800 bytes SHALL NOT be added and SHALL show 「檔案過大，無法上傳：單檔上限 50MB，此檔案為 <size>。請壓縮或分割檔案後再重新選擇。」. A dropped folder SHALL NOT be added and SHALL show 「「<folder name>」是資料夾，無法上傳。請選擇資料夾裡的檔案，或先壓縮成 .zip 再上傳。」, while files dropped together with it SHALL still be added. When more than 10 files are selected, the page SHALL show 「已選擇 N 個檔案，超過一次最多 10 個的上限。請移除 M 個檔案後再繼續。」 and 「下一步」 SHALL be disabled until the count is 10 or fewer. 「下一步」 SHALL also be disabled with no files.
 
 #### Scenario: Limits
 
@@ -30,91 +30,29 @@ Step 1 「步驟 1／2 選擇檔案」 at `/files/upload` SHALL accept files by 
 - **WHEN** the user clicks the remove button of one of 12 selected files twice on two files
 - **THEN** 「已選 10 個檔案」 is shown, the error disappears and 下一步 is enabled
 
+#### Scenario: Dropped folder
+
+- **WHEN** the user drops the folder 設計稿 together with the file 報告.pdf
+- **THEN** 報告.pdf is listed, 設計稿 is not listed, and 「「設計稿」是資料夾，無法上傳。請選擇資料夾裡的檔案，或先壓縮成 .zip 再上傳。」 is shown
+
 
 <!-- @trace
-source: file-management
-updated: 2026-12-07
+source: files-api
+updated: 2026-12-31
 code:
-  - src/features/files/domain/listing.ts
-  - src/features/files/pages/EditDocumentPage.tsx
-  - src/features/files/components/MessageDialogs.tsx
-  - src/features/files/components/FileDialogs.tsx
-  - src/features/files/domain/availability.ts
-  - src/features/files/domain/types.ts
-  - src/features/files/components/DispatchPeopleDialog.tsx
-  - src/features/files/store/upload.ts
-  - src/features/files/components/UploadCard.tsx
-  - src/features/files/FilesLayout.tsx
-  - src/features/files/store/fileStore.ts
-  - src/features/files/components/NewFolderDialog.tsx
-  - src/features/files/store/download.ts
-  - src/features/files/domain/demoData.ts
-  - src/features/files/domain/locations.ts
-  - src/features/files/domain/docs.ts
-  - src/features/files/tabs/openTabs.ts
-  - src/features/files/domain/docx.ts
-  - src/features/files/components/PreviewDialog.tsx
-  - src/features/files/components/FileTable.tsx
-  - src/features/files/domain/messages.ts
-  - src/features/files/components/Dropzone.tsx
-  - src/features/files/pages/FilesHomePage.tsx
-  - src/features/files/components/DocumentForm.tsx
-  - src/features/files/store/print.ts
-  - src/features/files/components/Browsing.tsx
-  - src/features/files/pages/DispatchPage.tsx
-  - src/features/files/tabs/useFilesTabs.ts
-  - src/features/files/routes.ts
-  - src/features/files/store/actions.ts
-  - src/features/files/childRoutes.tsx
   - src/features/files/domain/permissions.ts
-  - src/features/files/components/TabDialog.tsx
-  - src/features/files/domain/upload.ts
-  - src/features/files/domain/menu.ts
-  - src/features/files/module.tsx
-  - src/features/files/components/ProjectCards.tsx
-  - src/features/files/components/Breadcrumb.tsx
-  - src/features/files/FilesTabsOutlet.tsx
-  - src/features/files/domain/users.ts
-  - src/features/files/store/blobStore.ts
+  - src/features/files/domain/projects.ts
+  - src/features/files/domain/types.ts
+  - src/features/files/pages/FilesHomePage.tsx
+  - src/features/files/store/apiFileStore.ts
+  - src/features/files/store/apiFiles.ts
+  - src/features/files/store/fileStore.ts
   - src/features/files/store/hooks.ts
-  - src/features/files/pages/ProjectLinkPage.tsx
-  - src/features/files/pages/UploadPage.tsx
-  - src/features/files/domain/format.ts
-  - src/features/files/pages/NewDocumentPage.tsx
-  - package.json
-  - src/features/files/tabs/activeTab.ts
-  - src/features/files/components/ui.tsx
-  - src/features/files/tabs/topBarTabs.ts
-  - src/features/files/components/RenameDialog.tsx
-  - src/features/files/components/RowMenu.tsx
 tests:
-  - src/features/files/tabs/topBarTabs.test.ts
-  - src/features/files/domain/docx.test.ts
-  - src/features/files/store/actions.test.ts
-  - src/features/files/domain/demoData.test.ts
-  - src/features/files/pages/dispatch.dom.test.tsx
-  - src/features/files/store/fileStore.test.ts
-  - src/features/files/test/renderApp.tsx
-  - src/features/files/store/blobStore.test.ts
-  - src/features/files/pages/folders.dom.test.tsx
-  - src/features/files/pages/reviewFixes2.dom.test.tsx
-  - src/features/files/pages/documents.dom.test.tsx
-  - src/features/files/store/upload.test.ts
-  - src/features/files/domain/menu.test.ts
-  - src/features/files/pages/home.render.test.tsx
-  - src/features/files/pages/preview.dom.test.tsx
-  - src/features/files/pages/reviewFixes.dom.test.tsx
-  - src/features/files/domain/upload.test.ts
-  - src/features/files/pages/upload.dom.test.tsx
-  - src/features/files/pages/search.dom.test.tsx
-  - src/features/files/domain/permissions.test.ts
-  - src/features/files/pages/projectLink.dom.test.tsx
-  - src/features/files/domain/format.test.ts
-  - src/features/files/test/mountApp.tsx
-  - src/features/files/pages/operations.dom.test.tsx
-  - src/features/files/domain/listing.test.ts
-  - src/features/files/domain/docs.test.ts
-  - src/features/files/tabs/tabs.dom.test.tsx
+  - src/features/files/domain/backendPermissions.test.ts
+  - src/features/files/pages/archivedProjectFiles.dom.test.tsx
+  - src/features/files/pages/projectPermissions.dom.test.tsx
+  - src/features/files/store/apiFiles.test.ts
 -->
 
 ---
