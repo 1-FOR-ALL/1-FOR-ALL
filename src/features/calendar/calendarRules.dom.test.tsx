@@ -282,6 +282,61 @@ describe('calendar form and all-day regressions', () => {
     expect(detail).not.toContain('09:00')
   })
 
+  // spectra-scenario: calendar-inbox-export / Complete range preview / Filtered export
+  it('blocks oversized API ranges before fetching and allows the 366-day boundary', async () => {
+    const loadEvents = vi.fn().mockResolvedValue([])
+    await act(() =>
+      root.render(
+        <CalendarExport
+          initialStart="2026-01-01"
+          initialEnd="2027-01-03"
+          events={[event]}
+          loadEvents={loadEvents}
+          scopeLabel="全部"
+          onCancel={() => {}}
+        />,
+      ),
+    )
+    await submit()
+    expect(loadEvents).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('366')
+    const end = container.querySelectorAll<HTMLInputElement>('input[type=date]')[1]
+    await act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(end, '2027-01-02')
+      end.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await submit()
+    expect(loadEvents).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('所選期間沒有行程')
+    expect(container.querySelector('.calendar-export-paper')).toBeNull()
+  })
+
+  it('retries a failed range query without printing the currently displayed events', async () => {
+    const loadEvents = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ ...event, title: '跨月資料', date: '2027-01-03', endDate: '2027-01-03' }])
+    await act(() =>
+      root.render(
+        <CalendarExport
+          initialStart="2027-01-01"
+          initialEnd="2027-01-31"
+          events={[event]}
+          loadEvents={loadEvents}
+          scopeLabel="全部"
+          onCancel={() => {}}
+        />,
+      ),
+    )
+    await submit()
+    expect(container.querySelector('.calendar-export-paper')).toBeNull()
+    expect(container.textContent).toContain('查詢失敗')
+    await submit()
+    expect(loadEvents).toHaveBeenCalledWith('2027-01-01', '2027-01-31', expect.any(AbortSignal))
+    expect(container.querySelector('.calendar-export-list')?.textContent).toContain('跨月資料')
+    expect(container.querySelector('.calendar-export-list')?.textContent).not.toContain(event.title)
+  })
+
   it('shows all-day in the PDF preview rather than legacy hours', async () => {
     await act(() =>
       root.render(<CalendarExport initialStart={day} initialEnd="2026-12-29" events={[event]} scopeLabel="全部" onCancel={() => {}} />),

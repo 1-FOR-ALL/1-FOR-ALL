@@ -1,5 +1,6 @@
 /** 匯出目前可見範圍的行程，提供 A4 預覽並使用瀏覽器列印。 */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { validateEventRange } from '../calendarApi'
 import { flushSync } from 'react-dom'
 import { ALL_DAY_LABEL, EVENT_SCOPE_LABELS, type CalendarEvent } from '../calendar'
 import { getCalendarCells, getDateKey, WEEK_COLUMNS } from '../utils/calendarDates'
@@ -56,15 +57,20 @@ export function CalendarExport({
   initialStart,
   initialEnd,
   events,
+  loadEvents,
   scopeLabel,
   onCancel,
 }: {
   initialStart: string
   initialEnd: string
   events: CalendarEvent[]
+  loadEvents?: (from: string, to: string, signal: AbortSignal) => Promise<CalendarEvent[]>
   scopeLabel: string
   onCancel: () => void
 }) {
+  const request = useRef<AbortController | null>(null)
+  const [loading, setLoading] = useState(false)
+  useEffect(() => () => request.current?.abort(), [])
   const startField = useRef<HTMLInputElement>(null)
   const endField = useRef<HTMLInputElement>(null)
   const papers = useRef<HTMLDivElement>(null)
@@ -102,7 +108,7 @@ export function CalendarExport({
   }, [isPreview])
 
   // 先驗證日期，再展開這段期間的重複及跨日行程。
-  function showPreview(event: FormEvent<HTMLFormElement>) {
+  async function showPreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!start || !end || end < start) {
       setError(!start || !end ? '請填寫開始及結束日期' : '結束日期須等於或晚於開始日期')
@@ -111,7 +117,28 @@ export function CalendarExport({
       else endField.current?.focus()
       return
     }
-    const grouped = getCalendarOccurrences(events, start, end)
+    let rows = events
+    if (loadEvents) {
+      if (request.current) return
+      const controller = new AbortController()
+      request.current = controller
+      setLoading(true)
+      setError('')
+      setEmpty(false)
+      try {
+        validateEventRange(start, end)
+        rows = await loadEvents(start, end, controller.signal)
+        if (controller.signal.aborted) return
+      } catch (reason) {
+        if (!controller.signal.aborted)
+          setError(reason instanceof RangeError ? '請選擇 2000 至 2100 年，起訖相差最多 366 天' : '行程查詢失敗，請再按一次預覽 PDF')
+        return
+      } finally {
+        request.current = null
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+    const grouped = getCalendarOccurrences(rows, start, end)
     setError('')
     const months = groupByMonth(grouped)
     setEmpty(months.length === 0)
@@ -133,6 +160,7 @@ export function CalendarExport({
             <label>
               開始日期 *
               <input
+                disabled={loading}
                 ref={startField}
                 type="date"
                 required
@@ -149,6 +177,7 @@ export function CalendarExport({
             <label>
               結束日期 *
               <input
+                disabled={loading}
                 ref={endField}
                 type="date"
                 required
@@ -186,8 +215,8 @@ export function CalendarExport({
             <button type="button" onClick={onCancel}>
               取消
             </button>
-            <button className="event-form-primary" type="submit">
-              預覽 PDF
+            <button className="event-form-primary" type="submit" disabled={loading}>
+              {loading ? '查詢行程中…' : '預覽 PDF'}
             </button>
           </footer>
         </form>
