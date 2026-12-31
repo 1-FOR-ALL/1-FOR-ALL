@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
+import { isRemoteMode } from '../mode'
 import { Pagination } from '../../../components/ui/Pagination'
 import { FileDialogs, type FileDialogState } from '../../files/components/FileDialogs'
 import { FileTable } from '../../files/components/FileTable'
@@ -22,6 +23,7 @@ import { DisabledHint, DoneNotice } from '../../files/components/ui'
 import { PROJECT_NOT_CONNECTED } from '../../files/store/apiActions'
 import { printItem } from '../../files/store/print'
 import { NewDocumentDialog } from '../components/NewDocumentDialog'
+import { LocalOnlyNote } from '../components/ProjectsStatus'
 import { UploadFilesDialog } from '../components/UploadFilesDialog'
 import { editDocumentHref, projectFileArea, projectFilesHref, projectFolderHref, projectStorageLocation } from '../fileLinks'
 import { isArchived } from '../access'
@@ -38,7 +40,12 @@ import { useProjectPage } from './projectPageContext'
 export function FilesTab() {
   const { project } = useProjectPage()
   // key：切換專案時重新建立，避免上一個專案的頁碼、訊息和開著的對話框留下來
-  return <ProjectFiles key={project.id} project={project} />
+  return (
+    <>
+      {isRemoteMode() && <LocalOnlyNote>檔案資料尚未連接後端，目前只存在這台瀏覽器，其他人看不到。</LocalOnlyNote>}
+      <ProjectFiles key={project.id} project={project} />
+    </>
+  )
 }
 
 const ARCHIVED_READ_ONLY = '專案已封存，檔案只能檢視'

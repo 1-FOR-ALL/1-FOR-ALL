@@ -9,14 +9,16 @@ import { Select, type SelectOption } from '../../components/ui/Select'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextField } from '../../components/ui/TextField'
 import { departmentLabels, type Department } from '../../types'
-import { formatDateTime, scopeLabel, userName } from './format'
+import { SEARCH_MAX, clipSearch, formatDateTime, scopeLabel } from './format'
+import { ListTruncatedNotice, LoadFailed, Loading } from './LoadState'
 import { manageTabPath, useManage } from './manageContext'
 import { MANAGE_BASE } from './tabs'
-import { useMessageBoard } from './messageBoardContext'
+import { useManageList, useMessageBoard, type WriteResult } from './messageBoardContext'
 import { ActionButton, Avatar, AuthorLine, PostStats } from './parts'
+import { useConfirm } from './confirmState'
 import { DeletePostDialog } from './ManageDialogs'
-import { latestRepliers, latestRepliersText, listManagedPosts, visibleReplies } from './selectors'
-import type { Post, PostStatus, ScopeFilter } from './types'
+import { listManagedPosts, repliersText } from './selectors'
+import type { PostStatus, PostSummary, ScopeFilter } from './types'
 
 const PAGE_SIZE = 3
 
@@ -39,25 +41,39 @@ const emptyText: Record<PostStatus, string> = {
 }
 
 /** 管理卡片：一般留言卡的內容＋範圍標籤＋依頁籤不同的操作；已刪除的卡片不能點開 */
-function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post) => void }) {
+function ManagePostCard({ post, onDelete }: { post: PostSummary; onDelete: (post: PostSummary) => void }) {
   const { setPinned, setStatus, restorePost } = useMessageBoard()
-  const { showToast } = useManage()
-  const repliersText = latestRepliersText(post, userName)
+  const { showToast, showError } = useManage()
+  const repliers = repliersText(post)
   const openable = post.status !== 'deleted'
+  /** 送出後、結果回來前，這張卡片的按鈕不能再按 */
+  const [busy, setBusy] = useState(false)
 
-  const togglePin = () => {
-    if (setPinned(post.id, !post.is_pinned)) showToast(post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`)
+  /** 成功顯示「完成」提示列（文字可依結果決定），沒有完成顯示不會自動隱藏的「失敗」提示列 */
+  const run = async <T,>(action: () => Promise<WriteResult<T>>, doneMessage: (value: T) => string) => {
+    if (busy) return
+    setBusy(true)
+    const result = await action()
+    setBusy(false)
+    if (result.ok) showToast(doneMessage(result.value))
+    else showError(result.message)
   }
-  const setArchived = (archived: boolean) => {
-    if (setStatus(post.id, archived ? 'archived' : 'normal'))
-      showToast(archived ? `已封存「${post.title}」` : `已取消封存「${post.title}」`)
-  }
-  // 還原回到刪除前的狀態（舊資料沒有記錄時回到一般）
-  const restore = () => {
-    if (restorePost(post.id)) {
-      showToast(post.status_before_delete === 'archived' ? `已還原「${post.title}」至封存區` : `已還原「${post.title}」至一般留言`)
-    }
-  }
+  const togglePin = () =>
+    run(
+      () => setPinned(post.id, !post.is_pinned),
+      () => (post.is_pinned ? `已取消置頂「${post.title}」` : `已置頂「${post.title}」`),
+    )
+  const setArchived = (archived: boolean) =>
+    run(
+      () => setStatus(post.id, archived ? 'archived' : 'normal'),
+      () => (archived ? `已封存「${post.title}」` : `已取消封存「${post.title}」`),
+    )
+  // 還原回到刪除前的狀態，提示依資料層回報的還原後狀態
+  const restore = () =>
+    run(
+      () => restorePost(post.id),
+      (status) => (status === 'archived' ? `已還原「${post.title}」至封存區` : `已還原「${post.title}」至一般留言`),
+    )
 
   return (
     <article
@@ -82,38 +98,41 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
         <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
           {post.status === 'normal' && (
             <>
-              <ActionButton icon={post.is_pinned ? PinOff : Pin} label={post.is_pinned ? '取消置頂' : '置頂'} onClick={togglePin} />
-              <ActionButton icon={Archive} label="封存" onClick={() => setArchived(true)} />
+              <ActionButton
+                icon={post.is_pinned ? PinOff : Pin}
+                label={post.is_pinned ? '取消置頂' : '置頂'}
+                onClick={togglePin}
+                disabled={busy}
+              />
+              <ActionButton icon={Archive} label="封存" onClick={() => setArchived(true)} disabled={busy} />
               <ActionButton icon={Trash2} label="刪除" onClick={() => onDelete(post)} />
             </>
           )}
           {post.status === 'archived' && (
             <>
-              <ActionButton icon={ArchiveRestore} label="取消封存" onClick={() => setArchived(false)} />
+              <ActionButton icon={ArchiveRestore} label="取消封存" onClick={() => setArchived(false)} disabled={busy} />
               <ActionButton icon={Trash2} label="刪除" onClick={() => onDelete(post)} />
             </>
           )}
-          {post.status === 'deleted' && <ActionButton icon={RotateCcw} label="還原" onClick={restore} />}
+          {post.status === 'deleted' && <ActionButton icon={RotateCcw} label="還原" onClick={restore} disabled={busy} />}
         </div>
       </div>
-      <AuthorLine userId={post.author_id} time={formatDateTime(post.created_at)} />
+      <AuthorLine name={post.author_name} time={formatDateTime(post.created_at)} />
       <p className="line-clamp-2 text-[15px] leading-6 whitespace-pre-line">{post.body}</p>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {repliersText ? (
+        {repliers ? (
           <div className="flex items-center gap-2">
             <span className="flex -space-x-1">
-              {latestRepliers(post)
-                .slice(0, 3)
-                .map((id) => (
-                  <Avatar key={id} userId={id} />
-                ))}
+              {post.latest_repliers.slice(0, 3).map((person) => (
+                <Avatar key={person.id} name={person.name} />
+              ))}
             </span>
-            <span className="text-[13px] leading-5 text-ink-2">{repliersText}</span>
+            <span className="text-[13px] leading-5 text-ink-2">{repliers}</span>
           </div>
         ) : (
           <span className="text-[13px] leading-5 text-ink-2">尚無回覆</span>
         )}
-        <PostStats replies={visibleReplies(post).length} views={post.view_count} />
+        <PostStats replies={post.reply_count} views={post.view_count} />
       </div>
     </article>
   )
@@ -121,21 +140,30 @@ function ManagePostCard({ post, onDelete }: { post: Post; onDelete: (post: Post)
 
 /** 留言板管理列表（畫板 1、2-1、2-2a、2-2b、2-3、3-1、5、5-1） */
 export function ManageListPage({ status }: { status: PostStatus }) {
-  const { posts, setStatus } = useMessageBoard()
+  const { setStatus, reloadManage } = useMessageBoard()
   const { scope, setScope, query, setQuery, showToast } = useManage()
+  // 範圍與搜尋字交給資料層（後端模式由後端篩選）；下面再篩一次，資料層回來的是哪一種都顯示一樣的結果
+  const manageList = useManageList(status, scope, query)
   const navigate = useNavigate()
   const [draft, setDraft] = useState(query)
   const [page, setPage] = useState(1)
-  const [deleting, setDeleting] = useState<Post | null>(null)
+  const [deleting, setDeleting] = useState<PostSummary | null>(null)
+  const confirm = useConfirm()
 
-  const list = listManagedPosts(posts, { status, scope, query }, userName)
+  const list = listManagedPosts(manageList.posts, { status, scope, query }, (post) => post.author_name)
   const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
   const visible = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
 
+  const closeDialog = () => {
+    confirm.reset()
+    setDeleting(null)
+  }
   const applySearch = (text: string) => {
-    setDraft(text)
-    setQuery(text.trim())
+    const clipped = clipSearch(text)
+    // 超過上限被截掉時，搜尋框也改成實際拿去搜尋的文字
+    setDraft(clipped === text.trim() ? text : clipped)
+    setQuery(clipped)
     setPage(1)
   }
   const onSubmit = (event: FormEvent) => {
@@ -164,6 +192,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
             className="w-80 min-w-0 shrink"
             placeholder="搜尋留言標題、內容或發文者"
             aria-label="搜尋留言"
+            maxLength={SEARCH_MAX}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />
@@ -173,7 +202,11 @@ export function ManageListPage({ status }: { status: PostStatus }) {
         </form>
       </div>
 
-      {list.length === 0 ? (
+      {manageList.status === 'loading' ? (
+        <Loading />
+      ) : manageList.status === 'error' ? (
+        <LoadFailed onRetry={() => reloadManage(status, scope, query)} />
+      ) : list.length === 0 ? (
         query ? (
           <div className="wrap-anywhere">
             <EmptyState
@@ -192,6 +225,7 @@ export function ManageListPage({ status }: { status: PostStatus }) {
         )
       ) : (
         <>
+          {manageList.truncated && <ListTruncatedNotice hint="請用範圍篩選或搜尋" />}
           {query && (
             <p className="-mb-2 text-[13px] leading-5 wrap-anywhere text-ink-2">
               搜尋「{query}」共 <span className="font-mono font-medium">{list.length}</span> 筆結果
@@ -216,11 +250,18 @@ export function ManageListPage({ status }: { status: PostStatus }) {
 
       {deleting && (
         <DeletePostDialog
-          onCancel={() => setDeleting(null)}
-          onConfirm={() => {
-            if (setStatus(deleting.id, 'deleted')) showToast(`已將「${deleting.title}」移至已刪除區`)
-            setDeleting(null)
-          }}
+          state={confirm.state}
+          onCancel={closeDialog}
+          onConfirm={() =>
+            // 沒有完成時提示留在對話框內，對話框不關閉
+            confirm.run(
+              () => setStatus(deleting.id, 'deleted'),
+              () => {
+                showToast(`已將「${deleting.title}」移至已刪除區`)
+                closeDialog()
+              },
+            )
+          }
         />
       )}
     </section>

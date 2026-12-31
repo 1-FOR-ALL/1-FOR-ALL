@@ -248,7 +248,7 @@ it('補登回覆已有待審申請，清單仍空時鎖定同一天的打卡方�
   await act(async () => {
     send()
   })
-  expect(dialog.textContent).toContain('待審核')
+  expect(dialog.textContent).toContain('這次打卡已有待審核的補登申請，請勿重複送件。若申請已審核完成，請重新整理頁面。')
   expect(screen.getByRole('button', { name: '送出申請' }).hasAttribute('disabled')).toBe(true)
   await act(async () => {
     send()
@@ -1125,37 +1125,41 @@ it('補班日全日假已核准，行事曆未完成或失敗時只封鎖受影�
 })
 
 it.each([
-  ['同秒駁回，後端省略毫秒', '2026-11-09T03:00:00.600Z', 1],
-  ['員工電腦快兩分鐘，直接讀到駁回結果', '2026-11-09T03:01:00Z', 2],
-] as const)('待審衝突後%s，仍可重新補登', async (_, now, reads) => {
+  ['同秒駁回，後端省略毫秒', { status: 'rejected', reviewed_at: '2026-11-09T03:02:00Z' }, true],
+  ['首次讀到一分鐘前駁回的舊單', { status: 'rejected', reviewed_at: '2026-11-09T03:01:00Z' }, false],
+  ['首次讀到兩分鐘前駁回的舊單', { status: 'rejected', reviewed_at: '2026-11-09T03:00:00Z' }, false],
+  ['首次讀到一分鐘前撤回的舊單', { status: 'cancelled', cancelled_at: '2026-11-09T03:01:00Z' }, false],
+] as const)('待審衝突後%s', async (_, outcome, resolved) => {
   const { store, display } = setup()
   const date = correction.attendance_date
   const post = '/api/attendance/corrections'
-  let rejected = false
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(now))
+  const row = { ...correction, employee_id: String(admin.id), ...outcome }
+  let visible = false
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-09T03:02:00.600Z'))
   request.mockImplementation(async (path) => {
     if (path.startsWith('/api/attendance/me?')) return [{ ...missingPunches, status: 'absent' }]
     if (path === post) throw new ApiError(409, 'Conflict', 'CORRECTION_PENDING')
-    if (path === personalCorrections && rejected)
-      return [
-        {
-          ...correction,
-          employee_id: String(admin.id),
-          status: 'rejected',
-          reviewed_at: '2026-11-09T03:00:00Z',
-        },
-      ]
+    if (path === personalCorrections && visible) return [row]
     return []
   })
   await store.refresh()
   const form = { type: 'correction', date, punch: 'clockIn', time: '09:00', reason: '忘記打卡' } as const
-  await store.remote!.submit(form)
+  const pendingMessage = await store.remote!.submit(form)
   render(display(false))
   const buttons = () => screen.queryAllByRole('button', { name: /申請補登.*上班/ })
   expect(buttons()).toHaveLength(0)
-  rejected = true
-  for (let i = 0; i < reads; i++) await act(async () => store.refresh())
-  expect(buttons().length).toBeGreaterThan(0)
+  visible = true
+  await act(async () => store.refresh())
+  if (resolved) {
+    expect(buttons().length).toBeGreaterThan(0)
+    return
+  }
+  expect(buttons()).toHaveLength(0)
+  await act(async () => store.refresh())
+  expect(pendingMessage).toContain('待審核')
+  expect(await store.remote!.submit(form)).toBe(pendingMessage)
+  expect(request.mock.calls.filter(([path]) => path === post)).toHaveLength(1)
+  expect(buttons()).toHaveLength(0)
 })
 
 it('審核收到沒有錯誤代碼的 403，停止操作並重讀清單，舊回應不能立刻重新開放核准', async () => {
@@ -1295,7 +1299,7 @@ it.each([false, true])('下載期間刷新待審清單，只有原附件仍在�
   expect(screen.getByRole('dialog').textContent).not.toContain('上次下載尚未確認')
 })
 
-it('舊駁回單首次出現不能解除待審衝突，該次補登駁回後才重新開放同方向', async () => {
+it('反覆讀到舊駁回單或缺少審核時間的駁回單不能解除待審衝突，該次補登駁回後才重新開放同方向', async () => {
   const { store, display } = setup()
   const row = { ...correction, employee_id: String(admin.id) }
   let rows: Array<typeof row & { reviewed_at?: string }> = []
@@ -1312,15 +1316,23 @@ it('舊駁回單首次出現不能解除待審衝突，該次補登駁回後才�
   render(display(false))
   const buttons = () => screen.queryAllByRole('button', { name: /申請補登.*上班/ })
   expect(buttons()).toHaveLength(0)
+  // 衝突後才同步的歷史單，即使多次查到相同駁回結果，也不是這次待審的單。
   rows = [{ ...row, id: '19', status: 'rejected', reviewed_at: new Date(Date.now() - 86400000).toISOString() }]
-  await act(async () => store.refresh())
-  expect(buttons()).toHaveLength(0)
+  for (let read = 0; read < 3; read++) {
+    await act(async () => store.refresh())
+    expect(buttons()).toHaveLength(0)
+  }
   expect(await store.remote!.submit(form)).toContain('待審核')
   expect(request.mock.calls.filter(([path]) => path === post)).toHaveLength(1)
+  rows = [{ ...row, id: '20', status: 'rejected' }]
+  await act(async () => store.refresh())
+  await act(async () => store.refresh())
+  expect(buttons()).toHaveLength(0)
   rows.push(row)
   await act(async () => store.refresh())
   expect(buttons()).toHaveLength(0)
-  rows = [{ ...row, status: 'rejected' }]
+  // 清單已確認同一張待審單，員工電腦快兩分鐘也能在駁回後重新申請。
+  rows = [{ ...row, status: 'rejected', reviewed_at: new Date(Date.now() - 120000).toISOString() }]
   await act(async () => store.refresh())
   expect(buttons().length).toBeGreaterThan(0)
   // 本次補登也可能在清單同步前已駁回，跳過待審狀態直接回傳審核時間。

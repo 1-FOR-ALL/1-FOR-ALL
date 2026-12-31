@@ -23,6 +23,9 @@ export type CalendarEvent = {
   title: string
   scope: EventScope
   department?: string
+  createdBy?: string
+  canManage?: boolean
+  participantIds?: string[]
   creatorId?: number
   creator?: string
   participants?: string[]
@@ -35,15 +38,18 @@ export type CalendarEventDraft = Omit<CalendarEvent, 'id' | 'creatorId' | 'creat
 
 // 全公司行程公開；個人行程限建立者，部門行程另開放給受邀者及管理員。
 export function canViewEvent(event: CalendarEvent, user: User) {
+  if (event.createdBy !== undefined) return true
   if (event.scope === 'company' || event.creatorId === user.id) return true
   if (event.scope !== 'department') return false
   return user.role === 'admin' || (event.participants?.includes(user.name) ?? false)
 }
 
 export function canEditEvent(event: CalendarEvent, user: User) {
+  if (event.createdBy !== undefined) return event.scope === 'personal' && event.canManage === true
   return canViewEvent(event, user) && (user.role === 'admin' || event.creatorId === user.id)
 }
 
 export function canChangeEventScope(event: CalendarEvent, user: User, scope: EventScope) {
+  if (event.createdBy !== undefined) return scope === 'personal' && canEditEvent(event, user)
   return canEditEvent(event, user) && (scope !== 'personal' || event.creatorId === user.id)
 }
