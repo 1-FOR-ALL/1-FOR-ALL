@@ -14,6 +14,7 @@ import { AttendanceTag } from './AttendanceTag'
 import { ProofButton } from './ProofButton'
 import { submitLeave, validateLeave } from './actions'
 import { useAttendance } from './attendanceContext'
+import { LEAVE_RESULT_UNKNOWN } from './attendanceApi'
 import { applicationPeriod, formatDemoWorkHours } from './format'
 import { LeaveDateTimeField, type LeaveDateTime } from './LeaveDateTimeField'
 import { CHILDCARE_POLICY_START, leavePolicyNote, usesPersonalLeaveQuota } from './leavePolicy'
@@ -50,7 +51,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   const hrEntryId = useId()
   const leaveTypeField = useRef<HTMLDivElement>(null)
   const moreTypesField = useRef<HTMLDivElement>(null)
-  const [phase, setPhase] = useState<'form' | 'confirm' | 'success' | 'partial' | 'hr'>('form')
+  const [phase, setPhase] = useState<'form' | 'confirm' | 'success' | 'partial' | 'unknown' | 'hr'>('form')
   const previousPhase = useRef(phase)
   const [selection, setSelection] = useState<{ name: LeaveType; option?: LeaveOption } | null>(null)
   const leaveType = selection?.name ?? ''
@@ -187,6 +188,15 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
     )
   }
 
+  if (phase === 'unknown')
+    return (
+      <AttendanceDialog title="送件結果待確認" onClose={onClose} footer={<Button onClick={onClose}>關閉</Button>}>
+        <p>{formError}</p>
+        {proofs.length > 0 && <p className="mt-2">附件尚未上傳。找到原假單後，請從「待審核申請」補傳附件。</p>}
+        <AttendanceLoadStatus sources={['personalLeaves']} />
+      </AttendanceDialog>
+    )
+
   if (phase === 'partial')
     return (
       <AttendanceDialog title="假單已建立，請補傳附件" onClose={onClose} footer={<Button onClick={onClose}>關閉</Button>}>
@@ -240,6 +250,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
                   const error = await submitLeave(store, currentUser, application, setSubmittedId, proofs)
                   setFormError(error)
                   if (!error) setPhase('success')
+                  else if (error === LEAVE_RESULT_UNKNOWN) setPhase('unknown')
                   else if (error.startsWith('假單已建立')) setPhase('partial')
                 })
               }

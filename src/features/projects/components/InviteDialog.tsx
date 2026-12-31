@@ -3,11 +3,13 @@ import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Select } from '../../../components/ui/Select'
 import { StatusTag } from '../../../components/ui/StatusTag'
+import { isRemoteMode } from '../mode'
 import type { Department, User } from '../../../types'
-import { departmentOptions, userName } from '../directory'
-import { submitDelay } from '../hooks'
-import { getProjectStore } from '../projectStore'
-import { invitableUsers, NO_MEMBERS_SELECTED } from '../store'
+import { projectActions } from '../actions'
+import { departmentOptions } from '../directory'
+import { useCancellableWrite } from '../hooks'
+import { invitableUsers, usePeople, userName } from '../people'
+import { ALREADY_MEMBERS, NO_MEMBERS_SELECTED } from '../store'
 import type { Project } from '../types'
 import { Dialog } from './ModalDialog'
 import { ErrorNotice, PersonChip } from './parts'
@@ -21,13 +23,27 @@ const groupOptions = [...departmentOptions, { value: ADMIN_GROUP, label: '管理
  * 邀請成員對話框（設計稿 3-6 邀請系列）：640 寬。可以直接輸入姓名，或選部門後勾選；
  * 已經在專案裡的人顯示「已加入」不能選，「全選本部門」只勾還沒加入的人。
  */
-export function InviteDialog({ project, user, onClose }: { project: Project; user: User; onClose: () => void }) {
+export function InviteDialog({
+  project,
+  user,
+  blocked = '',
+  onClose,
+}: {
+  project: Project
+  user: User
+  /** 對話框開著的時候專案被封存、或管理權限被收回（之後恢復也算）時是原因：留著對話框說明，不能再送出 */
+  blocked?: string
+  onClose: () => void
+}) {
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [department, setDepartment] = useState<Department | typeof ADMIN_GROUP>(project.department)
   const [error, setError] = useState('')
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
   const [invitedIds, setInvitedIds] = useState<number[] | null>(null)
+  const write = useCancellableWrite()
+  // 通訊錄讀到之後重新列出可以邀請的人
+  usePeople()
 
   const joined = useMemo(() => new Map(project.members.map((member) => [member.userId, '已加入'])), [project.members])
   const people = invitableUsers().filter((person) =>
@@ -49,15 +65,29 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
   }
 
   async function submit() {
+    if (blocked) return
     setFailure('')
     if (selectedIds.length === 0) return setError(NO_MEMBERS_SELECTED)
     setSaving(true)
-    await submitDelay()
     const before = new Set(project.members.map((member) => member.userId))
-    const result = getProjectStore().addMembers(user, project.id, selectedIds)
+    const result = await projectActions().addMembers(user, project.id, selectedIds, { signal: write.start() })
+    // 對話框已關閉、請求已取消：不顯示這次的結果
+    if (!result.ok && result.cancelled) return
     setSaving(false)
     if (!result.ok) return setFailure(result.error)
-    setInvitedIds(result.project.members.map((member) => member.userId).filter((id) => !before.has(id)))
+    // 只算這次送出的人：等待期間別人加進來的成員不算在這次邀請裡
+    const now = new Set(result.project.members.map((member) => member.userId))
+    const invited = selectedIds.filter((id) => now.has(id) && !before.has(id))
+    // 選的人在送出前已經被別人加入（後端略過重複的人、照樣回成功）：不說「已邀請 0 位」
+    if (invited.length === 0) return setFailure(ALREADY_MEMBERS)
+    setInvitedIds(invited)
+  }
+
+  // 後端模式的等待時間可能很長：送出途中可以關閉對話框，關閉時取消請求。示範模式照舊，等這一下結束
+  const closable = isRemoteMode()
+  const leave = () => {
+    write.cancel()
+    onClose()
   }
 
   if (invitedIds) {
@@ -72,13 +102,13 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
     <Dialog
       title="邀請成員"
       width={640}
-      onClose={saving ? undefined : onClose}
+      onClose={saving && !closable ? undefined : leave}
       actions={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
+          <Button variant="secondary" onClick={leave} disabled={saving && !closable}>
             取消
           </Button>
-          <Button onClick={submit} disabled={saving}>
+          <Button onClick={submit} disabled={saving || Boolean(blocked)}>
             {saving ? '送出中…' : '送出邀請'}
           </Button>
         </>
@@ -121,11 +151,12 @@ export function InviteDialog({ project, user, onClose }: { project: Project; use
         <div className={`flex min-h-13 flex-wrap items-center gap-2 rounded border px-3 py-2 ${error ? 'border-warning' : 'border-line'}`}>
           {selectedIds.length === 0 && <span className="text-[15px] leading-6 text-ink-3">尚未選擇成員</span>}
           {selectedIds.map((id) => (
-            <PersonChip key={id} name={userName(id)} onRemove={() => toggle(id)} />
+            <PersonChip key={id} name={userName(id)} onRemove={() => toggle(id)} disabled={saving} />
           ))}
         </div>
       </div>
       {failure && <ErrorNotice>{failure}</ErrorNotice>}
+      {blocked && !saving && <ErrorNotice>{blocked}</ErrorNotice>}
     </Dialog>
   )
 }

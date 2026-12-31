@@ -27,6 +27,8 @@ export interface AdminContextValue {
   currentUserRole: Role
   /** 資料會存進瀏覽器；false 代表瀏覽器從一開始就封鎖儲存，修改只保留在這個分頁的記憶體 */
   persistent: boolean
+  /** 資料來自後端（設定了後端網址）：列表說明改成修改還不會存到後端；寫入由 backend 在儲存時擋下 */
+  readOnly: boolean
   /**
    * 以下寫入都經過 data/usersStore 的跨分頁鎖：在鎖裡讀取儲存的最新資料（其他分頁可能剛改過）、檢查規則與目標，
    * 通過才寫入。寫入成功後才更新畫面；沒通過或寫入失敗時不改資料，並把畫面更新成儲存裡的最新資料。

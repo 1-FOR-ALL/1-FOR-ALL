@@ -1,9 +1,9 @@
 /** EIP 行事曆，提供月／週／日導覽、範圍篩選與示範行程。 */
+import { Button } from '../../components/ui/Button'
 import { CalendarHolidayLabel } from './components/CalendarHolidayLabel'
 import { queryRange, recoverWrite, savePersonal, removePersonal } from './calendarApi'
 
 import { Dialog } from '../../components/ui/Dialog'
-import { Button } from '../../components/ui/Button'
 import { ApiError } from '../../lib/api/client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
@@ -394,14 +394,18 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
         </Dialog>
       )}
       {success && (
-        <p role="status">
+        <p role="status" className="p-3 text-sm text-ink-2">
           {success}
           {remote?.error && '，清單更新失敗，請重新載入。'}
         </p>
       )}
-      {busy && <p role="status">正在更新行程…</p>}
+      {busy && (
+        <p role="status" className="p-3 text-sm text-ink-2">
+          正在更新行程…
+        </p>
+      )}
       {writeMessage && (
-        <div role="alert">
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded border border-line p-3 text-sm">
           {writeMessage}
           {check && (
             <button

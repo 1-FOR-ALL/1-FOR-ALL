@@ -18,6 +18,8 @@ import { API_PROOF_LIMIT, MAX_ATTACHMENTS, readProof } from './proof'
 import { DAY_MS, usesCalendarDays } from './leavePolicy'
 import { removeAttachment, uploadProof } from './attachments'
 
+export const LEAVE_RESULT_UNKNOWN = '尚未收到建單確認，請先查看「待審核申請」及審核結果，避免重複送件。'
+
 const leaves = '/api/leaves'
 const corrections = '/api/attendance/corrections'
 
@@ -226,6 +228,8 @@ function attendanceLoaders(user: User) {
   return loaders
 }
 
+const correctionPendingMessage = '這次打卡已有待審核的補登申請，請勿重複送件。若申請已審核完成，請重新整理頁面。'
+
 export function attendanceError(error: unknown) {
   if (!(error instanceof ApiError)) return '無法連線至出缺勤服務，請稍後再試。'
   const messages: Record<string, string> = {
@@ -243,7 +247,7 @@ export function attendanceError(error: unknown) {
     TOO_MANY_ATTACHMENTS: '每張假單最多可上傳 5 個附件，請先移除多餘的檔案。',
     CLOCK_IN_REQUIRED: '請先核准同一天的上班補登，再核准下班補登。',
     CORRECTION_INVALID: '下班時間不能早於上班時間，請確認當日打卡和補登時間。',
-    CORRECTION_PENDING: '這次打卡已有待審核的補登申請，請勿重複送件。',
+    CORRECTION_PENDING: correctionPendingMessage,
     ALREADY_CORRECTED: '這次打卡已完成補登，請重新確認出勤紀錄。',
     ALREADY_REVIEWED: '這筆申請已經審核，請返回清單查看結果。',
     ATTACHMENT_REQUIRED: '請等申請人補傳必要的證明文件後再核准。',
@@ -338,6 +342,29 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     return [...unique.values()]
   }
 
+  function resolvePendingConflicts(rows: AttendanceRequest[]) {
+    // 清單尚未同步時，409 是唯一可用的待審資訊。取得該次補登後交由實際單據控制。
+    for (const item of rows) {
+      const { application } = item
+      if (item.employeeId !== user.id || application.type !== 'correction') continue
+      const pending = pendingConflicts.get(application.date)
+      if (!pending) continue
+      // 同一天可能曾有被駁回的舊單，它不能解除這次送件收到的衝突。
+      for (const [punch] of correctionTimes(application)) {
+        const conflict = pending.get(punch)
+        if (!conflict || conflict.earlier.has(item.id)) continue
+        // 409 沒有提供衝突單號。反覆讀到同一筆舊駁回或撤回紀錄，仍不能證明這次待審的補登已結案。
+        // 讀到待審單後交由該單狀態控制；直接讀到結案時，須有本次送件以後的審核或撤回時間。
+        const decision = item.decision
+        const resolvedSinceSubmit = decision?.decidedAt && Date.parse(decision.decidedAt) >= conflict.submittedAt
+        if (!decision || decision.status === 'approved' || resolvedSinceSubmit) {
+          pending.delete(punch)
+        }
+      }
+      if (!pending.size) pendingConflicts.delete(application.date)
+    }
+  }
+
   function reconcile(source: AttendanceSource, rows: AttendanceRequest[]) {
     // 其他審核人完成的單據也可能先出現在歷史清單，再從舊的待審核清單回來。
     if (source === 'processedLeaves' || source === 'processedCorrections') {
@@ -372,6 +399,8 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
     if (source === 'personalLeaves' || source === 'personalCorrections') {
       // 個人申請及歷史紀錄連續兩次成功讀取都缺少才移除，避免一次漏列讓撤回時間消失。
       const previous = lastPersonalRows.get(source) ?? []
+      // 只採用這次清單實際回傳的補登，不採用下方補回的歷史紀錄。
+      if (source === 'personalCorrections' && pendingConflicts.size) resolvePendingConflicts(rows)
       const present = new Set(rows.map((row) => row.id))
       lastPersonalRows.set(source, rows.slice())
       for (const row of previous) {
@@ -456,27 +485,6 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       lists.set(source, reconcile(source, patch.requests))
       patch.requests = mergedRequests()
     }
-    if (source === 'personalCorrections' && patch.requests) {
-      // 清單尚未同步時，409 是唯一可用的待審資訊。取得該次補登後交由實際單據控制。
-      for (const item of patch.requests) {
-        const { application } = item
-        if (item.employeeId !== user.id || application.type !== 'correction') continue
-        const pending = pendingConflicts.get(application.date)
-        if (!pending) continue
-        // 同一天可能曾有被駁回的舊單，它不能解除這次送件收到的衝突。
-        for (const [punch] of correctionTimes(application)) {
-          const conflict = pending.get(punch)
-          if (!conflict || conflict.earlier.has(item.id)) continue
-          // 初次載入的駁回、撤回也可能是舊單，必須能確認處理時間晚於送件。
-          const decision = item.decision
-          const resolvedSinceSubmit = decision?.decidedAt && Date.parse(decision.decidedAt) >= conflict.submittedAt
-          if (!decision || decision.status === 'approved' || resolvedSinceSubmit) {
-            pending.delete(punch)
-          }
-        }
-        if (!pending.size) pendingConflicts.delete(application.date)
-      }
-    }
     if (source === 'records' || source === 'personalCorrections') {
       // 從原始出勤資料套用補登，單獨重讀申請清單也能移除已撤銷的時間。
       if (patch.records) serverRecords = patch.records
@@ -549,6 +557,11 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
       return ''
     } catch (error) {
       if (error instanceof ApiError) {
+        // 建單請求可能已寫入，回應遺失時不能讓使用者直接重送，也不能猜測單號上傳附件。
+        if (source === 'personalLeaves' && !pendingId && (error.status === 0 || error.status === 408 || error.status >= 500)) {
+          if (sameSession()) await reload('personalLeaves')
+          return LEAVE_RESULT_UNKNOWN
+        }
         const leftPending = error.code === 'ALREADY_REVIEWED' || error.code === 'NOT_PENDING'
         const lostAccess = history && (error.code === 'NOT_REVIEWER' || (error.status === 403 && error.code !== 'SELF_REVIEW'))
         const blocked = leftPending || lostAccess || (history && error.code === 'SELF_REVIEW')
@@ -644,7 +657,7 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
         if (application.type === 'correction') {
           const punches = correctionTimes(application).map(([punch]) => punch)
           if (punches.some((punch) => pendingConflicts.get(application.date)?.has(punch))) {
-            return '這次打卡已有待審核的補登申請，請勿重複送件。'
+            return correctionPendingMessage
           }
           if (punches.some((punch) => completedCorrections.get(application.date)?.has(punch))) {
             return '這次打卡已完成補登，請重新確認出勤紀錄。'
@@ -698,6 +711,7 @@ export function createApiAttendanceStore(user: User): AttendanceStore {
               reason: application.reason.trim(),
             },
           })
+          if (!result?.id) throw new ApiError(0, '未取得假單編號。')
           const created = newSubmission(result, application, type.requires_attachment)
           onCreated?.(created.id)
           if (!files.length) return created

@@ -41,6 +41,7 @@ describe('Local persistence', () => {
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toHaveLength(16)
   })
 
+  // spectra-scenario: approval-workflow / Corrupt storage falls back to demo data
   it('corrupt storage falls back to demo data and overwrites the key', async () => {
     const storage = new MemoryStorage()
     storage.setItem(STORAGE_KEY, '{not json')
@@ -49,6 +50,7 @@ describe('Local persistence', () => {
     expect(() => JSON.parse(storage.getItem(STORAGE_KEY)!)).not.toThrow()
   })
 
+  // spectra-scenario: approval-workflow / Malformed requests fall back to demo data
   it.each([
     ['a null item', [null]],
     ['an item missing required fields', [{ id: 'x' }]],
@@ -80,6 +82,7 @@ describe('Local persistence', () => {
     expect(createApprovalStore(storage, seed, null).getSnapshot()).toHaveLength(2)
   })
 
+  // spectra-scenario: approval-workflow / Data survives reload
   it('data survives reload: dispatch writes back and a new store sees the change', async () => {
     const storage = new MemoryStorage()
     const store = createApprovalStore(storage, seed, null)
@@ -116,6 +119,7 @@ describe('Local persistence', () => {
     expect(store.getSnapshot()[0].number).toMatch(/^SF-\d{8}-001$/)
   })
 
+  // spectra-scenario: approval-workflow / A failed save can be retried
   it('a failed localStorage write leaves the request at its stage so the same action can be retried', async () => {
     const storage = new MemoryStorage()
     const store = createApprovalStore(storage, seed, null)
@@ -323,6 +327,7 @@ describe('Leave requests saved before 請假 moved to the attendance module', ()
   const purchase = buildDemoRequests().find((request) => request.id === 'demo-01')!
   const saved = [awaitingLeave, purchase] as ApprovalRequest[]
 
+  // spectra-scenario: approval-workflow / Earlier leave requests are kept
   it('are kept together with the other requests in localStorage', () => {
     const storage = new MemoryStorage()
     storage.setItem(STORAGE_KEY, JSON.stringify(saved))
@@ -358,6 +363,7 @@ describe('Leave requests saved before 請假 moved to the attendance module', ()
 
 describe('Approvals from several browser tabs', () => {
   // andy 的情境：兩個分頁共用同一份儲存，各核准一筆不同的申請，兩筆核准都要留下
+  // spectra-scenario: approval-workflow / Two tabs approve different requests
   it('two tabs approving different requests both keep their approval', async () => {
     const backend = createMemoryRequestsBackend()
     const tabA = createApprovalStore(new MemoryStorage(), seed, backend)
@@ -462,6 +468,7 @@ describe('An action from a tab that shows an older version of the request', () =
     store.getSnapshot().find((request) => request.id === id)!
   const actions = (request: ApprovalRequest) => request.history.map((entry) => entry.action)
 
+  // spectra-scenario: approval-workflow / A tab showing an older version cannot act on a later stage
   it('two tabs on the first stage: the second 核准 is refused instead of approving the next stage', async () => {
     const backend = createMemoryRequestsBackend()
     const tabA = createApprovalStore(new MemoryStorage(), sameApproverTwice, backend)
@@ -489,6 +496,7 @@ describe('An action from a tab that shows an older version of the request', () =
     })
   })
 
+  // spectra-scenario: approval-workflow / An open reject dialog cannot reject a resubmitted request
   it('a reject dialog left open cannot reject the version the applicant resubmitted', async () => {
     const backend = createMemoryRequestsBackend()
     const reviewer = createApprovalStore(new MemoryStorage(), seed, backend)

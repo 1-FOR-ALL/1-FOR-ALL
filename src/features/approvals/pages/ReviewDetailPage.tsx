@@ -11,9 +11,9 @@ import { approveOutcome, decisionDialog, decisionOutcome, type Decision, type Ou
 import { isAwaiting } from '../domain/selectors'
 import { userName } from '../format'
 import { approvalPaths } from '../routes'
-import { useApprovalActions, useApprovalRequest, useSeenVersion } from '../store/hooks'
+import { useApprovalActions, useApprovalRequestState, useSeenVersion } from '../store/hooks'
 import { withSaveWarning } from '../store/saveFeedback'
-import { ApprovalNotFound } from './ApprovalNotFound'
+import { MissingRequestState } from '../components/LoadState'
 import { useSubmitting } from '../components/useSubmitting'
 
 type DetailTab = 'content' | 'history'
@@ -21,7 +21,7 @@ type DetailTab = 'content' | 'history'
 /** 簽核詳情：目前關卡的簽核人可以核准、退回、駁回 */
 export function ReviewDetailPage() {
   const { id } = useParams()
-  const request = useApprovalRequest(id)
+  const { request, missing, retry } = useApprovalRequestState(id)
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
   const { dispatch } = useApprovalActions()
@@ -40,7 +40,7 @@ export function ReviewDetailPage() {
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [submitting, submit] = useSubmitting()
 
-  if (!request) return <ApprovalNotFound />
+  if (!request) return <MissingRequestState missing={missing} onRetry={retry} />
 
   const canAct = isAwaiting(request, currentUser.id)
   const applicant = userName(request.applicantId)

@@ -185,3 +185,17 @@ describe('Submitting from the edit page', () => {
     expect(path()).toBe('/approvals/requests/demo-01')
   })
 })
+
+describe('Request fields and validation on the form', () => {
+  // spectra-scenario: approval-workflow / Field limits / limit boundaries
+  it('a 101-character subject blocks submit and shows 主旨最多 100 字 under the subject', async () => {
+    await open('/approvals/new')
+    await fill('main select', 'purchase')
+    await fill('main input[placeholder="請輸入主旨"]', '字'.repeat(101))
+    await fill('main textarea', '測試內容')
+    await clickButton('送出申請')
+    expect(dialogText()).toBeNull()
+    expect(path()).toBe('/approvals/new')
+    expect(visible('main [role="alert"]').map((element) => element.textContent)).toContain('主旨最多 100 字')
+  })
+})
