@@ -24,7 +24,10 @@ describe('聊天室資料的兩種來源', () => {
     })
     const fromServer = { text: '報價單.pdf', sentAt: '2026-12-30T09:00:00+08:00' }
     expect(latestMessage(room({ messages: [message('1', 8, 'a')], lastMessage: fromServer }))).toBe(fromServer)
-    expect(latestMessage(room({ messages: [{ ...message('1', 8, ''), attachmentName: '規格.pdf' }] }))?.text).toBe('規格.pdf')
+    expect(
+      latestMessage(room({ messages: [{ ...message('1', 8, ''), file: { name: '規格.pdf', mimeType: 'application/pdf', size: 1 } }] }))
+        ?.text,
+    ).toBe('規格.pdf')
   })
 
   it('一對一聊天室的名稱：有 title 用 title，否則查對方姓名', () => {
@@ -33,10 +36,10 @@ describe('聊天室資料的兩種來源', () => {
     expect(roomTitle(room({ kind: 'group', title: '專案' }), 9)).toBe('專案')
   })
 
-  it('聊天室選單依功能旗標過濾', () => {
+  it('聊天室選單依聊天室類型與身分決定', () => {
     const group = room({ kind: 'group', managerId: 9 })
     expect(roomActions(group, 9)).toEqual(['info', 'search', 'notifications', 'transfer', 'leave'])
-    expect(roomActions(group, 9, { groups: false, attachments: false, pins: false, search: false })).toEqual(['info', 'notifications'])
-    expect(roomActions(room({ kind: 'notes' }), 9, { groups: true, attachments: true, pins: true, search: false })).toEqual(['info'])
+    expect(roomActions(room({ kind: 'group', managerId: 8 }), 9)).toEqual(['info', 'search', 'notifications', 'leave'])
+    expect(roomActions(room({ kind: 'notes' }), 9)).toEqual(['info', 'search'])
   })
 })

@@ -15,7 +15,7 @@ import { groupNameLengthError, messageLengthError } from './messageLimits'
 import { PersonAvatar } from './PersonAvatar'
 import { RoomActionDialog } from './RoomControls'
 import { useMessages } from './messagesContext'
-import { latestMessage, newRoom, pinnedMessageIds, roomActions, roomTitle, unreadCount, type RoomAction } from './messagesData'
+import { latestMessage, roomActions, roomTitle, unreadCount, type RoomAction } from './messagesData'
 
 const roomIcons = { notes: NotebookPen, department: Building2, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
@@ -55,20 +55,25 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
     directory,
     directoryState,
     refreshDirectory,
-    features,
     loadEarlier,
     reloadMessages,
     watch,
     openRoom: setOpenRoom,
     sendMessage: send,
+    retrySend,
+    discardPending,
+    openAttachment,
     addFriend: befriend,
-    addRoom,
-    updateRoom,
+    createGroup: create,
+    setPinned: pin,
+    revealMessage,
     markRead,
   } = useMessages()
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string; routeRoomId?: string } | null>(null)
   const [messageTarget, setMessageTarget] = useState<{ roomId: string; id: string }>()
+  // 跳到一則訊息的進度：只顯示在發起的那個聊天室
+  const [jump, setJump] = useState<{ roomId: string; state: 'loading' | 'tooEarly' | 'failed' }>()
   const dialogTrigger = useRef<HTMLElement>(null)
   const listHeading = useRef<HTMLHeadingElement>(null)
   const room = rooms.find(({ id }) => id === roomId)
@@ -88,7 +93,7 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
     (dialog.routeRoomId !== roomId ||
       !actionRoom ||
       actionRoom.id !== activeRoomId ||
-      !roomActions(actionRoom, user.id, features).includes(dialog.action))
+      !roomActions(actionRoom, user.id).includes(dialog.action))
   if (actionUnavailable) setDialog(null)
   const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? entry.memberIds.filter((id) => id !== user.id) : [])))
   const contacts = directory.filter(({ id }) => id !== user.id)
@@ -132,6 +137,7 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
     trigger: HTMLElement | null = document.activeElement instanceof HTMLElement ? document.activeElement : null,
   ) {
     clearWriteError()
+    setJump(undefined)
     dialogTrigger.current = trigger
     setDialog(next)
   }
@@ -154,15 +160,9 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
 
   async function createGroup(title: string, memberIds: number[], avatar?: File) {
     if (!title.trim() || groupNameLengthError(title)) return
-    const entry = newRoom({
-      id: `group-${crypto.randomUUID()}`,
-      title,
-      kind: 'group',
-      managerId: user.id,
-      memberIds: [user.id, ...memberIds],
-      avatar,
-    })
-    if (await addRoom(entry)) openRoom(entry.id)
+    // 失敗時視窗留著（提示顯示在視窗裡）；頭貼沒存成功時群組仍然建立，提示顯示在頁面上方
+    const id = await create(title, memberIds, avatar)
+    if (id) openRoom(id)
   }
 
   async function sendMessage(attachment?: File) {
@@ -178,13 +178,7 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
   }
 
   function setPinned(id: string, pinned: boolean) {
-    if (!activeRoomId) return
-    void updateRoom(activeRoomId, (current) => {
-      if (!current.messages.some((entry) => entry.id === id)) return null
-      const pins = pinnedMessageIds(current)
-      if (pins.includes(id) === pinned) return current
-      return { ...current, pinnedIds: pinned ? [id, ...pins] : pins.filter((pin) => pin !== id) }
-    })
+    if (activeRoomId) void pin(activeRoomId, id, pinned)
   }
 
   function roomAction(action: RoomAction) {
@@ -192,11 +186,18 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
     openDialog({ action, roomId: activeRoomId, routeRoomId: roomId })
   }
 
-  function jumpToMessage(id: string) {
+  async function jumpToMessage(id: string) {
     if (!activeRoomId) return
+    const target = { roomId: activeRoomId, id }
     dialogTrigger.current = null
     setDialog(null)
-    setMessageTarget({ roomId: activeRoomId, id })
+    setJump({ roomId: target.roomId, state: 'loading' })
+    // 那則訊息可能還沒讀進畫面：先往前讀到它
+    const result = await revealMessage(target.roomId, id)
+    if (result === 'found') {
+      setJump(undefined)
+      setMessageTarget(target)
+    } else setJump({ roomId: target.roomId, state: result })
   }
 
   function backToList() {
@@ -223,6 +224,17 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
           <Button variant="secondary" onClick={reload} disabled={dialog !== null}>
             重新讀取
           </Button>
+        </div>
+      )}
+      {jump && jump.roomId === activeRoomId && !dialog && (
+        <div className="px-4 py-2">
+          {jump.state === 'loading' ? (
+            <p role="status" className="text-sm text-ink-2">
+              正在載入這則訊息…
+            </p>
+          ) : (
+            <FieldError>{jump.state === 'tooEarly' ? '這則訊息太早，無法直接跳到。' : '無法載入更早的訊息，請稍後再試。'}</FieldError>
+          )}
         </div>
       )}
       {writeError && !dialog && (
@@ -252,11 +264,9 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
               >
                 <UserPlus size={16} aria-hidden="true" /> 加入好友
               </Button>
-              {features.groups && (
-                <Button variant="secondary" onClick={(event) => openDialog('group', event.currentTarget)}>
-                  <Plus size={16} aria-hidden="true" /> 建立群組
-                </Button>
-              )}
+              <Button variant="secondary" onClick={(event) => openDialog('group', event.currentTarget)}>
+                <Plus size={16} aria-hidden="true" /> 建立群組
+              </Button>
             </div>
           </header>
           <nav aria-label="聊天室" className="flex-1 overflow-y-auto p-2">
@@ -283,6 +293,8 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
                     >
                       {entry.avatar ? (
                         <ImagePreview file={entry.avatar} alt="" className="size-9 shrink-0 rounded-full object-cover" />
+                      ) : entry.avatarUrl ? (
+                        <img src={entry.avatarUrl} alt="" className="size-9 shrink-0 rounded-full object-cover" />
                       ) : Icon ? (
                         <span
                           className={`flex size-9 shrink-0 items-center justify-center rounded-full ${entry.kind === 'notes' ? 'bg-yellow-50' : 'bg-teal-50'}`}
@@ -345,7 +357,9 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
               canMarkRead={!switching && dialog === null}
               onRead={markRead}
               saving={saving}
-              features={features}
+              onRetrySend={(localId) => retrySend(activeRoom.id, localId)}
+              onDiscardPending={(localId) => discardPending(activeRoom.id, localId)}
+              onOpenAttachment={(messageId, inline) => openAttachment(activeRoom.id, messageId, inline)}
               onLoadEarlier={() => loadEarlier(activeRoom.id)}
               onReloadMessages={() => reloadMessages(activeRoom.id)}
               onSetPinned={setPinned}
@@ -355,10 +369,7 @@ function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: s
             />
           ) : (
             <div className="mx-auto w-full px-4 [&>div]:max-w-full">
-              <EmptyState
-                title="目前沒有聊天室"
-                description={features.groups ? '可以加入好友或建立群組開始對話。' : '可以加入好友開始對話。'}
-              />
+              <EmptyState title="目前沒有聊天室" description="可以加入好友或建立群組開始對話。" />
             </div>
           )}
         </div>

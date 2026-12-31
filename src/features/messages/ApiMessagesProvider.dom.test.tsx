@@ -5,7 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CurrentUserContext } from '../../auth/currentUserContext'
 import { ApiError } from '../../lib/api/client'
 import { mockUsers } from '../../mocks/users'
-import { fetchDirectory, fetchMessages, fetchRooms, postDirect, postMessage, putMute, putRead } from './api'
+import {
+  deleteMember,
+  fetchDirectory,
+  fetchMessages,
+  fetchPinned,
+  fetchRoom,
+  fetchRooms,
+  postDirect,
+  postGroup,
+  postLeave,
+  postMembers,
+  postMessage,
+  putAvatar,
+  putManager,
+  putMute,
+  putPin,
+  putRead,
+} from './api'
 import { ApiMessagesProvider } from './ApiMessagesProvider'
 import { useMessages, useMessagesPendingCount, type MessagesContextValue } from './messagesContext'
 import type { Message, Room } from './messagesData'
@@ -19,6 +36,15 @@ vi.mock('./api', async (importActual) => ({
   postDirect: vi.fn(),
   putRead: vi.fn(),
   putMute: vi.fn(),
+  putPin: vi.fn(),
+  deleteMember: vi.fn(),
+  fetchRoom: vi.fn(),
+  postGroup: vi.fn(),
+  postLeave: vi.fn(),
+  postMembers: vi.fn(),
+  putAvatar: vi.fn(),
+  putManager: vi.fn(),
+  fetchPinned: vi.fn(),
 }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -30,6 +56,15 @@ const send = vi.mocked(postMessage)
 const direct = vi.mocked(postDirect)
 const read = vi.mocked(putRead)
 const mute = vi.mocked(putMute)
+const pin = vi.mocked(putPin)
+const pinnedOf = vi.mocked(fetchPinned)
+const group = vi.mocked(postGroup)
+const invite = vi.mocked(postMembers)
+const remove = vi.mocked(deleteMember)
+const manager = vi.mocked(putManager)
+const leave = vi.mocked(postLeave)
+const avatar = vi.mocked(putAvatar)
+const oneRoom = vi.mocked(fetchRoom)
 
 const me = mockUsers[0]
 const other = mockUsers[1]
@@ -93,6 +128,11 @@ async function render(user = me) {
 const wait = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 const run = <T,>(action: () => T | Promise<T>) => act(async () => await action())
 const theRoom = (id: string) => context.rooms.find((entry) => entry.id === id)
+/** 這個聊天室還沒由後端確認的訊息，寫成「文字:狀態」 */
+const pendingOf = (id: string) => (theRoom(id)?.pending ?? []).map(({ text, state }) => `${text}:${state}`)
+type Sent = Awaited<ReturnType<typeof postMessage>>
+const FAILED: Sent = { ok: false, error: '無法傳送訊息，請稍後再試。', refresh: false, roomGone: false }
+const UNKNOWN: Sent = { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false }
 
 async function setVisibility(state: DocumentVisibilityState) {
   visibility = state
@@ -115,7 +155,25 @@ afterEach(async () => {
   document.body.replaceChildren()
   vi.useRealTimers()
   vi.restoreAllMocks()
-  for (const mock of [rooms, messagesOf, directory, send, direct, read, mute]) mock.mockReset()
+  for (const mock of [
+    rooms,
+    messagesOf,
+    directory,
+    send,
+    direct,
+    read,
+    mute,
+    pin,
+    pinnedOf,
+    group,
+    invite,
+    remove,
+    manager,
+    leave,
+    avatar,
+    oneRoom,
+  ])
+    mock.mockReset()
 })
 
 describe('後端模式：讀取聊天室清單', () => {
@@ -124,7 +182,6 @@ describe('後端模式：讀取聊天室清單', () => {
     rooms.mockReturnValueOnce(first.promise)
     await render()
     expect(context.loadState).toBe('loading')
-    expect(context.features).toEqual({ groups: false, attachments: false, pins: false, search: false })
     await run(() => first.resolve([room('1', { last: '10', unread: 3 }), room('2')]))
     expect(context.loadState).toBe('ready')
     expect(context.rooms.map(({ id }) => id)).toEqual(['1', '2'])
@@ -418,6 +475,238 @@ describe('後端模式：聊天室的訊息', () => {
   })
 })
 
+describe('後端模式：訊息先顯示再依序送出', () => {
+  beforeEach(() => {
+    rooms.mockResolvedValue([room('2', { last: '20' }), room('1', { last: '10' })])
+  })
+
+  // spectra-scenario: messages-api / 等待回應時可以連續傳送
+  it('排進待送清單就回傳成功，不佔用 saving；同一個聊天室一次只送一則', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    const first = deferred<Sent>()
+    send.mockReturnValueOnce(first.promise)
+    let sent = false
+    await run(async () => void (sent = await context.sendMessage('1', '  第一則  ')))
+    expect(sent).toBe(true)
+    expect(context.saving).toBe(false)
+    await run(() => context.sendMessage('1', '第二則'))
+    expect(pendingOf('1')).toEqual(['第一則:sending', '第二則:queued'])
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenLastCalledWith('1', '第一則')
+
+    send.mockResolvedValueOnce({ ok: true, message: message('12', me.id, '第二則') })
+    await run(() => first.resolve({ ok: true, message: message('11', me.id, '第一則') }))
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenLastCalledWith('1', '第二則')
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11', '12'])
+  })
+
+  it('內容只有空白時不排入', async () => {
+    await render()
+    let sent = true
+    await run(async () => void (sent = await context.sendMessage('1', '   ')))
+    expect(sent).toBe(false)
+    expect(pendingOf('1')).toEqual([])
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('有訊息正在傳送的聊天室排到最上方，預覽是那一則；不同聊天室互不等待', async () => {
+    await render()
+    expect(context.rooms.map(({ id }) => id)).toEqual(['2', '1'])
+    send.mockReturnValue(new Promise(() => {}))
+    await run(() => context.sendMessage('1', '給一的'))
+    expect(context.rooms.map(({ id }) => id)).toEqual(['1', '2'])
+    expect(theRoom('1')?.lastMessage?.text).toBe('給一的')
+    await run(() => context.sendMessage('2', '給二的'))
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(pendingOf('2')).toEqual(['給二的:sending'])
+  })
+
+  // spectra-scenario: messages-api / 一則失敗不影響後面的訊息
+  // spectra-scenario: messages-api / 傳送失敗的訊息留在聊天室並可以重新傳送
+  it('一則失敗不擋後面的訊息；未送出的可以重新傳送或刪除', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValueOnce(FAILED).mockResolvedValueOnce({ ok: true, message: message('11', me.id, '乙') })
+    await run(async () => {
+      void context.sendMessage('1', '甲')
+      void context.sendMessage('1', '乙')
+    })
+    expect(theRoom('1')?.pending).toMatchObject([{ text: '甲', state: 'failed', error: '無法傳送訊息，請稍後再試。' }])
+    expect(theRoom('1')?.messages.map(({ text }) => text)).toEqual(['訊息 10', '乙'])
+    // 未送出的那一則不當作列表預覽
+    expect(theRoom('1')?.lastMessage?.text).not.toBe('甲')
+    expect(context.writeError).toBe('')
+
+    // 重新傳送：以相同內容再送一次
+    send.mockResolvedValueOnce({ ok: true, message: message('12', me.id, '甲') })
+    await run(() => context.retrySend('1', theRoom('1')!.pending![0].localId))
+    expect(send).toHaveBeenLastCalledWith('1', '甲')
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ text }) => text)).toEqual(['訊息 10', '乙', '甲'])
+
+    // 刪除：從畫面消失，不再送
+    send.mockResolvedValueOnce(FAILED)
+    await run(() => context.sendMessage('1', '丙'))
+    await run(() => context.discardPending('1', theRoom('1')!.pending![0].localId))
+    expect(pendingOf('1')).toEqual([])
+    expect(send).toHaveBeenCalledTimes(4)
+  })
+
+  it('傳送中的訊息不能刪除', async () => {
+    await render()
+    send.mockReturnValue(new Promise(() => {}))
+    await run(() => context.sendMessage('1', '午安'))
+    await run(() => context.discardPending('1', theRoom('1')!.pending![0].localId))
+    expect(pendingOf('1')).toEqual(['午安:sending'])
+  })
+
+  // spectra-scenario: messages-api / 回應比定時重新讀取晚回來時不重複
+  it('定時重新讀取比回應早讀到這則訊息：畫面只有一則，沒有傳送中的標示', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    const response = deferred<Sent>()
+    send.mockReturnValueOnce(response.promise)
+    await run(() => context.sendMessage('1', '午安'))
+    expect(pendingOf('1')).toEqual(['午安:sending'])
+
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockResolvedValueOnce({ messages: [message('11', me.id, '午安')], hasMore: false })
+    await wait(30_000)
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+
+    await run(() => response.resolve({ ok: true, message: message('11', me.id, '午安') }))
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+  })
+
+  it('傳送中先對到的其實是別的裝置傳的相同文字：回應回來後兩則都在，沒有殘留', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    const response = deferred<Sent>()
+    send.mockReturnValueOnce(response.promise)
+    await run(() => context.sendMessage('1', '好'))
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockResolvedValueOnce({ messages: [message('11', me.id, '好')], hasMore: false })
+    await wait(30_000)
+    await run(() => response.resolve({ ok: true, message: message('12', me.id, '好') }))
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11', '12'])
+  })
+
+  it('傳送中先對到後端訊息，結果這次傳送其實失敗：這一則恢復顯示為未送出', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    const response = deferred<Sent>()
+    send.mockReturnValueOnce(response.promise)
+    await run(() => context.sendMessage('1', '好'))
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockResolvedValueOnce({ messages: [message('11', me.id, '好')], hasMore: false })
+    await wait(30_000)
+    expect(pendingOf('1')).toEqual([])
+    await run(() => response.resolve(FAILED))
+    expect(pendingOf('1')).toEqual(['好:failed'])
+  })
+
+  // spectra-scenario: messages-api / 逾時但後端其實已收到
+  it('無法確認是否送出：立即重新讀取，在後端讀回的訊息裡找到就視為已送出，不重送', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValueOnce(UNKNOWN)
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockResolvedValueOnce({ messages: [message('11', me.id, '收到了嗎')], hasMore: false })
+    const before = rooms.mock.calls.length
+    await run(() => context.sendMessage('1', '收到了嗎'))
+    await wait()
+    expect(rooms.mock.calls.length).toBe(before + 1)
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ text }) => text)).toEqual(['訊息 10', '收到了嗎'])
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: messages-api / 逾時而且後端沒有收到
+  it('無法確認是否送出而且後端沒有這則訊息：維持標示，使用者重新傳送才再送一次', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValueOnce(UNKNOWN)
+    await run(() => context.sendMessage('1', '收到了嗎'))
+    await wait(30_000)
+    expect(pendingOf('1')).toEqual(['收到了嗎:unknown'])
+    expect(send).toHaveBeenCalledTimes(1)
+
+    send.mockResolvedValueOnce({ ok: true, message: message('11', me.id, '收到了嗎') })
+    await run(() => context.retrySend('1', theRoom('1')!.pending![0].localId))
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(pendingOf('1')).toEqual([])
+  })
+
+  it('沒有開著的聊天室有無法確認的訊息時也會補抓來對照', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValueOnce(UNKNOWN)
+    await run(() => context.sendMessage('1', '收到了嗎'))
+    await run(() => context.openRoom('2'))
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockImplementation(async (id, query) =>
+      id === '1' && query?.after === '10'
+        ? { messages: [message('11', me.id, '收到了嗎')], hasMore: false }
+        : { messages: [message(id === '1' ? '10' : '20')], hasMore: false },
+    )
+    await wait(30_000)
+    expect(pendingOf('1')).toEqual([])
+  })
+
+  // spectra-scenario: messages-api / 連續傳兩則相同文字時第一則逾時
+  it('連續傳兩則相同文字、第一則逾時而第二則成功：第一則不會被第二則的結果消掉', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValueOnce(UNKNOWN).mockResolvedValueOnce({ ok: true, message: message('11', me.id, '好') })
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockImplementation(async (_id, query) =>
+      query?.after ? { messages: [message('11', me.id, '好')], hasMore: false } : { messages: [message('10')], hasMore: false },
+    )
+    await run(async () => {
+      void context.sendMessage('1', '好')
+      void context.sendMessage('1', '好')
+    })
+    await wait(30_000)
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+    expect(pendingOf('1')).toEqual(['好:unknown'])
+  })
+
+  // spectra-scenario: messages-api / 聊天室已不存在時清除還沒送出的訊息
+  it('後端回 404：這個聊天室還沒送出的訊息全部清除，排在後面的不再送', async () => {
+    await render()
+    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true, roomGone: true })
+    rooms.mockResolvedValue([room('2', { last: '20' })])
+    await run(async () => {
+      void context.sendMessage('1', '甲')
+      void context.sendMessage('1', '乙')
+    })
+    await wait()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(theRoom('1')).toBeUndefined()
+    expect(pendingOf('2')).toEqual([])
+    expect(context.writeError).toBe('聊天室「聊天室 1」已不存在，或你已不是成員。')
+  })
+
+  // spectra-scenario: messages-api / 換人登入後看不到前一位還沒送出的訊息
+  it('登入者換人：前一位還沒送出的訊息不會出現', async () => {
+    await render()
+    send.mockResolvedValueOnce(FAILED)
+    await run(() => context.sendMessage('1', '甲的訊息'))
+    expect(pendingOf('1')).toEqual(['甲的訊息:failed'])
+
+    rooms.mockResolvedValue([room('1', { last: '10', userId: other.id })])
+    await render(other)
+    await wait()
+    expect(context.rooms.flatMap((entry) => entry.pending ?? [])).toEqual([])
+  })
+})
+
 describe('後端模式：傳訊息與加入好友', () => {
   // spectra-scenario: messages-api / 對方看得到我傳的訊息
   it('傳送成功後訊息加到最後、聊天室移到最上方，之後補抓到同一則不會重複', async () => {
@@ -443,38 +732,6 @@ describe('後端模式：傳訊息與加入好友', () => {
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11', '12'])
   })
 
-  // spectra-scenario: messages-api / 傳送失敗時保留草稿
-  it('傳送失敗的原因記在那個聊天室；無法確認是否送出時立即重新讀取', async () => {
-    rooms.mockResolvedValue([room('1', { last: '10' }), room('2')])
-    await render()
-    await run(() => context.openRoom('1'))
-    send.mockResolvedValueOnce({ ok: false, error: '無法傳送訊息，請稍後再試。', refresh: false, roomGone: false })
-    let sent = true
-    await run(async () => void (sent = await context.sendMessage('1', '午安')))
-    expect(sent).toBe(false)
-    expect(theRoom('1')?.sendError).toBe('無法傳送訊息，請稍後再試。')
-    expect(theRoom('2')?.sendError).toBeUndefined()
-    expect(context.writeError).toBe('')
-    expect(context.saving).toBe(false)
-    expect(rooms).toHaveBeenCalledTimes(1)
-
-    send.mockResolvedValueOnce({ ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false })
-    await run(async () => void (await context.sendMessage('1', '午安')))
-    expect(theRoom('1')?.sendError).toBe('無法確認訊息是否送出，請確認聊天室後再試。')
-    expect(rooms).toHaveBeenCalledTimes(2)
-
-    // 其他操作清掉頁面的提示、別的聊天室傳送成功，都不影響這個聊天室的原因
-    await run(() => context.clearWriteError())
-    send.mockResolvedValueOnce({ ok: true, message: message('21', me.id, '給別人的') })
-    await run(() => context.sendMessage('2', '給別人的'))
-    expect(theRoom('1')?.sendError).toBe('無法確認訊息是否送出，請確認聊天室後再試。')
-
-    // 同一個聊天室再送一次成功後才消失
-    send.mockResolvedValueOnce({ ok: true, message: message('11', me.id, '午安') })
-    await run(() => context.sendMessage('1', '午安'))
-    expect(theRoom('1')?.sendError).toBeUndefined()
-  })
-
   it('傳送時聊天室已經不存在：原因顯示在頁面上方並標出聊天室名稱', async () => {
     await render()
     send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true, roomGone: true })
@@ -485,22 +742,21 @@ describe('後端模式：傳訊息與加入好友', () => {
     expect(context.writeError).toBe('聊天室「聊天室 1」已不存在，或你已不是成員。')
   })
 
-  it('傳送失敗過的聊天室之後從清單消失：它的提示一併清掉，不顯示在頁面上方', async () => {
+  it('傳送沒有成功過的聊天室之後從清單消失：還沒送出的訊息一併清掉，之後回到清單也不會跟著回來', async () => {
     rooms.mockResolvedValue([room('1', { last: '10' }), room('2')])
     await render()
     send.mockResolvedValueOnce({ ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false })
     await run(() => context.sendMessage('1', '午安'))
     await wait()
-    expect(theRoom('1')?.sendError).toBe('無法確認訊息是否送出，請確認聊天室後再試。')
+    expect(pendingOf('1')).toEqual(['午安:unknown'])
 
     rooms.mockResolvedValue([room('2')])
     await wait(30_000)
     expect(theRoom('1')).toBeUndefined()
     expect(context.writeError).toBe('')
-    // 之後又回到清單時，舊的提示不會跟著回來
     rooms.mockResolvedValue([room('1', { last: '10' }), room('2')])
     await wait(30_000)
-    expect(theRoom('1')?.sendError).toBeUndefined()
+    expect(pendingOf('1')).toEqual([])
   })
 
   // spectra-scenario: messages-api / 加入好友後開啟聊天室
@@ -704,11 +960,318 @@ describe('後端模式：已讀與靜音', () => {
     expect(context.writeError).toBe('無法儲存通知設定，請稍後再試。')
     expect(theRoom('1')?.settings[me.id]?.muted).toBe(true)
   })
+})
 
-  it('還沒串接的寫入不支援', async () => {
+describe('後端模式：釘選', () => {
+  const pinnedRoom = (ids: string[]): Room => ({ ...room('1', { last: '10' }), pinnedIds: ids })
+
+  // spectra-scenario: messages-api / 釘選的訊息不在已讀取的訊息裡
+  it('開著的聊天室有釘選時讀取釘選訊息的內容，名單沒變就不重讀', async () => {
+    rooms.mockResolvedValue([pinnedRoom(['3'])])
+    pinnedOf.mockResolvedValue([message('3', other.id, '週五交報告')])
     await render()
-    expect(await context.addRoom(room('9'))).toBe(false)
-    expect(await context.updateRoom('1', (entry) => entry)).toBe(false)
-    expect(await context.leaveGroup('1')).toBe(false)
+    await run(() => context.openRoom('1'))
+    await wait()
+    expect(pinnedOf).toHaveBeenCalledTimes(1)
+    expect(theRoom('1')?.pinnedIds).toEqual(['3'])
+    expect(theRoom('1')?.pinnedMessages?.map(({ text }) => text)).toEqual(['週五交報告'])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10'])
+
+    await wait(30_000)
+    expect(pinnedOf).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: messages-api / 釘選後所有成員都看得到
+  it('別人釘選後，下一次重新讀取就讀到新的釘選訊息', async () => {
+    rooms.mockResolvedValue([pinnedRoom([])])
+    await render()
+    await run(() => context.openRoom('1'))
+    await wait()
+    expect(pinnedOf).not.toHaveBeenCalled()
+    expect(theRoom('1')?.pinnedMessages).toEqual([])
+
+    rooms.mockResolvedValue([pinnedRoom(['10'])])
+    pinnedOf.mockResolvedValue([message('10')])
+    await wait(30_000)
+    expect(theRoom('1')?.pinnedMessages?.map(({ id }) => id)).toEqual(['10'])
+  })
+
+  // spectra-scenario: messages-api / 取消釘選
+  it('釘選與取消釘選：成功後名單立刻更新並重新讀取清單', async () => {
+    rooms.mockResolvedValue([pinnedRoom([])])
+    await render()
+    await run(() => context.openRoom('1'))
+    pin.mockResolvedValue({ ok: true, value: undefined })
+    rooms.mockResolvedValue([pinnedRoom(['10'])])
+    pinnedOf.mockResolvedValue([message('10')])
+    const before = rooms.mock.calls.length
+    let saved = false
+    await run(async () => void (saved = await context.setPinned('1', '10', true)))
+    expect(saved).toBe(true)
+    expect(pin).toHaveBeenCalledWith('1', '10', true)
+    expect(theRoom('1')?.pinnedIds).toEqual(['10'])
+    expect(rooms.mock.calls.length).toBe(before + 1)
+
+    rooms.mockResolvedValue([pinnedRoom([])])
+    await run(() => context.setPinned('1', '10', false))
+    expect(pin).toHaveBeenLastCalledWith('1', '10', false)
+    expect(theRoom('1')?.pinnedIds).toEqual([])
+    expect(theRoom('1')?.pinnedMessages).toEqual([])
+  })
+
+  it('釘選失敗時顯示提示，名單不變', async () => {
+    rooms.mockResolvedValue([pinnedRoom([])])
+    await render()
+    pin.mockResolvedValue({ ok: false, error: '聊天室、成員或訊息已不存在。', refresh: true, refreshDirectory: false })
+    let saved = true
+    await run(async () => void (saved = await context.setPinned('1', '10', true)))
+    expect(saved).toBe(false)
+    expect(context.writeError).toBe('聊天室、成員或訊息已不存在。')
+    expect(theRoom('1')?.pinnedIds).toEqual([])
+    expect(context.saving).toBe(false)
+  })
+})
+
+describe('後端模式：跳到還沒讀進來的訊息', () => {
+  async function openWithEarlier() {
+    rooms.mockResolvedValue([room('1', { last: '300' })])
+    messagesOf.mockResolvedValueOnce({ messages: [message('300')], hasMore: true })
+    await render()
+    await run(() => context.openRoom('1'))
+    await wait()
+    messagesOf.mockClear()
+  }
+  const reveal = async (messageId: string) => {
+    let result: Awaited<ReturnType<typeof context.revealMessage>> | undefined
+    await run(async () => void (result = await context.revealMessage('1', messageId)))
+    return result
+  }
+
+  it('已經在畫面上：直接成功，不讀取', async () => {
+    await openWithEarlier()
+    expect(await reveal('300')).toBe('found')
+    expect(messagesOf).not.toHaveBeenCalled()
+  })
+
+  it('往前讀 2 次後找到：每次 100 則，讀到的訊息都留在畫面上', async () => {
+    await openWithEarlier()
+    messagesOf.mockResolvedValueOnce({ messages: [message('200'), message('299')], hasMore: true })
+    messagesOf.mockResolvedValueOnce({ messages: [message('180'), message('199')], hasMore: true })
+    expect(await reveal('180')).toBe('found')
+    expect(messagesOf.mock.calls.map(([id, options]) => [id, options])).toEqual([
+      ['1', { before: '300', limit: 100 }],
+      ['1', { before: '200', limit: 100 }],
+    ])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['180', '199', '200', '299', '300'])
+  })
+
+  it('讀了 20 次仍找不到：回傳 tooEarly，不再讀', async () => {
+    await openWithEarlier()
+    messagesOf.mockImplementation(async (_id, options) => ({ messages: [message(String(Number(options?.before) - 1))], hasMore: true }))
+    expect(await reveal('5')).toBe('tooEarly')
+    expect(messagesOf).toHaveBeenCalledTimes(20)
+  })
+
+  it('已經沒有更早的訊息：回傳 tooEarly', async () => {
+    await openWithEarlier()
+    messagesOf.mockResolvedValueOnce({ messages: [message('299')], hasMore: false })
+    expect(await reveal('5')).toBe('tooEarly')
+    expect(messagesOf).toHaveBeenCalledTimes(1)
+  })
+
+  it('讀取失敗：回傳 failed，之後還能再試', async () => {
+    await openWithEarlier()
+    messagesOf.mockRejectedValueOnce(new ApiError(500, 'x'))
+    expect(await reveal('180')).toBe('failed')
+    messagesOf.mockResolvedValueOnce({ messages: [message('180')], hasMore: true })
+    expect(await reveal('180')).toBe('found')
+  })
+})
+
+describe('後端模式：群組與成員', () => {
+  const groupRoom = (id: string, memberIds: number[], managerId = me.id): Room => ({
+    ...room(id),
+    kind: 'group',
+    title: '專案群',
+    memberIds,
+    managerId,
+    members: memberIds.map((memberId) => ({ id: memberId, name: `員工 ${memberId}`, department: 'it', active: true })),
+  })
+  const NOT_MANAGER = { ok: false as const, error: '只有群組管理者可以執行這個操作。', refresh: true, refreshDirectory: false }
+  const INVALID_MEMBER = {
+    ok: false as const,
+    error: '選擇的成員中有人不存在或帳號已停用，請重新選擇。',
+    refresh: true,
+    refreshDirectory: true,
+  }
+  const photo = new File(['abc'], 'avatar.png', { type: 'image/png' })
+
+  async function start(list: Room[] = [groupRoom('1', [me.id, other.id])]) {
+    rooms.mockResolvedValue(list)
+    await render()
+  }
+  const calls = () => rooms.mock.calls.length
+
+  it('建立群組：成功後放到清單最上方、回傳 id 並重新讀取清單', async () => {
+    await start([room('2')])
+    group.mockResolvedValue({ ok: true, value: groupRoom('9', [me.id, other.id]) })
+    rooms.mockResolvedValue([groupRoom('9', [me.id, other.id]), room('2')])
+    const before = calls()
+    let id: string | null = null
+    await run(async () => void (id = await context.createGroup('專案群', [other.id])))
+    expect(group).toHaveBeenCalledWith(me.id, '專案群', [other.id])
+    expect(id).toBe('9')
+    expect(avatar).not.toHaveBeenCalled()
+    expect(context.rooms.map((entry) => entry.id)).toEqual(['9', '2'])
+    expect(calls()).toBe(before + 1)
+    expect(context.writeError).toBe('')
+  })
+
+  it('建立群組有頭貼：建立成功後接著上傳；頭貼失敗時群組保留並顯示提示', async () => {
+    await start([room('2')])
+    group.mockResolvedValue({ ok: true, value: groupRoom('9', [me.id, other.id]) })
+    avatar.mockResolvedValue({ ok: false, error: '頭貼只接受 JPEG 或 PNG 圖片。', refresh: false, refreshDirectory: false })
+    rooms.mockResolvedValue([groupRoom('9', [me.id, other.id]), room('2')])
+    let id: string | null = null
+    await run(async () => void (id = await context.createGroup('專案群', [other.id], photo)))
+    expect(avatar).toHaveBeenCalledWith(me.id, '9', photo)
+    expect(id).toBe('9')
+    expect(theRoom('9')).toBeDefined()
+    expect(context.writeError).toBe('群組已建立，但頭貼沒有上傳成功，可以到聊天室資訊重新上傳。')
+    expect(context.saving).toBe(false)
+  })
+
+  it('建立群組失敗（成員已停用）：回傳 null、顯示提示並重新讀取通訊錄', async () => {
+    await start([room('2')])
+    group.mockResolvedValue(INVALID_MEMBER)
+    const before = directory.mock.calls.length
+    let id: string | null = 'x'
+    await run(async () => void (id = await context.createGroup('專案群', [other.id], photo)))
+    expect(id).toBeNull()
+    expect(avatar).not.toHaveBeenCalled()
+    expect(context.writeError).toBe(INVALID_MEMBER.error)
+    expect(directory.mock.calls.length).toBe(before + 1)
+  })
+
+  it.each([
+    ['邀請成員', () => context.inviteMembers('1', [3]), () => invite, [me.id, '1', [3]]],
+    ['交接管理權限', () => context.transferManager('1', other.id), () => manager, [me.id, '1', other.id]],
+    ['更換頭貼', () => context.setGroupAvatar('1', photo), () => avatar, [me.id, '1', photo]],
+  ] as const)('%s：成功時採用後端回傳的聊天室並重新讀取清單；失敗時顯示提示並重新讀取', async (_name, action, mockOf, args) => {
+    await start()
+    const updated = groupRoom('1', [me.id, other.id, 3], other.id)
+    mockOf().mockResolvedValueOnce({ ok: true, value: updated })
+    rooms.mockResolvedValue([updated])
+    let before = calls()
+    let saved = false
+    await run(async () => void (saved = await action()))
+    expect(mockOf()).toHaveBeenCalledWith(...args)
+    expect(saved).toBe(true)
+    expect(theRoom('1')?.memberIds).toEqual([me.id, other.id, 3])
+    expect(theRoom('1')?.managerId).toBe(other.id)
+    expect(calls()).toBe(before + 1)
+
+    mockOf().mockResolvedValueOnce(NOT_MANAGER)
+    before = calls()
+    await run(async () => void (saved = await action()))
+    expect(saved).toBe(false)
+    expect(context.writeError).toBe(NOT_MANAGER.error)
+    expect(context.saving).toBe(false)
+    expect(calls()).toBe(before + 1)
+  })
+
+  it('移除成員：成功時名單立刻少一人；失敗時名單不變並顯示提示', async () => {
+    await start()
+    remove.mockResolvedValueOnce({ ok: true, value: undefined })
+    rooms.mockResolvedValue([groupRoom('1', [me.id])])
+    let saved = false
+    await run(async () => void (saved = await context.removeMember('1', other.id)))
+    expect(remove).toHaveBeenCalledWith('1', other.id)
+    expect(saved).toBe(true)
+    expect(theRoom('1')?.memberIds).toEqual([me.id])
+    expect(theRoom('1')?.members?.map(({ id }) => id)).toEqual([me.id])
+
+    remove.mockResolvedValueOnce(NOT_MANAGER)
+    await run(async () => void (saved = await context.removeMember('1', 3)))
+    expect(saved).toBe(false)
+    expect(context.writeError).toBe(NOT_MANAGER.error)
+  })
+
+  it('離開群組：成功時聊天室從清單消失；管理者還沒交接時顯示提示、聊天室還在', async () => {
+    await start([groupRoom('1', [me.id, other.id]), room('2')])
+    const mustTransfer = { ok: false as const, error: '請先把管理權限交接給其他成員，再離開群組。', refresh: true, refreshDirectory: false }
+    leave.mockResolvedValueOnce(mustTransfer)
+    let saved = true
+    await run(async () => void (saved = await context.leaveGroup('1')))
+    expect(saved).toBe(false)
+    expect(context.writeError).toBe(mustTransfer.error)
+    expect(theRoom('1')).toBeDefined()
+
+    leave.mockResolvedValueOnce({ ok: true, value: undefined })
+    rooms.mockResolvedValue([room('2')])
+    await run(async () => void (saved = await context.leaveGroup('1')))
+    expect(leave).toHaveBeenLastCalledWith('1')
+    expect(saved).toBe(true)
+    expect(context.rooms.map((entry) => entry.id)).toEqual(['2'])
+  })
+
+  it('重新讀取單一聊天室：採用新的成員名單，不重新讀取整個清單', async () => {
+    await start()
+    oneRoom.mockResolvedValue(groupRoom('1', [me.id, other.id, 3]))
+    const before = calls()
+    await run(() => context.refreshRoom('1'))
+    expect(oneRoom.mock.calls[0].slice(0, 2)).toEqual([me.id, '1'])
+    expect(theRoom('1')?.memberIds).toEqual([me.id, other.id, 3])
+    expect(calls()).toBe(before)
+  })
+
+  it('重新讀取單一聊天室時已不存在（404）：聊天室從清單消失，頁面上方提示是哪個聊天室', async () => {
+    await start([groupRoom('1', [me.id, other.id]), room('2')])
+    oneRoom.mockRejectedValue(new ApiError(404, 'Conversation not found'))
+    rooms.mockResolvedValue([room('2')])
+    await run(() => context.refreshRoom('1'))
+    await wait()
+    expect(context.rooms.map((entry) => entry.id)).toEqual(['2'])
+    expect(context.writeError).toBe('聊天室「專案群」已不存在，或你已不是成員。')
+  })
+
+  it('重新讀取單一聊天室的其他失敗不顯示提示', async () => {
+    await start()
+    oneRoom.mockRejectedValue(new ApiError(500, 'x'))
+    await run(() => context.refreshRoom('1'))
+    await wait()
+    expect(context.writeError).toBe('')
+    expect(theRoom('1')).toBeDefined()
+  })
+})
+
+describe('後端模式：群組頭貼的網址', () => {
+  const A1 = 'https://files.example.com/chat/avatars/a.png?sig=1'
+  const A2 = 'https://files.example.com/chat/avatars/a.png?sig=2'
+  const B1 = 'https://files.example.com/chat/avatars/b.png?sig=1'
+  const withAvatar = (avatarUrl?: string): Room => ({ ...room('1'), avatarUrl })
+
+  // spectra-scenario: messages-api / 定時重新讀取不重新下載頭貼 / 什麼時候改用新網址
+  it.each([
+    ['同一個檔案、已採用 1 分鐘', A2, 60_000, A1],
+    ['同一個檔案、已採用 4 分鐘', A2, 4 * 60_000, A2],
+    ['不同檔案、已採用 1 分鐘', B1, 60_000, B1],
+  ])('%s', async (_name, next, elapsed, expected) => {
+    rooms.mockResolvedValue([withAvatar(A1)])
+    await render()
+    expect(theRoom('1')?.avatarUrl).toBe(A1)
+    // 這段期間的定時讀取都回傳原本的網址，不算重新採用
+    await wait(elapsed - 30_000)
+    rooms.mockResolvedValue([withAvatar(next)])
+    await wait(30_000)
+    expect(theRoom('1')?.avatarUrl).toBe(expected)
+  })
+
+  it('頭貼被移除後不再顯示', async () => {
+    rooms.mockResolvedValue([withAvatar(A1)])
+    await render()
+    rooms.mockResolvedValue([withAvatar(undefined)])
+    await wait(30_000)
+    expect(theRoom('1')?.avatarUrl).toBeUndefined()
   })
 })

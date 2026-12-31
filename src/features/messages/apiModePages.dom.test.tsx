@@ -8,7 +8,7 @@ import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
 import { mockUsers } from '../../mocks/users'
 import type { User } from '../../types'
 import { MessagesContext, type MessagesContextValue } from './messagesContext'
-import { allFeatures, type DirectoryContact, type Message, type MessagesFeatures, type Room } from './messagesData'
+import type { DirectoryContact, Message, Room } from './messagesData'
 import { MessagesPage } from './MessagesPage'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -17,7 +17,6 @@ import { MessagesPage } from './MessagesPage'
 
 const [me, manager, colleague] = mockUsers
 const AT = '2026-12-30T01:00:00.000Z'
-const noFeatures: MessagesFeatures = { groups: false, attachments: false, pins: false, search: false }
 
 const contact = (user: User, overrides: Partial<DirectoryContact> = {}): DirectoryContact => ({
   id: user.id,
@@ -45,7 +44,7 @@ function group(overrides: Partial<Room> = {}): Room {
     kind: 'group',
     memberIds: [me.id, manager.id],
     managerId: me.id,
-    messages: [message('10'), message('11', { text: '', attachmentName: '規格.pdf' })],
+    messages: [message('10'), message('11', { text: '', file: { name: '規格.pdf', mimeType: 'application/pdf', size: 1 } })],
     settings: {},
     pinnedIds: ['10'],
     unread: 0,
@@ -69,16 +68,25 @@ function contextValue(overrides: Partial<MessagesContextValue> = {}): MessagesCo
     directory: [contact(me), contact(manager), contact(colleague)],
     directoryState: 'ready',
     refreshDirectory: vi.fn(),
-    features: noFeatures,
     homeRoomId: undefined,
     watch: vi.fn(() => () => {}),
     openRoom: vi.fn(),
     loadEarlier: vi.fn(async () => {}),
     reloadMessages: vi.fn(),
     sendMessage: vi.fn(async () => true),
+    retrySend: vi.fn(),
+    discardPending: vi.fn(),
+    openAttachment: vi.fn(async () => null),
+    setPinned: vi.fn(async () => true),
+    createGroup: vi.fn(async () => null),
+    inviteMembers: vi.fn(async () => true),
+    removeMember: vi.fn(async () => true),
+    transferManager: vi.fn(async () => true),
+    setGroupAvatar: vi.fn(async () => true),
+    refreshRoom: vi.fn(),
+    searchMessages: null,
+    revealMessage: vi.fn(async () => 'found' as const),
     addFriend: vi.fn(async () => null),
-    addRoom: vi.fn(async () => false),
-    updateRoom: vi.fn(async () => false),
     leaveGroup: vi.fn(async () => false),
     setRoomSettings: vi.fn(async () => true),
     markRead: vi.fn(),
@@ -131,40 +139,32 @@ afterEach(async () => {
   document.body.replaceChildren()
 })
 
-describe('還沒串接後端的功能', () => {
-  // spectra-scenario: messages-api / 後端模式沒有建立群組與附件的入口
-  it('功能關閉時不顯示入口，加入好友、傳送訊息與成員名單照常', async () => {
+describe('後端模式的功能入口', () => {
+  it('建立群組、附件、訊息操作、搜尋與群組管理的入口都顯示', async () => {
     await mount(contextValue())
-    for (const name of ['建立群組', '加入附件', '訊息操作', '搜尋聊天訊息', '交接群組管理權限', '離開群組']) {
-      expect(button(name), name).toBeUndefined()
-    }
-    expect(document.querySelector('section[aria-label="釘選訊息"]')).toBeNull()
-    expect(button('加入好友')).toBeDefined()
-    expect(button('傳送訊息')).toBeDefined()
-    expect(button('設定聊天室通知')).toBeDefined()
-
-    await click('查看群組資訊與成員')
-    expect(text()).toContain(manager.name)
-    for (const name of ['邀請成員', '更換頭貼', `移除 ${manager.name}`]) expect(button(name), name).toBeUndefined()
-  })
-
-  // spectra-scenario: messages-api / 別人傳來的附件只顯示檔名
-  it('只有檔名的附件以純文字顯示，發送者姓名用後端給的', async () => {
-    await mount(contextValue())
-    expect(text()).toContain('規格.pdf')
-    expect(buttons().some((entry) => entry.textContent?.includes('規格.pdf'))).toBe(false)
-    expect(text()).toContain('後端給的姓名')
-  })
-
-  // spectra-scenario: messages-api / 示範模式功能不變
-  it('功能開啟時入口都在', async () => {
-    await mount(contextValue({ features: allFeatures }))
-    for (const name of ['建立群組', '加入附件', '訊息操作', '搜尋聊天訊息', '交接群組管理權限', '離開群組']) {
+    for (const name of [
+      '建立群組',
+      '加入附件',
+      '訊息操作',
+      '搜尋聊天訊息',
+      '交接群組管理權限',
+      '離開群組',
+      '加入好友',
+      '傳送訊息',
+      '設定聊天室通知',
+    ]) {
       expect(button(name), name).toBeDefined()
     }
     expect(document.querySelector('section[aria-label="釘選訊息"]')).not.toBeNull()
     await click('查看群組資訊與成員')
+    expect(text()).toContain(manager.name)
     for (const name of ['邀請成員', '更換頭貼', `移除 ${manager.name}`]) expect(button(name), name).toBeDefined()
+  })
+
+  it('後端的附件是可以按的按鈕，發送者姓名用後端給的', async () => {
+    await mount(contextValue())
+    expect(buttons().some((entry) => entry.textContent?.includes('規格.pdf'))).toBe(true)
+    expect(text()).toContain('後端給的姓名')
   })
 })
 
