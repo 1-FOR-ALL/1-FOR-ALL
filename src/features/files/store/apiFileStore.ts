@@ -282,6 +282,8 @@ export function createApiFileStore(): ApiFileStore {
       if (!user) return
       const wanted = viewerAreas(user, projectIds)
       const wantedKeys = new Set(wanted.map(areaKey))
+      // 已在專案清單裡的專案改由清單管理：卡片可能比頁面更早要求讀取（watchArea），之後被封存或移出專案時要能移除
+      for (const key of wantedKeys) watched.delete(key)
       let removed = false
       for (const [key, state] of areas) {
         if (state.area.type === 'project' && !wantedKeys.has(key) && !watched.has(key)) {

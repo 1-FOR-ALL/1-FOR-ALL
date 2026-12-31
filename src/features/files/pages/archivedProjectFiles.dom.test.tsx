@@ -33,6 +33,7 @@ const { withModuleProviders } = await import('../test/moduleProviders')
 const { getApiFileStore, setFileStore } = await import('../store/fileStore')
 const { createFilesTabsStore, setFilesTabsStore } = await import('../tabs/useFilesTabs')
 const { setProjectStore } = await import('../../projects/projectStore')
+const { reloadProjects } = await import('../../projects/sync')
 const { RAW_DEPARTMENTS, rawArchived, rawProject } = await import('../../projects/test/fakeBackend')
 
 const admin: User = { id: 1, name: '張雅婷', role: 'admin', department: null }
@@ -158,6 +159,42 @@ describe('Files tab of an archived project', () => {
     const api = getApiFileStore()!
     expect(api.areaStatus({ type: 'project', projectId: '4' })).toBe('ready')
     expect(api.getSnapshot().some((item) => item.id === '17')).toBe(true)
+  })
+
+  it('「檔案」分頁開著時專案被封存：專案清單重讀後仍讀取並顯示，不會停在載入中', async () => {
+    routes['/api/projects'] = [rawProject('4', '檔案區測試')]
+    routes['/api/projects/archived'] = []
+    await open('/projects/4/files')
+    expect(text()).toContain('結案報告.pdf')
+    // 另一位管理員封存了專案 4：下一次讀專案清單時它移到已封存清單
+    routes['/api/projects'] = []
+    routes['/api/projects/archived'] = [rawArchived('4', '檔案區測試', { my_role: null })]
+    await act(() => reloadProjects())
+    await settle()
+    expect(text()).toContain('結案報告.pdf')
+    expect(text()).not.toContain('載入中…')
+  })
+
+  it('不在檔案頁時被加入的專案：之後被封存，進檔案管理時移除它的檔案區', async () => {
+    routes['/api/projects'] = [rawProject('4', '檔案區測試')]
+    routes['/api/projects/archived'] = []
+    routes['/api/files?area=project&project_id=5'] = listing(file('25', '新專案企劃'))
+    await open('/projects/4/files')
+    // 在專案清單頁（不讀檔案）時被加入專案 5，之後才進檔案管理：卡片比頁面更早要求讀取專案 5
+    await act(() => router.navigate('/projects'))
+    routes['/api/projects'] = [rawProject('4', '檔案區測試'), rawProject('5', '新專案')]
+    await act(() => reloadProjects())
+    await settle()
+    await act(() => router.navigate('/files?area=project'))
+    await settle()
+    const api = getApiFileStore()!
+    expect(api.getSnapshot().some((item) => item.id === '25')).toBe(true)
+    // 專案 5 被封存：在檔案管理的專案清單更新後，它的檔案不再出現
+    routes['/api/projects'] = [rawProject('4', '檔案區測試')]
+    routes['/api/projects/archived'] = [rawArchived('5', '新專案', { my_role: null })]
+    await act(() => reloadProjects())
+    await settle()
+    expect(api.getSnapshot().some((item) => item.id === '25')).toBe(false)
   })
 
   it('換人後清掉，不再讀取', async () => {
