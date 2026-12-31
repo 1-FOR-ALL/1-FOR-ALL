@@ -59,6 +59,8 @@ export interface HistoryEntry {
 
 export interface ApprovalRequest {
   id: string
+  /** 後端的版本號，每次異動加 1；只有後端模式的資料有，本機示範資料沒有這個欄位 */
+  revision?: number
   /** SF-YYYYMMDD-NNN；草稿為 null */
   number: string | null
   applicantId: number
@@ -86,21 +88,31 @@ export interface DraftFields {
   stages: Stage[]
 }
 
+/**
+ * knownAttachmentIds：表單載入或上次存檔時看到的已存附件 id（後端模式用）。
+ * 存檔時只刪除其中被使用者移除的附件，其他分頁之後新增、表單沒看過的附件不會被刪除；示範模式不使用。
+ */
+type FormAction<T extends 'saveDraft' | 'submit' | 'resubmit'> = { type: T; fields: DraftFields; knownAttachmentIds?: string[] }
+
 export type WorkflowAction =
-  | { type: 'saveDraft'; fields: DraftFields }
-  | { type: 'submit'; fields: DraftFields }
+  | FormAction<'saveDraft'>
+  | FormAction<'submit'>
   | { type: 'approve'; comment: string }
   | { type: 'return'; comment: string; notifyApplicant: boolean }
   | { type: 'reject'; comment: string; notifyApplicant: boolean }
-  | { type: 'resubmit'; fields: DraftFields }
+  | FormAction<'resubmit'>
   | { type: 'withdraw' }
 
 /** 欄位層級的錯誤會帶 field，讓表單顯示在對應欄位下方 */
-export type WorkflowErrorField = 'formType' | 'subject' | 'description' | 'stages' | 'comment'
+export type WorkflowErrorField = 'formType' | 'subject' | 'description' | 'attachments' | 'stages' | 'comment'
 
 export interface WorkflowError {
   message: string
   field?: WorkflowErrorField
+  /** 同時有多個欄位的錯誤時（後端送出時檢查出的缺漏欄位），每個欄位各自的訊息 */
+  fieldErrors?: Partial<Record<WorkflowErrorField, string>>
+  /** 後端判定不能擔任簽核人的員工 id（帳號停用或就是申請人），表單用來標出對應的關卡 */
+  invalidApproverIds?: number[]
 }
 
 export type WorkflowResult = { ok: true; request: ApprovalRequest } | { ok: false; error: WorkflowError }

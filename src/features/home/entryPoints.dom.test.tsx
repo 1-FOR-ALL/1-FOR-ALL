@@ -1,9 +1,11 @@
+import * as calendarApi from '../calendar/calendarApi'
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CurrentUserContext } from '../../auth/currentUserContext'
+import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
 import { mockUsers } from '../../mocks/users'
 import { AnnouncementsProvider } from '../announcements/AnnouncementsProvider'
 import { featureModule as announcementsModule } from '../announcements/module'
@@ -32,11 +34,28 @@ vi.mock('../task-dispatch/indexedTaskStorage', () => ({
 }))
 
 let storedTasks: StoredTasks | null
+let includeSyncingLeave = false
 
 vi.mock('../attendance/indexedAttendanceStorage', () => {
   const indexedAttendanceStorage: AttendancePersistence = {
     async transact(operation) {
       const snapshot = readStoredSnapshot(undefined)
+      if (includeSyncingLeave) {
+        const mine = snapshot.requests.find((item) => item.employeeId === 9 && item.application.type === 'leave' && !item.decision)!
+        snapshot.requests.push({
+          ...mine,
+          id: 'leave-syncing',
+          remote: {
+            id: 'syncing',
+            reviewer: false,
+            name: '測試申請人',
+            department: null,
+            attachmentCount: 0,
+            requiresAttachment: false,
+            awaitingStatus: true,
+          },
+        })
+      }
       snapshot.records.push({ employeeId: 9, date: '2026-12-15', clockIn: '09:00', clockOut: null })
       snapshot.requests.push({
         id: 'pending-correction',
@@ -60,6 +79,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 15, 12))
   localStorage.clear()
   storedTasks = null
+  includeSyncingLeave = false
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -70,8 +90,30 @@ afterEach(async () => {
   router?.dispose()
   router = undefined
   container.remove()
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+it('首頁依台灣日期顯示打卡，主管點查看明細直接進入個人出勤', async () => {
+  vi.setSystemTime(new Date('2026-12-15T23:30:00+08:00'))
+  // 模擬電腦當地日期已是隔天，台灣仍是 15 日。
+  const getDate = Date.prototype.getDate
+  const localDay = vi.spyOn(Date.prototype, 'getDate').mockImplementation(function (this: Date) {
+    return this.getTime() === Date.now() ? 16 : getDate.call(this)
+  })
+  try {
+    await openAs(9)
+    expect(container.querySelector('[aria-labelledby="home-attendance"]')?.textContent).toContain('09:00')
+  } finally {
+    localDay.mockRestore()
+  }
+  const page = await openAs(1)
+  const details = container.querySelector<HTMLAnchorElement>('[aria-labelledby="home-attendance"] a')
+  await click(details)
+  expect(page.state.location.pathname).toBe('/attendance')
+  expect(page.state.location.search).toBe('?view=personal')
+  expect(container.querySelector('h1')?.textContent).toContain('出缺勤管理首頁')
 })
 
 async function openAs(userId: number, path = '/') {
@@ -88,7 +130,9 @@ async function openAs(userId: number, path = '/') {
         <AnnouncementsProvider>
           <AttendanceProvider>
             <CalendarProvider>
-              <RouterProvider router={router!} />
+              <TopBarTabsContext.Provider value={{ tabs: null, setTabs: vi.fn() }}>
+                <RouterProvider router={router!} />
+              </TopBarTabsContext.Provider>
             </CalendarProvider>
           </AttendanceProvider>
         </AnnouncementsProvider>
@@ -267,6 +311,21 @@ it('員工從進度追蹤查看待審核請假並可撤回，出缺勤一般清�
   expect(dialog()?.textContent).toContain('補登')
 })
 
+it('同一筆同步中的請假在首頁、個人統計和兩種清單都另計，首頁不混入補登', async () => {
+  includeSyncingLeave = true
+  await openAs(9)
+  const entry = progress().querySelector<HTMLAnchorElement>('a[href="/attendance?show=pending-leave"]')
+  expect(entry?.textContent).toMatch(/等候.*審核 1 筆.*1 筆狀態同步中/)
+  await click(entry)
+  expect(dialog()?.textContent).toMatch(/共 1 筆.*1 筆狀態同步中/)
+  expect(dialog()?.textContent).not.toContain('補登')
+  await click(button(dialog()!, '關閉'))
+  const all = button(container, '待審核申請')
+  expect(all.textContent).toMatch(/2 筆.*1 筆狀態同步中/)
+  await click(all)
+  expect(dialog()?.textContent).toMatch(/共 2 筆.*1 筆狀態同步中/)
+})
+
 it('管理員只在進度追蹤看到已完成成果，兩區皆無待審核請假入口', async () => {
   await openAs(1)
   const leave = 'a[href="/attendance?show=pending-leave"]'
@@ -303,4 +362,39 @@ it('關閉部門公告後保留部門頁籤，無權查看的連結只清除公�
   expect(dialog()).toBeNull()
   expect(page.state.location.search).toBe('?source=home')
   expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('業務部')
+})
+// spectra-scenario: calendar-api / Company navigation / Taipei
+it('opens the same Taipei day from the home schedule when UTC is still yesterday', async () => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.setSystemTime(new Date('2026-05-28T18:00:00Z'))
+  const read = vi
+    .spyOn(calendarApi, 'listEvents')
+    .mockResolvedValue([
+      { id: '1', createdBy: '99', scope: 'personal', title: '台北晨會', date: '2026-05-29', time: '10:00', endTime: '11:00' },
+    ])
+  try {
+    await openAs(8)
+    const link = container.querySelector('a[href="/calendar?day=2026-05-29"]')
+    expect(link?.textContent).toContain('台北晨會')
+    expect(read).toHaveBeenCalledWith('2026-05-29', '2026-05-29', expect.any(AbortSignal))
+  } finally {
+    read.mockRestore()
+  }
+})
+// spectra-scenario: calendar-api / Independent home and date queries / Independent retry
+it('retries a failed home query and restores the schedule link', async () => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  const read = vi.spyOn(calendarApi, 'listEvents').mockRejectedValueOnce(new Error('500')).mockResolvedValue([])
+  try {
+    await openAs(8)
+    const schedule = container.querySelector('[aria-labelledby=home-schedule]')!
+    expect(schedule.querySelector('[role=alert]')).not.toBeNull()
+    expect(schedule.querySelector('a')).toBeNull()
+    await click(button(schedule, '重新載入'))
+    expect(schedule.querySelector('[role=alert]')).toBeNull()
+    expect(schedule.querySelector('a')).not.toBeNull()
+    expect(read).toHaveBeenCalledTimes(2)
+  } finally {
+    read.mockRestore()
+  }
 })

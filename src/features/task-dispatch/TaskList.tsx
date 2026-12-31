@@ -140,8 +140,10 @@ export function TaskList({
                   </button>
                 </td>
                 <td className="px-2">{TASK_KIND_LABELS[task.kind]}</td>
-                <td className="px-2">{projectName(task.projectId) ?? (task.projectId && projectLabel) ?? '—'}</td>
-                <td className="px-2">{findTaskUser(task.assigneeId)?.name}</td>
+                <td className="px-2">
+                  {(task.remote ? task.remote.projectName : projectName(task.projectId)) ?? (task.projectId && projectLabel) ?? '—'}
+                </td>
+                <td className="px-2">{task.remote?.assigneeName ?? findTaskUser(task.assigneeId)?.name}</td>
                 <td className="px-2 font-mono text-[13px] tabular-nums">{taskDeadline(task.deadline)}</td>
                 {onDelete && (
                   <td className="px-2">

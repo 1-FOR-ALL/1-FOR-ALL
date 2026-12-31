@@ -49,7 +49,7 @@ export function DisableDialog({
   )
 }
 
-/** 重設密碼：功能尚未開放（後端完成前不會寄信），只說明狀態，不改任何資料 */
+/** 重設密碼：功能尚未開放（後端完成前不會寄信），只說明狀態，不改任何資料。後端的員工可能沒有 Email，這時不寫出空白的地址 */
 export function ResetPasswordDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
   return (
     <Dialog
@@ -62,7 +62,9 @@ export function ResetPasswordDialog({ user, onClose }: { user: AdminUser; onClos
       }
     >
       <p className="text-[15px] leading-6 wrap-anywhere">
-        重設密碼尚未開放：後端完成後，才會寄送重設密碼信至 {user.email}。目前不會寄出任何信件，也不會變更資料。
+        {user.email
+          ? `重設密碼尚未開放：後端完成後，才會寄送重設密碼信至 ${user.email}。目前不會寄出任何信件，也不會變更資料。`
+          : '重設密碼尚未開放：這位人員沒有 Email。目前不會寄出任何信件，也不會變更資料。'}
       </p>
     </Dialog>
   )

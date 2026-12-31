@@ -1,5 +1,5 @@
 import type { Department } from '../../types.ts'
-import { isSubmissionProof, type Proof } from './proof.ts'
+import { isSubmissionProof, PROOF_LIMIT_MIB, type Proof } from './proof.ts'
 import { assignedTask, managerDepartment } from './access.ts'
 import { ARCHIVED_TASK_NOTICE, assignableEmployees, canManageTask, departmentProjects, findTaskUser, taskLocked } from './directory.ts'
 import {
@@ -9,15 +9,17 @@ import {
   type ReviewOutcome,
   type Task,
   type TaskDraft,
+  type TaskOptions,
   type TaskStatus,
   type TaskSubmission,
 } from './model.ts'
+import type { ApiTaskStore } from './apiStore.ts'
 import type { TaskStore } from './storage.ts'
 
 export type ActionField = keyof TaskDraft | 'status' | 'reason' | 'opinion' | 'attachment'
 type ActionError = {
   ok: false
-  code: 'permission' | 'validation' | 'stale' | 'storage' | 'unreadable'
+  code: 'permission' | 'validation' | 'stale' | 'storage' | 'unreadable' | 'unconfirmed'
   message: string
   field?: ActionField
 }
@@ -41,21 +43,32 @@ function invalid(field: ActionField, message: string): ActionError {
  * 沒換專案時不再檢查專案資格，專案和負責人都沒換時也不再檢查負責人資格——
  * 專案換部門、成員被移出後，既有任務仍要能更新標題等欄位。新增任務、換專案、改派照常檢查。
  */
-export function validateTaskDraft(draft: TaskDraft, department: Department, existing?: Pick<Task, 'kind' | 'projectId' | 'assigneeId'>) {
+export function validateTaskDraft(
+  draft: TaskDraft,
+  department: Department,
+  existing?: Pick<Task, 'kind' | 'projectId' | 'assigneeId'>,
+  options?: TaskOptions,
+) {
   const title = draft.title.trim()
   if (!title) return invalid('title', '請輸入任務名稱。')
   const projectId = draft.kind === 'project' ? draft.projectId : null
   const keepsProject = existing !== undefined && existing.kind === draft.kind && existing.projectId === projectId
   const keepsAssignee = keepsProject && existing.assigneeId === draft.assigneeId
   const assignee = keepsAssignee
-    ? findTaskUser(existing.assigneeId)
-    : assignableEmployees(department, projectId).find((employee) => employee.id === draft.assigneeId)
+    ? options
+      ? { id: existing.assigneeId }
+      : findTaskUser(existing.assigneeId)
+    : assignableEmployees(department, projectId, options).find((employee) => employee.id === draft.assigneeId)
   if (!assignee) {
     return invalid('assigneeId', projectId ? '請選擇同部門或專案成員中的負責人。' : '請選擇同部門的負責人。')
   }
   if (draft.deadline && !isDate(draft.deadline)) return invalid('deadline', '請輸入有效的截止日。')
   if (draft.kind !== 'general' && draft.kind !== 'project') return invalid('kind', '請選擇任務類型。')
-  if (draft.kind === 'project' && !keepsProject && !departmentProjects(department).some((project) => project.id === draft.projectId)) {
+  if (
+    draft.kind === 'project' &&
+    !keepsProject &&
+    !(options?.projects ?? departmentProjects(department)).some((project) => project.id === draft.projectId)
+  ) {
     return invalid('projectId', '請選擇所屬專案。')
   }
   return {
@@ -78,7 +91,13 @@ async function save(store: TaskStore, tasks: Task[], taskId: string, signal?: Ab
   return { ok: false, code: readOnly ? 'unreadable' : 'storage', message: error }
 }
 
-export async function createTask(store: TaskStore, actorId: number, draft: TaskDraft, signal?: AbortSignal): Promise<TaskActionResult> {
+export async function createTask(
+  store: TaskStore | ApiTaskStore,
+  actorId: number,
+  draft: TaskDraft,
+  signal?: AbortSignal,
+): Promise<TaskActionResult> {
+  if ('execute' in store) return store.execute({ action: 'create', draft }, signal)
   const department = managerDepartment(actorId)
   if (!department) return denied
   const input = validateTaskDraft(draft, department)
@@ -111,13 +130,14 @@ function saveTaskUpdate(store: TaskStore, task: Task, changes: Partial<Task>, si
 }
 
 export async function updateTask(
-  store: TaskStore,
+  store: TaskStore | ApiTaskStore,
   actorId: number,
   target: TaskTarget,
   draft: TaskDraft,
   transition?: ManagerStatusChange,
   signal?: AbortSignal,
 ): Promise<TaskActionResult> {
+  if ('execute' in store) return store.execute({ action: 'edit', target, draft, transition }, signal)
   const current = managerTarget(store, actorId, target)
   if (!current.ok) return current
   const { task } = current
@@ -144,7 +164,13 @@ export async function updateTask(
   )
 }
 
-export async function deleteTask(store: TaskStore, actorId: number, target: TaskTarget, signal?: AbortSignal): Promise<TaskActionResult> {
+export async function deleteTask(
+  store: TaskStore | ApiTaskStore,
+  actorId: number,
+  target: TaskTarget,
+  signal?: AbortSignal,
+): Promise<TaskActionResult> {
+  if ('execute' in store) return store.execute({ action: 'delete', target }, signal)
   const current = managerTarget(store, actorId, target)
   if (!current.ok) return current
   const remaining = store.getState().snapshot.tasks.filter((task) => task.id !== current.task.id)
@@ -159,7 +185,13 @@ function assigneeTarget(store: TaskStore, actorId: number, target: TaskTarget) {
   return { ok: true as const, task }
 }
 
-export async function startTask(store: TaskStore, actorId: number, target: TaskTarget, signal?: AbortSignal): Promise<TaskActionResult> {
+export async function startTask(
+  store: TaskStore | ApiTaskStore,
+  actorId: number,
+  target: TaskTarget,
+  signal?: AbortSignal,
+): Promise<TaskActionResult> {
+  if ('execute' in store) return store.execute({ action: 'start', target }, signal)
   const current = assigneeTarget(store, actorId, target)
   if (!current.ok) return current
   if (current.task.status !== 'todo') return invalid('status', '這項任務目前無法開始執行。')
@@ -167,13 +199,18 @@ export async function startTask(store: TaskStore, actorId: number, target: TaskT
 }
 
 export async function submitTask(
-  store: TaskStore,
+  store: TaskStore | ApiTaskStore,
   actorId: number,
   target: TaskTarget,
   description: string,
   attachment: Proof | null,
   signal?: AbortSignal,
 ): Promise<TaskActionResult> {
+  if ('execute' in store) {
+    if (!description.trim()) return invalid('description', '請填寫成果說明。')
+    if (attachment && !(await isSubmissionProof(attachment, 'api'))) return invalid('attachment', '請選擇有效的成果附件。')
+    return store.execute({ action: 'submit', target, description, attachment }, signal)
+  }
   const current = assigneeTarget(store, actorId, target)
   if (!current.ok) return current
   const { task } = current
@@ -181,7 +218,7 @@ export async function submitTask(
   const resultDescription = description.trim()
   if (!resultDescription) return invalid('description', '請填寫成果說明。')
   if (attachment !== null && !(await isSubmissionProof(attachment))) {
-    return invalid('attachment', '請選擇有效且不超過 1 MiB 的 PDF、PNG 或 JPEG。')
+    return invalid('attachment', `請選擇有效且不超過 ${PROOF_LIMIT_MIB.demo} MiB 的 PDF、PNG 或 JPEG。`)
   }
   const latest = assigneeTarget(store, actorId, target)
   if (!latest.ok) return latest
@@ -207,13 +244,17 @@ export async function submitTask(
 }
 
 export async function reviewTask(
-  store: TaskStore,
+  store: TaskStore | ApiTaskStore,
   actorId: number,
   target: TaskTarget & { submissionId: string },
   outcome: ReviewOutcome,
   opinion: string,
   signal?: AbortSignal,
 ): Promise<TaskActionResult> {
+  if ('execute' in store) {
+    if (outcome === 'returned' && !opinion.trim()) return invalid('opinion', '請填寫退回原因。')
+    return store.execute({ action: 'review', target, outcome, opinion }, signal)
+  }
   const current = managerTarget(store, actorId, target)
   if (!current.ok) return current
   const { task } = current
