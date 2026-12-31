@@ -134,10 +134,14 @@ describe('Approval actions call the backend: request shapes', () => {
 
   it('submitRequest, reviewRequest and withdrawRequest send PUT with the revision', async () => {
     fetchMock.mockImplementation(async () => json(200, { message: 'ok', data: draftDto }))
-    await submitRequest('12', 2)
+    await submitRequest('12', 2, ['41', '42'])
     await reviewRequest('12', 3, { action: 'return', comment: '請補件', notifyApplicant: true })
     await withdrawRequest('12', 4)
-    expect(sent(0)).toMatchObject({ url: 'https://api.test/api/approvals/12/submit', method: 'PUT', body: { revision: 2 } })
+    expect(sent(0)).toMatchObject({
+      url: 'https://api.test/api/approvals/12/submit',
+      method: 'PUT',
+      body: { revision: 2, attachment_ids: ['41', '42'] },
+    })
     expect(sent(1)).toMatchObject({
       url: 'https://api.test/api/approvals/12/review',
       method: 'PUT',
@@ -248,6 +252,7 @@ describe('Backend error messages', () => {
     [apiError(409, 'INVALID_STATUS'), 'changed', '這筆申請的狀態已改變，請確認最新內容後再操作'],
     [apiError(403, 'NOT_CURRENT_APPROVER'), 'changed', '這筆申請的狀態已改變，請確認最新內容後再操作'],
     [apiError(403, 'NOT_APPLICANT'), 'changed', '這筆申請的狀態已改變，請確認最新內容後再操作'],
+    [apiError(409, 'ATTACHMENTS_CHANGED'), 'attachmentsChanged', '附件已在其他地方異動，請重新載入確認附件後再操作'],
     [apiError(409, 'TOO_MANY_ATTACHMENTS'), 'other', '每筆申請最多 10 個附件'],
     [apiError(415, 'UNSUPPORTED_FILE_TYPE'), 'other', '僅接受 PDF / JPG / PNG，單檔 10MB 以內'],
     [apiError(413, 'FILE_TOO_LARGE'), 'other', '僅接受 PDF / JPG / PNG，單檔 10MB 以內'],

@@ -73,9 +73,18 @@ export async function updateDraft(id: string, revision: number, changes: Partial
   )
 }
 
-/** PUT /api/approvals/:id/submit：送出草稿或重送被退回的申請 */
-export async function submitRequest(id: string, revision: number): Promise<ConvertedRequest> {
-  return toApprovalRequest(await authorizedRequest<ApprovalRequestDto>(path(id, '/submit'), { method: 'PUT', body: { revision } }))
+/**
+ * PUT /api/approvals/:id/submit：送出草稿或重送被退回的申請。
+ * attachmentIds 是申請人確認要送出的附件；後端核對後和目前的附件不同時回 409 ATTACHMENTS_CHANGED、不送出。
+ * 沒有附件時也要帶空陣列，後端才會核對
+ */
+export async function submitRequest(id: string, revision: number, attachmentIds: readonly string[]): Promise<ConvertedRequest> {
+  return toApprovalRequest(
+    await authorizedRequest<ApprovalRequestDto>(path(id, '/submit'), {
+      method: 'PUT',
+      body: { revision, attachment_ids: [...attachmentIds] },
+    }),
+  )
 }
 
 export interface Review {
@@ -158,9 +167,10 @@ export async function fetchDirectory(): Promise<User[]> {
 /**
  * 失敗的分類，store 依此決定後續處理：
  * stale：版本不同，補讀最新申請；changed：狀態已改變或沒有權限，補讀最新申請；
+ * attachmentsChanged：送出時後端核對附件，和申請人確認的不同，補讀最新申請；
  * notFound：申請不存在或看不到；signedOut：401，交給共用的登入處理；other：其他。
  */
-export type FailureKind = 'stale' | 'changed' | 'notFound' | 'signedOut' | 'other'
+export type FailureKind = 'stale' | 'changed' | 'attachmentsChanged' | 'notFound' | 'signedOut' | 'other'
 
 export interface ApiFailure {
   kind: FailureKind
@@ -171,6 +181,8 @@ export interface ApiFailure {
 }
 
 export const CHANGED_MESSAGE = '這筆申請的狀態已改變，請確認最新內容後再操作'
+/** 送出時後端回報附件不同（409 ATTACHMENTS_CHANGED），又讀不到最新內容時的原因；讀得到時改列出哪些附件不同 */
+export const ATTACHMENTS_CHANGED_MESSAGE = '附件已在其他地方異動，請重新載入確認附件後再操作'
 export const INVALID_APPROVER_MESSAGE = '簽核人帳號已停用或不符合資格，請重新選擇'
 export const NETWORK_MESSAGE = '無法連線到伺服器，這次的操作沒有送出，請稍後再試'
 export const NOT_FOUND_MESSAGE = '找不到此申請'
@@ -204,6 +216,8 @@ export function failureOf(error: unknown): ApiFailure {
     case 'NOT_CURRENT_APPROVER':
     case 'NOT_APPLICANT':
       return simple('changed', CHANGED_MESSAGE)
+    case 'ATTACHMENTS_CHANGED':
+      return simple('attachmentsChanged', ATTACHMENTS_CHANGED_MESSAGE)
     case 'TOO_MANY_ATTACHMENTS':
       return simple('other', limitMessages.attachments, limitMessages.attachments, 'attachments')
     case 'UNSUPPORTED_FILE_TYPE':

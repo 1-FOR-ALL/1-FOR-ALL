@@ -356,7 +356,8 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
 
     // 沒有改欄位就不會 PATCH，後端不會檢查版本，草稿也只是清單裡的舊內容：
     // 要異動附件或送出前先讀最新的申請，確認表單看到的仍是最新版本，並用最新的附件清單檢查有沒有被其他分頁刪掉的附件。
-    // 否則可能依舊內容刪掉附件，或缺了附件就送簽（附件異動不增加 revision，送出時也不會 409）
+    // 否則可能依舊內容刪掉附件（附件異動不增加 revision，刪除附件時後端不檢查版本）。
+    // 送出時後端雖然會核對 attachment_ids，先讀一次可以在刪除、上傳附件之前就發現，表單也能一次換成最新內容
     if (
       current !== null &&
       !patched &&
@@ -455,53 +456,68 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     }
     draft = { ...draft, attachments }
 
-    // 刪除、上傳附件期間（大檔案可能要一段時間），其他分頁仍可能刪除或新增附件，附件異動不增加 revision，送出時後端也不會擋：
-    // 送出前再讀一次，附件和這次預期的不同就不送出；已上傳的檔案留在草稿裡，重試時不會再上傳。
-    // 這次讀取到送出之間仍有很短的空檔，要完全擋下需要後端在送簽時核對附件
-    if (submitAfter && filesChanged) {
-      let latest: ConvertedRequest
-      try {
-        latest = await api.fetchRequest(draft.id)
-      } catch (error) {
-        return partial(failureOf(error), draft, [])
-      }
-      if (gone()) return stale()
+    /**
+     * 送出前再讀一次最新的申請，和這次預期的附件比較（送出前的核對，以及送出時後端回 409 ATTACHMENTS_CHANGED 之後）。
+     * 版本不同時依版本衝突處理；附件不同時不送出，表單移除刪掉的、加上新增的，已上傳的檔案留在草稿裡，重試時不會再上傳。
+     * 一樣時回傳最新的申請；讀不到時丟出讀取的錯誤，由呼叫端依部分失敗處理
+     */
+    const recheck = async (expected: readonly Attachment[]): Promise<{ done: DispatchResult } | { same: ApprovalRequest }> => {
+      const latest = await api.fetchRequest(draft.id)
+      if (gone()) return { done: stale() }
       remember([latest])
       if ((latest.request.revision ?? 0) !== (draft.revision ?? revision)) {
         keep(latest.request)
-        return { ok: false, error: { message: STALE_MESSAGE }, latest: latest.request }
+        return { done: { ok: false, error: { message: STALE_MESSAGE }, latest: latest.request } }
       }
       const actual = new Set(latest.request.attachments.map((item) => item.id))
-      const expected = new Set(attachments.map((item) => item.id))
-      const missing = attachments.filter((item) => !actual.has(item.id))
-      const extra = latest.request.attachments.filter((item) => !expected.has(item.id))
-      if (missing.length > 0 || extra.length > 0) {
-        keep(latest.request)
-        return {
+      const wantedIds = new Set(expected.map((item) => item.id))
+      const missing = expected.filter((item) => !actual.has(item.id))
+      const extra = latest.request.attachments.filter((item) => !wantedIds.has(item.id))
+      if (missing.length === 0 && extra.length === 0) return { same: latest.request }
+      keep(latest.request)
+      return {
+        done: {
           ok: false,
           error: {
             message: attachmentsChangedMessage(
               missing.map((item) => item.name),
               extra.map((item) => item.name),
-              { fieldsSaved: patched || current === null, filesChanged: true },
+              { fieldsSaved: patched || current === null, filesChanged },
               true,
             ),
           },
           savedDraft: latest.request,
           failedAttachments: [],
           removedElsewhereIds: missing.map((item) => item.id),
-        }
+        },
       }
-      draft = latest.request
     }
 
-    // 4. 送出或重送
+    // 刪除、上傳附件期間（大檔案可能要一段時間），其他分頁仍可能刪除或新增附件，附件異動不增加 revision：
+    // 送出前再讀一次，提早告訴使用者附件有變動。這次讀取到送出之間的空檔由後端核對 attachment_ids 擋下（見下方 409 的處理）
+    if (submitAfter && filesChanged) {
+      let checked: Awaited<ReturnType<typeof recheck>>
+      try {
+        checked = await recheck(attachments)
+      } catch (error) {
+        return partial(failureOf(error), draft, [])
+      }
+      if ('done' in checked) return checked.done
+      draft = checked.same
+    }
+
+    // 4. 送出或重送：帶上這次確認要送出的附件（最新內容裡保留的，加上這次上傳的），後端不同就回 409 ATTACHMENTS_CHANGED、不送出
     if (!submitAfter) {
       keep(draft)
       return { ok: true, request: draft, persisted: true }
     }
+    const confirmed = draft.attachments
     try {
-      const submitted = await api.submitRequest(draft.id, draft.revision ?? revision)
+      const submitted = await api.submitRequest(
+        draft.id,
+        draft.revision ?? revision,
+        confirmed.map((item) => item.id),
+      )
       if (gone()) return stale()
       remember([submitted])
       keep(submitted.request)
@@ -509,6 +525,18 @@ export function createApiApprovalStore(api: ApprovalsApi = approvalsApi, options
     } catch (error) {
       if (gone()) return stale()
       const failure = failureOf(error)
+      // 最後一次讀取到送出之間，其他分頁刪除或新增了附件：和送出前的核對一樣，補讀後表單換成最新的附件並列出檔名
+      if (failure.kind === 'attachmentsChanged') {
+        let checked: Awaited<ReturnType<typeof recheck>>
+        try {
+          checked = await recheck(confirmed)
+        } catch {
+          return partial(failure, draft, [])
+        }
+        if ('done' in checked) return checked.done
+        // 補讀到的附件和送出的一樣（其他分頁又改回來了）：仍沒有送出，表單換成最新內容，請使用者再送一次
+        return partial(failure, checked.same, [])
+      }
       // 版本不同或狀態已改變：不把這份草稿當成已存妥，改讀最新內容，避免重試時一直帶舊版本
       if ((failure.kind === 'stale' || failure.kind === 'changed') && current) return conflict(failure, draft.id)
       return partial(failure, draft, [])

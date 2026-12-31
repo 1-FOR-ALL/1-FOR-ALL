@@ -57,6 +57,12 @@ API store 以 `box=mine`、`pending`、`reviewed` 三個請求取得資料，依
 
 `store/attachmentFiles.ts` 除了 object URL，也保留 `File` 物件，以前端產生的附件 id 對應。存草稿或送出時，id 不在後端申請裡的附件就上傳，上傳成功後換成後端回傳的附件。下載時一律向後端取得短時效網址再開啟，不保存網址。
 
+### 送出時帶 attachment_ids，由後端核對附件（#164）
+
+附件異動不增加 revision，前端在送出前讀取再比對，仍擋不住「最後一次讀取到送出」之間其他分頁的異動。後端（F2E05_projectData#16）讓 `PUT /api/approvals/:id/submit` 接受 `attachment_ids`，和目前的附件不同時回 409 `ATTACHMENTS_CHANGED`、不送出；`revision` 先核對，兩者都不同時先回 `STALE_DATA`。前端送出時一律帶上確認要送出的附件（沒有附件也帶 `[]`），收到 409 時補讀一次，沿用送出前核對的訊息與表單處理。
+
+送出前的那幾次讀取保留：它們在刪除、上傳附件之前就能發現變動，表單也能一次換成最新內容；後端核對只補最後那段空檔。代價是送出時多一次讀取，在會休眠的主機上可能多等一下。
+
 ### 簽核人名單與姓名改用通訊錄
 
 新增通訊錄 store：後端模式第一次需要時讀取 `GET /api/directory`，每筆轉成前端的 `User`（換算規則和 `userOfEmployee` 一致：`job_grade` 為 admin、manager 時給該角色，部門代碼只認 hr、finance、sales、marketing、it）。`AddStageDialog` 的候選人、`buildDefaultStages()` 的 `users` 參數改讀這份名單。`format.ts` 的 `userName()` 依序查「申請回應裡的姓名」→ 通訊錄 → `未知使用者`；回應裡的姓名在 API store 轉換資料時記下，所以停用帳號的歷史姓名也顯示得出來。

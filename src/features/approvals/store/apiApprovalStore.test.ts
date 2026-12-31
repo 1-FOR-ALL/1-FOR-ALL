@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ConvertedRequest } from '../api/approvalDto'
-import type { Box } from '../api/approvalsApi'
+import { ATTACHMENTS_CHANGED_MESSAGE, type Box } from '../api/approvalsApi'
 import { ApiError } from '../../../lib/api/client'
 import type { ApprovalRequest, DraftFields } from '../domain/types'
 import { requestVersion, STALE_MESSAGE } from './approvalStore'
@@ -330,7 +330,12 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
       deleteAttachment: vi.fn(async (_id: string, attachmentId: string) => {
         saved = { ...saved!, attachments: saved!.attachments.filter((item) => item.id !== attachmentId) }
       }),
-      submitRequest: vi.fn(async (_id: string, revision: number) => {
+      submitRequest: vi.fn(async (_id: string, revision: number, attachmentIds: readonly string[]) => {
+        // 和後端一樣核對附件：不看順序，和目前的附件不同就回 409、不送出
+        const current = saved!.attachments.map((item) => item.id).sort()
+        if (JSON.stringify([...attachmentIds].sort()) !== JSON.stringify(current)) {
+          throw new ApiError(409, 'Attachments have changed', 'ATTACHMENTS_CHANGED')
+        }
         saved = { ...saved!, revision: revision + 1, status: 'in_review', currentStageIndex: 0, number: 'SF-20261229-001' }
         return reply()
       }),
@@ -370,7 +375,7 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
       stages: [stage],
     })
     expect(api.uploadAttachment.mock.calls.map(([, uploaded]) => uploaded.name)).toEqual(['a.pdf', 'b.pdf'])
-    expect(api.submitRequest).toHaveBeenCalledWith('12', 1)
+    expect(api.submitRequest).toHaveBeenCalledWith('12', 1, ['41', '42'])
     expect(result).toMatchObject({ ok: true, request: { status: 'in_review', attachments: [{ name: 'a.pdf' }, { name: 'b.pdf' }] } })
   })
 
@@ -406,7 +411,7 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     const store = await open(api)
     const result = await store.dispatch('12', { type: 'resubmit', fields: fields({ subject: '新主旨', description: '說明' }) }, 5, '3')
     expect(api.updateDraft).toHaveBeenCalledWith('12', 3, { subject: '新主旨' })
-    expect(api.submitRequest).toHaveBeenCalledWith('12', 4)
+    expect(api.submitRequest).toHaveBeenCalledWith('12', 4, [])
     expect(result.ok).toBe(true)
   })
 
@@ -416,7 +421,7 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     const store = await open(api)
     await store.dispatch('12', { type: 'submit', fields: fields({ description: '說明' }) }, 5, '3')
     expect(api.updateDraft).not.toHaveBeenCalled()
-    expect(api.submitRequest).toHaveBeenCalledWith('12', 3)
+    expect(api.submitRequest).toHaveBeenCalledWith('12', 3, [])
   })
 
   // spectra-scenario: approval-backend / Removing an attachment from a draft
@@ -596,7 +601,7 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
 
     const latest = first.ok ? first.request : first.latest!
     await store.dispatch('12', { type: 'submit', fields: fields({ subject: '採購桌機', description: '說明' }) }, 5, requestVersion(latest))
-    expect(api.submitRequest).toHaveBeenLastCalledWith('12', 4)
+    expect(api.submitRequest).toHaveBeenLastCalledWith('12', 4, [])
   })
 
   it('409 from submit when the latest request cannot be read: says so and does not report the draft as saved', async () => {
@@ -608,6 +613,100 @@ describe('Approval actions call the backend: save draft, submit and resubmit', (
     api.fetchRequest.mockResolvedValueOnce(existing).mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
     const result = await store.dispatch('12', { type: 'submit', fields: fields({ description: '說明' }) }, 5, '3')
     expect(result).toEqual({ ok: false, error: { message: LATEST_UNAVAILABLE } })
+  })
+
+  describe('409 ATTACHMENTS_CHANGED from submit (#164)', () => {
+    /** 草稿第 3 版有附件 40；送出前的讀取仍看到 40，送出時後端核對附件 */
+    async function submitWhile(changeBeforeSubmit: (api: ReturnType<typeof draftApi>) => Promise<void> | void) {
+      const existing = request('12', {
+        revision: 3,
+        status: 'draft',
+        currentStageIndex: null,
+        subject: '採購筆電',
+        description: '新進人員使用',
+        stages: [stage],
+        attachments: [local('40', 'quote.pdf')],
+      })
+      const api = draftApi([existing])
+      const store = await open(api)
+      const submit = api.submitRequest.getMockImplementation()!
+      api.submitRequest.mockImplementationOnce(async (...args) => {
+        await changeBeforeSubmit(api)
+        return submit(...args)
+      })
+      const result = await store.dispatch(
+        '12',
+        { type: 'submit', fields: fields({ attachments: [local('40', 'quote.pdf')] }), knownAttachmentIds: ['40'] },
+        5,
+        '3',
+      )
+      return { api, store, result }
+    }
+
+    // spectra-scenario: approval-backend / Another tab deleted an attachment right before the submit
+    it('another tab deleted 40 after the last read: reads the request again, removes 40 from the form, and submits once after confirming', async () => {
+      const { api, store, result } = await submitWhile((api) => api.deleteAttachment('12', '40'))
+      expect(api.submitRequest).toHaveBeenCalledWith('12', 3, ['40'])
+      expect(result).toMatchObject({
+        ok: false,
+        error: { message: attachmentsGoneMessage(['quote.pdf'], false, true) },
+        savedDraft: { revision: 3, attachments: [] },
+        failedAttachments: [],
+        removedElsewhereIds: ['40'],
+      })
+      expect(store.getSnapshot().find((item) => item.id === '12')).toMatchObject({ status: 'draft', attachments: [] })
+
+      const retried = await store.dispatch('12', { type: 'submit', fields: fields(), knownAttachmentIds: [] }, 5, '3')
+      expect(retried).toMatchObject({ ok: true, request: { status: 'in_review' } })
+      expect(api.submitRequest).toHaveBeenLastCalledWith('12', 3, [])
+    })
+
+    it('another tab added an attachment after the last read: the form gets it and nothing is submitted', async () => {
+      const { result } = await submitWhile(async (api) => {
+        await api.uploadAttachment('12', file('internal.pdf'))
+      })
+      expect(result).toMatchObject({
+        ok: false,
+        error: { message: attachmentsChangedMessage([], ['internal.pdf'], { fieldsSaved: false, filesChanged: false }, true) },
+        savedDraft: { attachments: [{ id: '40' }, { id: '41', name: 'internal.pdf' }] },
+        removedElsewhereIds: [],
+      })
+    })
+
+    it('the request cannot be read after the 409: says the draft is saved but not submitted', async () => {
+      // 後端回 409（模擬其他分頁剛刪掉又放回），之後的讀取連不上
+      const { result } = await submitWhile((api) => {
+        api.fetchRequest.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+        throw new ApiError(409, 'Attachments have changed', 'ATTACHMENTS_CHANGED')
+      })
+      expect(result).toMatchObject({
+        ok: false,
+        error: { message: SAVED_NOT_SUBMITTED + ATTACHMENTS_CHANGED_MESSAGE },
+        savedDraft: { revision: 3, attachments: [{ id: '40' }] },
+        failedAttachments: [],
+      })
+    })
+
+    it('the request read after the 409 has the same attachments: still not submitted, the form shows the latest request', async () => {
+      const { api, result } = await submitWhile(() => {
+        throw new ApiError(409, 'Attachments have changed', 'ATTACHMENTS_CHANGED')
+      })
+      expect(result).toMatchObject({
+        ok: false,
+        error: { message: SAVED_NOT_SUBMITTED + ATTACHMENTS_CHANGED_MESSAGE },
+        savedDraft: { revision: 3, attachments: [{ id: '40' }] },
+      })
+      expect(api.submitRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it('the request read after the 409 has a newer revision: handled as a version conflict', async () => {
+      const { result } = await submitWhile(async (api) => {
+        await api.deleteAttachment('12', '40')
+        await api.updateDraft('12', 3, { subject: '採購桌機' })
+      })
+      expect(result).toMatchObject({ ok: false, error: { message: STALE_MESSAGE }, latest: { revision: 4, subject: '採購桌機' } })
+      expect(result).not.toHaveProperty('savedDraft')
+    })
   })
 
   // 審查：用舊版本表單操作時，可能誤刪其他分頁新上傳的附件
