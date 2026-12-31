@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiBaseUrl, apiRequest, apiRequestEnvelope, isApiEnabled } from './client'
+import {
+  API_TIMEOUT_MS,
+  ApiError,
+  apiBaseUrl,
+  apiEventStream,
+  apiRequest,
+  apiRequestEnvelope,
+  isApiEnabled,
+  type ApiStreamEvent,
+} from './client'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -148,6 +157,243 @@ describe('apiRequest', () => {
     const pending = apiRequest('/api/x', { signal: controller.signal })
     controller.abort()
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+describe('apiRequest 的自訂標頭', () => {
+  const sentHeaders = () => fetchMock.mock.calls[0][1]?.headers as Record<string, string>
+
+  it('headers 會併入請求', async () => {
+    fetchMock.mockResolvedValue(json(201, { message: 'ok', data: {} }))
+    await apiRequest('/api/x', { method: 'POST', body: { a: 1 }, token: 'tok', headers: { 'Idempotency-Key': 'abc' } })
+    expect(sentHeaders()).toEqual({
+      'Idempotency-Key': 'abc',
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer tok',
+    })
+  })
+
+  it('Accept、Content-Type、Authorization 由用戶端決定，同名標頭（不分大小寫）不採用', async () => {
+    fetchMock.mockResolvedValue(json(200, { message: 'ok', data: {} }))
+    await apiRequest('/api/x', {
+      method: 'POST',
+      body: { a: 1 },
+      token: 'tok',
+      headers: { accept: 'text/plain', 'CONTENT-TYPE': 'text/plain', authorization: 'Bearer other', 'X-Trace': '1' },
+    })
+    expect(sentHeaders()).toEqual({
+      'X-Trace': '1',
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer tok',
+    })
+  })
+
+  it('沒有 token 時，headers 裡的 Authorization 也不會送出', async () => {
+    fetchMock.mockResolvedValue(json(200, { message: 'ok', data: {} }))
+    await apiRequest('/api/x', { headers: { Authorization: 'Bearer other' } })
+    expect(sentHeaders()).toEqual({ Accept: 'application/json' })
+  })
+
+  it('上傳檔案（FormData）時也帶得上', async () => {
+    fetchMock.mockResolvedValue(json(201, { message: 'ok', data: {} }))
+    await apiRequest('/api/x', { method: 'POST', body: new FormData(), headers: { 'Idempotency-Key': 'abc' } })
+    expect(sentHeaders()).toEqual({ 'Idempotency-Key': 'abc', Accept: 'application/json' })
+  })
+})
+
+describe('apiEventStream', () => {
+  /** 假的串流回應：push 送出一塊資料，end 由後端結束，fail 模擬讀取途中斷線；fetch 的 signal 取消時回應內容跟著中斷 */
+  function stream(init: { status?: number; contentType?: string } = {}) {
+    let source!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => void (source = controller) })
+    const encoder = new TextEncoder()
+    fetchMock.mockImplementation((_url, request) => {
+      request?.signal?.addEventListener('abort', () => {
+        try {
+          source.error(new DOMException('aborted', 'AbortError'))
+        } catch {
+          // 已經結束
+        }
+      })
+      return Promise.resolve(
+        new Response(body, { status: init.status ?? 200, headers: { 'Content-Type': init.contentType ?? 'text/event-stream' } }),
+      )
+    })
+    return {
+      push: (text: string) => source.enqueue(encoder.encode(text)),
+      end: () => source.close(),
+      fail: () => source.error(new TypeError('network error')),
+    }
+  }
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+  }
+  function open(signal?: AbortSignal) {
+    const events: ApiStreamEvent[] = []
+    const onOpen = vi.fn()
+    const result = apiEventStream('/api/events', {
+      token: 'tok',
+      signal,
+      idleTimeoutMs: 60_000,
+      onOpen,
+      onEvent: (event) => events.push(event),
+    })
+    const settled = result.then(
+      () => 'done' as const,
+      (reason: unknown) => reason,
+    )
+    return { events, onOpen, settled }
+  }
+
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('以 GET 送出，帶 Accept: text/event-stream 與 Bearer token', async () => {
+    const source = stream()
+    const { settled, onOpen } = open()
+    await flush()
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://api.test/api/events')
+    expect(init?.method).toBe('GET')
+    expect(init?.headers).toEqual({ Accept: 'text/event-stream', Authorization: 'Bearer tok' })
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    source.end()
+    expect(await settled).toBe('done')
+  })
+
+  it('解析事件：event 給種類、沒有時為 message、多行 data 以換行相接、註解行不算事件', async () => {
+    const source = stream()
+    const { events, settled } = open()
+    await flush()
+    source.push(': connected\n\n')
+    source.push('event: message_created\ndata: {"conversation_id":"1","message_id":"11"}\n\n')
+    source.push('data: 第一行\ndata: 第二行\n\n')
+    source.push(': ping\n\n')
+    source.push('event: conversation_updated\r\ndata:{"conversation_id":"2"}\r\n\r\n')
+    await flush()
+    expect(events).toEqual([
+      { type: 'message_created', data: '{"conversation_id":"1","message_id":"11"}' },
+      { type: 'message', data: '第一行\n第二行' },
+      { type: 'conversation_updated', data: '{"conversation_id":"2"}' },
+    ])
+    source.end()
+    expect(await settled).toBe('done')
+  })
+
+  it('一個事件被切在兩塊資料之間時會接起來', async () => {
+    const source = stream()
+    const { events, settled } = open()
+    await flush()
+    source.push('event: message_cr')
+    source.push('eated\ndata: {"conversation')
+    await flush()
+    expect(events).toEqual([])
+    source.push('_id":"1"}\n')
+    source.push('\n')
+    await flush()
+    expect(events).toEqual([{ type: 'message_created', data: '{"conversation_id":"1"}' }])
+    source.end()
+    await settled
+  })
+
+  it('沒有 data 的事件不呼叫 onEvent', async () => {
+    const source = stream()
+    const { events, settled } = open()
+    await flush()
+    source.push('event: message_created\n\n')
+    source.end()
+    expect(await settled).toBe('done')
+    expect(events).toEqual([])
+  })
+
+  it('回應不是 2xx：丟帶狀態碼的 ApiError，不呼叫 onOpen', async () => {
+    fetchMock.mockResolvedValue(json(401, { message: 'Invalid or expired access token', code: 'UNAUTHORIZED' }))
+    const { settled, onOpen } = open()
+    expect(await settled).toMatchObject({ name: 'ApiError', status: 401, message: 'Invalid or expired access token', code: 'UNAUTHORIZED' })
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('失敗的回應不是 JSON 時只留狀態碼', async () => {
+    fetchMock.mockResolvedValue(new Response('<html>Bad Gateway</html>', { status: 502 }))
+    expect(await open().settled).toMatchObject({ status: 502, message: 'HTTP 502' })
+  })
+
+  it('回應不是 text/event-stream：狀態 0', async () => {
+    stream({ contentType: 'application/json' })
+    const { settled, onOpen } = open()
+    expect(await settled).toMatchObject({ name: 'ApiError', status: 0, message: '伺服器回應的格式不正確' })
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('連不上：狀態 0', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    expect(await open().settled).toMatchObject({ name: 'ApiError', status: 0, message: '無法連線到伺服器' })
+  })
+
+  it('讀取途中斷線：狀態 0', async () => {
+    const source = stream()
+    const { settled } = open()
+    await flush()
+    source.fail()
+    expect(await settled).toMatchObject({ name: 'ApiError', status: 0, message: '無法連線到伺服器' })
+  })
+
+  it('等待回應超過上限：狀態 0', async () => {
+    fetchMock.mockImplementation(
+      (_url, request) =>
+        new Promise((_resolve, reject) => {
+          request?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        }),
+    )
+    const { settled } = open()
+    await vi.advanceTimersByTimeAsync(API_TIMEOUT_MS)
+    expect(await settled).toMatchObject({ name: 'ApiError', status: 0, message: '伺服器沒有回應' })
+  })
+
+  it('超過 idleTimeoutMs 沒有任何資料：狀態 0；註解行也算收到資料', async () => {
+    const source = stream()
+    const { settled } = open()
+    await flush()
+    await vi.advanceTimersByTimeAsync(50_000)
+    source.push(': ping\n\n')
+    await flush()
+    await vi.advanceTimersByTimeAsync(50_000)
+    let outcome: unknown = 'pending'
+    void settled.then((value) => (outcome = value))
+    await flush()
+    expect(outcome).toBe('pending')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await settled).toMatchObject({ name: 'ApiError', status: 0, message: '即時連線沒有回應' })
+  })
+
+  it('呼叫端取消：丟出 AbortError，之後收到的資料不再呼叫 onEvent', async () => {
+    const source = stream()
+    const controller = new AbortController()
+    const { settled, events } = open(controller.signal)
+    await flush()
+    controller.abort()
+    const reason = await settled
+    expect(reason).not.toBeInstanceOf(ApiError)
+    expect((reason as Error).name).toBe('AbortError')
+    expect(() => source.push('data: x\n\n')).toThrow()
+    expect(events).toEqual([])
+  })
+
+  it('送出前就已經取消：丟出 AbortError', async () => {
+    fetchMock.mockImplementation((_url, request) =>
+      request?.signal?.aborted ? Promise.reject(new DOMException('aborted', 'AbortError')) : Promise.resolve(json(200, {})),
+    )
+    const controller = new AbortController()
+    controller.abort()
+    expect(((await open(controller.signal).settled) as Error).name).toBe('AbortError')
+  })
+
+  it('沒有設定後端網址：狀態 0，不發出請求', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', '')
+    expect(await open().settled).toMatchObject({ name: 'ApiError', status: 0 })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

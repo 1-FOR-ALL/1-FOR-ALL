@@ -1,4 +1,11 @@
-import { ApiError, apiRequest, apiRequestEnvelope, type ApiRequestOptions } from '../lib/api/client'
+import {
+  ApiError,
+  apiEventStream,
+  apiRequest,
+  apiRequestEnvelope,
+  type ApiEventStreamOptions,
+  type ApiRequestOptions,
+} from '../lib/api/client'
 import type { Department, Role, User } from '../types'
 import { readApiSessionState, requestApiSessionCheck } from './apiSession'
 
@@ -172,10 +179,18 @@ export function authorizedEnvelope(path: string, options: Omit<ApiRequestOptions
   return sendAuthorized(path, options, apiRequestEnvelope)
 }
 
-async function sendAuthorized<T>(
+/**
+ * 帶登入憑證開啟事件串流（Server-Sent Events），讀取規則見 apiEventStream。
+ * 送出前的登入檢查、後端回 401 時的處理都和 authorizedRequest 相同。
+ */
+export function authorizedEventStream(path: string, options: Omit<ApiEventStreamOptions, 'token'>): Promise<void> {
+  return sendAuthorized(path, options, apiEventStream)
+}
+
+async function sendAuthorized<T, O extends { token?: string }>(
   path: string,
-  options: Omit<ApiRequestOptions, 'token'>,
-  send: (path: string, options: ApiRequestOptions) => Promise<T>,
+  options: Omit<O, 'token'>,
+  send: (path: string, options: O) => Promise<T>,
 ): Promise<T> {
   // 這個分頁未登入：不論讀不讀得到存檔都是 401，登入狀態沒有要同步的，直接拒絕
   if (pageUserId === null) throw new ApiError(401, '尚未登入，請重新登入')
@@ -197,7 +212,7 @@ async function sendAuthorized<T>(
     throw new ApiError(401, '登入者已變更，請重新操作')
   }
   try {
-    return await send(path, { ...options, token: session.token })
+    return await send(path, { ...options, token: session.token } as O)
   } catch (error) {
     // 這期間換了別的憑證時，被拒絕的是舊的憑證，不登出新的登入；
     // 讀不到存檔（用的是先前讀到的那一份）時先記下來，讀得到後確認存檔仍是這一份才登出
