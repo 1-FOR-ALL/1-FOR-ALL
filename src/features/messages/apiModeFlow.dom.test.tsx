@@ -286,6 +286,38 @@ describe('後端模式：傳送結果不明的提示', () => {
     expect(heading()).toContain('聊天室 2')
     expect(document.body.textContent).not.toContain(UNKNOWN)
   })
+
+  it.each([
+    ['傳送的回應先回來', false],
+    ['清單更新先完成', true],
+  ])('送出的聊天室已不存在（%s）：頁面上方的提示標出是哪個聊天室', async (_name, pollFirst) => {
+    rooms.mockResolvedValue([room('1', '10'), room('2', '20')])
+    messagesOf.mockResolvedValue({ messages: [message('10')], hasMore: false })
+    let finish!: (result: Awaited<ReturnType<typeof postMessage>>) => void
+    send.mockReturnValueOnce(new Promise((resolve) => void (finish = resolve)))
+    const router = await mount('/messages/chat/1')
+    await type('給 A 的訊息')
+    await act(async () => document.querySelector('form')!.requestSubmit())
+
+    await act(async () => void router.navigate('/messages/chat/2'))
+    await wait()
+    expect(heading()).toContain('聊天室 2')
+
+    // 之後的清單裡已經沒有 A
+    rooms.mockResolvedValue([room('2', '20')])
+    if (pollFirst) {
+      await wait(5_000)
+      expect(row('聊天室 1')).toBe('')
+    }
+    await act(async () => finish({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true, roomGone: true }))
+    await wait()
+
+    expect(heading()).toContain('聊天室 2')
+    expect(row('聊天室 1')).toBe('')
+    expect(document.body.textContent).toContain('聊天室「聊天室 1」已不存在，或你已不是成員。')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith('1', '給 A 的訊息')
+  })
 })
 
 describe('後端模式：載入更早的訊息失敗', () => {

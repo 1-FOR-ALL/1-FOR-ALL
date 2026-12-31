@@ -383,13 +383,14 @@ function createSession(userId: number) {
     const { signal } = controller
     sendErrors.delete(id)
     emit({ saving: true, writeError: '' })
+    // 等回應的期間清單可能已經更新、這個聊天室已不在裡面，所以名稱要在送出前先記下來
+    const sentRoomTitle = summaries.find((entry) => entry.id === id)?.title
     const result = await postMessage(id, text.trim())
     if (signal.aborted) return false
     if (!result.ok) {
       if (result.roomGone) {
         // 聊天室會從清單消失、畫面回到列表：原因顯示在頁面上方，並標出是哪個聊天室
-        const title = summaries.find((entry) => entry.id === id)?.title
-        emit({ saving: false, writeError: title ? `聊天室「${title}」已不存在，或你已不是成員。` : result.error })
+        emit({ saving: false, writeError: sentRoomTitle ? `聊天室「${sentRoomTitle}」已不存在，或你已不是成員。` : result.error })
       } else {
         if (result.error) sendErrors.set(id, result.error)
         emit({ saving: false })
