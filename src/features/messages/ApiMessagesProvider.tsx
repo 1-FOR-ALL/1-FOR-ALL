@@ -401,11 +401,14 @@ function createSession(userId: number) {
     const { message } = result
     const thread = threads[id]
     if (thread) setThread(id, { ...thread, messages: mergeMessages(thread.messages, [message]) })
-    // 後端在傳訊息時會把傳送者的已讀位置往前推
-    reportedReads.set(id, message.id)
-    readUpTo.set(id, message.id)
+    // 後端在傳訊息時會把傳送者的已讀位置往前推。
+    // 等回應的期間可能已經讀到並回報了更新的訊息：已讀位置和列表預覽都只往前推，不退回這一則
+    const reported = reportedReads.get(id)
+    if (!reported || newer(message.id, reported)) reportedReads.set(id, message.id)
+    const read = readUpTo.get(id)
+    if (!read || newer(message.id, read)) readUpTo.set(id, message.id)
     const room = summaries.find((entry) => entry.id === id)
-    if (room) {
+    if (room && (!room.lastMessage?.id || newer(message.id, room.lastMessage.id))) {
       const lastMessage = { id: message.id, text: message.text || message.attachmentName || '', sentAt: message.sentAt }
       summaries = [{ ...room, lastMessage }, ...summaries.filter((entry) => entry !== room)]
     }

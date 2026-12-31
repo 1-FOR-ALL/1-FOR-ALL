@@ -320,6 +320,65 @@ describe('後端模式：傳送結果不明的提示', () => {
   })
 })
 
+describe('後端模式：傳送成功的回應比清單更新晚回來', () => {
+  it.each([
+    ['留在原本的聊天室', false],
+    ['已經切到別的聊天室', true],
+  ])('列表預覽不會退回較舊的訊息，已讀也不會重送（%s）', async (_name, switchAway) => {
+    const mine101: Message = { ...message('101', '我的 101'), authorId: me.id }
+    rooms.mockResolvedValue([room('1', '100'), room('2', '90')])
+    messagesOf.mockImplementation(async (id, query) => {
+      if (id === '2') return { messages: [message('90')], hasMore: false }
+      if (query?.after === '100') return { messages: [mine101, message('102')], hasMore: false }
+      if (query?.after) return { messages: [], hasMore: false }
+      return { messages: [message('100')], hasMore: false }
+    })
+    let finish!: (result: Awaited<ReturnType<typeof postMessage>>) => void
+    send.mockReturnValueOnce(new Promise((resolve) => void (finish = resolve)))
+    const router = await mount('/messages/chat/1')
+    await act(async () => {
+      const box = document.querySelector('textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, '我的 101')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => document.querySelector('form')!.requestSubmit())
+
+    // 傳送還在等回應，清單更新先讀到自己的 101 和同事的 102，並回報已讀到 102
+    rooms.mockResolvedValue([room('1', '102', 1), room('2', '90')])
+    await wait(5_000)
+    const reads102 = () => read.mock.calls.filter(([id, last]) => id === '1' && last === '102')
+    expect(row('聊天室 1')).toContain('訊息 102')
+    expect(reads102()).toHaveLength(1)
+    if (switchAway) {
+      await act(async () => void router.navigate('/messages/chat/2'))
+      await wait()
+      expect(heading()).toContain('聊天室 2')
+    }
+
+    // 傳送成功的回應這時才回來，而且緊接著的清單重新讀取失敗
+    rooms.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => finish({ ok: true, message: mine101 }))
+    await wait()
+    expect(row('聊天室 1')).toContain('訊息 102')
+    expect(row('聊天室 1')).not.toContain('我的 101')
+    if (switchAway) {
+      expect(heading()).toContain('聊天室 2')
+      await act(async () => void router.navigate('/messages/chat/1'))
+      await wait()
+    }
+    const shown = [...log().querySelectorAll('li')].map((entry) => entry.textContent ?? '').join('|')
+    const texts = ['訊息 100', '我的 101', '訊息 102']
+    for (const text of texts) expect(shown.split(text)).toHaveLength(2)
+    expect(texts.map((text) => shown.indexOf(text))).toEqual(texts.map((text) => shown.indexOf(text)).sort((a, b) => a - b))
+
+    // 清單的未讀數還沒跟上（仍回傳未讀 1）：不會再回報一次
+    await wait(5_000)
+    expect(reads102()).toHaveLength(1)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith('1', '我的 101')
+  })
+})
+
 describe('後端模式：載入更早的訊息失敗', () => {
   const EARLIER_FAILED = '無法載入更早的訊息，請稍後再試。'
   const press = (name: string) =>
