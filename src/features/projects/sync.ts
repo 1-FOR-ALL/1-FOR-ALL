@@ -85,12 +85,15 @@ export function subscribeArchivedStatus(listener: () => void) {
  */
 export type DeniedList = 'projects' | 'archived'
 const denied: Record<DeniedList, boolean> = { projects: false, archived: false }
-/** 每收到一次 403 加一：寫入送出時記下，回來時不一樣，就是等待期間權限被收回過，結果不放進 store */
-let denials = 0
+/**
+ * 兩份清單各自收到幾次 403：寫入送出時記下，回來時不一樣，就是等待期間那一份清單的權限被收回過。
+ * 分開記：只有已封存的清單回 403 時，未封存專案的寫入（邀請成員、改名稱與日期）照常套用。
+ */
+const denials: Record<DeniedList, number> = { projects: 0, archived: 0 }
 
 export function denyProjects(list: DeniedList) {
   denied[list] = true
-  denials += 1
+  denials[list] += 1
 }
 
 export function allowProjects(list: DeniedList) {
@@ -99,7 +102,7 @@ export function allowProjects(list: DeniedList) {
 
 export const areProjectsDenied = (list: DeniedList): boolean => denied[list]
 
-export const projectDenials = (): number => denials
+export const projectDenials = (list: DeniedList): number => denials[list]
 
 export function projectsBelongTo(userId: number): boolean {
   return owner === null || owner === userId

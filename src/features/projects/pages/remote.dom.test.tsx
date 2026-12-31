@@ -1852,6 +1852,113 @@ describe('第四輪審查後補上的行為', () => {
         .getAll()
         .filter((project) => project.archivedAt !== null),
     ).toEqual([])
+    // 舊的未封存版本也不能留著：工作台與 store 都查不到這兩個專案
+    expect(getProjects().map((project) => project.id)).toEqual([])
+    expect(storeIds()).toEqual([])
+  })
+
+  // spectra-scenario: project-api / 只有已封存的清單沒有權限時一般專案的寫入照常套用
+  describe('寫入還沒回來時，只有已封存的清單回 403（未封存的清單照常讀到），接著的重讀都失敗', () => {
+    const memberIds = () =>
+      getProjects()
+        .find((project) => project.id === '12')
+        ?.members.map((member) => member.userId)
+        .sort((x, y) => x - y)
+    /** 管理員開工作台，暫停一筆寫入的回應；期間已封存的清單回 403，之後兩份清單都連不上 */
+    async function archivedDeniedWhile<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, start: () => Promise<T>) {
+      const reply = deferred()
+      serve(backend, [WEBSITE], [rawArchived('7', '舊案')])
+      backend.on(method, path, () => reply.promise)
+      await mountProjects('/projects', ADMIN)
+      await settle()
+      expect(storeIds().sort()).toEqual(['12', '7'])
+      const write = start()
+      backend.on('GET', '/api/projects/archived', reject(FORBIDDEN))
+      await becomeVisible()
+      await settle()
+      // 舊案 7 已移除，工作台還有 12
+      expect(storeIds()).toEqual(['12'])
+      backend.on('GET', '/api/projects', reject(OFFLINE))
+      backend.on('GET', '/api/projects/archived', reject(OFFLINE))
+      return { reply, write }
+    }
+    const finish = async <T,>(write: Promise<T>) => {
+      let result: T | undefined
+      await act(async () => {
+        result = await write
+      })
+      await settle()
+      return result
+    }
+
+    it('邀請成員成功：專案 12 的成員立即包含新加入的人', async () => {
+      const { reply, write } = await archivedDeniedWhile('POST', '/api/projects/12/members', () =>
+        projectActions().addMembers(user(ADMIN), '12', [10]),
+      )
+      reply.resolve(
+        rawProject('12', '官網改版', {
+          people: [
+            [8, '陳志豪', 'sales', 'owner'],
+            [9, '王小明', 'sales', 'member'],
+            [10, '李美玲', 'sales', 'member'],
+          ],
+        }),
+      )
+      expect(await finish(write)).toMatchObject({ ok: true })
+      expect(memberIds()).toEqual([8, 9, 10])
+      expect(storeIds()).toEqual(['12'])
+    })
+
+    it('改名稱成功：工作台立即顯示新的名稱', async () => {
+      const { reply, write } = await archivedDeniedWhile('PATCH', '/api/projects/12', () =>
+        projectActions().update(user(ADMIN), '12', { name: '官網改版第二期' }),
+      )
+      reply.resolve(rawProject('12', '官網改版第二期'))
+      expect(await finish(write)).toMatchObject({ ok: true })
+      expect(getProjects().map((project) => project.name)).toEqual(['官網改版第二期'])
+    })
+
+    it('封存成功：工作台立即移除專案 12；已封存的清單還沒有權限，store 也不留它', async () => {
+      const { reply, write } = await archivedDeniedWhile('PUT', '/api/projects/12/archive', () =>
+        projectActions().archive(user(ADMIN), '12'),
+      )
+      reply.resolve(undefined)
+      expect(await finish(write)).toMatchObject({ ok: true })
+      expect(getProjects().map((project) => project.id)).toEqual([])
+      expect(storeIds()).toEqual([])
+    })
+
+    it('已封存的清單重新讀到之後，封存的專案才載入', async () => {
+      const { reply, write } = await archivedDeniedWhile('PUT', '/api/projects/12/archive', () =>
+        projectActions().archive(user(ADMIN), '12'),
+      )
+      reply.resolve(undefined)
+      await finish(write)
+      serve(backend, [], [rawArchived('7', '舊案'), rawArchived('12', '官網改版')])
+      await reload()
+      await settle()
+      expect(getProjects().map((project) => project.id)).toEqual([])
+      expect(storeIds().sort()).toEqual(['12', '7'])
+    })
+
+    it('未封存的清單回 403 時仍然不套用：撤權前送出的寫入不把專案放回來', async () => {
+      const reply = deferred()
+      serve(backend, [WEBSITE], [rawArchived('7', '舊案')])
+      backend.on('PUT', '/api/projects/12/archive', () => reply.promise)
+      await mountProjects('/projects', ADMIN)
+      await settle()
+      const write = projectActions().archive(user(ADMIN), '12')
+      backend.on('GET', '/api/projects', reject(FORBIDDEN))
+      await becomeVisible()
+      await settle()
+      expect(storeIds()).toEqual([])
+      backend.on('GET', '/api/projects', reject(OFFLINE))
+      backend.on('GET', '/api/projects/archived', reject(OFFLINE))
+      reply.resolve(undefined)
+      expect(await finish(write)).toMatchObject({ ok: true })
+      expect(storeIds()).toEqual([])
+      expect(getProjects()).toEqual([])
+    })
   })
 
   // spectra-scenario: project-api / 未封存的清單讀不到時歷史專案照樣顯示
