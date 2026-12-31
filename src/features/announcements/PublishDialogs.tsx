@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { StatusTag } from '../../components/ui/StatusTag'
-import { creatorName, displayTitle, formatDate, formatDateTime, scopeLabel } from './format'
+import { displayTitle, formatDate, formatDateTime, scopeLabel } from './format'
 import { formToFields } from './store'
 import type { AnnouncementFormValues } from './validation'
 
@@ -13,13 +13,14 @@ import type { AnnouncementFormValues } from './validation'
 export function ConfirmPublishDialog({
   values,
   now,
-  creatorId,
+  creatorName,
   onBack,
   onConfirm,
 }: {
   values: AnnouncementFormValues
   now: Date
-  creatorId: number
+  /** 目前登入者的姓名（新公告的建立者） */
+  creatorName: string
   onBack: () => void
   onConfirm: () => void
 }) {
@@ -62,7 +63,7 @@ export function ConfirmPublishDialog({
               {formatDate(preview.publish_at)} – {formatDate(preview.expire_at)}
             </span>
           </span>
-          <span>建立者：{creatorName(creatorId)}</span>
+          <span>建立者：{creatorName}</span>
         </span>
         <p className="mt-4 max-h-60 overflow-y-auto text-[15px] leading-6 whitespace-pre-wrap text-ink">{preview.content}</p>
       </div>

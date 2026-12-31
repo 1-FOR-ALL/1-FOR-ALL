@@ -1,7 +1,14 @@
 import { departmentLabels } from '../../types'
 import type { Announcement } from './types'
 
+import { creatorName } from '../broadcasts/format'
+
 export { creatorName, formatDateTime, toLocalInputValue } from '../broadcasts/format'
+
+/** 公告的建立者姓名：後端有回傳就用後端的，否則從示範人員名單查 */
+export function announcementCreatorName(announcement: Pick<Announcement, 'created_by' | 'created_by_name'>): string {
+  return announcement.created_by_name || creatorName(announcement.created_by)
+}
 
 const pad = (value: number) => String(value).padStart(2, '0')
 

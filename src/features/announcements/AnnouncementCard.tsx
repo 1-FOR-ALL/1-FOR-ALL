@@ -1,5 +1,5 @@
 import { StatusTag } from '../../components/ui/StatusTag'
-import { creatorName, displayTitle, formatDate, scopeLabel } from './format'
+import { announcementCreatorName, displayTitle, formatDate, scopeLabel } from './format'
 import { getAnnouncementStatus } from './logic'
 import type { Announcement } from './types'
 
@@ -39,7 +39,7 @@ export function AnnouncementCard({
             {formatDate(announcement.publish_at)} – {formatDate(announcement.expire_at)}
           </span>
         </span>
-        <span className="text-[13px] leading-5 text-ink-2">建立者：{creatorName(announcement.created_by)}</span>
+        <span className="text-[13px] leading-5 text-ink-2">建立者：{announcementCreatorName(announcement)}</span>
       </span>
     </button>
   )
