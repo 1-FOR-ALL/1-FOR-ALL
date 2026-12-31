@@ -7,7 +7,7 @@ import { EmptyState } from '../../../components/ui/EmptyState'
 import { FilterButton } from '../../../components/ui/FilterButton'
 import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
-import { canCreateProject, canSeeHistory, localToday } from '../access'
+import { canCreateProject, canSeeHistory, canSeeProject, localToday } from '../access'
 import { NewProjectDialog } from '../components/NewProjectDialog'
 import { SectionTitle } from '../components/parts'
 import { ProjectCard } from '../components/ProjectCard'
@@ -17,13 +17,27 @@ import { setUnconfirmedCreate } from '../sync'
 import { phaseFilters, sortOptions, workspaceView, type PhaseFilter, type ProjectSort } from '../listing'
 import { HISTORY_PATH } from '../paths'
 import { projectTaskStats } from '../taskStats'
+import { useRemoteTaskLists } from '../useRemoteTaskLists'
 import { useTaskStats } from '../useTaskStats'
+import { isRemoteMode } from '../mode'
 
 /** 專案工作台（設計稿「2. 專案工作台」）：篩選、排序、搜尋，依「進行中」「已結束」分組顯示專案卡 */
 export function WorkspacePage() {
   const { currentUser } = useCurrentUser()
   const projects = useAllProjects()
   const tasks = useTaskStats()
+  // 後端模式改讀每個專案的任務清單（和專案頁任務分頁同一份），示範模式沿用本機存檔
+  const remote = isRemoteMode()
+  const remoteTasks = useRemoteTaskLists(
+    projects.filter((project) => canSeeProject(currentUser, project)).map((project) => project.id),
+    currentUser.id,
+  )
+  function statsFor(projectId: string) {
+    if (!remote) return projectTaskStats(tasks, projectId)
+    const list = remoteTasks(projectId)
+    if (list === undefined || list === 'error') return list ?? 'loading'
+    return projectTaskStats(list, projectId)
+  }
   const [filter, setFilter] = useState<PhaseFilter>('all')
   const [sort, setSort] = useState<ProjectSort>('updated')
   const [keyword, setKeyword] = useState('')
@@ -105,7 +119,7 @@ export function WorkspacePage() {
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-6">
                   {group.projects.map((project) => (
                     <li key={project.id}>
-                      <ProjectCard project={project} stats={projectTaskStats(tasks, project.id)} />
+                      <ProjectCard project={project} stats={statsFor(project.id)} />
                     </li>
                   ))}
                 </ul>
