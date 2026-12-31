@@ -9,7 +9,7 @@ describe('rule evaluation with history [Passw0rd!]', () => {
     ['ABCDEFGH', ['包含小寫英文字母', '包含數字', '包含特殊符號']],
     ['Abc1!', ['至少 8 個字元']],
     ['Abcdefg 1', ['包含特殊符號']],
-    ['Passw0rd!', ['不可與前 3 次密碼相同']],
+    ['Passw0rd!', ['不可與目前密碼相同']],
     ['Abcdef1!', []],
   ])('%s', (password, expected) => {
     expect(unmetRules(password, history).map((rule) => rule.shortLabel)).toEqual(expected)

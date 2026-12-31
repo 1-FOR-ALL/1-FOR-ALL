@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { insertStage, renumberHint } from './stageEditing'
+import { addStageError, insertStage, renumberHint, stageNameError } from './stageEditing'
 import type { Stage } from './types'
 
 const stages: Stage[] = [
@@ -26,5 +26,24 @@ describe('Add stage dialog: insert in the middle', () => {
   it('describes inserting before the first stage', () => {
     expect(renumberHint(stages, 0, '法務審核')).toBe('新關卡將成為第 1 關，原「部門主管」順延為第 2 關')
     expect(insertStage(stages, legal, 0).map((stage) => stage.name)).toEqual(['法務審核', '部門主管', '財務審核'])
+  })
+})
+
+describe('Request fields and validation: stage limits', () => {
+  const many = (count: number): Stage[] =>
+    Array.from({ length: count }, (_, index) => ({ id: `s${index}`, name: `第 ${index + 1} 關`, approverId: 8 }))
+
+  // spectra-scenario: approval-workflow / Field limits / limit boundaries
+  it('a stage can be added up to 10 stages; the 11th is refused with 最多 10 個簽核關卡', () => {
+    expect(addStageError(many(9))).toBeNull()
+    expect(addStageError(many(10))).toBe('最多 10 個簽核關卡')
+  })
+
+  // spectra-scenario: approval-workflow / Field limits / limit boundaries
+  it('a stage name of 50 characters is accepted, 51 is refused; surrounding spaces are not counted', () => {
+    expect(stageNameError('關'.repeat(50))).toBeNull()
+    expect(stageNameError(`  ${'關'.repeat(50)}  `)).toBeNull()
+    expect(stageNameError('關'.repeat(51))).toBe('關卡名稱最多 50 字')
+    expect(stageNameError('   ')).toBe('請填寫關卡名稱')
   })
 })

@@ -50,7 +50,7 @@ tests:
 ---
 ### Requirement: Closable top bar tabs with drafts
 
-The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab 人員帳號 that is not closable and navigates to `/admin/users`, then closable tabs in the order they were opened. Visiting `/admin/users/new` SHALL open or activate the single tab 新增人員; visiting `/admin/users/:id` for an existing person SHALL open or activate the tab 編輯：<name>, with the name taken from the current person data; this SHALL also apply when the URL is opened directly. Visiting the edit path of a person that does not exist SHALL NOT open a tab. Exactly one tab SHALL be active: the tab of the current path, with 人員帳號 active on the person list; on the edit path of a person that does not exist no tab SHALL be active. Each closable tab SHALL keep its form draft and unsaved flag in sessionStorage key `eip.admin.tabs.v1`, so switching tabs, leaving the admin console or reloading the page SHALL NOT lose the draft; an invalid stored value SHALL be treated as no open tabs. Closing a tab (its × button or the form 取消 button) with unsaved changes SHALL first show the dialog 放棄變更？ with buttons 繼續編輯 and 放棄; 放棄 SHALL close the tab and drop its draft, 繼續編輯 SHALL keep both. Closing the active tab SHALL navigate to the person list with its filters, search and page kept; closing another tab SHALL stay on the current page. A successful save SHALL close the tab of that form.
+The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab 人員帳號 that is not closable and navigates to `/admin/users`, then closable tabs in the order they were opened. Visiting `/admin/users/new` SHALL open or activate the single tab 新增人員; visiting `/admin/users/:id` for an existing person SHALL open or activate the tab 編輯：<name>, with the name taken from the current person data; this SHALL also apply when the URL is opened directly. Visiting the edit path of a person that does not exist SHALL NOT open a tab. Exactly one tab SHALL be active: the tab of the current path, with 人員帳號 active on the person list; on the edit path of a person that does not exist no tab SHALL be active. Each closable tab SHALL keep its form draft and unsaved flag in sessionStorage key `eip.admin.tabs.v1`, so switching tabs, leaving the admin console or reloading the page SHALL NOT lose the draft; an invalid stored value SHALL be treated as no open tabs. The stored tabs SHALL record the user who opened them: when a different user is current (after signing out and another user signing in in the same browser tab, or after switching user), the console SHALL start with no closable tabs and overwrite the stored value, and stored tabs without a user SHALL be treated as belonging to no one. The save state of a form (saving, field errors and failure reason) SHALL also be kept per user. When the current user changes while the console is shown, the console SHALL drop the previous user's person list, tabs, drafts and dialogs and load the person list again; a save started by the previous user that finishes later SHALL NOT show a toast, close a tab, lock or unlock a form, or change the page for the new user. Closing a tab (its × button or the form 取消 button) with unsaved changes SHALL first show the dialog 放棄變更？ with buttons 繼續編輯 and 放棄; 放棄 SHALL close the tab and drop its draft, 繼續編輯 SHALL keep both. Closing the active tab SHALL navigate to the person list with its filters, search and page kept; closing another tab SHALL stay on the current page. A successful save SHALL close the tab of that form.
 
 #### Scenario: Open tabs for add and edit
 
@@ -82,10 +82,26 @@ The module SHALL provide its top bar tabs through `useTopBarTabs()`: a first tab
 - **WHEN** the tabs are 人員帳號, 編輯：王小明, 編輯：林冠宇 with 編輯：林冠宇 active and no unsaved changes on 編輯：王小明, and the administrator presses × on 編輯：王小明
 - **THEN** the tab closes without a dialog and 編輯：林冠宇 stays active
 
+#### Scenario: Another user signs in in the same browser tab
+
+- **WHEN** an administrator changes 職稱 on the 編輯：王小明 tab, leaves without saving, and the HR manager then opens the person list in the same browser tab (and likewise from the HR manager to an administrator)
+- **THEN** the top bar shows only 人員帳號, the stored tabs belong to the HR manager with no tabs, and opening 王小明 shows the stored 職稱 instead of the previous draft
+
+#### Scenario: The user changes while the console is shown
+
+- **WHEN** an administrator has changed 職稱 on the 編輯：王小明 tab and the current user becomes the HR manager without leaving the page
+- **THEN** the console loads the person list again and shows 編輯：王小明 with the stored 職稱, not the previous draft
+
+##### Example: a save of the previous user finishes later
+
+- **GIVEN** the administrator pressed save on 編輯：王小明 and the write is still waiting
+- **WHEN** the current user becomes the HR manager and the write then finishes
+- **THEN** no toast is shown, the HR manager stays on 編輯：王小明 with the form unlocked, and the tab stays open
+
 
 <!-- @trace
 source: admin-console
-updated: 2026-12-19
+updated: 2026-12-29
 code:
   - src/features/admin/AdminLayout.tsx
   - src/features/admin/adminContext.ts
@@ -100,8 +116,10 @@ code:
   - src/features/admin/pages/UserFormPage.tsx
   - src/features/admin/pages/UserListPage.tsx
   - src/features/admin/tabs/openTabs.ts
+  - src/features/admin/tabs/tabSaves.ts
   - src/features/admin/useToast.tsx
 tests:
+  - src/features/admin/accountSwitch.dom.test.tsx
   - src/features/admin/data/filter.test.ts
   - src/features/admin/data/rules.test.ts
   - src/features/admin/data/users.test.ts
@@ -602,5 +620,162 @@ tests:
   - src/features/admin/pages/list.dom.test.tsx
   - src/features/admin/tabs/openTabs.test.ts
   - src/features/admin/test/TestShell.tsx
+  - src/features/admin/test/mountAdmin.tsx
+-->
+
+---
+### Requirement: Backend employee list in API mode
+
+When the backend address (`VITE_API_BASE_URL`) is set, the person list SHALL be loaded from `GET /api/employees` with the signed-in user's token instead of the seed data and browser storage. Each backend employee SHALL be shown with its name, a role derived from its job grade (`admin` and `manager` map to those roles, any other grade maps to employee), a department derived from its department code (no department for administrators and for unknown codes), its job title and email (empty when null), an empty phone, and a status that is disabled only when `status` (or `account_status` when `status` is absent) equals `disabled`. Filtering, search, paging, the active and disabled tabs and the "（你）" marker SHALL work on this list as they do in demo mode. When the backend address is not set, the console SHALL keep the seed data, browser storage and every existing behavior unchanged.
+
+#### Scenario: List shows backend employees
+
+- **WHEN** an administrator opens `/admin/users` with the backend address set and the backend returns employees
+- **THEN** the list shows those employees with the mapped role, department, job title, email and status, and none of the seed persons
+
+##### Example: mapping one employee
+
+- **GIVEN** the backend returns `{ id: "497", name: "林小華", job_grade: "manager", department: "sales", job_title: null, email: "e002@example.com", account_status: "locked" }`
+- **WHEN** the list is shown
+- **THEN** the row reads 林小華, 主管 role, 業務部 department, "—" job title, e002@example.com, and the person is under the active tab
+
+#### Scenario: Disabled employee
+
+- **WHEN** the backend returns an employee whose `status` is `disabled`
+- **THEN** that employee appears only under the disabled tab with the disabled tag
+
+#### Scenario: Demo mode unchanged
+
+- **WHEN** the backend address is not set
+- **THEN** the console shows the seed persons from browser storage and sends no request to the backend
+
+
+<!-- @trace
+source: admin-employees-api-list
+updated: 2026-12-29
+code:
+  - src/features/admin/AdminLayout.tsx
+  - src/features/admin/adminContext.ts
+  - src/features/admin/components/UserActionDialogs.tsx
+  - src/features/admin/data/employeesApi.ts
+  - src/features/admin/data/usersStore.ts
+  - src/features/admin/pages/UserListPage.tsx
+tests:
+  - src/features/admin/data/employeesApi.test.ts
+  - src/features/admin/pages/apiList.dom.test.tsx
+  - src/features/admin/test/mountAdmin.tsx
+-->
+
+---
+### Requirement: Writes blocked at save in API mode
+
+When the backend address is set, the person accounts console SHALL show the add button and the row actions (edit, reset password, disable, enable) under the same permission rules as demo mode, SHALL open add and edit forms as closable tabs that keep their drafts, and SHALL show a note under the title saying the data comes from the backend and changes are not yet saved to the backend. Saving a form, confirming disable and enabling SHALL check fields and rules against the latest backend list and show field errors as in demo mode; when the check passes, the console SHALL NOT send any write request, SHALL show the reason "後端尚未開放修改，這次的變更沒有儲存", SHALL keep the draft and the open tab, and SHALL leave the list unchanged. Reset password SHALL keep showing the not-yet-available dialog without a request, and SHALL NOT show an empty address when the person has no email.
+
+#### Scenario: Save blocked after validation passes
+
+- **WHEN** an administrator opens the edit tab of a backend employee with the backend address set, changes the job title and presses save
+- **THEN** the reason "後端尚未開放修改，這次的變更沒有儲存" appears above the save button, the tab stays open with the changed job title, and only `GET` requests were sent
+
+##### Example: field error first
+
+- **GIVEN** the add form with the name left empty
+- **WHEN** the administrator presses save
+- **THEN** the name field shows its required error and the not-yet-saved reason is not shown
+
+#### Scenario: Disable blocked
+
+- **WHEN** an administrator confirms disabling an active backend employee
+- **THEN** the "無法完成" notice shows "後端尚未開放修改，這次的變更沒有儲存" and the employee stays under the active tab
+
+#### Scenario: Reset password without email
+
+- **WHEN** an administrator opens reset password for a backend employee whose email is null
+- **THEN** the not-yet-available dialog appears without an empty address and no request is sent
+
+
+<!-- @trace
+source: admin-employees-api-list
+updated: 2026-12-29
+code:
+  - src/features/admin/AdminLayout.tsx
+  - src/features/admin/adminContext.ts
+  - src/features/admin/components/UserActionDialogs.tsx
+  - src/features/admin/data/employeesApi.ts
+  - src/features/admin/data/usersStore.ts
+  - src/features/admin/pages/UserListPage.tsx
+tests:
+  - src/features/admin/data/employeesApi.test.ts
+  - src/features/admin/pages/apiList.dom.test.tsx
+  - src/features/admin/test/mountAdmin.tsx
+-->
+
+---
+### Requirement: Backend list load failure
+
+When loading the backend list fails, the console SHALL show a reason with a retry button instead of the list: a connection failure or timeout SHALL say the server could not be reached and that a starting server can take close to a minute, a 403 response SHALL say the user has no permission to read person data, a malformed response (data not an array, an employee that cannot be mapped, an employee whose id is neither a string of decimal digits without a leading zero nor a positive integer number within the safe integer range, an employee whose name or job grade is not a string or whose department, job title, email or status is neither a string nor null, or two employees with the same id) SHALL say the server response format is invalid and SHALL NOT show a partial list, and any other failure SHALL show a general load failure. Pressing retry SHALL load the list again. A 401 response SHALL follow the shared sign-in flow and sign the user out. When reloading fails after a list was shown, the console SHALL keep the list and say the list is not guaranteed to be current, without mentioning browser storage. When a reload or the check before a save, disable or enable gets a 403 after a list was shown, the console SHALL instead remove the list, the open form and any dialog, show the no-permission reason with a retry button, stop reloading when the page becomes visible, and SHALL NOT show any list from a response that arrives later until a retry loads the list again; a response to a request sent before the 403, including the check before a save, SHALL NOT show the list even after a retry, and while the list is removed the top bar SHALL NOT show edit tabs or employee names.
+
+#### Scenario: Server unreachable then retry
+
+- **WHEN** the first request fails to connect and the user presses retry after the server responds
+- **THEN** the console first shows the unreachable reason with a retry button, then shows the backend employees
+
+#### Scenario: No permission
+
+- **WHEN** the backend answers the list request with 403
+- **THEN** the console says the user has no permission to read person data
+
+#### Scenario: Malformed response
+
+- **WHEN** one employee in the response has an id that is not a positive integer
+- **THEN** the console shows the invalid format reason and no employee rows
+
+##### Example: field of the wrong type
+
+- **GIVEN** the backend returns an employee without a name, or with a numeric email
+- **WHEN** the list is loaded
+- **THEN** the console shows the invalid format reason and no employee rows, so searching cannot fail on that employee
+
+##### Example: id that is not a decimal positive integer
+
+- **GIVEN** the backend returns an employee whose id is `true`, `[5]`, `"0x10"`, `"1e3"`, `" 7 "` or `"07"`
+- **WHEN** the list is loaded
+- **THEN** the console shows the invalid format reason and no employee rows
+
+#### Scenario: Access lost after the list was shown
+
+- **WHEN** the list is shown and a reload answered with 403
+- **THEN** the console removes the list, says the user has no permission to read person data with a retry button, and does not say the list may not be current
+
+##### Example: at the save check
+
+- **GIVEN** an edit tab of a backend employee is open with a changed job title
+- **WHEN** the administrator presses save and the check before saving gets 403
+- **THEN** the form and the list are removed and the no-permission reason is shown
+
+##### Example: earlier response arrives late
+
+- **GIVEN** a reload is still waiting when a later reload gets 403
+- **WHEN** the earlier reload then succeeds
+- **THEN** the list stays removed and the no-permission reason stays shown
+
+##### Example: retry is still refused and an earlier save check arrives late
+
+- **GIVEN** the check before saving a changed edit tab is still waiting when a reload gets 403, and pressing retry gets 403 again
+- **WHEN** the earlier save check then succeeds
+- **THEN** the list stays removed, the no-permission reason stays shown and the top bar shows only 人員帳號; a later retry that succeeds shows the list and the edit tab again
+
+<!-- @trace
+source: admin-employees-api-list
+updated: 2026-12-29
+code:
+  - src/features/admin/AdminLayout.tsx
+  - src/features/admin/adminContext.ts
+  - src/features/admin/components/UserActionDialogs.tsx
+  - src/features/admin/data/employeesApi.ts
+  - src/features/admin/data/usersStore.ts
+  - src/features/admin/pages/UserListPage.tsx
+tests:
+  - src/features/admin/data/employeesApi.test.ts
+  - src/features/admin/pages/apiList.dom.test.tsx
   - src/features/admin/test/mountAdmin.tsx
 -->

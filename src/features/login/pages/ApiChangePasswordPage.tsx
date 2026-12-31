@@ -13,7 +13,7 @@ import { AuthCard, AuthScreen, CardTitle, Notice } from '../components/ui'
 import { clearPendingSignIn, getPendingSignIn, type PendingSignIn } from '../data/pendingSignIn'
 import { watchSharedSession } from '../data/sharedSessionWatch'
 import { fromOf, loginPaths, type SignInNotice, type SignInPageState } from '../paths'
-import { CURRENT_PASSWORD_RULE_LABEL, hasErrors, validateNewPassword, type NewPasswordErrors, type NewPasswordForm } from '../validation'
+import { hasErrors, validateNewPassword, type NewPasswordErrors, type NewPasswordForm } from '../validation'
 
 /** 後端接受的密碼長度上限 */
 const PASSWORD_MAX_LENGTH = 128
@@ -74,7 +74,7 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
     watch.resume()
     return () => watch.stop()
   }, [watch])
-  // 後端只要求新密碼不可與目前密碼相同：規則以目前密碼判斷，文字也改成「不可與目前密碼相同」
+  // 後端只要求新密碼不可與目前密碼相同：規則以目前密碼判斷
   const history = [pending.currentPassword]
 
   const edit = (field: keyof NewPasswordForm, value: string) => {
@@ -105,7 +105,7 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
     event.preventDefault()
     if (submitting || outcomeUnknown) return
     setSaveError(null)
-    const formErrors = validateNewPassword(form, history, CURRENT_PASSWORD_RULE_LABEL)
+    const formErrors = validateNewPassword(form, history)
     if (!formErrors.next && form.next.length > PASSWORD_MAX_LENGTH) formErrors.next = `密碼最多 ${PASSWORD_MAX_LENGTH} 個字元`
     if (hasErrors(formErrors)) {
       setErrors(formErrors)
@@ -214,7 +214,7 @@ function ChangePasswordForm({ pending, from }: { pending: PendingSignIn; from: u
               onChange={(event) => edit('confirm', event.target.value)}
             />
           </div>
-          <PasswordRulesPanel password={form.next} history={history} historyLabel={CURRENT_PASSWORD_RULE_LABEL} />
+          <PasswordRulesPanel password={form.next} history={history} />
           {outcomeUnknown ? (
             <Button className="h-11 w-full" onClick={() => backToSignIn()}>
               返回登入

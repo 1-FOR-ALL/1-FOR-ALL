@@ -37,13 +37,14 @@ export function BroadcastFormFields({
   values: BroadcastFormValues
   errors: BroadcastFormErrors
   setField: <K extends keyof BroadcastFormValues>(key: K, value: BroadcastFormValues[K]) => void
-  now: Date
+  /** 時間選擇器最早可選的時間；null 表示不限制（後端模式：是否早於現在由後端判斷，不用這台電腦的時間擋） */
+  now: Date | null
   lockedStart?: string
   /** dialog：重新發布彈窗（畫板 6-1）用，標題為「新的…」、按鈕文字欄較窄、顯示範圍一行 */
   variant?: 'page' | 'dialog'
 }) {
   const inDialog = variant === 'dialog'
-  const minValue = toLocalInputValue(now)
+  const minValue = now ? toLocalInputValue(now) : undefined
   const messageCount = countChars(values.message.trim())
   const buttonCount = countChars(values.button_text.trim())
 

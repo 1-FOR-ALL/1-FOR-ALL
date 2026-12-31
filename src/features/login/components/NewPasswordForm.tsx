@@ -27,7 +27,7 @@ export function NewPasswordForm({
   /** 表單上方固定顯示的提示列 */
   notice?: ReactNode
   /**
-   * 這次讀不到登入資料：停用送出，「不可與前 3 次密碼相同」顯示中性（history 是預設值，不可拿來判斷）。
+   * 這次讀不到登入資料：停用送出，「不可與目前密碼相同」顯示中性（history 是預設值，不可拿來判斷）。
    * 輸入的內容保留，讀取恢復後照常判斷與送出
    */
   unreadable?: boolean
@@ -66,7 +66,7 @@ export function NewPasswordForm({
       throw error
     }
     if (result === 'history') {
-      setErrors({ next: RULES_FIELD_ERROR, banner: { title: '新密碼不符合規則', message: '尚未符合：不可與前 3 次密碼相同' } })
+      setErrors({ next: RULES_FIELD_ERROR, banner: { title: '新密碼不符合規則', message: '尚未符合：不可與目前密碼相同' } })
       return
     }
     if (result === 'ok') {

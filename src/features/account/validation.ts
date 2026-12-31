@@ -34,10 +34,11 @@ export const PASSWORD_RULES: PasswordRule[] = [
   { id: 'lower', label: '包含小寫英文字母', shortLabel: '包含小寫英文字母' },
   { id: 'digit', label: '包含數字', shortLabel: '包含數字' },
   { id: 'symbol', label: '包含特殊符號（如 ! @ # $）', shortLabel: '包含特殊符號' },
-  { id: 'history', label: '不可與前 3 次密碼相同', shortLabel: '不可與前 3 次密碼相同' },
+  // 與後端一致：只比對目前密碼（後端只存目前密碼的雜湊值，沒有密碼歷史）
+  { id: 'history', label: '不可與目前密碼相同', shortLabel: '不可與目前密碼相同' },
 ]
 
-/** 每條規則是否符合；history 為最近 3 次密碼（含目前密碼） */
+/** 每條規則是否符合；history 為新密碼不可相同的密碼（目前密碼） */
 export function passwordRules(password: string, history: string[]): Record<PasswordRuleId, boolean> {
   return {
     length: password.length >= 8,

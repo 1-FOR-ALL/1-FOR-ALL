@@ -4,7 +4,13 @@ export interface Proof {
   data: string
 }
 
-const PROOF_LIMIT = 1024 * 1024
+export const PROOF_LIMIT_MIB = { demo: 1, api: 5 } as const
+export type ProofMode = keyof typeof PROOF_LIMIT_MIB
+
+function proofLimitBytes(mode: ProofMode) {
+  return PROOF_LIMIT_MIB[mode] * 1024 * 1024
+}
+
 export const PROOF_TYPES: readonly Proof['type'][] = ['application/pdf', 'image/png', 'image/jpeg']
 
 function isProofType(value: unknown): value is Proof['type'] {
@@ -40,8 +46,11 @@ function isCompleteProof(bytes: Uint8Array, type: Proof['type']) {
   return false
 }
 
-function decodeProof(data: string) {
-  return Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))
+export function decodeProof(data: string) {
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
 }
 
 async function hasPdfPages(bytes: Uint8Array) {
@@ -54,7 +63,7 @@ async function hasPdfPages(bytes: Uint8Array) {
   }
 }
 
-export function isProof(value: unknown): value is Proof {
+export function isProof(value: unknown, mode: ProofMode = 'demo'): value is Proof {
   if (typeof value !== 'object' || value === null) return false
   const { name, type, data } = value as Partial<Proof>
   if (
@@ -67,19 +76,19 @@ export function isProof(value: unknown): value is Proof {
   )
     return false
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
-  if ((data.length / 4) * 3 - padding > PROOF_LIMIT) return false
+  if ((data.length / 4) * 3 - padding > proofLimitBytes(mode)) return false
   return detectType(Uint8Array.from(atob(data.slice(0, 12)), (byte) => byte.charCodeAt(0))) === type
 }
 
-export async function isSubmissionProof(value: unknown): Promise<boolean> {
-  if (!isProof(value)) return false
+export async function isSubmissionProof(value: unknown, mode: ProofMode = 'demo'): Promise<boolean> {
+  if (!isProof(value, mode)) return false
   const bytes = decodeProof(value.data)
   if (!isCompleteProof(bytes, value.type)) return false
   return value.type !== 'application/pdf' || hasPdfPages(bytes)
 }
 
-export async function readProof(file: File): Promise<Proof> {
-  if (file.size > PROOF_LIMIT) throw new Error('證明文件須為 1 MiB 以下。')
+export async function readProof(file: File, mode: ProofMode = 'demo'): Promise<Proof> {
+  if (file.size > proofLimitBytes(mode)) throw new Error(`證明文件須為 ${PROOF_LIMIT_MIB[mode]} MiB 以下。`)
   const bytes = new Uint8Array(await file.arrayBuffer())
   const type = detectType(bytes)
   if (!type || (file.type && file.type !== type)) throw new Error('請選擇有效的 PDF、PNG 或 JPEG 檔案。')
@@ -101,8 +110,8 @@ export async function readProof(file: File): Promise<Proof> {
   return { name: file.name, type, data: btoa(encoded) }
 }
 
-export function previewProof(proof: Proof) {
-  if (!isProof(proof)) return
+export function previewProof(proof: Proof, mode: ProofMode = 'demo') {
+  if (!isProof(proof, mode)) return
   const bytes = decodeProof(proof.data)
   const url = URL.createObjectURL(new Blob([bytes], { type: proof.type }))
   window.open(url, '_blank', 'noopener,noreferrer')

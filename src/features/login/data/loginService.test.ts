@@ -153,13 +153,35 @@ describe('expired password', () => {
     expect(service.ticketUserId('t2', at(11, 6))).toBe(16)
   })
 
-  it('password history keeps the 3 most recent', () => {
+  it('only the current password is kept: an earlier password can be used again', () => {
     const { service } = setup()
-    for (const password of ['Abcdef1!', 'Bcdefg2@', 'Cdefgh3#']) {
+    for (const password of ['Abcdef1!', 'Bcdefg2@', 'Passw0rd!']) {
       const { token } = service.requestReset('xiaoming.wang@company.com', at(10)) as { token: string }
       expect(service.resetPassword(token, password, at(10))).toEqual({ ok: true })
     }
-    expect(service.passwordHistory(9)).toEqual(['Cdefgh3#', 'Bcdefg2@', 'Abcdef1!'])
+    expect(service.passwordHistory(9)).toEqual(['Passw0rd!'])
+    const { token } = service.requestReset('xiaoming.wang@company.com', at(10)) as { token: string }
+    expect(service.resetPassword(token, 'Passw0rd!', at(10))).toEqual({ ok: false, reason: 'history' })
+  })
+
+  it('an earlier version that kept 3 passwords: only the first one (current) counts', () => {
+    const { storage } = setup()
+    storage.data.set(
+      LOGIN_STORAGE_KEY,
+      JSON.stringify({
+        accounts: { '9': { passwords: ['Cdefgh3#', 'Bcdefg2@', 'Abcdef1!'], passwordChangedAt: '2026-12-01T09:00' } },
+        failures: {},
+        resets: {},
+        tickets: {},
+      }),
+    )
+    const service = createLoginService({ storage })
+    expect(service.passwordHistory(9)).toEqual(['Cdefgh3#'])
+    expect(service.passwordStatus(9, at(10)).passwords).toEqual(['Cdefgh3#'])
+    expect(service.signIn('user009', 'Cdefgh3#', at(10)).status).toBe('ok')
+    expect(service.changePassword(9, 'Cdefgh3#', 'Cdefgh3#', at(10))).toEqual({ ok: false, reason: 'history' })
+    expect(service.changePassword(9, 'Cdefgh3#', 'Abcdef1!', at(10)).ok).toBe(true)
+    expect(JSON.parse(storage.data.get(LOGIN_STORAGE_KEY)!).accounts['9'].passwords).toEqual(['Abcdef1!'])
   })
 
   it('completeSignIn requires the password change first', () => {
@@ -517,7 +539,7 @@ describe('password change by a signed-in user', () => {
     const { storage, service } = setup()
     expect(service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))).toEqual({ ok: true, dueDate: '2027-03-08T14:00' })
     expect(service.passwordStatus(9, at(15))).toEqual({
-      passwords: ['Abcdef1!', 'Passw0rd!'],
+      passwords: ['Abcdef1!'],
       changedAt: '2026-12-08T14:00',
       unreadable: false,
     })
@@ -538,13 +560,15 @@ describe('password change by a signed-in user', () => {
   })
 
   // spectra-scenario: account-security / Password changed in another tab meanwhile
-  it('a wrong current password or a recent password changes nothing', () => {
+  it('a wrong current password or the current password as the new one changes nothing', () => {
     const { storage, service } = setup()
     service.changePassword(9, 'Passw0rd!', 'Abcdef1!', at(14))
     const saved = storage.data.get(LOGIN_STORAGE_KEY)
     expect(service.changePassword(9, 'Passw0rd!', 'Bcdefg2@', at(15))).toEqual({ ok: false, reason: 'current' })
-    expect(service.changePassword(9, 'Abcdef1!', 'Passw0rd!', at(15))).toEqual({ ok: false, reason: 'history' })
+    expect(service.changePassword(9, 'Abcdef1!', 'Abcdef1!', at(15))).toEqual({ ok: false, reason: 'history' })
     expect(storage.data.get(LOGIN_STORAGE_KEY)).toBe(saved)
+    // 更早的密碼不再擋：只比對目前密碼
+    expect(service.changePassword(9, 'Abcdef1!', 'Passw0rd!', at(15)).ok).toBe(true)
   })
 
   // spectra-scenario: account-security / Save fails
@@ -781,7 +805,7 @@ describe('a temporary read failure', () => {
 
     state.failing = false
     expect(service.passwordStatus(9, at(15))).toEqual({
-      passwords: ['Abcdef1!', 'Passw0rd!'],
+      passwords: ['Abcdef1!'],
       changedAt: '2026-12-08T14:00',
       unreadable: false,
     })

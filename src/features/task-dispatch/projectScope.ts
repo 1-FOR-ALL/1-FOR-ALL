@@ -21,6 +21,7 @@ export function projectWorkspace(snapshot: TaskSnapshot, actorId: number, projec
   if (!projectId) return workspace
   const inProject = (task: Task) => task.projectId === projectId
   const all = snapshot.tasks.filter(inProject)
+  if (snapshot.actor) return { ...workspace, tasks: all, mine: workspace.mine.filter(inProject) }
   const mine = workspace.mine.filter(inProject)
   if (workspace.role === 'admin') return { ...workspace, tasks: all, mine } as TaskWorkspace
   const tasks = all.map((task) => {
@@ -68,6 +69,8 @@ export function managesTask(
 }
 
 export function pendingTaskReviews(tasks: readonly Task[], actorId: number) {
+  if (!tasks.length) return []
+  if (tasks[0].remote) return tasks.filter((task) => task.remote?.canManage && !taskLocked(task) && pendingTaskSubmission(task))
   const actor = findTaskUser(actorId)
   if (actor?.role !== 'manager') return []
   return tasks.filter(

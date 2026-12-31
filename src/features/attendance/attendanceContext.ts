@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from 'react'
-import type { createAttendanceStore } from './storage'
+import type { AttendanceStore } from './storage'
 
-export const AttendanceContext = createContext<ReturnType<typeof createAttendanceStore> | null>(null)
+export const AttendanceContext = createContext<AttendanceStore | null>(null)
 
 export function useAttendance() {
   const store = useContext(AttendanceContext)

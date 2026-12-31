@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CurrentUserContext } from '../../auth/currentUserContext'
+import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
 import { mockUsers } from '../../mocks/users'
 import { AnnouncementsProvider } from '../announcements/AnnouncementsProvider'
 import { featureModule as announcementsModule } from '../announcements/module'
@@ -32,11 +33,28 @@ vi.mock('../task-dispatch/indexedTaskStorage', () => ({
 }))
 
 let storedTasks: StoredTasks | null
+let includeSyncingLeave = false
 
 vi.mock('../attendance/indexedAttendanceStorage', () => {
   const indexedAttendanceStorage: AttendancePersistence = {
     async transact(operation) {
       const snapshot = readStoredSnapshot(undefined)
+      if (includeSyncingLeave) {
+        const mine = snapshot.requests.find((item) => item.employeeId === 9 && item.application.type === 'leave' && !item.decision)!
+        snapshot.requests.push({
+          ...mine,
+          id: 'leave-syncing',
+          remote: {
+            id: 'syncing',
+            reviewer: false,
+            name: '測試申請人',
+            department: null,
+            attachmentCount: 0,
+            requiresAttachment: false,
+            awaitingStatus: true,
+          },
+        })
+      }
       snapshot.records.push({ employeeId: 9, date: '2026-12-15', clockIn: '09:00', clockOut: null })
       snapshot.requests.push({
         id: 'pending-correction',
@@ -60,6 +78,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 15, 12))
   localStorage.clear()
   storedTasks = null
+  includeSyncingLeave = false
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -72,6 +91,27 @@ afterEach(async () => {
   container.remove()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+it('首頁依台灣日期顯示打卡，主管點查看明細直接進入個人出勤', async () => {
+  vi.setSystemTime(new Date('2026-12-15T23:30:00+08:00'))
+  // 模擬電腦當地日期已是隔天，台灣仍是 15 日。
+  const getDate = Date.prototype.getDate
+  const localDay = vi.spyOn(Date.prototype, 'getDate').mockImplementation(function (this: Date) {
+    return this.getTime() === Date.now() ? 16 : getDate.call(this)
+  })
+  try {
+    await openAs(9)
+    expect(container.querySelector('[aria-labelledby="home-attendance"]')?.textContent).toContain('09:00')
+  } finally {
+    localDay.mockRestore()
+  }
+  const page = await openAs(1)
+  const details = container.querySelector<HTMLAnchorElement>('[aria-labelledby="home-attendance"] a')
+  await click(details)
+  expect(page.state.location.pathname).toBe('/attendance')
+  expect(page.state.location.search).toBe('?view=personal')
+  expect(container.querySelector('h1')?.textContent).toContain('出缺勤管理首頁')
 })
 
 async function openAs(userId: number, path = '/') {
@@ -88,7 +128,9 @@ async function openAs(userId: number, path = '/') {
         <AnnouncementsProvider>
           <AttendanceProvider>
             <CalendarProvider>
-              <RouterProvider router={router!} />
+              <TopBarTabsContext.Provider value={{ tabs: null, setTabs: vi.fn() }}>
+                <RouterProvider router={router!} />
+              </TopBarTabsContext.Provider>
             </CalendarProvider>
           </AttendanceProvider>
         </AnnouncementsProvider>
@@ -265,6 +307,21 @@ it('員工從進度追蹤查看待審核請假並可撤回，出缺勤一般清�
   await click(button(container, '待審核申請'))
   expect(dialog()?.textContent).toContain('共 2 筆')
   expect(dialog()?.textContent).toContain('補登')
+})
+
+it('同一筆同步中的請假在首頁、個人統計和兩種清單都另計，首頁不混入補登', async () => {
+  includeSyncingLeave = true
+  await openAs(9)
+  const entry = progress().querySelector<HTMLAnchorElement>('a[href="/attendance?show=pending-leave"]')
+  expect(entry?.textContent).toMatch(/等候.*審核 1 筆.*1 筆狀態同步中/)
+  await click(entry)
+  expect(dialog()?.textContent).toMatch(/共 1 筆.*1 筆狀態同步中/)
+  expect(dialog()?.textContent).not.toContain('補登')
+  await click(button(dialog()!, '關閉'))
+  const all = button(container, '待審核申請')
+  expect(all.textContent).toMatch(/2 筆.*1 筆狀態同步中/)
+  await click(all)
+  expect(dialog()?.textContent).toMatch(/共 2 筆.*1 筆狀態同步中/)
 })
 
 it('管理員只在進度追蹤看到已完成成果，兩區皆無待審核請假入口', async () => {

@@ -1,6 +1,8 @@
 import type { ApprovalRequest, WorkflowAction, WorkflowError } from '../domain/types'
 import { applyAction } from '../domain/workflow'
+import { isApiEnabled } from '../../../lib/api/client'
 import { buildDemoRequests } from '../mocks/demoRequests'
+import { getApiApprovalStore } from './apiApprovalStore'
 import { validateRequests } from './validateRequests'
 
 /**
@@ -35,13 +37,26 @@ export const STALE_MESSAGE = '這筆申請已在其他分頁更新，這次的�
 
 export type DispatchResult =
   | { ok: true; request: ApprovalRequest; /** false 代表瀏覽器不能儲存，變更只留在記憶體 */ persisted: boolean }
-  | { ok: false; error: WorkflowError; /** 申請已被其他分頁更新時附上最新的申請，頁面用它記下新的版本 */ latest?: ApprovalRequest }
+  | {
+      ok: false
+      error: WorkflowError
+      /** 申請已被其他分頁更新時附上最新的申請，頁面用它記下新的版本 */
+      latest?: ApprovalRequest
+      /** 後端模式送出途中失敗、但草稿已存好時附上存好的申請：表單接著編輯它，重試時不會再建立第二份草稿 */
+      savedDraft?: ApprovalRequest
+      /** 沒有上傳成功的附件（表單上的附件 id），重試時再上傳 */
+      failedAttachments?: string[]
+      /** 表單仍保留、但已在其他地方刪掉的後端附件 id：這次沒有異動附件，也沒有送出，表單移除它們後請使用者確認 */
+      removedElsewhereIds?: string[]
+    }
 
 /**
- * 申請的版本：每個動作都會更新 updatedAt，核准、退回等也會新增歷程。
+ * 申請的版本：每個動作都會更新 updatedAt，核准、退回等也會新增歷程；後端資料改用 revision。
  * 頁面記下使用者看到的版本，送出時交給 dispatch 比對。
  */
 export function requestVersion(request: ApprovalRequest): string {
+  // 後端資料的版本就是 revision（每次異動加 1），送出時原樣帶回
+  if (request.revision !== undefined) return String(request.revision)
   return `${request.updatedAt}|${request.history.length}|${request.status}|${request.currentStageIndex}`
 }
 
@@ -413,8 +428,12 @@ export function syncAcrossTabs(
 
 let singleton: ApprovalStore | null = null
 
-/** 全站共用的 store；第一次使用時才讀取資料，並監聽其他分頁的修改 */
+/**
+ * 全站共用的 store；第一次使用時才讀取資料，並監聽其他分頁的修改。
+ * 設定了後端網址（isApiEnabled）時改用後端的 store（見 apiApprovalStore.ts），不讀寫本機的示範資料。
+ */
 export function getApprovalStore(): ApprovalStore {
+  if (isApiEnabled()) return getApiApprovalStore()
   if (!singleton) {
     const channel = typeof window === 'undefined' ? null : getBrowserChannel()
     const store = createApprovalStore(

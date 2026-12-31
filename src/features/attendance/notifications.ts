@@ -3,7 +3,7 @@ import type { AttendanceSnapshot } from './model.ts'
 
 export function attendanceNotificationsForUser(snapshot: AttendanceSnapshot, userId: number) {
   return snapshot.requests.flatMap(({ id, employeeId, application, decision }) => {
-    if (employeeId !== userId || !decision || decision.status === 'withdrawn') return []
+    if (employeeId !== userId || !decision?.decidedAt || decision.status === 'withdrawn') return []
     return [
       {
         id,

@@ -10,7 +10,7 @@ import { usePublishFlow } from './usePublishFlow'
 
 /** 建立廣播（畫板 2、2-2、2-3、2-4） */
 export function CreateBroadcastPage() {
-  const { now, activeBroadcasts } = useBroadcasts()
+  const { now, trustLocalClock, activeBroadcasts } = useBroadcasts()
   const { getDraft, saveDraft, requestClose, closeTab } = useBroadcastTabs()
   const form = useBroadcastForm({
     initial: EMPTY_FORM,
@@ -22,7 +22,7 @@ export function CreateBroadcastPage() {
   return (
     <section className="flex flex-col gap-6 px-8 py-8">
       <PageHeader title="建立廣播" />
-      <BroadcastFormFields values={form.values} errors={form.errors} setField={form.setField} now={now} />
+      <BroadcastFormFields values={form.values} errors={form.errors} setField={form.setField} now={trustLocalClock ? now : null} />
       <div className="mt-6 flex items-center justify-end gap-2">
         {flow.formNotice && (
           <div className="mr-auto">

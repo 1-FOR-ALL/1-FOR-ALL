@@ -5,7 +5,8 @@ import { parseLocalDateTime, validateBroadcastForm, type BroadcastFormErrors, ty
 
 /**
  * 廣播資料的純函式操作：輸入目前清單，回傳新的清單，不直接讀寫 storage。
- * BroadcastsProvider 負責保存；之後串 API 時這些操作改成呼叫後端。
+ * 示範模式（LocalBroadcastsProvider）用它們計算寫入的結果並負責保存；後端模式的寫入在 api.ts，
+ * 兩種模式都用下面的 select 函式依目前時間篩選清單。
  */
 
 function cleanOptional(value: string): string | null {
