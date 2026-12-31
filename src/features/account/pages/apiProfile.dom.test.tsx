@@ -164,6 +164,44 @@ describe('Profile data in backend mode: pages', () => {
     expect(avatarOf()).toBe('https://files.test/new.jpg')
   })
 
+  it('a new address that loaded once and expires on another page reads again and shows the next address', async () => {
+    replies.push(me({ avatar_url: 'https://files.test/a.jpg' }), me({ avatar_url: 'https://files.test/b.jpg' }))
+    await open('/account/profile')
+    await act(async () => {
+      visible('main img')[0].dispatchEvent(new Event('error'))
+    })
+    await settle()
+    expect(avatarOf()).toBe('https://files.test/b.jpg')
+    await act(async () => {
+      visible('main img')[0].dispatchEvent(new Event('load'))
+    })
+
+    replies.push(me({ avatar_url: 'https://files.test/c.jpg' }))
+    await go(app.router, '/account')
+    await settle()
+    await act(async () => {
+      visible('main img')[0].dispatchEvent(new Event('error'))
+    })
+    await settle()
+    expect(avatarOf()).toBe('https://files.test/c.jpg')
+    expect(calls.filter((call) => call === 'GET /api/auth/me')).toHaveLength(3)
+  })
+
+  it('the address from the new read failing right away does not read again', async () => {
+    replies.push(me({ avatar_url: 'https://files.test/a.jpg' }), me({ avatar_url: 'https://files.test/b.jpg' }))
+    await open('/account/profile')
+    await act(async () => {
+      visible('main img')[0].dispatchEvent(new Event('error'))
+    })
+    await settle()
+    await act(async () => {
+      visible('main img')[0].dispatchEvent(new Event('error'))
+    })
+    await settle()
+    expect(avatarOf()).toBe('initial')
+    expect(calls.filter((call) => call === 'GET /api/auth/me')).toHaveLength(2)
+  })
+
   // spectra-scenario: account-profile / Loading and failure
   it('loading, then 無法讀取個人資料（無法連線到伺服器） with 重新載入, then the backend data', async () => {
     const pending = deferred()
@@ -497,6 +535,49 @@ describe('Saving profile changes to the backend', () => {
     await click(saveButton())
     await settle()
     expect(mainText()).not.toContain('儲存失敗')
+    expect(dialog()).toBeNull()
+  })
+
+  // 存電話時另一個分頁登入別人：頭像 API 會用當下的憑證，不能送出，否則改到別人的頭像
+  for (const change of ['upload', 'remove'] as const) {
+    it(`another user signs in while the phone is saving: the avatar ${change} is not sent and no success is shown`, async () => {
+      replies.push(me({ phone: '0912-345-678', avatar_url: 'https://files.test/ming.jpg' }))
+      const patch = deferred()
+      writes.push(patch.promise)
+      await open('/account/profile/edit')
+      await type(field('電話'), '0987-654-321')
+      if (change === 'upload') await chooseAvatar()
+      else await click(byText('移除'))
+      await click(saveButton())
+
+      replies.push(me({ id: '10', employee_no: 'E0010', name: '林冠宇', avatar_url: 'https://files.test/lin.jpg' }))
+      forgetApiSessionInPage()
+      signIn(10, 'tok-10', '林冠宇')
+      await app.setUser(10)
+      await settle()
+      await act(async () => patch.resolve(me({ phone: '0987-654-321' })))
+      await settle()
+      expect(sent.map((request) => request.route)).toEqual(['PATCH /api/auth/me'])
+      expect(dialog()).toBeNull()
+      expect(avatarOf('林冠宇')).toBe('https://files.test/lin.jpg')
+    })
+  }
+
+  it('the same user gets a new access token while the phone is saving: the avatar is not sent', async () => {
+    replies.push(me({ phone: '0912-345-678' }))
+    const patch = deferred()
+    writes.push(patch.promise)
+    await open('/account/profile/edit')
+    await type(field('電話'), '0987-654-321')
+    await chooseAvatar()
+    await click(saveButton())
+
+    replies.push(me({ phone: '0987-654-321' }))
+    signIn(9, 'tok-9b', '王小明')
+    await settle()
+    await act(async () => patch.resolve(me({ phone: '0987-654-321' })))
+    await settle()
+    expect(sent.map((request) => request.route)).toEqual(['PATCH /api/auth/me'])
     expect(dialog()).toBeNull()
   })
 

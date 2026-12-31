@@ -29,7 +29,13 @@ export function ProfilePage() {
   return (
     <Page title="個人資訊">
       <Card className="flex items-center gap-6">
-        <Avatar name={currentUser.name} src={profile?.avatarUrl ?? null} size={64} onError={view.reportAvatarError} />
+        <Avatar
+          name={currentUser.name}
+          src={profile?.avatarUrl ?? null}
+          size={64}
+          onError={view.reportAvatarError}
+          onLoad={view.reportAvatarLoad}
+        />
         <div className="min-w-0 flex-1">
           <p className="text-[20px] leading-7 font-bold">{currentUser.name}</p>
           <p className="text-[13px] leading-5 text-ink-2">

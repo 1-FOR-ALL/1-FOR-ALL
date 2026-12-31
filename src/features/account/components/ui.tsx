@@ -37,7 +37,19 @@ export function ErrorBanner({ title, message }: { title: string; message?: strin
  * 頭像：有圖片時顯示圖片，沒有或圖片載入失敗時顯示姓名第一個字。
  * onError 收到載入失敗的網址（後端的頭像網址是短效的，頁面用它重新讀取個人資料）。
  */
-export function Avatar({ name, src, size, onError }: { name: string; src: string | null; size: 64 | 80; onError?: (src: string) => void }) {
+export function Avatar({
+  name,
+  src,
+  size,
+  onError,
+  onLoad,
+}: {
+  name: string
+  src: string | null
+  size: 64 | 80
+  onError?: (src: string) => void
+  onLoad?: (src: string) => void
+}) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const box = size === 64 ? 'size-16' : 'size-20'
   if (src && src !== failedSrc) {
@@ -50,6 +62,7 @@ export function Avatar({ name, src, size, onError }: { name: string; src: string
           setFailedSrc(src)
           onError?.(src)
         }}
+        onLoad={() => onLoad?.(src)}
       />
     )
   }

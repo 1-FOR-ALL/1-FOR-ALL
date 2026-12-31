@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import { readApiSession, subscribeApiSession, tokenFingerprint } from '../../../auth/apiSession'
+import { readApiSession, readApiSessionState, subscribeApiSession, tokenFingerprint } from '../../../auth/apiSession'
 import { ApiError, isApiEnabled } from '../../../lib/api/client'
 import { fetchProfile, type ApiProfile } from './profileApi'
 import { useAccount } from './useAccount'
@@ -9,7 +9,8 @@ import { useAccount } from './useAccount'
  * 示範模式：帳號資料（mock 為底、eip.account.v1 覆蓋）。
  * 後端模式：GET /api/auth/me。結果放在模組層級，以「登入者 id＋登入憑證」為鍵，三個頁面共用，切換頁面不重複請求；
  * 換帳號或換憑證時丟掉前一份、取消舊請求，晚到的舊回應不採用。重新載入（retry）才重讀。
- * 寫入成功後以 update 更新這一份；頭像網址是短效的，圖片載入失敗時以 reportAvatarError 在背景重讀一次。
+ * 寫入成功後以 update 更新這一份；頭像網址是短效的，圖片載入失敗時以 reportAvatarError 在背景重讀一次，
+ * 重讀得到的網址成功載入後（reportAvatarLoad）解除限制，之後它過期時可以再重讀。
  */
 
 export type ProfileView =
@@ -24,7 +25,7 @@ interface Entry {
   controller: AbortController
   /** 已因圖片載入失敗而重讀過的頭像網址 */
   reportedUrls: Set<string>
-  /** 圖片載入失敗後重讀得到的網址；它再失敗就不再重讀 */
+  /** 圖片載入失敗後重讀得到、還沒成功載入過的網址；它再失敗就不再重讀（新網址立即失敗時不一直重讀） */
   rereadUrl: string | null
 }
 
@@ -49,6 +50,16 @@ function subscribe(listener: () => void): () => void {
 function keyOf(userId: number): string {
   const session = readApiSession()
   return `${userId}:${session ? tokenFingerprint(session.token) : ''}`
+}
+
+/**
+ * 目前確實讀到的登入者與憑證（格式同 keyOf）。沒有憑證、已到期或這次讀不到存檔（不知道現在是誰）時為 null。
+ * 寫入途中用它確認登入者沒有換：登入者 id 取自登入憑證本身，不用畫面上的使用者
+ */
+export function currentProfileOwner(): string | null {
+  const state = readApiSessionState()
+  if (state.status !== 'ok' || !state.verified) return null
+  return `${state.session.user.id}:${tokenFingerprint(state.session.token)}`
 }
 
 function start(target: Entry) {
@@ -119,6 +130,14 @@ function reportAvatarError(key: string, url: string) {
   )
 }
 
+/** 畫面上的頭像網址載入成功：重讀得到的網址可以用了，之後它過期失敗時可以再重讀 */
+function reportAvatarLoad(key: string, url: string) {
+  const target = entry
+  if (target?.key !== key || target.state.status !== 'ready') return
+  if (target.state.profile.avatarUrl !== url || target.rereadUrl !== url) return
+  target.rereadUrl = null
+}
+
 /** 讀到的個人資料；讀取中、失敗時為 undefined */
 export function profileOf(view: ProfileView): ApiProfile | undefined {
   return view.status === 'ready' ? view.profile : undefined
@@ -136,6 +155,10 @@ export type ProfileHandle = ProfileView & {
   update: (change: Partial<ApiProfile>) => void
   /** 頭像圖片載入失敗時呼叫，傳入失敗的網址 */
   reportAvatarError: (url: string) => void
+  /** 頭像圖片載入成功時呼叫，傳入載入的網址 */
+  reportAvatarLoad: (url: string) => void
+  /** 這個畫面讀取資料用的登入者與憑證（格式同 currentProfileOwner） */
+  ownerKey: string
 }
 
 /** 登入者的員工編號、職稱、Email、電話、頭像 */
@@ -158,7 +181,8 @@ export function useProfile(userId: number): ProfileHandle {
   const onRetry = useCallback(() => retry(key), [key])
   const onUpdate = useCallback((change: Partial<ApiProfile>) => update(key, change), [key])
   const onAvatarError = useCallback((url: string) => reportAvatarError(key, url), [key])
-  const handlers = { retry: onRetry, update: onUpdate, reportAvatarError: onAvatarError }
+  const onAvatarLoad = useCallback((url: string) => reportAvatarLoad(key, url), [key])
+  const handlers = { retry: onRetry, update: onUpdate, reportAvatarError: onAvatarError, reportAvatarLoad: onAvatarLoad, ownerKey: key }
 
   if (!api) {
     const { employeeNo, jobTitle, email, phone, avatar } = account

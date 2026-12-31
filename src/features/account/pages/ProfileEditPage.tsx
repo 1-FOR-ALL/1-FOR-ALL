@@ -11,7 +11,7 @@ import { Avatar, Card, ErrorBanner, Page } from '../components/ui'
 import { AccountStorageError, type StoredAccount } from '../data/accountStore'
 import { useAccount } from '../data/useAccount'
 import { removeAvatar, updatePhone, uploadAvatar } from '../data/profileApi'
-import { profileOf, useProfile } from '../data/useProfile'
+import { currentProfileOwner, profileOf, useProfile } from '../data/useProfile'
 import { departmentText } from '../profileText'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
@@ -104,6 +104,10 @@ export function ProfileEditPage() {
     if (!phoneResult.ok) return
     const phoneChanged = (phoneResult.value ?? '') !== profile.phone
     const avatar = pending
+    // 按下儲存時的登入者與憑證：要和這個畫面讀資料用的一致；之後每一步都確認沒有換人、換憑證或登出
+    const owner = currentProfileOwner()
+    if (owner === null || owner !== view.ownerKey) return
+    const sameOwner = () => currentProfileOwner() === owner
     // 寫入結果要套用到送出時的登入者（換人後才回來的結果不套用）
     const applyProfile = view.update
     savingRef.current = true
@@ -115,6 +119,7 @@ export function ProfileEditPage() {
         try {
           applyProfile(await updatePhone(phoneResult.value))
         } catch (error) {
+          if (!sameOwner()) return
           if (error instanceof ApiError && error.status === 400) setErrors({ phone: BACKEND_PHONE_FORMAT_ERROR })
           else setSaveError(saveErrorMessage(error, 'phone'))
           return
@@ -122,6 +127,8 @@ export function ProfileEditPage() {
         phoneSaved = true
         setApiPhoneInput(null)
       }
+      // 頭像 API 送出時用的是當下的憑證：換人、換憑證、登出或讀不到登入狀態時不送，避免改到別人的頭像
+      if (avatar.kind !== 'unchanged' && !sameOwner()) return
       try {
         if (avatar.kind === 'selected') applyProfile({ avatarUrl: await uploadAvatar(avatar.dataUrl) })
         if (avatar.kind === 'removed') {
@@ -129,6 +136,7 @@ export function ProfileEditPage() {
           applyProfile({ avatarUrl: null })
         }
       } catch (error) {
+        if (!sameOwner()) return
         const message = saveErrorMessage(error, 'avatar')
         if (message && phoneSaved) {
           // 結果不明時不能說「沒有儲存」
@@ -136,6 +144,7 @@ export function ProfileEditPage() {
         } else setSaveError(message)
         return
       }
+      if (!sameOwner()) return
       setPending({ kind: 'unchanged' })
       setSaved(avatar.kind === 'unchanged' ? 'data' : 'avatar')
     } finally {
@@ -182,7 +191,7 @@ export function ProfileEditPage() {
     <Page title="編輯資料">
       <Card className="flex flex-col gap-6">
         <div className="flex items-center gap-6">
-          <Avatar name={currentUser.name} src={shownAvatar} size={80} onError={view.reportAvatarError} />
+          <Avatar name={currentUser.name} src={shownAvatar} size={80} onError={view.reportAvatarError} onLoad={view.reportAvatarLoad} />
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
               <Button variant="secondary" disabled={saving} onClick={() => fileInput.current?.click()}>

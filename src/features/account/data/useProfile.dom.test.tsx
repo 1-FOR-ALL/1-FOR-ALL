@@ -232,6 +232,33 @@ describe('useProfile: expired avatar address', () => {
     expect(views[0]).toMatchObject({ status: 'ready', profile: { avatarUrl: 'https://files.test/new.jpg' } })
   })
 
+  it('a new address that loaded once and expires later reads again and shows the next address', async () => {
+    replies.push(
+      me('E0009', null, 'https://files.test/a.jpg'),
+      me('E0009', null, 'https://files.test/b.jpg'),
+      me('E0009', null, 'https://files.test/c.jpg'),
+    )
+    await render([9])
+    await act(async () => views[0].reportAvatarError('https://files.test/a.jpg'))
+    await settle()
+    await act(async () => views[0].reportAvatarLoad('https://files.test/b.jpg'))
+    await act(async () => views[0].reportAvatarError('https://files.test/b.jpg'))
+    await settle()
+    expect(calls).toHaveLength(3)
+    expect(views[0]).toMatchObject({ status: 'ready', profile: { avatarUrl: 'https://files.test/c.jpg' } })
+  })
+
+  it('a load of an address other than the one from the new read does not lift the limit', async () => {
+    replies.push(me('E0009', null, 'https://files.test/a.jpg'), me('E0009', null, 'https://files.test/b.jpg'))
+    await render([9])
+    await act(async () => views[0].reportAvatarError('https://files.test/a.jpg'))
+    await settle()
+    await act(async () => views[0].reportAvatarLoad('https://files.test/a.jpg'))
+    await act(async () => views[0].reportAvatarError('https://files.test/b.jpg'))
+    await settle()
+    expect(calls).toHaveLength(2)
+  })
+
   it('an address that is no longer shown does not read again', async () => {
     replies.push(me('E0009', null, 'https://files.test/a.jpg'))
     await render([9])
