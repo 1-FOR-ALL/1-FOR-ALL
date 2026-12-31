@@ -9,11 +9,11 @@
 
 ## Decisions
 
-依登入者隔離，以 before 翻頁讀取含已讀的通知，僅採用 calendar_created、calendar_added、calendar_updated。開啟時逐筆 PUT，失敗保留未讀。匯出採單次授權查詢，沿用原有展開與分類，超限要求縮短。
+依登入者隔離，以 before 翻頁讀取未讀通知，僅採用 calendar_created、calendar_added、calendar_updated。開啟時逐筆 PUT，失敗保留未讀。匯出採單次授權查詢，沿用原有展開與分類，超限要求縮短。
 
 ### 已讀範圍與重試
 
-GET /api/notifications?unread=false&limit=100 以最後一筆 ID 作為下一頁 before。依 target_id 分組，同一行程只顯示一個紅點。開啟詳情時對該組通知逐筆呼叫 PUT /api/notifications/:id/read。成功才移除該筆，重新開啟只重試剩餘未讀。讀取失敗可獨立重查。切換帳號時重建行事曆狀態。
+GET /api/notifications?unread=true&limit=100 以最後一筆 ID 作為下一頁 before。依 target_id 分組，同一行程只顯示一個紅點。開啟詳情時對該組通知逐筆呼叫 PUT /api/notifications/:id/read。成功才移除該筆，重新開啟只重試剩餘未讀。讀取失敗可獨立重查。切換帳號時重建行事曆狀態。
 
 ### 區間與資料完整性
 
@@ -21,7 +21,7 @@ GET /api/calendar/events 使用選取的 from、to。沿用 API 日期契約，�
 
 ### 邀請有效期間
 
-首頁即載入，切換範圍或視窗重新取得焦點會更新。由新到舊遇到移出或取消後，忽略更早的邀請。保留鈴鐺的已讀狀態，避免清除未開啟的通知。代價是必須讀取歷史分頁。查詢中的開啟紀錄只屬於該次查詢，帳號切換即取消。
+首頁即載入，切換範圍或視窗重新取得焦點會更新。無未讀邀請時直接結束。否則以 unread=false 分別依 type 查詢 calendar_removed 與 calendar_cancelled，遇到不晚於最舊未讀邀請的 ID 就停止。僅保留晚於該行程最後一次移出或取消的邀請。保留鈴鐺的已讀狀態，避免清除未開啟的通知。未讀量大時仍須翻頁。查詢中的開啟紀錄只屬於該次查詢，帳號切換即取消。已讀成功時若查詢仍在進行，保留該次開啟紀錄並排除已成功的通知，讓其他行程仍能補送已讀。
 
 ## Risks / Trade-offs
 

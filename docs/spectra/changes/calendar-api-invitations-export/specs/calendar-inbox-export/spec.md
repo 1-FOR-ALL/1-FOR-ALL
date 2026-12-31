@@ -23,6 +23,14 @@ The calendar SHALL read authorized unread event notifications and acknowledge on
 - **WHEN** the user opens details during an active notification request
 - **THEN** only unread invitations for that event from that request SHALL be acknowledged once, ignoring aborted queries and later updates
 
+#### Scenario: Overlapping acknowledgements
+- **WHEN** the first acknowledgement succeeds during a refresh after a second event was opened
+- **THEN** the calendar SHALL acknowledge both events once and ignore stale copies of acknowledged notices
+
+#### Scenario: Bounded notification history
+- **WHEN** the unread query finishes
+- **THEN** the calendar SHALL skip history for an empty inbox or scan only removals and cancellations down to the oldest unread invitation
+
 #### Scenario: Open invitation
 - **WHEN** an invitee opens an event with multiple unread invitations
 - **THEN** only those notifications are acknowledged and failed acknowledgements remain unread

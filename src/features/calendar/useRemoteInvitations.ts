@@ -4,30 +4,72 @@ import { authorizedRequest } from '../../auth/authApi'
 type Notice = { id: string | number; target_id: string | number; type: string; is_read: boolean }
 const invitations = new Set(['calendar_created', 'calendar_added', 'calendar_updated'])
 
-// 後端依通知 ID 由新到舊排列；同一行程可能有多筆邀請與更新。
-export async function readInvitations(signal: AbortSignal) {
-  const groups = new Map<string, string[]>()
-  // 鈴鐺讀過的取消與移出通知仍界定邀請有效期間，跨頁沿用同一份分界。
-  const ended = new Set<string>()
-  const params = new URLSearchParams({ unread: 'false', limit: '100' })
+const pageSize = 100
+
+function positiveId(value: Notice['id']) {
+  if (!/^[1-9]\d*$/.test(String(value))) throw new Error('行程通知編號無效')
+  return String(value)
+}
+
+// 後端依 ID 由新到舊排列，before 不包含上一頁最後一筆。
+async function* pages(signal: AbortSignal, type?: string) {
+  const params = new URLSearchParams({ unread: String(!type), limit: String(pageSize) })
+  if (type) params.set('type', type)
   while (true) {
     const rows = await authorizedRequest<Notice[]>('/api/notifications?' + params, { signal })
     signal.throwIfAborted()
-    for (const row of rows) {
-      if (!row.target_id) continue
-      if (row.type === 'calendar_removed' || row.type === 'calendar_cancelled') ended.add(String(row.target_id))
-      if (!invitations.has(row.type) || row.is_read || ended.has(String(row.target_id))) continue
-      if (!/^[1-9]\d*$/.test(String(row.id)) || !/^[1-9]\d*$/.test(String(row.target_id))) throw new Error('行程通知編號無效')
-      const key = String(row.target_id)
-      const ids = groups.get(key) ?? []
-      ids.push(String(row.id))
-      groups.set(key, ids)
-    }
-    if (rows.length < 100) return groups
-    const cursor = String(rows[rows.length - 1].id)
-    if (cursor === params.get('before')) throw new Error('通知分頁異常')
+    yield rows
+    if (rows.length < pageSize) return
+    const cursor = positiveId(rows[rows.length - 1].id)
+    const before = params.get('before')
+    if (before && BigInt(cursor) >= BigInt(before)) throw new Error('通知分頁異常')
     params.set('before', cursor)
   }
+}
+
+// 鈴鐺已讀的移出與取消仍有效，只查比最舊未讀邀請更新的分界。
+async function findBoundaries(signal: AbortSignal, type: string, oldest: string) {
+  const boundaries = new Map<string, bigint>()
+  for await (const rows of pages(signal, type)) {
+    for (const row of rows) {
+      if (row.type !== type || !row.target_id) continue
+      const id = BigInt(positiveId(row.id))
+      if (id <= BigInt(oldest)) return boundaries
+      const key = String(row.target_id)
+      if (!boundaries.has(key)) boundaries.set(key, id)
+    }
+  }
+  return boundaries
+}
+
+export async function readInvitations(signal: AbortSignal) {
+  const groups = new Map<string, string[]>()
+  let oldest = ''
+  for await (const rows of pages(signal)) {
+    for (const row of rows) {
+      if (!invitations.has(row.type) || row.is_read || !row.target_id) continue
+      const key = positiveId(row.target_id)
+      const ids = groups.get(key) ?? []
+      oldest = positiveId(row.id)
+      ids.push(oldest)
+      groups.set(key, ids)
+    }
+  }
+  if (!oldest) return groups
+  const [removed, cancelled] = await Promise.all([
+    findBoundaries(signal, 'calendar_removed', oldest),
+    findBoundaries(signal, 'calendar_cancelled', oldest),
+  ])
+  for (const [key, ids] of groups) {
+    const removal = removed.get(key) ?? 0n
+    const cancellation = cancelled.get(key) ?? 0n
+    const boundary = removal > cancellation ? removal : cancellation
+    if (!boundary) continue
+    const active = ids.filter((id) => BigInt(id) > boundary)
+    if (active.length) groups.set(key, active)
+    else groups.delete(key)
+  }
+  return groups
 }
 
 export function useRemoteInvitations(range: string) {
@@ -65,7 +107,8 @@ export function useRemoteInvitations(range: string) {
             return next
           })
         }
-        retry()
+        // 進行中的查詢會用 confirmed 排除已讀，保留該次查詢期間開過的其他行程。
+        if (!loading.current) retry()
       } catch {
         if (!signal.aborted) setError('已讀狀態更新失敗，請重新開啟行程')
       } finally {

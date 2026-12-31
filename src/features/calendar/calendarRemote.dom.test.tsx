@@ -284,3 +284,66 @@ it('updates the pending count before visiting calendar and after leaving it', as
     vi.unstubAllEnvs()
   }
 })
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Overlapping acknowledgements
+it('keeps the second opening when the first PUT completes during a focus refresh', async () => {
+  const { useRemoteInvitations } = await import('./useRemoteInvitations')
+
+  function Inbox() {
+    const inbox = useRemoteInvitations('')
+
+    return (
+      <div>
+        {inbox.unreadNoticesByEvent.size}
+        {['48', '49'].map((id) => (
+          <button key={id} data-id={id} onClick={() => inbox.markEventRead(id)} />
+        ))}
+      </div>
+    )
+  }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const rows = [1, 2].map((id) => ({ id, target_id: id + 47, type: 'calendar_added', is_read: false }))
+  const attempts: number[] = []
+  let finish!: () => void
+  const slowPut = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  let release!: (data: typeof rows) => void
+  const slowQuery = new Promise<typeof rows>((resolve) => {
+    release = resolve
+  })
+  let queries = 0
+  const auth = await import('../../auth/authApi')
+  const api = vi.spyOn(auth, 'authorizedRequest').mockImplementation(async (url) => {
+    if (url.includes('type=')) return []
+    if (url.startsWith('/api/notifications?')) return ++queries === 2 ? slowQuery : rows.filter((row) => !attempts.includes(row.id))
+    const id = Number(url.split('/')[3])
+    attempts.push(id)
+    if (id === 1) await slowPut
+    return undefined
+  })
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<Inbox />))
+    expect(host.textContent).toBe('2')
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-id="48"]')!.click())
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(queries).toBe(2)
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-id="49"]')!.click())
+    await act(async () => finish())
+    await act(async () => release(rows))
+    expect(attempts).toEqual([1, 2])
+    expect(host.textContent).toBe('0')
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(attempts).toEqual([1, 2])
+  } finally {
+    await act(async () => root.unmount())
+    api.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
