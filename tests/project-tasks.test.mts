@@ -215,7 +215,7 @@ test('載入檢查仍然拒絕格式不對的專案欄位', () => {
 // spectra-scenario: project-tasks / 候選包含主管成員
 // spectra-scenario: project-tasks / 不是成員的其他部門同事不能選
 // spectra-scenario: project-tasks / 一般任務只能選同部門員工
-test('專案任務的負責人候選是部門員工加上專案裡其他部門的員工成員和主管成員', () => {
+test('專案任務只列專案成員，包含跨部門員工和主管', () => {
   // 官網改版（業務部）的成員：擁有者陳志豪 8、王小明 9、林冠宇 10、許家豪 12（行銷部員工）
   assert.deepEqual(ids(assignableEmployees('sales', 'website-refresh')), [9, 10, 8, 12])
   assert.deepEqual(ids(assignableEmployees('sales', 'sales-materials')), [9, 10, 8], '不是成員的其他部門同事不能選，擁有者可以')
@@ -229,7 +229,7 @@ test('專案任務的負責人候選是部門員工加上專案裡其他部門�
   assert.ok(!generalManager.ok && generalManager.message === '請選擇同部門的負責人。', '一般任務不能派給主管')
   // 不是成員的主管不能選；邀請進來後可以，移出後又不行；管理員不在候選
   const outsider = validateTaskDraft({ ...draft('website-refresh'), assigneeId: 11 }, 'sales')
-  assert.ok(!outsider.ok && outsider.message === '請選擇同部門或專案成員中的負責人。')
+  assert.ok(!outsider.ok && outsider.message === '請選擇專案成員中的負責人。')
   assert.ok(projects.addMembers(salesManager, 'website-refresh', [11]).ok)
   try {
     assert.deepEqual(ids(assignableEmployees('sales', 'website-refresh')), [9, 10, 8, 11, 12])
@@ -239,6 +239,24 @@ test('專案任務的負責人候選是部門員工加上專案裡其他部門�
   }
   assert.deepEqual(ids(assignableEmployees('sales', 'website-refresh')), [9, 10, 8, 12])
   assert.ok(!assignableEmployees('sales', 'website-refresh').some((candidate) => candidate.role === 'admin'), '管理員不是成員時不在候選裡')
+})
+
+test('同部門負責人被移出專案後，既有任務仍可只改名稱', async () => {
+  const store = await loadTasks(memoryStorage())
+  const original = draft('website-refresh', '成員異動前')
+  assert.ok((await createTask(store, 8, original)).ok)
+  const task = store.getState().snapshot.tasks.find((item) => item.title === original.title)!
+  assert.ok(projects.removeMember(salesManager, original.projectId, original.assigneeId).ok)
+  try {
+    assert.ok(!ids(assignableEmployees('sales', original.projectId)).includes(original.assigneeId))
+    const renamed = { ...original, title: '成員異動後' }
+    assert.ok((await updateTask(store, 8, task, renamed)).ok)
+    const saved = store.getState().snapshot.tasks.find((item) => item.id === task.id)!
+    assert.equal(saved.title, renamed.title)
+    assert.equal(saved.assigneeId, original.assigneeId)
+  } finally {
+    assert.ok(projects.addMembers(salesManager, original.projectId, [original.assigneeId]).ok)
+  }
 })
 
 /** 邀請楊淑芬（11，行銷部主管）進官網改版，跑完後移出 */
@@ -520,7 +538,7 @@ test('專案換部門後，既有任務只改標題可以儲存，原部門、�
     // 換專案：仍檢查，其他部門的專案被拒絕
     const otherProject = await updateTask(store, 8, current(), { ...kept, projectId: 'onboarding' })
     assert.deepEqual(otherProject.ok ? null : otherProject.field, 'projectId')
-    // 改派：仍檢查，不是同部門也不是專案成員的人被拒絕；符合資格的人可以
+    // 改派時仍檢查專案成員資格
     const outsider = await updateTask(store, 8, current(), { ...kept, assigneeId: 3 })
     assert.deepEqual(outsider.ok ? null : outsider.field, 'assigneeId')
     assert.ok((await updateTask(store, 8, current(), { ...kept, assigneeId: 10 })).ok)
@@ -698,8 +716,10 @@ test('擁有者是管理員：他管理指派給主管或管理員的任務，�
   const projectId = made.project.id
   try {
     const store = await loadTasks(memoryStorage())
-    // 擁有者（管理員）本來就在候選裡
-    assert.deepEqual(ids(assignableEmployees('sales', projectId)), [9, 10, 8, 11, 1])
+    // 同部門的員工未加入專案，只有主管成員和擁有者可選
+    assert.deepEqual(ids(assignableEmployees('sales', projectId)), [8, 11, 1])
+    const rejected = validateTaskDraft(draft(projectId), 'sales')
+    assert.ok(!rejected.ok && rejected.field === 'assigneeId' && rejected.message === '請選擇專案成員中的負責人。')
     assert.ok((await createTask(store, 8, { ...draft(projectId, '給擁有者'), assigneeId: 1 })).ok)
     const task = () => store.getState().snapshot.tasks.find((candidate) => candidate.title === '給擁有者')!
     assert.equal(canManageTask(1, task()), true)

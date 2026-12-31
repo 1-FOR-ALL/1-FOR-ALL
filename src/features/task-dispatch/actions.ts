@@ -53,17 +53,6 @@ export function validateTaskDraft(
   if (!title) return invalid('title', '請輸入任務名稱。')
   const projectId = draft.kind === 'project' ? draft.projectId : null
   const keepsProject = existing !== undefined && existing.kind === draft.kind && existing.projectId === projectId
-  const keepsAssignee = keepsProject && existing.assigneeId === draft.assigneeId
-  const assignee = keepsAssignee
-    ? options
-      ? { id: existing.assigneeId }
-      : findTaskUser(existing.assigneeId)
-    : assignableEmployees(department, projectId, options).find((employee) => employee.id === draft.assigneeId)
-  if (!assignee) {
-    return invalid('assigneeId', projectId ? '請選擇同部門或專案成員中的負責人。' : '請選擇同部門的負責人。')
-  }
-  if (draft.deadline && !isDate(draft.deadline)) return invalid('deadline', '請輸入有效的截止日。')
-  if (draft.kind !== 'general' && draft.kind !== 'project') return invalid('kind', '請選擇任務類型。')
   if (
     draft.kind === 'project' &&
     !keepsProject &&
@@ -71,6 +60,17 @@ export function validateTaskDraft(
   ) {
     return invalid('projectId', '請選擇所屬專案。')
   }
+  const keepsAssignee = keepsProject && existing.assigneeId === draft.assigneeId
+  const assignee = keepsAssignee
+    ? options
+      ? { id: existing.assigneeId }
+      : findTaskUser(existing.assigneeId)
+    : assignableEmployees(department, projectId, options).find((employee) => employee.id === draft.assigneeId)
+  if (!assignee) {
+    return invalid('assigneeId', projectId ? '請選擇專案成員中的負責人。' : '請選擇同部門的負責人。')
+  }
+  if (draft.deadline && !isDate(draft.deadline)) return invalid('deadline', '請輸入有效的截止日。')
+  if (draft.kind !== 'general' && draft.kind !== 'project') return invalid('kind', '請選擇任務類型。')
   return {
     ok: true as const,
     details: {
