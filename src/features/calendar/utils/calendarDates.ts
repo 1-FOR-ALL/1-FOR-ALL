@@ -51,8 +51,8 @@ const companyClock = new Intl.DateTimeFormat('sv-SE', {
   second: '2-digit',
   hourCycle: 'h23',
 })
-export function companyNow() {
-  const parts = companyClock.formatToParts(new Date())
-  const read = (field: string) => Number(parts.find((p) => p.type === field)?.value)
-  return new Date(read('year'), read('month') - 1, read('day'), read('hour'), read('minute'), read('second'))
+export function companyDateTime(timestamp = Date.now()) {
+  const parts = companyClock.formatToParts(timestamp)
+  const read = (field: string) => parts.find((p) => p.type === field)!.value
+  return { timestamp, date: `${read('year')}-${read('month')}-${read('day')}`, time: `${read('hour')}:${read('minute')}` }
 }

@@ -94,6 +94,23 @@ describe('calendar form and all-day regressions', () => {
     }
   })
 
+  it('uses Taipei time during the New York daylight saving gap', async () => {
+    vi.setSystemTime(new Date('2026-03-07T18:10:00Z'))
+    await renderForm(undefined, false, '2026-03-08')
+    expect(field('time').value).toBe('02:30')
+    expect(field('endTime').value).toBe('03:00')
+    field('title').value = '台北會議'
+    field('time').value = '02:00'
+    field('endTime').value = '02:30'
+    await submit()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('開始時間須晚於現在')
+    field('time').value = '03:00'
+    field('endTime').value = '03:30'
+    await submit()
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-03-08', time: '03:00', endTime: '03:30' }))
+  })
+
   it('allows an all-day event today even after 23:30, without workday times', async () => {
     await renderForm()
     expect(field('date').value).toBe('2026-12-29')
