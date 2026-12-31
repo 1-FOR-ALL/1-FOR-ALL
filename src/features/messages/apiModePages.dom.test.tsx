@@ -203,6 +203,34 @@ describe('訊息分頁的畫面', () => {
     expect(button('載入更早的訊息')).toBeUndefined()
   })
 
+  it('等待更早的訊息時繼續捲動，接上去之後畫面停在當時看到的訊息上', async () => {
+    let finish!: () => void
+    const value = contextValue({
+      rooms: [group({ hasEarlier: true })],
+      loadEarlier: vi.fn(() => new Promise<void>((resolve) => void (finish = resolve))),
+    })
+    const { render } = await mount(value)
+    const log = document.querySelector<HTMLDivElement>('[role="log"]')!
+    let height = 1000
+    Object.defineProperties(log, { scrollHeight: { get: () => height }, clientHeight: { value: 300 } })
+    log.scrollTop = 0
+    await click('載入更早的訊息')
+    // 回應還沒回來，使用者往下捲了一段
+    log.scrollTop = 120
+    await act(async () => void log.dispatchEvent(new Event('scroll')))
+
+    height = 1600
+    await render(me, contextValue({ rooms: [group({ messages: [message('9'), ...group().messages], hasEarlier: false })] }))
+    await act(async () => finish())
+    expect(log.scrollTop).toBe(720)
+  })
+
+  it('自動產生的問候訊息標示「自動問候」', async () => {
+    const greetings = [message('10', { automated: true }), message('11', { authorId: me.id, automated: true })]
+    await mount(contextValue({ rooms: [group({ kind: 'direct', managerId: undefined, pinnedIds: [], messages: greetings })] }))
+    expect(text().match(/自動問候/g)).toHaveLength(2)
+  })
+
   // spectra-scenario: messages-api / 列表顯示未讀數與預覽
   it('聊天室列表用後端的未讀數與最後一則訊息', async () => {
     const other = group({ id: '2', title: '另一個群組', messages: [], unread: 3, lastMessage: { text: '明天開會', sentAt: AT } })
@@ -223,6 +251,13 @@ describe('加入好友的畫面', () => {
     const names = [...document.querySelectorAll('fieldset li')].map((entry) => entry.textContent ?? '')
     expect(names).toHaveLength(1)
     expect(names[0]).toContain(colleague.name)
+  })
+
+  it('通訊錄還在讀取時顯示載入中，而不是找不到員工', async () => {
+    await mount(contextValue({ directory: [], directoryState: 'loading' }))
+    await click('加入好友')
+    expect(text()).toContain('正在載入通訊錄…')
+    expect(text()).not.toContain('找不到符合的員工')
   })
 
   // spectra-scenario: messages-api / 通訊錄讀取失敗

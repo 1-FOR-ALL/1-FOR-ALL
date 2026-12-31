@@ -171,6 +171,29 @@ describe('後端模式：讀取聊天室清單', () => {
   })
 })
 
+describe('後端模式：每位登入者各自的清單', () => {
+  // spectra-scenario: messages-api / 兩位員工看到同一個聊天室
+  it('同部門的兩位員工都看到部門群組，各自有自己的記事', async () => {
+    const department = (userId: number): Room => ({ ...room('1', { userId }), kind: 'department', title: '資訊部群組' })
+    const notes = (id: string, userId: number): Room => ({ ...room(id, { userId }), kind: 'notes', title: '我的記事', memberIds: [userId] })
+    rooms.mockImplementation(async (userId) => [department(userId), userId === me.id ? notes('7', me.id) : notes('8', other.id)])
+
+    await render(me)
+    expect(rooms).toHaveBeenLastCalledWith(me.id, expect.anything())
+    expect(context.rooms.map(({ id, kind }) => [id, kind])).toEqual([
+      ['1', 'department'],
+      ['7', 'notes'],
+    ])
+
+    await render(other)
+    expect(rooms).toHaveBeenLastCalledWith(other.id, expect.anything())
+    expect(context.rooms.map(({ id, kind }) => [id, kind])).toEqual([
+      ['1', 'department'],
+      ['8', 'notes'],
+    ])
+  })
+})
+
 describe('後端模式：開發模式的重複掛載', () => {
   function Watcher() {
     const { watch, openRoom, loadState } = useMessages()
@@ -425,6 +448,40 @@ describe('後端模式：傳訊息與加入好友', () => {
     expect(context.rooms.filter((entry) => entry.id === '5')).toHaveLength(1)
   })
 
+  it('寫入之前送出的清單讀取比較晚才回來時丟棄，新的聊天室不會消失', async () => {
+    await render()
+    // 定時讀取還在路上
+    const early = deferred<Room[]>()
+    rooms.mockReturnValueOnce(early.promise)
+    await wait(30_000)
+    direct.mockResolvedValue({ ok: true, room: { ...room('5', { last: '51' }), kind: 'direct', title: '王小明' } })
+    const afterWrite = deferred<Room[]>()
+    rooms.mockReturnValueOnce(afterWrite.promise)
+    await run(() => context.addFriend(other.id))
+    expect(context.rooms.map((entry) => entry.id)).toEqual(['5', '1'])
+
+    // 寫入之前送出的那一次回來了：裡面沒有新的聊天室，不採用
+    await run(() => early.resolve([room('1', { last: '10' })]))
+    expect(context.rooms.map((entry) => entry.id)).toEqual(['5', '1'])
+    await run(() => afterWrite.resolve([room('5', { last: '51' }), room('1', { last: '10' })]))
+    expect(context.rooms.map((entry) => entry.id)).toEqual(['5', '1'])
+  })
+
+  it('訊息讀取失敗的聊天室傳送成功後，把歷史訊息補回來', async () => {
+    messagesOf.mockRejectedValueOnce(new ApiError(0, '連線失敗'))
+    await render()
+    await run(() => context.openRoom('1'))
+    expect(theRoom('1')?.messagesState).toBe('failed')
+
+    send.mockResolvedValue({ ok: true, message: message('11', me.id, '我傳的') })
+    rooms.mockResolvedValue([room('1', { last: '11' })])
+    messagesOf.mockResolvedValue({ messages: [message('10'), message('11', me.id, '我傳的')], hasMore: false })
+    await run(() => context.sendMessage('1', '我傳的'))
+    await wait()
+    expect(theRoom('1')?.messagesState).toBe('ready')
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+  })
+
   it('加入好友失敗時顯示提示，對象無效時重新讀取通訊錄', async () => {
     await render()
     direct.mockResolvedValueOnce({ ok: false, error: '這位員工不存在或帳號已停用，無法加入好友。', refreshDirectory: true })
@@ -510,6 +567,7 @@ describe('後端模式：已讀與靜音', () => {
     rooms.mockResolvedValue([room('1', { unread: 3 })])
     await render()
     mute.mockResolvedValueOnce({ ok: true })
+    rooms.mockResolvedValue([room('1', { unread: 3, muted: true })])
     let saved = false
     await run(async () => void (saved = await context.setRoomSettings('1', { muted: true })))
     expect(saved).toBe(true)
@@ -517,6 +575,8 @@ describe('後端模式：已讀與靜音', () => {
     expect(theRoom('1')?.settings[me.id]?.muted).toBe(true)
     expect(theRoom('1')?.unread).toBe(3)
     expect(pending).toBe(0)
+    // 存成功後立即重新讀取一次
+    expect(rooms).toHaveBeenCalledTimes(2)
 
     mute.mockResolvedValueOnce({ ok: false, error: '無法儲存通知設定，請稍後再試。' })
     await run(async () => void (saved = await context.setRoomSettings('1', { muted: false })))

@@ -172,6 +172,8 @@ function createSession(userId: number) {
   let timer: number | undefined
   let requestCount = 0
   let appliedRequest = 0
+  /** 這個序號（含）之前送出的清單讀取，是在某次寫入成功之前送出的：回來時不採用 */
+  let staleRequest = 0
   let watchers = 0
   let openId: string | undefined
   let directoryLoaded = false
@@ -207,6 +209,12 @@ function createSession(userId: number) {
     timer = window.setTimeout(() => void refresh(), watchers > 0 ? FAST_REFRESH_MS : SLOW_REFRESH_MS)
   }
 
+  /** 寫入成功後呼叫：還在路上的清單讀取是寫入之前的資料，回來時丟棄，再立即讀一次 */
+  function refreshAfterWrite() {
+    staleRequest = requestCount
+    void refresh()
+  }
+
   /** 重新讀取聊天室清單；較早送出的讀取比較晚才回來時丟棄 */
   async function refresh() {
     window.clearTimeout(timer)
@@ -214,7 +222,7 @@ function createSession(userId: number) {
     const { signal } = controller
     try {
       const rooms = await fetchRooms(userId, signal)
-      if (signal.aborted || request < appliedRequest) return
+      if (signal.aborted || request < appliedRequest || request <= staleRequest) return
       appliedRequest = request
       summaries = rooms
       hasSummaries = true
@@ -226,7 +234,7 @@ function createSession(userId: number) {
       emit({ loadState: 'ready', loadError: '', syncFailed: false })
       if (openId) syncThread(openId)
     } catch (error) {
-      if (signal.aborted || request < appliedRequest) return
+      if (signal.aborted || request < appliedRequest || request <= staleRequest) return
       if (hasSummaries) emit({ syncFailed: true })
       else emit({ loadState: 'failed', loadError: loadFailureReason(error) })
     } finally {
@@ -359,7 +367,9 @@ function createSession(userId: number) {
       summaries = [{ ...room, lastMessage }, ...summaries.filter((entry) => entry !== room)]
     }
     emit({ saving: false })
-    void refresh()
+    refreshAfterWrite()
+    // 訊息還沒讀到（例如開啟時讀取失敗）就先傳了一則：把歷史訊息補回來，不要停在只有這一則
+    if (thread && thread.state !== 'ready') void loadLatest(id)
     return true
   }
 
@@ -376,7 +386,7 @@ function createSession(userId: number) {
     }
     if (!summaries.some(({ id }) => id === result.room.id)) summaries = [result.room, ...summaries]
     emit({ saving: false })
-    void refresh()
+    refreshAfterWrite()
     return result.room.id
   }
 
@@ -396,6 +406,7 @@ function createSession(userId: number) {
       room.id === id ? { ...room, settings: { ...room.settings, [userId]: { ...room.settings[userId], muted } } } : room,
     )
     emit({ saving: false })
+    refreshAfterWrite()
     return true
   }
 

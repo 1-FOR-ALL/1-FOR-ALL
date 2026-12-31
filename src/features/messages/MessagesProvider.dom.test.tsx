@@ -61,6 +61,34 @@ describe('通訊管理依後端網址選擇資料層', () => {
     expect(messages.rooms.length).toBeGreaterThan(0)
   })
 
+  // spectra-scenario: messages-api / 沒有設定後端網址時不發出請求
+  it('沒有設定後端網址時傳送訊息只寫入瀏覽器，不發出任何請求', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', '')
+    vi.stubGlobal(
+      'BroadcastChannel',
+      vi.fn(function BroadcastChannel() {
+        return { close() {}, postMessage() {} }
+      }),
+    )
+    const request = vi.fn(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', request)
+    let saved = initialRooms()
+    const write = vi.spyOn(messageStorage, 'update').mockImplementation(async (change) => {
+      const next = change(saved)
+      const changed = next !== null && next !== saved
+      if (next) saved = next
+      return { rooms: saved, applied: next !== null, changed }
+    })
+    await mount()
+    const { id } = messages.rooms[0]
+    let sent = false
+    await act(async () => void (sent = await messages.sendMessage(id, '示範模式的訊息')))
+    expect(sent).toBe(true)
+    expect(messages.rooms.find((room) => room.id === id)?.messages.at(-1)?.text).toBe('示範模式的訊息')
+    expect(write).toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
+  })
+
   // spectra-scenario: messages-api / 不使用瀏覽器裡的示範資料
   it('設定後端網址時不開啟 eip-messages 資料庫，也不建立跨分頁頻道', async () => {
     vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test')

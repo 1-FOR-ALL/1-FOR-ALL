@@ -73,7 +73,12 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
   const listHeading = useRef<HTMLHeadingElement>(null)
   const room = rooms.find(({ id }) => id === roomId)
   const openRoomId = room?.id
-  const activeRoom = room ?? rooms[0]
+  // 網址沒有指定聊天室時顯示第一個，並固定下來：後端的清單會依最新訊息重新排序，
+  // 不固定的話別的聊天室來了新訊息，使用者正在打字的聊天室就被換掉
+  const [defaultRoomId, setDefaultRoomId] = useState<string>()
+  const defaultRoom = rooms.find(({ id }) => id === defaultRoomId) ?? rooms[0]
+  if (defaultRoom && defaultRoom.id !== defaultRoomId) setDefaultRoomId(defaultRoom.id)
+  const activeRoom = room ?? defaultRoom
   const activeRoomId = activeRoom?.id
   const roomDraft = activeRoomId ? drafts[activeRoomId] : undefined
   const draft = roomDraft?.text ?? ''
@@ -362,6 +367,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
         <DirectoryDialog
           mode="friend"
           contacts={contacts}
+          loading={directoryState === 'loading'}
           loadFailed={directoryState === 'failed'}
           friends={friends}
           onClose={closeDialog}

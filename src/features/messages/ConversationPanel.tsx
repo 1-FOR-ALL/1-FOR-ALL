@@ -64,7 +64,7 @@ export function ConversationPanel({
   const timeline = useRef<HTMLDivElement>(null)
   const targetEntry = useRef<HTMLLIElement>(null)
   const nearBottom = useRef(true)
-  /** 按下「載入更早的訊息」當下的捲動位置：較早的訊息接上去之後，畫面停在原本看到的訊息上 */
+  /** 等待更早的訊息期間的捲動位置（隨捲動與新訊息更新）：較早的訊息接上去之後，畫面停在原本看到的訊息上 */
   const earlierAnchor = useRef<{ height: number; top: number }>(undefined)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [dialog, setDialog] = useState<{ routeRoomId?: string; preview?: File }>()
@@ -84,7 +84,10 @@ export function ConversationPanel({
 
   useLayoutEffect(() => {
     const log = timeline.current
-    if (log && nearBottom.current) log.scrollTop = log.scrollHeight
+    if (!log) return
+    if (nearBottom.current) log.scrollTop = log.scrollHeight
+    // 等待更早的訊息時有新訊息接在後面：高度變了，重新記錄
+    if (earlierAnchor.current) earlierAnchor.current = { height: log.scrollHeight, top: log.scrollTop }
   }, [lastMessageId])
 
   useLayoutEffect(() => {
@@ -149,6 +152,11 @@ export function ConversationPanel({
       document.removeEventListener('visibilitychange', markVisibleMessagesRead)
     }
   }, [markVisibleMessagesRead])
+
+  // 訊息讀進來或有新訊息時也檢查一次：內容不用捲動的聊天室不會有捲動事件
+  useEffect(() => {
+    if (lastMessageId) markVisibleMessagesRead()
+  }, [lastMessageId, markVisibleMessagesRead])
 
   function openAttachment() {
     setDialog({ routeRoomId })
@@ -217,6 +225,7 @@ export function ConversationPanel({
         className="flex-1 overflow-y-auto px-4 py-6 @3xl:px-6"
         onScroll={({ currentTarget: log }) => {
           nearBottom.current = distanceFromBottom(log) <= followDistance
+          if (earlierAnchor.current) earlierAnchor.current = { height: log.scrollHeight, top: log.scrollTop }
           markVisibleMessagesRead()
         }}
       >

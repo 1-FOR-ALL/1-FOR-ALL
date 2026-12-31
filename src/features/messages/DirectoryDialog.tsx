@@ -14,6 +14,8 @@ type DirectoryDialogProps = {
   contacts: DirectoryContact[]
   /** 通訊錄沒有讀到（後端模式）：名單是空的時候顯示讀取失敗，而不是找不到員工 */
   loadFailed?: boolean
+  /** 通訊錄還在讀取（後端模式）：名單是空的時候顯示載入中 */
+  loading?: boolean
   onClose: () => void
 } & (
   | { mode: 'friend'; friends: ReadonlySet<number>; onAddFriend: (id: number) => void }
@@ -155,7 +157,13 @@ export function DirectoryDialog(props: DirectoryDialogProps) {
             })}
             {results.length === 0 && (
               <li className="p-3 text-sm text-ink-2">
-                {props.loadFailed && !props.contacts.length ? '無法載入通訊錄，請稍後再試。' : '找不到符合的員工'}
+                {props.contacts.length
+                  ? '找不到符合的員工'
+                  : props.loadFailed
+                    ? '無法載入通訊錄，請稍後再試。'
+                    : props.loading
+                      ? '正在載入通訊錄…'
+                      : '找不到符合的員工'}
               </li>
             )}
           </ul>
