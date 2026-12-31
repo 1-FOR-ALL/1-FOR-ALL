@@ -56,6 +56,7 @@ async function loadCropImage(width = 880, height = 440) {
 }
 
 describe('Profile page shows personal information', () => {
+  // spectra-scenario: account-profile / View profile
   it('View profile', async () => {
     app = await mountAccount('/account/profile', 9)
     const text = mainText()
@@ -69,6 +70,7 @@ describe('Profile page shows personal information', () => {
     expect(mainText()).not.toContain('到職日')
   })
 
+  // spectra-scenario: account-profile / Edit button
   it('Edit button', async () => {
     app = await mountAccount('/account/profile', 9)
     await click(byText('編輯資料'))
@@ -87,6 +89,7 @@ describe('Edit page fields', () => {
     expect(mainText()).toContain('選填，只能包含數字、空白與 - +')
   })
 
+  // spectra-scenario: account-profile / Cancel editing
   it('Cancel editing', async () => {
     app = await mountAccount('/account/profile/edit', 9)
     await type(field('電話'), '0987654321')
@@ -119,6 +122,7 @@ describe('Phone validation', () => {
 })
 
 describe('Saving profile changes', () => {
+  // spectra-scenario: account-profile / Save contact data
   it('Save contact data', async () => {
     app = await mountAccount('/account/profile/edit', 9)
     await type(field('電話'), '02-1234 5678')
@@ -139,6 +143,7 @@ describe('Saving profile changes', () => {
     expect(mainText()).toContain('電話—')
   })
 
+  // spectra-scenario: account-profile / Data is per user
   it('Data is per user', async () => {
     app = await mountAccount('/account/profile/edit', 9)
     await type(field('電話'), '0987654321')
