@@ -24,6 +24,10 @@ export type LeaveType = (typeof LEAVE_TYPES)[number]
 export type Punch = 'clockIn' | 'clockOut'
 
 export interface AttendanceRecord {
+  completedCorrections?: Punch[]
+  pendingCorrections?: Punch[]
+  status?: string
+  inProgress?: boolean
   employeeId: number
   date: string
   clockIn: string | null
@@ -37,10 +41,11 @@ export interface Proof {
 }
 
 export type Application =
-  | { type: 'correction'; date: string; punch: Punch; time: string }
+  | { type: 'correction'; date: string; punch: Punch; time: string; reason?: string; secondTime?: string }
   | {
       type: 'leave'
       leaveType: LeaveType
+      leaveTypeId?: string
       start: string
       end: string
       reason: string
@@ -49,16 +54,41 @@ export type Application =
       scheduleVersion?: typeof LEAVE_SCHEDULE_VERSION
     }
 
+export type Correction = Extract<Application, { type: 'correction' }>
+
+export function correctionTimes(application: Correction): [Punch, string][] {
+  const times: [Punch, string][] = [[application.punch, application.time]]
+  if (application.punch === 'clockIn' && application.secondTime) times.push(['clockOut', application.secondTime])
+  return times
+}
+
 export type Decision =
-  | { status: 'approved'; reviewerId: number; decidedAt: string }
-  | { status: 'rejected'; reviewerId: number; decidedAt: string; reason: string }
-  | { status: 'withdrawn'; decidedAt: string }
+  | { status: 'approved'; reviewerId: number; decidedAt: string | null }
+  | { status: 'rejected'; reviewerId: number; decidedAt: string | null; reason: string }
+  | { status: 'withdrawn'; decidedAt: string | null }
 
 export function isPendingOrApproved(decision: Decision | null) {
   return decision === null || decision.status === 'approved'
 }
 
+export interface LeaveOption {
+  id: string
+  name: string
+  code: string
+  requires_attachment: boolean
+}
+
 export interface AttendanceRequest {
+  remote?: {
+    id: string
+    reviewer: boolean
+    name: string
+    department: string | null
+    attachmentCount: number
+    requiresAttachment: boolean
+    awaitingStatus?: boolean
+    hours?: number
+  }
   id: string
   employeeId: number
   submittedAt: string
@@ -67,6 +97,9 @@ export interface AttendanceRequest {
 }
 
 export interface AttendanceSnapshot {
+  leaveTypes?: LeaveOption[]
+  workdays?: ReadonlyMap<number, boolean>
+  month?: string
   version: 1
   records: AttendanceRecord[]
   requests: AttendanceRequest[]

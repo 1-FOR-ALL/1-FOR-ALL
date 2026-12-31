@@ -88,13 +88,17 @@ function isEntry(value: unknown): value is AdminTabEntry {
   )
 }
 
-/** 讀取 sessionStorage 的存檔；格式不符或頁籤重複時回到沒有開啟任何頁籤 */
-export function parseTabsState(raw: string | null): AdminTabsState {
+/**
+ * 讀取 sessionStorage 的存檔；格式不符、頁籤重複，或存檔不是 owner（目前登入者的 id）開的時，回到沒有開啟任何頁籤。
+ * 沒有記錄登入者的舊存檔不屬於任何人：換帳號登入的人不會看到前一位留下的頁籤與草稿
+ */
+export function parseTabsState(raw: string | null, owner: number): AdminTabsState {
   if (!raw) return EMPTY_TABS
   try {
     const parsed: unknown = JSON.parse(raw)
     if (parsed && typeof parsed === 'object') {
-      const { version, tabs } = parsed as { version?: unknown; tabs?: unknown }
+      const { version, tabs, owner: storedOwner } = parsed as { version?: unknown; tabs?: unknown; owner?: unknown }
+      if (storedOwner !== owner) return EMPTY_TABS
       if (version === 1 && Array.isArray(tabs) && tabs.every(isEntry) && new Set(tabs.map((tab) => tab.id)).size === tabs.length) {
         return { version: 1, tabs }
       }
@@ -103,4 +107,9 @@ export function parseTabsState(raw: string | null): AdminTabsState {
     // 存檔壞掉時忽略
   }
   return EMPTY_TABS
+}
+
+/** 寫入 sessionStorage 的內容：記錄開啟頁籤的登入者 */
+export function serializeTabsState(state: AdminTabsState, owner: number): string {
+  return JSON.stringify({ ...state, owner })
 }

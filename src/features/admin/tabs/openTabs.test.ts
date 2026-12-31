@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { UserDraft } from '../data/types'
-import { closeTab, EMPTY_TABS, openTab, parseTabsState, setTabDraft, tabIdFromPath, tabPath, type AdminTabsState } from './openTabs'
+import {
+  closeTab,
+  EMPTY_TABS,
+  openTab,
+  parseTabsState,
+  serializeTabsState,
+  setTabDraft,
+  tabIdFromPath,
+  tabPath,
+  type AdminTabsState,
+} from './openTabs'
 
 const draft: UserDraft = { name: '周子涵', email: '', role: '', department: '', jobTitle: '', phone: '' }
 const ids = (state: AdminTabsState) => state.tabs.map((tab) => tab.id)
@@ -43,7 +53,7 @@ describe('Closable top bar tabs with drafts: tab state', () => {
 
   it('round-trips through JSON and falls back to no tabs on invalid data', () => {
     const state = setTabDraft(openTab(openTab(EMPTY_TABS, 'new'), 'edit:9'), 'new', draft, true)
-    expect(parseTabsState(JSON.stringify(state))).toEqual(state)
+    expect(parseTabsState(serializeTabsState(state, 1), 1)).toEqual(state)
     for (const raw of [
       null,
       'not json',
@@ -59,7 +69,15 @@ describe('Closable top bar tabs with drafts: tab state', () => {
         ],
       }),
     ]) {
-      expect(parseTabsState(raw)).toEqual(EMPTY_TABS)
+      expect(parseTabsState(raw && raw.startsWith('{') ? JSON.stringify({ ...JSON.parse(raw), owner: 1 }) : raw, 1)).toEqual(EMPTY_TABS)
     }
+  })
+
+  // spectra-scenario: admin-user-accounts / Another user signs in in the same browser tab
+  it('stored tabs belong to the user who opened them; tabs without a user belong to no one', () => {
+    const state = setTabDraft(openTab(EMPTY_TABS, 'edit:9', 'u9'), 'edit:9', draft, true)
+    expect(parseTabsState(serializeTabsState(state, 1), 2)).toEqual(EMPTY_TABS)
+    expect(parseTabsState(JSON.stringify(state), 1)).toEqual(EMPTY_TABS)
+    expect(parseTabsState(JSON.stringify({ ...state, owner: '1' }), 1)).toEqual(EMPTY_TABS)
   })
 })

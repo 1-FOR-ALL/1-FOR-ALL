@@ -34,6 +34,8 @@ export interface Mounted {
   leave: () => Promise<void>
   /** 離開後再從 path 進入後臺 */
   enter: (path: string) => Promise<void>
+  /** 不卸載、不換網址，把目前登入者換成 userId（例如在其他分頁換帳號）；之後的 reload、enter 也用這位 */
+  switchUser: (userId: number) => Promise<void>
 }
 
 let current: Root | null = null
@@ -94,10 +96,11 @@ export async function flush() {
 /**
  * 以指定身分（預設 1 張雅婷，管理員）從 path 開始掛載後臺。
  * keepStorage 為 false（預設）時先清空人員存檔與 sessionStorage；blocked 時模擬瀏覽器封鎖 IndexedDB（只存在記憶體）。
+ * beforeMount 在清空之後、掛載之前執行（例如寫入後端模式的登入憑證）。
  */
 export async function mountAdmin(
   path: string,
-  options: { userId?: number; keepStorage?: boolean; blocked?: boolean } = {},
+  options: { userId?: number; keepStorage?: boolean; blocked?: boolean; beforeMount?: () => void } = {},
 ): Promise<Mounted> {
   current?.unmount()
   document.body.innerHTML = ''
@@ -114,7 +117,17 @@ export async function mountAdmin(
     resetTabSaves()
   }
   cell.failWrites = undefined
-  const user = mockUsers.find((item) => item.id === (options.userId ?? 1))!
+  options.beforeMount?.()
+  const userOf = (id: number) => mockUsers.find((item) => item.id === id)!
+  let user = userOf(options.userId ?? 1)
+  const render = (root: Root, router: ReturnType<typeof createMemoryRouter>) =>
+    root.render(
+      <CurrentUserContext.Provider value={{ currentUser: user, setCurrentUserId: () => {} }}>
+        <TestShell>
+          <RouterProvider router={router} />
+        </TestShell>
+      </CurrentUserContext.Provider>,
+    )
 
   const mount = async (initial: string) => {
     const router = createMemoryRouter([{ path: '/admin', ...featureModule.routes['/admin'] }], { initialEntries: [initial] })
@@ -122,15 +135,7 @@ export async function mountAdmin(
     document.body.appendChild(container)
     const root = createRoot(container)
     current = root
-    await act(async () =>
-      root.render(
-        <CurrentUserContext.Provider value={{ currentUser: user, setCurrentUserId: () => {} }}>
-          <TestShell>
-            <RouterProvider router={router} />
-          </TestShell>
-        </CurrentUserContext.Provider>,
-      ),
-    )
+    await act(async () => render(root, router))
     await flush()
     return router
   }
@@ -150,6 +155,12 @@ export async function mountAdmin(
     },
     enter: async (path) => {
       mounted.router = await mount(path)
+    },
+    switchUser: async (userId) => {
+      user = userOf(userId)
+      const root = current
+      if (root) await act(async () => render(root, mounted.router))
+      await flush()
     },
   }
   return mounted

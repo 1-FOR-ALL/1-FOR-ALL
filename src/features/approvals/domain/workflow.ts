@@ -1,4 +1,5 @@
 import { validateAttachmentFile } from './attachments'
+import { commentLimitError, fieldLimitError } from './limits'
 import { nextRequestNumber } from './numbering'
 import { isReadOnlyLegacy } from './selectors'
 import type {
@@ -59,7 +60,7 @@ function validateForSubmit(fields: DraftFields): WorkflowError | null {
     if (error) return { message: error }
   }
   if (fields.stages.length === 0) return { message: messages.stagesRequired, field: 'stages' }
-  return null
+  return fieldLimitError(fields)
 }
 
 function withFields(
@@ -124,9 +125,16 @@ export function applyAction(
 
   const at = ctx.now.toISOString()
 
+  if (action.type === 'approve' || action.type === 'return' || action.type === 'reject') {
+    const limitError = commentLimitError(action.comment)
+    if (limitError) return { ok: false, error: limitError }
+  }
+
   switch (action.type) {
     case 'saveDraft': {
       if (!action.fields.formType) return fail(messages.formTypeRequired, 'formType')
+      const limitError = fieldLimitError(action.fields)
+      if (limitError) return { ok: false, error: limitError }
       return { ok: true, request: withFields(request, action.fields, action.fields.formType, actorId, ctx) }
     }
 

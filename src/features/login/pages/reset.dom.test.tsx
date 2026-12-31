@@ -279,7 +279,7 @@ describe('Set a new password: completion and storage messages', () => {
     await type(field('新密碼 *'), 'Passw0rd!')
     await type(field('確認新密碼 *'), 'Passw0rd!')
     await click(byText('確認重設'))
-    expect(banners()).toContain('新密碼不符合規則尚未符合：不可與前 3 次密碼相同')
+    expect(banners()).toContain('新密碼不符合規則尚未符合：不可與目前密碼相同')
     expect(banners().some((text) => text.startsWith('無法儲存'))).toBe(false)
   })
 })
