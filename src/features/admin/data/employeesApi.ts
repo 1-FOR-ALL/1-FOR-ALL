@@ -134,6 +134,8 @@ export const API_RESET_UNKNOWN_TEXT = '無法確認密碼是否已重設，新�
 export const API_LOOKUP_FAILED_TEXT = '無法讀取後端的部門或角色資料，這次的變更沒有儲存，請稍後再試'
 /** 寫入送出後沒有確定的答案（沒有回應、逾時、5xx）：請求可能已生效，不重送 */
 export const API_OUTCOME_UNKNOWN_TEXT = '無法確認這次的變更是否已儲存，名單已重新讀取，請確認後再操作'
+/** 同上，而且重讀名單也失敗：畫面上的名單可能不是最新的，請使用者先重試讀取 */
+export const API_OUTCOME_UNKNOWN_REREAD_FAILED_TEXT = '無法確認這次的變更是否已儲存，也無法重新讀取名單。請先重試讀取名單，再確認結果。'
 
 /** 部門代碼與角色 → 後端的 id */
 interface Lookups {
@@ -301,9 +303,14 @@ export function employeesApiBackend(): UsersBackend {
     read,
     resetPassword,
     transact: async <T>(step: UpdateStep<T>, extras?: WriteExtras): Promise<UpdateOutcome<T>> => {
+      // 每次讀名單前通知版面：結果的 latest 是哪一次讀取送出後的名單（見 WriteExtras.onRead）
+      const readList = () => {
+        extras?.onRead?.()
+        return read()
+      }
       let latest: AdminUser[]
       try {
-        latest = await read()
+        latest = await readList()
       } catch (error) {
         return { ok: false, kind: 'saveFailed', reason: loadFailureText(error) }
       }
@@ -316,7 +323,7 @@ export function employeesApiBackend(): UsersBackend {
       try {
         written = await send(request, extras)
       } catch (error) {
-        return writeFailure(error, request, latest, read)
+        return writeFailure(error, request, latest, readList)
       }
       // 寫入後的名單：重讀後端；重讀失敗時用最新名單套上寫入的結果
       const applied =
@@ -325,7 +332,7 @@ export function employeesApiBackend(): UsersBackend {
           : request.kind === 'update'
             ? latest.map((user) => (user.id === written!.id ? written! : user))
             : latest.map((user) => (user.id === request.user.id ? { ...user, status: request.status } : user))
-      const reloaded = await read().catch(() => applied)
+      const reloaded = await readList().catch(() => applied)
       const value = (written ?? result.value) as T
       return { ok: true, value, latest: reloaded }
     },
@@ -352,7 +359,8 @@ const targetOf = (request: WriteRequest) => (request.kind === 'update' ? request
 /**
  * 寫入失敗的結果。被拒絕（4xx）時不重送，草稿與頁籤由畫面保留：
  * 重複的 Email、員工編號與主管衝突是欄位錯誤（啟用時主管衝突是原因），其他是原因；目標不存在是 gone。
- * 沒有確定答案（沒有回應、逾時、5xx、成功但回應格式不對）時請求可能已生效：不重送、重讀名單並說明。
+ * 沒有確定答案（沒有回應、逾時、5xx、成功但回應格式不對）時請求可能已生效：不重送、重讀名單並說明；
+ * 重讀也失敗時不帶 latest（版面把名單標成可能不是最新的並提供只重讀的「重試」）。
  * 寫入的 403 只代表這一筆不能改，不發出 forbidden、不移除名單
  */
 async function writeFailure<T>(
@@ -364,7 +372,9 @@ async function writeFailure<T>(
   const reread = () => read().catch(() => latest)
   if (error instanceof LookupError) return { ok: false, kind: 'saveFailed', reason: API_LOOKUP_FAILED_TEXT, latest }
   if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) {
-    return { ok: false, kind: 'saveFailed', reason: API_OUTCOME_UNKNOWN_TEXT, latest: await reread() }
+    const reloaded = await read().catch(() => null)
+    if (!reloaded) return { ok: false, kind: 'saveFailed', reason: API_OUTCOME_UNKNOWN_REREAD_FAILED_TEXT }
+    return { ok: false, kind: 'saveFailed', reason: API_OUTCOME_UNKNOWN_TEXT, latest: reloaded }
   }
   const blocked = (reason: string, users = latest): UpdateOutcome<T> => ({ ok: false, kind: 'blocked', reason, latest: users })
   if (error.status === 409 && error.code === 'EMAIL_TAKEN')

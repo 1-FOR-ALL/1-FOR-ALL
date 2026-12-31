@@ -9,6 +9,7 @@ import {
   API_LOAD_FAILED_TEXT,
   API_UNREACHABLE_TEXT,
   API_LOOKUP_FAILED_TEXT,
+  API_OUTCOME_UNKNOWN_REREAD_FAILED_TEXT,
   API_OUTCOME_UNKNOWN_TEXT,
   employeesApiBackend,
   employeeToAdminUser,
@@ -666,6 +667,29 @@ describe('employeesApiBackend write errors', () => {
       ([url, init]) => new URL(String(url)).pathname === '/api/employees' && (init?.method ?? 'GET') === 'GET',
     )
     expect(reads).toHaveLength(2)
+    expect(outcome.latest).toBeDefined()
+  })
+
+  // spectra-scenario: admin-user-accounts / No answer and the list cannot be reloaded
+  it.each<[string, () => Promise<Response>]>([
+    ['no response', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['500', async () => json(500, { message: 'boom' })],
+  ])('%s and the reload also fails: the outcome has no list and says the list could not be reloaded', async (_name, response) => {
+    const server = fakeServer([employee()])
+    server.handlers['PATCH /api/employees/:id'] = async () => {
+      // 寫入之後名單也讀不到
+      const next = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (input, init) =>
+        new URL(String(input)).pathname === '/api/employees' && (init?.method ?? 'GET') === 'GET'
+          ? json(500, { message: 'boom' })
+          : next(input, init),
+      )
+      return response()
+    }
+    const outcome = await editTitle()
+    expect(outcome).toMatchObject({ ok: false, kind: 'saveFailed', reason: API_OUTCOME_UNKNOWN_REREAD_FAILED_TEXT })
+    expect(outcome.latest).toBeUndefined()
+    expect(server.writes).toHaveLength(1)
   })
 
   it('departments that cannot be read send no write, and the next write reads them again', async () => {

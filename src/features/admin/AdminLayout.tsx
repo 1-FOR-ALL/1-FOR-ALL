@@ -127,7 +127,7 @@ function AdminConsole() {
 
   // 人員資料：開啟 backend 後先寫入或讀取種子資料，之後所有寫入都經過 mutate（一筆交易裡讀最新存檔、檢查、寫入）。
   // 每次讀取或交易依建立順序拿號碼，只顯示號碼比目前畫面新的結果：IndexedDB 依建立順序執行交易，號碼越大的資料越新，
-  // 晚到的舊結果不會把畫面倒回去
+  // 晚到的舊結果不會把畫面倒回去。後端模式的交易改用最後一次讀名單送出時的號碼（見 mutate）
   const persistent = backend?.persistent ?? true
   const apiMode = backend?.apiMode ?? false
   const ticket = useRef(0)
@@ -155,10 +155,13 @@ function AdminConsole() {
   const mutate = useCallback(
     <T,>(step: UpdateStep<T>, extras?: WriteExtras): Promise<UpdateOutcome<T>> => {
       if (!backend) return Promise.resolve({ ok: false, kind: 'saveFailed', reason: LOADING_TEXT })
-      const at = ++ticket.current
-      // 結果沒有 latest 代表連存檔都讀不到（例如按下儲存時才發現連線已關閉、重連用完仍開不了）：
-      // 除了表單上的儲存失敗，名單也提示可能不是最新的並提供「重試」
-      return backend.transact(step, extras).then((outcome) => {
+      let at = ++ticket.current
+      // 後端模式的請求不保證依送出順序完成：交易裡每次讀名單前重新取號，結果用最後一次讀取的號碼。
+      // 否則寫入期間的背景重讀號碼比較新、帶著寫入前的名單先回來，寫入後讀到的正確名單反而被丟掉
+      const onRead = () => void (at = ++ticket.current)
+      // 結果沒有 latest 代表連存檔都讀不到（例如按下儲存時才發現連線已關閉、重連用完仍開不了；
+      // 後端模式寫入結果不明而重讀也失敗）：除了表單上的儲存失敗，名單也提示可能不是最新的並提供「重試」
+      return backend.transact(step, { ...extras, onRead }).then((outcome) => {
         if (outcome.latest) show(outcome.latest, at, backend)
         else markStale(at, backend)
         return outcome

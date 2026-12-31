@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetApiSessionInPage, writeApiSession } from '../../../auth/apiSession'
-import type { ApiEmployee } from '../data/employeesApi'
+import { API_STALE_TEXT, type ApiEmployee } from '../data/employeesApi'
 import { openUsersBackend, usersBackendSource } from '../data/usersStore'
 import {
   byText,
@@ -10,8 +10,10 @@ import {
   dialog,
   dialogButton,
   field,
+  flush,
   location,
   mainText,
+  pageText,
   mountAdmin,
   row,
   rowNames,
@@ -57,15 +59,28 @@ function fakeServer() {
   ]
   const writes: { method: string; path: string; body: Record<string, unknown> }[] = []
   const handlers: Record<string, () => Promise<Response> | Response> = {}
+  /** 下一個符合的請求要等到放行才回應（名單讀取用發出當下的名單回應；寫入等放行後才套用） */
+  const gates: Record<string, Promise<void>[]> = {}
+  const hold = (key: string) => {
+    let release = () => {}
+    ;(gates[key] ??= []).push(new Promise<void>((resolve) => (release = resolve)))
+    return release
+  }
+  const control = { listFails: false }
   fetchMock.mockImplementation(async (input, init) => {
     const path = new URL(String(input)).pathname
     const method = init?.method ?? 'GET'
-    if (method === 'GET' && path === '/api/employees') return json(200, { message: 'ok', data: employees })
+    if (method === 'GET' && path === '/api/employees') {
+      const response = control.listFails ? json(500, { message: 'boom' }) : json(200, { message: 'ok', data: employees })
+      await gates['GET /api/employees']?.shift()
+      return response
+    }
     if (method === 'GET' && path === '/api/departments') return json(200, { message: 'ok', data: departments })
     if (method === 'GET' && path === '/api/job-grades') return json(200, { message: 'ok', data: jobGrades })
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
     writes.push({ method, path, body })
     const key = `${method} ${path.replace(/\d+/, ':id')}`
+    await gates[key]?.shift()
     if (handlers[key]) return handlers[key]()
     const id = /\/api\/employees\/(\d+)/.exec(path)?.[1]
     if (key === 'POST /api/employees') {
@@ -94,7 +109,7 @@ function fakeServer() {
     if (key === 'PUT /api/employees/:id/password') return new Response(null, { status: 204 })
     return json(404, { message: 'Not found' })
   })
-  return { writes, handlers, remove: (id: string) => (employees = employees.filter((item) => item.id !== id)) }
+  return { writes, handlers, hold, control, remove: (id: string) => (employees = employees.filter((item) => item.id !== id)) }
 }
 
 const signIn = () =>
@@ -104,6 +119,10 @@ const signIn = () =>
     user: { id: 1, name: '後端管理員', role: 'admin', department: null },
   })
 const mountApi = (path: string) => mountAdmin(path, { beforeMount: signIn })
+const becomeVisible = async () => {
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flush()
+}
 const action = (name: string, label: string) => row(name).querySelector<HTMLButtonElement>(`button[aria-label="${label}「${name}」"]`)!
 
 beforeEach(() => {
@@ -231,6 +250,44 @@ describe('Disable, enable and reset password in API mode', () => {
     expect(rowNames()).not.toContain('林小華')
   })
 
+  // spectra-scenario: admin-user-accounts / Background reload during a write
+  it('a background reload that returns the old list during the disable does not keep the person in the active list', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users')
+    const releasePut = server.hold('PUT /api/employees/:id/account-status')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    // 停用還沒套用時回到這個分頁：背景重讀先帶著「啟用中」的名單回來
+    await becomeVisible()
+    expect(rowNames()).toContain('林小華')
+    releasePut()
+    await flush()
+    expect(toastText()).toContain('已停用「林小華」')
+    expect(rowNames()).not.toContain('林小華')
+    await click(contentTab('已停用'))
+    expect(rowNames()).toContain('林小華已停用')
+    expect(server.writes.filter((write) => write.method === 'PUT')).toHaveLength(1)
+  })
+
+  // spectra-scenario: admin-user-accounts / Background reload during a write
+  it('an old background reload that arrives after the disable does not bring the person back', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users')
+    const releasePut = server.hold('PUT /api/employees/:id/account-status')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    // 停用期間的背景重讀拿到「啟用中」的名單，但最後才回來
+    const releaseRead = server.hold('GET /api/employees')
+    await becomeVisible()
+    releasePut()
+    await flush()
+    expect(rowNames()).not.toContain('林小華')
+    releaseRead()
+    await flush()
+    expect(rowNames()).not.toContain('林小華')
+    expect(toastText()).toContain('已停用「林小華」')
+  })
+
   // spectra-scenario: admin-user-accounts / Enable a backend employee
   it('enabling a disabled person sends PUT active and shows the toast', async () => {
     const server = fakeServer()
@@ -348,6 +405,32 @@ describe('Backend write errors in API mode', () => {
     expect(alert!.compareDocumentPosition(byText('儲存')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(location(mounted)).toBe('/admin/users/497')
     expect(field('職稱').value).toBe('資深業務專員')
+  })
+
+  // spectra-scenario: admin-user-accounts / No answer and the list cannot be reloaded
+  it('an edit without an answer whose reload also fails keeps the draft, marks the list stale and the retry only reads', async () => {
+    const server = fakeServer()
+    server.handlers['PATCH /api/employees/:id'] = () => {
+      // 寫入之後名單也讀不到
+      server.control.listFails = true
+      return Promise.reject(new TypeError('Failed to fetch'))
+    }
+    const mounted = await mountApi('/admin/users/497')
+    await type(field('職稱'), '資深業務專員')
+    await click(byText('儲存'))
+    // 表單上的原因（名單上方另有「名單可能不是最新的」提示）
+    const alerts = [...document.querySelectorAll('main [role="alert"]')].map((item) => item.textContent)
+    expect(alerts).toContain('無法確認這次的變更是否已儲存，也無法重新讀取名單。請先重試讀取名單，再確認結果。')
+    expect(pageText()).toContain(API_STALE_TEXT)
+    expect(location(mounted)).toBe('/admin/users/497')
+    expect(field('職稱').value).toBe('資深業務專員')
+
+    server.control.listFails = false
+    const before = fetchMock.mock.calls.length
+    await click(byText('重試'))
+    expect(fetchMock.mock.calls.slice(before).map(([, init]) => init?.method ?? 'GET')).toEqual(['GET'])
+    expect(pageText()).not.toContain(API_STALE_TEXT)
+    expect(server.writes).toHaveLength(1)
   })
 
   it('a rejected disable shows the reason in the 無法完成 notice and keeps the list', async () => {

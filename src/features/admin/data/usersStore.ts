@@ -94,6 +94,11 @@ export type BackendEvent = 'changed' | 'unreadable' | 'forbidden'
  */
 export interface WriteExtras {
   password?: string
+  /**
+   * 後端模式每次要讀名單之前呼叫（寫入前、寫入後、失敗後的重讀）。
+   * 後端的請求不保證依送出順序完成，版面用最後一次讀取送出的時間點判斷結果的新舊，而不是交易開始的時間
+   */
+  onRead?: () => void
 }
 
 /**
