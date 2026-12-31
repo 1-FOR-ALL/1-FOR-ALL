@@ -76,7 +76,7 @@ let router: ReturnType<typeof createMemoryRouter> | undefined
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.setSystemTime(new Date(2026, 11, 15, 12))
+  vi.setSystemTime(new Date('2026-12-15T10:00:00Z'))
   localStorage.clear()
   storedTasks = null
   includeSyncingLeave = false

@@ -154,11 +154,11 @@ it('keeps an overlapping event until the next range replaces it', async () => {
   const spill = { ...meeting('2026-05-31'), endDate: '2026-06-01', allDay: true }
   await mount(
     '/calendar',
-    async (from) => (from === '2026-05-31' ? pending : from === today ? [] : [spill]),
+    async (from) => (from === '2026-06-01' ? pending : from === today ? [] : [spill]),
     async (host, read) => {
       expect(host.textContent).toContain(spill.title)
       await click(host, '[aria-label="下一個月"]')
-      expect(read).toHaveBeenCalledWith('2026-05-31', expect.any(String), expect.any(AbortSignal))
+      expect(read).toHaveBeenCalledWith('2026-06-01', '2026-07-05', expect.any(AbortSignal))
       expect(host.textContent).toContain(spill.title)
       expect(host.textContent).toContain('載入行程中')
       await act(async () => resolve([]))

@@ -24,7 +24,7 @@ function CalendarPendingCount() {
 
 it('marks new and updated events in the bell and calendar, and reports cancellations only in the bell', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.setSystemTime(new Date(2026, 11, 13, 10))
+  vi.setSystemTime(new Date('2026-12-13T10:00:00+08:00'))
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)

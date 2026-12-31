@@ -1,6 +1,6 @@
 /** 行事曆日期選擇器，依 Penpot 畫板切換日期、月份與年份。 */
 import { useEffect, useId, useRef, useState } from 'react'
-import { getCalendarCells, getDateKey, WEEKDAYS } from '../utils/calendarDates'
+import { getCalendarCells, getDateKey, WEEK_COLUMNS } from '../utils/calendarDates'
 
 type PickerView = 'day' | 'month' | 'year'
 
@@ -144,7 +144,7 @@ export function CalendarDatePicker({ value, label, onSelect }: { value: Date; la
           )}
           {view === 'day' && (
             <div className="date-picker-days">
-              {WEEKDAYS.map((day) => (
+              {WEEK_COLUMNS.map((day) => (
                 <span key={day}>{day}</span>
               ))}
               {getCalendarCells(year, month, 6).map(({ date, inMonth }) => {
