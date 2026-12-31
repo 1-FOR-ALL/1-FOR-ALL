@@ -7,6 +7,10 @@ import { isDate, TASK_STATUSES, type Task, type TaskSnapshot, type TaskStatus, t
 export const TASK_STORAGE_KEY = 'eip.taskDispatch.v1'
 
 export interface TaskState {
+  /** 同一帳號暫時斷線時，讓編輯視窗保留草稿。統計和異動只用 snapshot。 */
+  lastSnapshot?: TaskSnapshot
+  optionsLoading?: boolean
+  optionsError?: string
   snapshot: TaskSnapshot
   error: string
   readOnly: boolean

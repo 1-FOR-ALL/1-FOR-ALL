@@ -1,12 +1,9 @@
-import { useState } from 'react'
 import { ProofButton } from './ProofButton'
-import type { TaskActionResult } from './actions'
 import { findTaskUser, projectName } from './directory'
 import { taskDeadline } from './list'
 import { TASK_KIND_LABELS, type Task, type TaskSubmission } from './model'
 import { TaskButton, TaskDialog } from './TaskDialog'
 import { TaskStatusTag } from './TaskList'
-import { usePendingTaskWrite } from './write'
 
 export function TaskFacts({ task, review = false }: { task: Task; review?: boolean }) {
   return (
@@ -17,7 +14,7 @@ export function TaskFacts({ task, review = false }: { task: Task; review?: boole
       </div>
       <div>
         <dt className="text-xs text-ink-2">負責人</dt>
-        <dd className="mt-1">{findTaskUser(task.assigneeId)?.name}</dd>
+        <dd className="mt-1">{task.remote?.assigneeName ?? findTaskUser(task.assigneeId)?.name}</dd>
       </div>
       <div>
         <dt className="text-xs text-ink-2">截止日</dt>
@@ -39,16 +36,29 @@ export function TaskFacts({ task, review = false }: { task: Task; review?: boole
       {!review && task.projectId && (
         <div>
           <dt className="text-xs text-ink-2">所屬專案</dt>
-          <dd className="mt-1">{projectName(task.projectId) ?? '—'}</dd>
+          <dd className="mt-1">{(task.remote ? task.remote.projectName : projectName(task.projectId)) ?? '—'}</dd>
+        </div>
+      )}
+      {task.description && (
+        <div className="col-span-2">
+          <dt className="text-xs text-ink-2">任務說明</dt>
+          <dd className="mt-1 rounded-sm bg-paper-soft p-3 whitespace-pre-wrap wrap-anywhere">{task.description}</dd>
         </div>
       )}
     </dl>
   )
 }
 
-export function TaskResult({ submission }: { submission: TaskSubmission }) {
+export function TaskResult({ task, submission }: { task: Task; submission: TaskSubmission }) {
+  const previous = submission.assigneeId !== task.assigneeId
+  const author = submission.assigneeName ?? (task.remote ? undefined : findTaskUser(submission.assigneeId)?.name)
   return (
     <div className="grid gap-3 text-sm">
+      {previous && (
+        <p className="rounded-sm bg-paper-soft p-2 font-semibold wrap-anywhere">
+          歷史成果 · 提交者 {author}（ID {submission.assigneeId}）
+        </p>
+      )}
       <div>
         <h3 className="mb-1.5 font-semibold">成果說明</h3>
         <p className="rounded-sm border border-line bg-paper-soft p-3 whitespace-pre-wrap wrap-anywhere">{submission.description}</p>
@@ -71,8 +81,7 @@ export function CompletedTaskResult({ task, submission, onClose }: { task: Task;
     <TaskDialog title="任務成果" wide onClose={onClose} footer={<TaskButton onClick={onClose}>關閉</TaskButton>}>
       <div className="grid gap-4">
         <TaskFacts task={task} review />
-        {submission.assigneeId !== task.assigneeId && <p className="text-sm">提交者 {findTaskUser(submission.assigneeId)?.name}</p>}
-        <TaskResult submission={submission} />
+        <TaskResult task={task} submission={submission} />
         <div className="text-sm">
           <h3 className="mb-1.5 font-semibold">最近一次成果的審核結果</h3>
           <p>{review ? (review.outcome === 'approved' ? '審核通過' : '退回修改') : '尚無審核紀錄。'}</p>
@@ -92,6 +101,8 @@ export function TaskDetails({
   task,
   notice,
   onClose,
+  starting,
+  startError,
   onStart,
   onSubmit,
 }: {
@@ -99,33 +110,25 @@ export function TaskDetails({
   /** 任務不能異動的原因（例如專案已封存）；顯示在最上面 */
   notice?: string
   onClose: () => void
-  onStart?: () => Promise<TaskActionResult>
+  starting: boolean
+  startError?: string
+  onStart?: () => void
   onSubmit?: () => void
 }) {
-  const [error, setError] = useState('')
-  const { pending, run } = usePendingTaskWrite()
   const submission = task.submissions.at(-1)
   return (
     <TaskDialog
       title="任務詳情"
       onClose={() => {
-        if (!pending) onClose()
+        if (!starting) onClose()
       }}
       footer={
         <>
-          <TaskButton disabled={pending} onClick={onClose}>
+          <TaskButton disabled={starting} onClick={onClose}>
             關閉
           </TaskButton>
           {onStart && task.status === 'todo' && (
-            <TaskButton
-              tone="primary"
-              requiresStorage
-              disabled={pending}
-              onClick={async () => {
-                const result = await run(onStart)
-                if (result) setError(result.ok || result.code === 'unreadable' ? '' : result.message)
-              }}
-            >
+            <TaskButton tone="primary" requiresStorage disabled={starting} onClick={onStart}>
               開始執行
             </TaskButton>
           )}
@@ -152,28 +155,22 @@ export function TaskDetails({
           <TaskStatusTag status={task.status} />
         </div>
         <TaskFacts task={task} />
-        {task.description && (
-          <div className="text-sm">
-            <h3 className="mb-1.5 font-semibold">說明</h3>
-            <p className="rounded-sm bg-paper-soft p-3 whitespace-pre-wrap wrap-anywhere">{task.description}</p>
-          </div>
-        )}
         {task.returnReason && (
           <div className="rounded-sm border border-warning/30 bg-warning/5 p-3 text-sm">
             <h3 className="mb-1.5 font-semibold text-warning">退回原因</h3>
             <p className="whitespace-pre-wrap wrap-anywhere">{task.returnReason}</p>
           </div>
         )}
-        {submission && <TaskResult submission={submission} />}
+        {submission && <TaskResult task={task} submission={submission} />}
         {task.status === 'completed' && submission?.review?.opinion && (
           <div className="text-sm">
             <h3 className="mb-1.5 font-semibold">審核意見</h3>
             <p className="whitespace-pre-wrap wrap-anywhere">{submission.review.opinion}</p>
           </div>
         )}
-        {error && (
+        {startError && (
           <p role="alert" className="text-sm text-warning">
-            {error}
+            {startError}
           </p>
         )}
       </div>

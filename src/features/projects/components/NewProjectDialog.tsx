@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Button } from '../../../components/ui/Button'
+import { isRemoteMode } from '../mode'
 import type { User } from '../../../types'
-import { submitDelay, submitOnEnter } from '../hooks'
-import { getProjectStore } from '../projectStore'
+import { projectActions } from '../actions'
+import { submitOnEnter, useCancellableWrite } from '../hooks'
 import { remainingErrors, validateProjectForm } from '../store'
 import type { ProjectFormErrors, ProjectFormValues } from '../types'
 import { Dialog } from './ModalDialog'
@@ -29,6 +30,7 @@ export function NewProjectDialog({ user, onClose }: { user: User; onClose: () =>
   const [errors, setErrors] = useState<ProjectFormErrors>({})
   const [failure, setFailure] = useState('')
   const [step, setStep] = useState<Step>('form')
+  const write = useCancellableWrite()
   const unavailable = useMemo(() => new Map([[user.id, '建立者']]), [user.id])
   const dirty = memberIds.length > 0 || (Object.keys(initial) as (keyof ProjectFormValues)[]).some((key) => values[key] !== initial[key])
 
@@ -43,8 +45,9 @@ export function NewProjectDialog({ user, onClose }: { user: User; onClose: () =>
     setFailure('')
     if (Object.keys(found).length > 0) return
     setStep('saving')
-    await submitDelay()
-    const result = getProjectStore().create(user, values, memberIds)
+    const result = await projectActions().create(user, values, memberIds, { signal: write.start() })
+    // 對話框已關閉、請求已取消：不顯示這次的結果
+    if (!result.ok && result.cancelled) return
     if (result.ok) return setStep('done')
     setErrors(result.fields ?? {})
     if (!result.fields) setFailure(result.error)
@@ -75,14 +78,20 @@ export function NewProjectDialog({ user, onClose }: { user: User; onClose: () =>
     )
   }
   const saving = step === 'saving'
+  // 後端模式的等待時間可能很長：建立途中可以關閉對話框，關閉時取消請求。示範模式照舊，等這一下結束
+  const leave = () => {
+    write.cancel()
+    onClose()
+  }
+  const closable = isRemoteMode()
   return (
     <Dialog
       title="新增專案"
       width={560}
-      onClose={saving ? undefined : cancel}
+      onClose={saving ? (closable ? leave : undefined) : cancel}
       actions={
         <>
-          <Button variant="secondary" onClick={cancel} disabled={saving}>
+          <Button variant="secondary" onClick={saving ? leave : cancel} disabled={saving && !closable}>
             取消
           </Button>
           <Button onClick={submit} disabled={saving}>
@@ -102,7 +111,12 @@ export function NewProjectDialog({ user, onClose }: { user: User; onClose: () =>
         unavailable={unavailable}
         disabled={saving}
       />
-      {failure && <ErrorNotice>{failure}已填寫的內容已保留。</ErrorNotice>}
+      {failure && (
+        <ErrorNotice>
+          {failure}
+          {/[。！？]$/.test(failure) ? '' : '。'}已填寫的內容已保留。
+        </ErrorNotice>
+      )}
     </Dialog>
   )
 }

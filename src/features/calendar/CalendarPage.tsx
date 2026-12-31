@@ -1,6 +1,8 @@
 /** EIP 行事曆，提供月／週／日導覽、範圍篩選與示範行程。 */
+import { Button } from '../../components/ui/Button'
 import { CalendarHolidayLabel } from './components/CalendarHolidayLabel'
-import { useMemo, useState } from 'react'
+import { queryRange } from './calendarApi'
+import { useEffect, useMemo, useState } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { CalendarDatePicker } from './components/CalendarDatePicker'
 import { CalendarEventDetail } from './components/CalendarEventDetail'
@@ -37,21 +39,28 @@ const FILTERS: { id: CalendarFilter; label: string; color?: string }[] = [
 // 組合目前日期、檢視及篩選狀態。
 export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   const { currentUser } = useCurrentUser()
-  const [visibleDate, setVisibleDate] = useState(() => (requestedDay ? new Date(`${requestedDay}T00:00:00`) : new Date()))
+  const { remote, events, dispatch, unreadNoticesByEvent, markEventRead } = useCalendarEvents()
+  const todayKey = remote?.today ?? getDateKey(new Date())
+  const [visibleDate, setVisibleDate] = useState(() => new Date(`${requestedDay ?? todayKey}T00:00:00`))
   const [view, setView] = useState<CalendarView>(requestedDay ? 'day' : 'month')
   const [previousRequestedDay, setPreviousRequestedDay] = useState(requestedDay)
-  const { events, dispatch, unreadNoticesByEvent, markEventRead } = useCalendarEvents()
   const [isCreateTabOpen, setIsCreateTabOpen] = useState(false)
   const [selectedTab, setActiveTab] = useState<'calendar' | 'create' | 'edit' | 'export'>('calendar')
   const [exportRange, setExportRange] = useState<{ start: string; end: string; scope: CalendarFilter } | null>(null)
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
-  const canEditDraft = Boolean(editingEvent && canEditEvent(editingEvent, currentUser))
+  const allowWrite = !remote
+  const canEditDraft = Boolean(allowWrite && editingEvent && canEditEvent(editingEvent, currentUser))
   const activeTab = selectedTab === 'edit' && !canEditDraft ? 'calendar' : selectedTab
   const [selectedEvent, setOpenedEvent] = useState<CalendarEvent | null>(null)
   const visibleEvents = events.filter((event) => canViewEvent(event, currentUser))
   const originalEvent = visibleEvents.find((event) => event.id === selectedEvent?.id)
-  const openedEvent = originalEvent ? selectedEvent : null
-  const editableEvent = originalEvent && canEditEvent(originalEvent, currentUser) ? originalEvent : undefined
+  let openedEvent = originalEvent ? selectedEvent : null
+  if (remote && originalEvent && selectedEvent) {
+    const { date } = selectedEvent
+    openedEvent = getCalendarOccurrences([originalEvent], date, date)[date]?.find((item) => item.date === date) ?? null
+  }
+  if (remote && selectedEvent && !openedEvent && !remote.loading && !remote.error) setOpenedEvent(null)
+  const editableEvent = allowWrite && originalEvent && canEditEvent(originalEvent, currentUser) ? originalEvent : undefined
   const [returnFocusKey, setReturnFocusKey] = useState<string | null>(null)
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(requestedDay ?? null)
   const [filter, setFilter] = useState<CalendarFilter>('all')
@@ -77,7 +86,6 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
       setActiveTab('calendar')
     }
   }
-  const todayKey = getDateKey(new Date())
   const year = visibleDate.getFullYear()
   const month = visibleDate.getMonth()
   const label = VIEW_LABELS[view]
@@ -93,6 +101,11 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   const shownDates = view === 'month' ? calendarCells.map(({ date }) => date) : view === 'week' ? weekDates : [visibleDate]
   const from = getDateKey(shownDates[0])
   const to = getDateKey(shownDates[shownDates.length - 1])
+  const setRange = remote?.setRange
+  useEffect(() => {
+    setRange?.(queryRange(from, to))
+    return () => setRange?.('')
+  }, [from, to, setRange])
 
   // 月／週套用範圍篩選，日檢視顯示當天各範圍的行程。
   const eventsByDate = getCalendarOccurrences(
@@ -125,9 +138,9 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
     setSelectedDateKey(null)
   }
 
-  // 讀取電腦的當地日期並移動到包含今天的檢視。
+  // 依目前模式的日期移動到包含今天的檢視。
   function returnToToday() {
-    const today = new Date()
+    const today = new Date(`${todayKey}T00:00:00`)
     setVisibleDate(today)
     setSelectedDateKey(null)
   }
@@ -153,6 +166,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
 
   // 建立示範行程，並回到可看到它的日檢視。
   function createEvent(draft: CalendarEventDraft) {
+    if (!allowWrite) return
     const event = {
       ...draft,
       id: crypto.randomUUID(),
@@ -264,7 +278,25 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
 
   return (
     <div className="calendar-page">
-      {isCreateTabOpen && (
+      {remote?.loading && (
+        <p role="status" className="p-3 text-sm text-ink-2">
+          載入行程中…
+        </p>
+      )}
+      {remote?.error && (
+        <p role="alert" className="flex items-center gap-3 rounded border border-line p-3 text-sm">
+          {remote.error}{' '}
+          <Button variant="secondary" onClick={remote.retry}>
+            重新載入
+          </Button>
+        </p>
+      )}
+      {remote && view !== 'day' && !remote.loading && !remote.error && !Object.values(eventsByDate).some((day) => day.length) && (
+        <p role="status" className="p-3 text-sm text-ink-2">
+          {filter === 'all' ? '此區間沒有行程' : '此區間沒有符合篩選的行程'}
+        </p>
+      )}
+      {allowWrite && isCreateTabOpen && (
         <div hidden={activeTab !== 'create'}>
           <CalendarEventForm initialDate={getDateKey(visibleDate)} onSave={createEvent} onCancel={closeCreateTab} />
         </div>
@@ -377,19 +409,23 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
               </div>
 
               <div className="calendar-actions" role="group" aria-label="行程操作">
-                <button type="button" onClick={openExportTab}>
-                  匯出行事曆
-                </button>
-                <button
-                  type="button"
-                  className="event-form-primary"
-                  onClick={() => {
-                    setIsCreateTabOpen(true)
-                    setActiveTab('create')
-                  }}
-                >
-                  新增行程
-                </button>
+                {!remote && (
+                  <button type="button" onClick={openExportTab}>
+                    匯出行事曆
+                  </button>
+                )}
+                {allowWrite && (
+                  <button
+                    type="button"
+                    className="event-form-primary"
+                    onClick={() => {
+                      setIsCreateTabOpen(true)
+                      setActiveTab('create')
+                    }}
+                  >
+                    新增行程
+                  </button>
+                )}
               </div>
 
               {view === 'month' ? (
@@ -459,13 +495,14 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
                   dates={view === 'week' ? weekDates : [visibleDate]}
                   eventsByDate={eventsByDate}
                   todayKey={todayKey}
+                  showEmpty={!remote || (!remote.loading && !remote.error)}
                   onOpenDay={openDay}
                   onOpenEvent={openEvent}
                   unreadEventIds={unreadEventIds}
                   returnFocusKey={returnFocusKey}
                 />
               )}
-              <p className="demo-note">畫面行程為假資料，僅供展示</p>
+              {!remote && <p className="demo-note">畫面行程為假資料，僅供展示</p>}
             </section>
           </>
         )}
