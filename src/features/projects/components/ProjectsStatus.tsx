@@ -1,5 +1,4 @@
 import { CircleAlert, Lock } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { reloadProjects } from '../hooks'
@@ -29,14 +28,5 @@ export function ProjectsStatusScreen({ status }: { status: Exclude<ProjectsStatu
         </Button>
       }
     />
-  )
-}
-
-/** 後端模式下任務、檔案分頁上方的說明：這兩個模組還沒連接後端 */
-export function LocalOnlyNote({ children }: { children: ReactNode }) {
-  return (
-    <p role="note" className="rounded bg-paper-soft px-3 py-2 text-[13px] leading-5 text-ink-2">
-      {children}
-    </p>
   )
 }

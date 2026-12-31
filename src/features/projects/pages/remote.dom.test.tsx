@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearApiSession, writeApiSession } from '../../../auth/apiSession'
 import { ApiError } from '../../../lib/api/client'
 import { mockUsers } from '../../../mocks/users'
 import { byLabel, byText, click, dialog, pageText, settle, type, visible } from '../../files/test/mountApp'
@@ -1676,26 +1677,55 @@ describe('人員資料來自後端', () => {
   })
 })
 
-describe('任務與檔案分頁的說明', () => {
+describe('任務與檔案分頁（兩個模組都已接後端）', () => {
   const notes = () => visible<HTMLElement>('[role="note"]').map((note) => note.textContent)
+  const TASK = {
+    id: '116',
+    revision: 1,
+    title: '整理首頁文案',
+    description: '',
+    department: 'sales',
+    kind: 'project',
+    project_id: '12',
+    project_name: '官網改版',
+    project_archived: false,
+    assignee_id: String(EMPLOYEE),
+    assignee_name: '王小明',
+    deadline: null,
+    status: 'todo',
+    return_reason: null,
+    can_manage: false,
+    submissions: [],
+  }
+  afterEach(clearApiSession)
 
-  // spectra-scenario: project-api / 後端模式顯示說明
-  it('後端模式：任務與檔案分頁各自顯示說明', async () => {
+  it('後端模式：任務分頁列出後端這個專案的任務，兩個分頁都沒有「尚未連接後端」的說明（#153）', async () => {
     apiMode()
     serve(backend, [WEBSITE])
-    const app = await mountProjects('/projects/12/tasks', EMPLOYEE)
+    backend.on('GET', '/api/tasks?project_id=12', () => [TASK])
+    const app = await mountProjects('/projects', EMPLOYEE)
+    // mountProjects 會清空 localStorage，登入憑證要在掛載後寫入；任務派發送請求前會核對登入者
+    writeApiSession({ user: user(EMPLOYEE), token: 'token', expiresAt: Date.now() + 60_000 })
     await settle()
-    expect(notes()).toEqual(['任務資料尚未連接後端，目前只存在這台瀏覽器，其他人看不到。'])
+    // 工作台的專案卡也會讀這個專案的任務（#179），所以只算進入任務分頁之後多出來的請求
+    const before = backend.sent('GET', '/api/tasks?project_id=12').length
+    await act(async () => {
+      await app.router.navigate('/projects/12/tasks')
+    })
+    await settle()
+    expect(backend.sent('GET', '/api/tasks?project_id=12')).toHaveLength(before + 1)
+    expect(pageText()).toContain('整理首頁文案')
+    expect(notes()).toEqual([])
+    expect(pageText()).not.toContain('尚未連接後端')
 
     await act(async () => {
       await app.router.navigate('/projects/12/files')
     })
     await settle()
-    expect(notes()).toEqual(['檔案資料尚未連接後端，目前只存在這台瀏覽器，其他人看不到。'])
+    expect(notes()).toEqual([])
   })
 
-  // spectra-scenario: project-api / 示範模式不顯示
-  it('示範模式：兩個分頁都沒有說明', async () => {
+  it('示範模式：兩個分頁都沒有說明，也不讀後端的任務', async () => {
     const app = await mountProjects('/projects/website-refresh/tasks', EMPLOYEE)
     await settle()
     expect(notes()).toEqual([])
@@ -1704,6 +1734,7 @@ describe('任務與檔案分頁的說明', () => {
     })
     await settle()
     expect(notes()).toEqual([])
+    expect(backend.sent('GET', /^\/api\/tasks/)).toEqual([])
   })
 })
 
