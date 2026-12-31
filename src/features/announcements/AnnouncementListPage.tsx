@@ -113,9 +113,11 @@ export function AnnouncementListPage() {
                 </div>
               </div>
               {/* 分頁按鈕一列放不下時換列 */}
-              <div className="mt-4 flex min-w-0 justify-center [&>nav]:min-w-0 [&>nav]:flex-wrap [&>nav]:justify-center">
-                <Pagination page={manage.page} pageCount={manage.pageCount} onChange={(page) => setManageQuery({ page })} />
-              </div>
+              {!manage.pagingPending && (
+                <div className="mt-4 flex min-w-0 justify-center [&>nav]:min-w-0 [&>nav]:flex-wrap [&>nav]:justify-center">
+                  <Pagination page={manage.page} pageCount={manage.pageCount} onChange={(page) => setManageQuery({ page })} />
+                </div>
+              )}
             </>
           )}
         </>

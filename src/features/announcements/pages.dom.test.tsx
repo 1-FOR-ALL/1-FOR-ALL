@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ApiError } from '../../lib/api/client'
 import * as api from './api'
 import { TICK_MS } from './ApiAnnouncementsProvider'
@@ -1212,4 +1212,88 @@ describe('後端模式：後端拒絕管理操作、清單校正失敗（PR 複�
     expect(pageText()).toContain('查無符合「original」的公告')
     expect(pageText()).toContain('清單更新失敗')
   })
+})
+
+describe('後端模式：較早發出的回應晚到、移除後的頁碼（PR 第四輪複查後補上）', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+    useFakeClock()
+    fetchBoard.mockResolvedValue([])
+    fetchManagePage.mockResolvedValue(pageOf([]))
+    fetchHistoryPage.mockResolvedValue(pageOf([]))
+    fetchAnnouncement.mockResolvedValue(null)
+  })
+
+  // spectra-scenario: announcement-api / 管理清單被拒絕時還沒讀到的公告
+  it('管理清單回 403 之後，登入時發出的公告區回應才回來：詳情看得到內容，沒有編輯、提前下架、刪除', async () => {
+    const board = deferred<Announcement[]>()
+    fetchBoard.mockReturnValueOnce(board.promise).mockReturnValue(deferred<Announcement[]>().promise)
+    fetchManagePage.mockRejectedValue(new ApiError(403, 'Forbidden'))
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    const app = await mountAnnouncements(ADMIN, '/announcements/manage')
+    expect(app.ctx().manage.denied).toBe(true)
+    board.resolve([item('42', { title: '週會改期', content: '改到週四下午' })])
+    await settle()
+    await act(async () => {
+      await app.router?.navigate('/announcements/manage/42')
+    })
+    await settle()
+    const check = () => {
+      expect(pageText()).toContain('改到週四下午')
+      for (const name of ['編輯', '提前下架', '刪除']) expect(hasButton(name)).toBe(false)
+    }
+    check()
+    await advance(TICK_MS)
+    check()
+    expect(deleteAnnouncement).not.toHaveBeenCalled()
+  })
+
+  // spectra-scenario: announcement-api / 移除後分頁還沒確認
+  it.each([
+    ['公告管理', '/announcements/manage', fetchManagePage, {}, () => cardTitles().length],
+    ['歷史公告', '/announcements/manage/history', fetchHistoryPage, { publishIn: -6000, expireIn: -60 }, historyRows],
+  ] as const)(
+    '%s：搜尋 16 筆、其中一則改名後不符合——校正等待中與斷線後都沒有頁碼，重新載入成功後只剩 1 頁',
+    async (_name, path, mock, times, shown) => {
+      const fetchPage = mock as unknown as Mock<(query: { page: number }) => Promise<api.AnnouncementPage>>
+      const all = Array.from({ length: 16 }, (_, index) => item(String(index + 1), { title: `original ${index + 1}`, ...times }))
+      const serve = (list: Announcement[]) =>
+        fetchPage.mockImplementation(async ({ page }) => ({
+          rows: list.slice((page - 1) * 15, page * 15),
+          total: list.length,
+          page,
+          pageCount: Math.max(1, Math.ceil(list.length / 15)),
+        }))
+      serve(all)
+      fetchAnnouncement.mockResolvedValue(all[0])
+      const app = await mountAnnouncements(ADMIN, path)
+      await search('original')
+      expect(pageText()).toContain('共 16 筆')
+      expect(hasButton('下一頁')).toBe(true)
+      await act(async () => {
+        app.ctx().watchAnnouncement('1', { poll: true })
+      })
+      await settle()
+
+      const correction = deferred<api.AnnouncementPage>()
+      fetchPage.mockReturnValue(correction.promise)
+      fetchAnnouncement.mockResolvedValue({ ...all[0], title: 'different' })
+      await advance(TICK_MS)
+      expect(shown()).toBe(14)
+      expect(pageText()).toContain('共 15 筆')
+      expect(hasButton('下一頁')).toBe(false)
+      correction.reject(OFFLINE)
+      await settle()
+      expect(shown()).toBe(14)
+      expect(pageText()).toContain('清單更新失敗')
+      expect(hasButton('下一頁')).toBe(false)
+
+      serve(all.slice(1))
+      await click(buttonNamed('重新載入'))
+      expect(shown()).toBe(15)
+      expect(pageText()).toContain('共 15 筆')
+      expect(pageText()).not.toContain('清單更新失敗')
+      expect(hasButton('下一頁')).toBe(false)
+    },
+  )
 })

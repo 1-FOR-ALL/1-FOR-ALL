@@ -135,6 +135,9 @@ function keepLockedFields(values: AnnouncementFormValues, item: Announcement): A
  * - 後端拒絕管理操作時當下就更新快取，不等重讀（重讀可能失敗）：寫入回 404 時這一則變成 missing；
  *   回 NOT_AUTHOR 時內容留著、管理權限收回（revoke）；公告管理的清單被拒絕時，已經讀到的每一則都收回管理權限。
  *   收回之後要等後端較晚的成功回應說可以管理才恢復，連不上不會恢復。
+ * - 每一次拒絕都記下當時的序號（公告管理的清單一個、各則公告各一個），和快取裡當時有沒有那一則、權限是不是已經收回無關。
+ *   在這之前發出的請求（清單、單則讀取、寫入）晚到時，內容照常採用，但管理權限一律當成沒有（見 guard）：
+ *   拒絕當下還沒讀到的公告、已經收回過的公告，都不會被較早發出的回應放回管理權限。
  *
  * 清單和單則公告用同一份最新的內容：清單顯示時套用單則快取裡較晚發出的答覆（見 overlay），
  * 發現清單因此少了一則或內容不同時，再讀一次那份清單，讓後端校正筆數、排序與分頁。
@@ -190,6 +193,10 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
   const writes = useRef(new Map<string, { sent: number; applied: number }>())
   /** 登入者的世代：換人之後，前一位發出的讀取全部丟棄 */
   const epoch = useRef(0)
+  /** 公告管理的清單最近一次被拒絕（401／403）時的序號；沒被拒絕過是 0。登入者換人時歸零 */
+  const manageDeniedAt = useRef(0)
+  /** 各則公告最近一次被後端拒絕管理（NOT_AUTHOR）時的序號。登入者換人時清掉 */
+  const itemDeniedAt = useRef(new Map<string, number>())
   // 部門對照表：同一位登入者一份，用到才讀
   const [firstLookup] = useState(api.createDepartmentLookup)
   const lookup = useRef<api.DepartmentLookup>(firstLookup)
@@ -215,6 +222,16 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
   }, [])
 
   /**
+   * 後端回來的公告能不能照它說的管理權限採用：issued 是那個請求發出時的序號（寫入是送出當下已經發到第幾號）。
+   * 請求比最近一次拒絕早發出時，它說的「可以管理」是拒絕之前的答案：內容照用，管理權限當成沒有。
+   * 要等拒絕之後才發出的請求成功回來、而且說可以管理，才恢復。
+   */
+  const guard = useCallback((record: Announcement, issued: number): Announcement => {
+    const deniedAt = Math.max(manageDeniedAt.current, itemDeniedAt.current.get(record.id) ?? 0)
+    return issued < deniedAt && record.can_manage !== false ? { ...record, can_manage: false } : record
+  }, [])
+
+  /**
    * 清單或寫入讀回來的公告順便更新單則紀錄：從列表點進詳情時不必等另一次讀取。
    * ticket 是這份內容的序號；某一則已經採用了更晚發出的內容時，那一則不更新。
    */
@@ -234,9 +251,9 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
   /**
    * 收回管理權限：內容還看得到，但後端已經說不能管理。直接改快取裡的 can_manage，
    * 編輯、提前下架、刪除的入口與寫入前的檢查都看它；之後要等較晚發出的成功回應才會恢復，重讀失敗時維持收回。
-   * ticket 是後端這個答覆的序號：某一則已經採用了更晚發出的內容時不動它。
+   * ticket 是收到這個答覆時取的序號。快取裡沒有的、已經收回過的不必改，但較早發出的回應晚到時一樣不能放回管理權限（見 guard）。
    */
-  const revoke = useCallback(
+  const strip = useCallback(
     (ids: string[], ticket: number) => {
       const targets = ids.filter((id) => {
         const item = itemsRef.current[id]
@@ -254,7 +271,22 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
     },
     [claim, putItems],
   )
-  const revokeAll = useCallback((ticket: number) => revoke(Object.keys(itemsRef.current), ticket), [revoke])
+  /** 後端拒絕管理某一則公告 */
+  const revoke = useCallback(
+    (id: string, ticket: number) => {
+      itemDeniedAt.current.set(id, ticket)
+      strip([id], ticket)
+    },
+    [strip],
+  )
+  /** 公告管理的清單被拒絕：目前的身分不能管理公告，已經讀到的每一則都收回 */
+  const revokeAll = useCallback(
+    (ticket: number) => {
+      manageDeniedAt.current = ticket
+      strip(Object.keys(itemsRef.current), ticket)
+    },
+    [strip],
+  )
 
   /** 剛讀到的清單裡，有沒有哪一則在單則快取已經有更晚發出、而且不同的答覆：有的話這份清單要再讀一次 */
   const outdated = useCallback(
@@ -270,8 +302,9 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
     const from = epoch.current
     const stale = () => ticket !== tickets.current.board || from !== epoch.current
     try {
-      const list = await api.fetchBoard()
+      const fetched = await api.fetchBoard()
       if (stale()) return false
+      const list = fetched.map((record) => guard(record, ticket))
       putBoard(() => ({ state: 'ready', items: list, ticket }))
       remember(list, ticket)
       return outdated(list, ticket)
@@ -285,7 +318,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
       // 只清自己的標記：之後發出的讀取還在進行
       if (inFlight.current.board?.ticket === ticket) inFlight.current.board = null
     }
-  }, [remember, putBoard, outdated])
+  }, [remember, putBoard, outdated, guard])
 
   const loadBoard = useCallback(
     async (poll = false) => {
@@ -332,9 +365,10 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
           hasAny = (await fetchPage(defaults)).total > 0
           if (stale()) return false
         }
-        putPages((current) => ({ ...current, [scope]: { key, failed: false, ...result, hasAny, ticket } }))
-        remember(result.rows, ticket)
-        return outdated(result.rows, ticket)
+        const rows = result.rows.map((record) => guard(record, ticket))
+        putPages((current) => ({ ...current, [scope]: { key, failed: false, ...result, rows, hasAny, ticket } }))
+        remember(rows, ticket)
+        return outdated(rows, ticket)
       } catch (error) {
         if (stale()) return false
         putPages((current) => {
@@ -346,14 +380,15 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
             ? { ...current, [scope]: { ...shown, refreshFailed: true } }
             : { ...current, [scope]: { key, failed: true } }
         })
-        // 公告管理被拒絕：目前的身分已經不能管理公告，先前讀到的管理權限都不能再用
-        if (scope === 'manage' && isDenied(error)) revokeAll(ticket)
+        // 公告管理被拒絕：目前的身分已經不能管理公告，先前讀到的管理權限都不能再用。
+        // 序號在收到拒絕時取：這之前發出的請求（包含比這次清單晚發出的）回來時都不能放回管理權限
+        if (scope === 'manage' && isDenied(error)) revokeAll(++sequence.current)
         return false
       } finally {
         if (inFlight.current[scope]?.ticket === ticket) inFlight.current[scope] = null
       }
     },
-    [remember, putPages, outdated, revokeAll],
+    [remember, putPages, outdated, revokeAll, guard],
   )
 
   const loadPage = useCallback(
@@ -400,7 +435,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         const record = await api.fetchAnnouncement(id)
         if (stale()) return
         // 查無這一則也是後端的答覆，一樣記下序號：更早發出的清單晚到時不會讓它重新出現
-        adopt(id, record, ticket)
+        adopt(id, record && guard(record, ticket), ticket)
       } catch {
         if (stale()) return
         // 讀到過、或已經確認不存在之後的重讀失敗：保留原本的內容與狀態（連不上不代表公告又出現了）
@@ -413,7 +448,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         if (itemInFlight.current.get(id) === ticket) itemInFlight.current.delete(id)
       }
     },
-    [putItems, adopt],
+    [putItems, adopt, guard],
   )
 
   /**
@@ -440,6 +475,9 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
       inFlight.current = { board: null, manage: null, history: null }
       itemInFlight.current.clear()
       itemTickets.current.clear()
+      // 拒絕紀錄是前一位的：不影響這一位
+      manageDeniedAt.current = 0
+      itemDeniedAt.current.clear()
       lookup.current = api.createDepartmentLookup()
       queries.current = { manage: DEFAULT_MANAGE_QUERY, history: DEFAULT_HISTORY_QUERY }
       setManageQueryState(DEFAULT_MANAGE_QUERY)
@@ -559,6 +597,8 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         total,
         page: data.page,
         pageCount: total === 0 ? 1 : data.pageCount,
+        // 筆數是推算的，後端還沒確認剩幾頁：頁碼先不給按（原本的最後一頁可能已經不存在）
+        pagingPending: true,
         // 沒有篩選時，清單空了就是沒有任何公告；有篩選時沿用後端先前的答覆
         hasAny: total > 0 || (isFiltered(query) && data.hasAny),
         outdated: data.refreshFailed === true,
@@ -606,7 +646,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
       if (!cause) return
       const ticket = ++sequence.current
       if (cause === 'missing') adopt(id, null, ticket)
-      else revoke([id], ticket)
+      else revoke(id, ticket)
     }
     /** 已經知道這一則不存在、看不到或不能管理：提前下架與刪除不發請求（還沒讀到的照常交給後端判斷） */
     const notManageable = (id: string) => {
@@ -668,10 +708,12 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
         const errors = validateAnnouncementForm(values, { now: null, mode, allowedDepartments: departmentOptions(user.current) })
         if (hasErrors(errors)) return { ok: false, reason: 'invalid', errors }
         const from = epoch.current
+        const sentAt = sequence.current
         const result = await api.createAnnouncement(values, { lookup: lookup.current, signal: options?.signal })
         // 結果回來時登入者已經換人：不寫進這一位的快取、不重讀、不顯示結果
         if (from !== epoch.current) return CANCELLED
-        if (result.ok) remember([result.created], written(result.created.id))
+        // 序號在結果回來時才取（written），管理權限則看送出的時間：送出之後才被拒絕的話，這個結果不能當成可以管理
+        if (result.ok) remember([guard(result.created, sentAt)], written(result.created.id))
         // 無法確認有沒有完成、或送出之後才取消（後端可能已經建立）時也重讀：讓使用者看到實際的結果
         if (result.ok || (result.reason === 'failed' && result.uncertain) || (result.reason === 'cancelled' && result.sent)) afterWrite()
         return result
@@ -707,7 +749,8 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
           const ticket = ++sequence.current
           let latest: Announcement | null
           try {
-            latest = await api.fetchAnnouncement(id)
+            const fetched = await api.fetchAnnouncement(id)
+            latest = fetched && guard(fetched, ticket)
           } catch {
             if (from !== epoch.current) return CANCELLED
             return { ok: false, reason: 'failed', message: '無法確認這則公告目前的狀態，沒有送出任何變更，請稍後再試' }
@@ -720,12 +763,14 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
           return { ok: true }
         }
         const order = beginWrite(id)
+        const sentAt = sequence.current
         const result = await api.updateAnnouncement(id, patch, { lookup: lookup.current, signal: options?.signal })
         if (from !== epoch.current) return CANCELLED
         if (result.ok) {
           const ticket = written(id)
-          // 同一則較晚送出的寫入已經回來：這一筆帶回的是較舊的內容，不寫進快取；接著的重讀會拿到後端最後的內容
-          if (isLatestWrite(id, order) && result.updated) remember([result.updated], ticket)
+          // 同一則較晚送出的寫入已經回來：這一筆帶回的是較舊的內容，不寫進快取；接著的重讀會拿到後端最後的內容。
+          // 送出之後才被拒絕管理的話，內容照用、管理權限不放回（見 guard）
+          if (isLatestWrite(id, order) && result.updated) remember([guard(result.updated, sentAt)], ticket)
           afterWrite()
           return { ok: true }
         }
@@ -789,6 +834,7 @@ export function ApiAnnouncementsProvider({ children }: { children: ReactNode }) 
     remember,
     adopt,
     revoke,
+    guard,
     putItems,
     putBoard,
     putPages,

@@ -130,9 +130,11 @@ export function AnnouncementHistoryPage() {
             </div>
           </div>
           {/* 頁數多時按鈕換列，不撐寬整頁 */}
-          <div className="mt-4 flex min-w-0 justify-center [&>nav]:min-w-0 [&>nav]:flex-wrap [&>nav]:justify-center">
-            <Pagination page={history.page} pageCount={history.pageCount} onChange={(page) => setHistoryQuery({ page })} />
-          </div>
+          {!history.pagingPending && (
+            <div className="mt-4 flex min-w-0 justify-center [&>nav]:min-w-0 [&>nav]:flex-wrap [&>nav]:justify-center">
+              <Pagination page={history.page} pageCount={history.pageCount} onChange={(page) => setHistoryQuery({ page })} />
+            </div>
+          )}
         </>
       )}
       {republishing && (

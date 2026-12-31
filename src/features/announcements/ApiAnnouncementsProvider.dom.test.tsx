@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ApiError } from '../../lib/api/client'
 import * as api from './api'
 import { TICK_MS } from './ApiAnnouncementsProvider'
@@ -1477,5 +1477,230 @@ describe('詳情更新後，清單用全部條件（含搜尋字）重新判斷�
     await run(app, (ctx) => ctx.reload('manage'))
     expect(app.ctx().manage).toMatchObject({ state: 'ready', total: 15, page: 1, pageCount: 1 })
     expect(app.ctx().manage.rows).toHaveLength(15)
+  })
+})
+
+describe('被拒絕之前發出的請求晚到：內容照用，管理權限不放回', () => {
+  const original = item('42', { title: '週會改期', content: '舊內容' })
+  const base = announcementToForm(original)
+  const edited = { ...base, content: '新內容' }
+  type Ctx = ReturnType<Mounted['ctx']>
+
+  /** 三個寫入方法都回 unavailable，而且沒有發出任何請求 */
+  async function expectNoWrites(app: Mounted) {
+    expect(await await run(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await await run(app, (ctx) => ctx.unpublishAnnouncement('42'))).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await await run(app, (ctx) => ctx.deleteAnnouncement('42'))).toEqual({ ok: false, reason: 'unavailable' })
+    expect(updateAnnouncement).not.toHaveBeenCalled()
+    expect(endAnnouncement).not.toHaveBeenCalled()
+    expect(deleteAnnouncement).not.toHaveBeenCalled()
+  }
+  /** 之後的公告區讀取都不回來（不讓較晚發出的成功回應恢復權限） */
+  const holdBoard = () => fetchBoard.mockReturnValue(deferred<Announcement[]>().promise)
+
+  // spectra-scenario: announcement-api / 管理清單被拒絕時還沒讀到的公告
+  it('管理清單回 403 時公告還沒進快取，較早發出的公告區回應之後才回來：看得到內容，不能管理；拒絕後發出的讀取說可以才恢復', async () => {
+    const board = deferred<Announcement[]>()
+    fetchBoard.mockReturnValue(board.promise)
+    fetchManagePage.mockRejectedValue(DENIED)
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('manage'))
+    expect(app.ctx().manage.denied).toBe(true)
+    expect(app.ctx().getAnnouncement('42')).toBeUndefined()
+
+    holdBoard()
+    board.resolve([original])
+    await settle()
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    const check = async () => {
+      expect(app.ctx().board.items.map((entry) => [entry.id, entry.can_manage])).toEqual([['42', false]])
+      expect(app.ctx().getAnnouncement('42')).toMatchObject({ content: '舊內容', can_manage: false })
+      await expectNoWrites(app)
+    }
+    await check()
+    // 單則重讀繼續斷線
+    await advance(TICK_MS)
+    await check()
+
+    // 管理清單還在回 403 時，單則讀取說可以管理也不算（它比這一輪的 403 早發出）
+    fetchAnnouncement.mockResolvedValue(original)
+    await advance(TICK_MS)
+    await check()
+
+    // 管理清單不再拒絕，之後發出的單則讀取成功而且說可以管理：恢復
+    fetchManagePage.mockResolvedValue(pageOf([original]))
+    await advance(TICK_MS)
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(true)
+  })
+
+  // spectra-scenario: announcement-api / 已經收回權限之後再被拒絕一次
+  it('權限已經收回，之後發出的公告區讀取還沒回來時管理清單又回 403：那個公告區回應回來也不恢復', async () => {
+    fetchBoard.mockResolvedValue([original])
+    fetchManagePage.mockResolvedValue(pageOf([original]))
+    fetchAnnouncement.mockResolvedValue(original)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('manage'))
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    fetchBoard.mockResolvedValue([])
+    fetchManagePage.mockRejectedValue(DENIED)
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    // 第一次 403：收回
+    await advance(TICK_MS)
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(false)
+    // 收回之後才發出公告區的讀取，停著
+    const board = deferred<Announcement[]>()
+    fetchBoard.mockReturnValue(board.promise)
+    await run(app, (ctx) => ctx.reload('board'))
+    // 第二次 403，之後才放行剛才的公告區回應
+    await run(app, (ctx) => ctx.reload('manage'))
+    expect(app.ctx().manage.denied).toBe(true)
+    holdBoard()
+    board.resolve([original])
+    await settle()
+    expect(app.ctx().board.items.map((entry) => entry.id)).toEqual(['42'])
+    expect(app.ctx().getAnnouncement('42')).toMatchObject({ content: '舊內容', can_manage: false })
+    await expectNoWrites(app)
+    await advance(TICK_MS)
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(false)
+    await expectNoWrites(app)
+  })
+
+  it('儲存送出後管理清單回 403，儲存的成功回應才回來：新內容採用，管理權限不放回', async () => {
+    fetchBoard.mockResolvedValue([original])
+    fetchManagePage.mockResolvedValue(pageOf([original]))
+    fetchAnnouncement.mockResolvedValue(original)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('manage'))
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    const patch = deferred<Awaited<ReturnType<typeof api.updateAnnouncement>>>()
+    updateAnnouncement.mockReturnValue(patch.promise)
+    const saving = await begin(app, (ctx) => ctx.updateAnnouncement('42', edited, { base }))
+    holdBoard()
+    fetchManagePage.mockRejectedValue(DENIED)
+    fetchAnnouncement.mockRejectedValue(OFFLINE)
+    await run(app, (ctx) => ctx.reload('manage'))
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(false)
+    // 儲存之後的重讀都停著（不讓再一次的 403 把權限收回，要看的是儲存的回應本身）
+    fetchManagePage.mockReturnValue(deferred<api.AnnouncementPage>().promise)
+    fetchAnnouncement.mockReturnValue(deferred<Announcement | null>().promise)
+    patch.resolve({ ok: true, updated: { ...original, content: '新內容' } })
+    expect(await saving.result).toEqual({ ok: true })
+    await settle()
+    expect(app.ctx().getAnnouncement('42')).toMatchObject({ content: '新內容', can_manage: false })
+  })
+
+  it.each([
+    ['提前下架', endAnnouncement, (ctx: Ctx) => ctx.unpublishAnnouncement('42')],
+    ['刪除', deleteAnnouncement, (ctx: Ctx) => ctx.deleteAnnouncement('42')],
+  ] as const)('還沒讀到的公告%s被回 NOT_AUTHOR，較早發出的單則讀取之後才回來：看得到內容，不能管理', async (_name, write, action) => {
+    const detail = deferred<Announcement | null>()
+    // 只有第一次單則讀取會回來；被拒絕之後的重讀都停著
+    fetchAnnouncement.mockReturnValueOnce(detail.promise).mockReturnValue(deferred<Announcement | null>().promise)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watchAnnouncement('42', { poll: true }))
+    write.mockResolvedValue({ ok: false, reason: 'unavailable', cause: 'forbidden' })
+    expect(await await run(app, action)).toMatchObject({ reason: 'unavailable' })
+    detail.resolve(original)
+    await settle()
+    expect(app.ctx().getAnnouncement('42')).toMatchObject({ content: '舊內容', can_manage: false })
+    expect(await await run(app, action)).toEqual({ ok: false, reason: 'unavailable' })
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  // spectra-scenario: announcement-api / 拒絕紀錄依登入者分開
+  it('換了登入者：前一位的拒絕紀錄不影響這一位，前一位晚到的 403 也不算', async () => {
+    const board = deferred<Announcement[]>()
+    const lateDenial = deferred<api.AnnouncementPage>()
+    fetchManagePage.mockRejectedValue(DENIED)
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch('manage'))
+    expect(app.ctx().manage.denied).toBe(true)
+    // 管理員又發出一次管理清單（還沒回來）就換人
+    fetchManagePage.mockReturnValue(lateDenial.promise)
+    await run(app, (ctx) => ctx.reload('manage'))
+    fetchBoard.mockReturnValue(board.promise)
+    fetchManagePage.mockResolvedValue(pageOf([]))
+    await app.setUser(CHEN)
+    lateDenial.reject(DENIED)
+    await settle()
+    board.resolve([original])
+    await settle()
+    expect(app.ctx().getAnnouncement('42')?.can_manage).toBe(true)
+    expect(app.ctx().manage.denied).toBeFalsy()
+  })
+})
+
+describe.each([
+  ['公告管理', 'manage'],
+  ['歷史公告', 'history'],
+] as const)('%s：有公告被移除之後，後端確認之前不提供頁碼', (_name, scope) => {
+  const fetchPage = (scope === 'manage' ? fetchManagePage : fetchHistoryPage) as unknown as Mock<
+    (query: { page: number }) => Promise<api.AnnouncementPage>
+  >
+  const rowsOf = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      item(String(index + 1), { title: `original ${index + 1}`, ...(scope === 'history' ? { publishIn: -6000, expireIn: -60 } : {}) }),
+    )
+  /** 後端照頁碼回傳 all 裡的那一頁（每頁 15 筆） */
+  const serve = (all: Announcement[]) =>
+    fetchPage.mockImplementation(async ({ page }) => ({
+      rows: all.slice((page - 1) * 15, page * 15),
+      total: all.length,
+      page,
+      pageCount: Math.max(1, Math.ceil(all.length / 15)),
+    }))
+  const setQuery = (ctx: ReturnType<Mounted['ctx']>, patch: { page?: number; search?: string }) =>
+    scope === 'manage' ? ctx.setManageQuery(patch) : ctx.setHistoryQuery(patch)
+
+  /** 搜尋 original 共 count 筆，第 1 頁的公告 1 改名後不再符合；清單的校正請求先停著 */
+  async function renamed(count: number) {
+    const all = rowsOf(count)
+    serve(all)
+    fetchAnnouncement.mockResolvedValue(all[0])
+    const app = await mountAnnouncements(ADMIN)
+    await run(app, (ctx) => ctx.watch(scope))
+    await run(app, (ctx) => setQuery(ctx, { search: 'original' }))
+    await run(app, (ctx) => ctx.watchAnnouncement('1', { poll: true }))
+    const view = () => app.ctx()[scope]
+    expect(view()).toMatchObject({ state: 'ready', total: count, pageCount: 2 })
+    expect(view().pagingPending).toBeFalsy()
+
+    const correction = deferred<api.AnnouncementPage>()
+    fetchPage.mockReturnValue(correction.promise)
+    fetchAnnouncement.mockResolvedValue({ ...all[0], title: 'different' })
+    await advance(TICK_MS)
+    return { app, view, correction, rest: all.slice(1) }
+  }
+
+  // spectra-scenario: announcement-api / 移除後分頁還沒確認
+  it('16 → 15 筆：校正等待中與斷線後都不提供頁碼，其餘 14 則與提示留著；重試成功後只剩 1 頁', async () => {
+    const { app, view, correction, rest } = await renamed(16)
+    expect(view()).toMatchObject({ state: 'ready', total: 15, pagingPending: true })
+    expect(view().rows).toHaveLength(14)
+    correction.reject(OFFLINE)
+    await settle()
+    expect(view()).toMatchObject({ state: 'ready', total: 15, outdated: true, pagingPending: true })
+    expect(view().rows).toHaveLength(14)
+
+    serve(rest)
+    await run(app, (ctx) => ctx.reload(scope))
+    expect(view()).toMatchObject({ state: 'ready', total: 15, page: 1, pageCount: 1 })
+    expect(view().rows).toHaveLength(15)
+    expect(view().pagingPending).toBeFalsy()
+    expect(view().outdated).toBeFalsy()
+  })
+
+  it('17 → 16 筆：校正成功後第 2 頁照常可用', async () => {
+    const { app, view, correction, rest } = await renamed(17)
+    expect(view()).toMatchObject({ state: 'ready', total: 16, pagingPending: true })
+    serve(rest)
+    correction.resolve({ rows: rest.slice(0, 15), total: 16, page: 1, pageCount: 2 })
+    await settle()
+    expect(view()).toMatchObject({ state: 'ready', total: 16, page: 1, pageCount: 2 })
+    expect(view().pagingPending).toBeFalsy()
+    await run(app, (ctx) => setQuery(ctx, { page: 2 }))
+    expect(view()).toMatchObject({ state: 'ready', page: 2, pageCount: 2 })
+    expect(view().rows.map((row) => row.id)).toEqual(['17'])
   })
 })
