@@ -79,8 +79,8 @@ function isTask(value: unknown): value is Task {
   const assignee = typeof value.assigneeId === 'number' ? findTaskUser(value.assigneeId) : undefined
   if (!assignee || typeof value.department !== 'string' || !(value.department in departmentLabels)) return false
   const department = value.department as Task['department']
-  // 一般任務的負責人必須是同部門的員工；專案任務可以是專案裡其他部門的成員，也可以是主管。
-  // 是不是成員不在載入時檢查（成員被移除後任務仍要能載入），新增、編輯時由 validateTaskDraft 檢查。
+  // 一般任務的負責人必須是同部門的員工。專案任務只能指派給該專案成員（含跨部門成員、主管和管理員）。
+  // 新增、改派或更換專案時由 validateTaskDraft 檢查成員資格。載入時略過這項檢查，讓負責人被移出專案後仍可載入既有任務。
   if (value.kind === 'general' && (assignee.role !== 'employee' || assignee.department !== department)) return false
   if (
     value.kind === 'general'
