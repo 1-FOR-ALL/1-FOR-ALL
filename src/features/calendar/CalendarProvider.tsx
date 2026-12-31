@@ -5,6 +5,7 @@ import { calendarReducer, initializeCalendar, noticeMarksEvent } from './calenda
 import { MOCK_CALENDAR_EVENTS } from './data/mockEvents'
 import { addReadInvitation, loadReadInvitations, saveReadInvitation, subscribeToReadInvitations } from './utils/calendarInvitations'
 
+import { companyNow, getDateKey } from './utils/calendarDates'
 import { isApiEnabled } from '../../lib/api/client'
 import { listEvents } from './calendarApi'
 import type { CalendarEvent } from './calendar'
@@ -14,9 +15,8 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   return isApiEnabled() ? <RemoteCalendar key={currentUser.id}>{children}</RemoteCalendar> : <DemoCalendar>{children}</DemoCalendar>
 }
 
-const companyDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' })
 function readToday() {
-  return companyDate.format(new Date())
+  return getDateKey(companyNow())
 }
 
 // 首頁與日期檢視分開載入。導覽期間保留同帳號上一批資料，由畫面依新區間展開。
@@ -73,13 +73,18 @@ function RemoteCalendar({ children }: { children: ReactNode }) {
   // 今天落在檢視內時，首頁沿用檢視的結果與重試。其餘情況只查當天。
   const home = coversToday ? selected : daily
   const view = range ? selected : home
+  // 表單送出後刷新所有使用中的查詢，錯誤畫面的 retry 只處理該檢視。
+  function refresh() {
+    view.retry()
+    if (range && !coversToday) home.retry()
+  }
   const value = {
     events: view.events,
     notices: [],
     dispatch: () => {},
     markEventRead: () => {},
     unreadNoticesByEvent: new Map<string, string>(),
-    remote: { today, home, loading: view.loading, error: view.error, retry: view.retry, setRange },
+    remote: { today, home, loading: view.loading, error: view.error, retry: view.retry, refresh, setRange },
   }
   return <CalendarEventsContext.Provider value={value}>{children}</CalendarEventsContext.Provider>
 }

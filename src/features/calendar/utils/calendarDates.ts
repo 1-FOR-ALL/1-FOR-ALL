@@ -33,3 +33,20 @@ export function getCalendarCells(year: number, month: number, minimumWeeks = 0) 
     return { date, inMonth: date.getMonth() === month }
   })
 }
+
+// 取台北時鐘的年月日時分，供本機日期欄位和公司日鍵共用。
+const companyClock = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+export function companyNow() {
+  const parts = companyClock.formatToParts(new Date())
+  const read = (field: string) => Number(parts.find((p) => p.type === field)?.value)
+  return new Date(read('year'), read('month') - 1, read('day'), read('hour'), read('minute'), read('second'))
+}

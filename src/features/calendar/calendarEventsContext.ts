@@ -8,6 +8,7 @@ type CalendarContextValue = CalendarState & {
     loading: boolean
     error: string
     retry: () => void
+    refresh: () => void
     setRange: (range: string) => void
   }
   dispatch: Dispatch<Parameters<typeof calendarReducer>[1]>
