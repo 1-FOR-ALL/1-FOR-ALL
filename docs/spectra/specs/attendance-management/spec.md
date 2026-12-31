@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The attendance prototype lets employees, managers, and administrators inspect their attendance and request leave. Employees can also request punch corrections. HR managers review requests across departments and leave from administrators. Administrators review HR managers' leave and can monitor attendance and request status across the company, including requests from administrators.
+The attendance prototype lets employees, managers, and administrators inspect their attendance and request leave. All three roles can request punch corrections. HR managers review leave and corrections from employees, non-HR managers, and administrators. Administrators review HR managers' leave and corrections and can monitor attendance and request status across the company, including requests from administrators.
 
 ## Requirements
 
@@ -105,7 +105,7 @@ code:
 
 ---
 ### Requirement: Missed-punch request
-An employee SHALL be able to open a correction form for a missing clock-in or clock-out. The form SHALL have a read-only attendance date, show the selected punch direction, and require a valid time. A successful submit SHALL create one pending request and show a success message. A second pending request for the same missing punch SHALL be blocked, and no recorded time SHALL change during submission.
+Employees, managers, and administrators SHALL be able to open a correction form for a missing clock-in or clock-out. The form SHALL have a read-only attendance date, show the selected punch direction, and require a valid time. A successful submit SHALL create one pending request and show a success message. A second pending request for the same missing punch SHALL be blocked, and no recorded time SHALL change during submission.
 
 #### Scenario: Submit a missing clock-in
 - **WHEN** 王小明 opens the 2026-11-19 missing clock-in and submits 09:00
@@ -218,7 +218,7 @@ code:
 
 ---
 ### Requirement: Attendance review
-HR managers SHALL review employee punch corrections and leave from employees, managers outside HR, and administrators. Administrators SHALL review leave from HR managers. Eligible reviewers SHALL be able to open pending request details, confirm an approval, or enter a nonblank rejection reason and confirm the rejection in a separate step. The system SHALL record one final decision per request, move it from the pending queue into history, and allow the reviewer to view rejection reasons and read-only approved attendance results. A reviewer's own requests SHALL be available in their personal attendance and excluded from their review queue and decision actions.
+HR managers SHALL review punch corrections and leave from employees, managers outside HR, and administrators. Administrators SHALL review punch corrections and leave from HR managers. Eligible reviewers SHALL be able to open pending request details, confirm an approval, or enter a nonblank rejection reason and confirm the rejection in a separate step. The system SHALL record one final decision per request, move it from the pending queue into history, and allow the reviewer to view rejection reasons and read-only approved attendance results. A reviewer's own requests SHALL be available in their personal attendance and excluded from their review queue and decision actions.
 
 #### Scenario: Reject with a documented reason
 - **WHEN** the manager rejects a pending request, first trying an empty or whitespace-only reason and then confirming a nonblank reason

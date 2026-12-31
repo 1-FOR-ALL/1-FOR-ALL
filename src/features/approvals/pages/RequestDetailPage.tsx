@@ -10,8 +10,8 @@ import { ContentTabs } from '../../../components/ui/ContentTabs'
 import { PageHeader } from '../components/ui'
 import { approvalPaths } from '../routes'
 import { SAVE_FAILED_MESSAGE } from '../store/approvalStore'
-import { useApprovalActions, useApprovalRequest, useSeenVersion } from '../store/hooks'
-import { ApprovalNotFound } from './ApprovalNotFound'
+import { useApprovalActions, useApprovalRequestState, useSeenVersion } from '../store/hooks'
+import { MissingRequestState } from '../components/LoadState'
 import { useSubmitting } from '../components/useSubmitting'
 
 type DetailTab = 'content' | 'history'
@@ -19,7 +19,7 @@ type DetailTab = 'content' | 'history'
 /** 申請詳情：申請人可撤銷（簽核中、已退回）或修改後重送（已退回） */
 export function RequestDetailPage() {
   const { id } = useParams()
-  const request = useApprovalRequest(id)
+  const { request, missing, retry } = useApprovalRequestState(id)
   const { currentUser } = useCurrentUser()
   const navigate = useNavigate()
   const { dispatch } = useApprovalActions()
@@ -31,7 +31,7 @@ export function RequestDetailPage() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, submit] = useSubmitting()
 
-  if (!request) return <ApprovalNotFound />
+  if (!request) return <MissingRequestState missing={missing} onRetry={retry} />
 
   // 舊的請假申請只能檢視，不顯示撤銷、重送、繼續編輯
   const isApplicant = request.applicantId === currentUser.id && !isReadOnlyLegacy(request)
