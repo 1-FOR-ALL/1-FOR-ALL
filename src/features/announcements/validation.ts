@@ -20,7 +20,13 @@ export type AnnouncementFormField = 'title' | 'department_id' | 'publish_at' | '
 export type AnnouncementFormErrors = Partial<Record<AnnouncementFormField, string>>
 
 export interface ValidateOptions {
-  now: Date
+  /**
+   * 拿來和表單時間比較的現在時間。示範模式給這台電腦的時間。
+   * 後端模式給 null：前端拿不到後端的時間，這台電腦的時間不準時會把合法的時間擋下，所以所有「是否早於現在」的判斷
+   * （發布時間已過、下架時間已過、立即發布時以現在為起點的先後順序）都交給後端，
+   * 這裡只檢查必填、格式，以及發布時間確定時（排程，或已發布鎖定的原發布時間）的先後順序。
+   */
+  now: Date | null
   mode: 'create' | 'edit' | 'republish'
   /** 編輯時的原始公告 */
   original?: Announcement
@@ -55,7 +61,7 @@ export function validateAnnouncementForm(form: AnnouncementFormValues, options: 
     }
   }
 
-  // 實際發布時間：已發布的公告鎖定原發布時間；立即發布為現在；排程為欄位值
+  // 實際發布時間：已發布的公告鎖定原發布時間；立即發布為現在（now 為 null 時不知道，由後端判斷）；排程為欄位值
   const publishLocked = options.mode === 'edit' && originalIsPublished && original
   let publish: Date | null
   if (publishLocked) {
@@ -65,12 +71,12 @@ export function validateAnnouncementForm(form: AnnouncementFormValues, options: 
   } else {
     publish = parseLocalDateTime(form.publish_at)
     if (!publish) errors.publish_at = '請選擇發布時間'
-    else if (publish.getTime() < now.getTime()) errors.publish_at = '發布時間不可早於現在'
+    else if (now && publish.getTime() < now.getTime()) errors.publish_at = '發布時間不可早於現在'
   }
 
   const expire = parseLocalDateTime(form.expire_at)
   if (!expire) errors.expire_at = '請選擇下架時間'
-  else if (publishLocked && expire.getTime() <= now.getTime()) errors.expire_at = '下架時間不能早於現在'
+  else if (publishLocked && now && expire.getTime() <= now.getTime()) errors.expire_at = '下架時間不能早於現在'
   else if (publish && !errors.publish_at && expire.getTime() <= publish.getTime()) errors.expire_at = '下架時間不能早於發布時間'
 
   const content = form.content.trim()

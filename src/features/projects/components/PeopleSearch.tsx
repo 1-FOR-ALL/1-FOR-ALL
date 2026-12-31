@@ -1,6 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { userDepartmentLabel, userName } from '../directory'
-import { invitableUsers } from '../store'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { invitableUsers, loadPeople, onPeopleChange, usePeople, userDepartmentLabel, userName } from '../people'
 import { PersonChip } from './parts'
 
 /**
@@ -27,6 +26,26 @@ export function PeopleSearch({
 }) {
   const id = useId()
   const [text, setText] = useState('')
+  // 後端模式的人選來自通訊錄：讀到之後重新列出；讀取失敗時在欄位下方提示並提供重試
+  const people = usePeople()
+  // 對話框打開時重讀一次通訊錄：登入之後才新增的同事也找得到（示範模式沒有作用；重讀失敗時保留原本的名單）
+  useEffect(() => {
+    void loadPeople()
+  }, [])
+  // 人員名單更新後（重讀到新的名單，或後端說沒有權限、名單清掉了）：已選的人不在名單裡就拿掉，不能再送出
+  const [dropped, setDropped] = useState(0)
+  useEffect(
+    () =>
+      onPeopleChange((next) => {
+        if (next.status !== 'ready' && next.status !== 'error') return
+        const known = new Set(next.people.map((person) => person.id))
+        const kept = selectedIds.filter((userId) => known.has(userId))
+        if (kept.length === selectedIds.length) return
+        setDropped(selectedIds.length - kept.length)
+        onChange(kept)
+      }),
+    [selectedIds, onChange],
+  )
   // 習慣用「@姓名」提人的使用者會先打 @（全形 ＠ 也算），比對前去掉
   const keyword = text.trim().replace(/^[@＠]+\s*/, '')
   const candidates = keyword ? invitableUsers().filter((user) => user.name.startsWith(keyword) && !selectedIds.includes(user.id)) : []
@@ -60,6 +79,8 @@ export function PeopleSearch({
   }, [keyword, candidates.length, selectedIds.length])
 
   function pick(userId: number) {
+    if (disabled) return
+    setDropped(0)
     onChange([...selectedIds, userId])
     setText('')
   }
@@ -75,7 +96,12 @@ export function PeopleSearch({
       >
         {showChips &&
           selectedIds.map((userId) => (
-            <PersonChip key={userId} name={userName(userId)} onRemove={() => onChange(selectedIds.filter((other) => other !== userId))} />
+            <PersonChip
+              key={userId}
+              name={userName(userId)}
+              onRemove={() => onChange(selectedIds.filter((other) => other !== userId))}
+              disabled={disabled}
+            />
           ))}
         <input
           id={id}
@@ -101,7 +127,22 @@ export function PeopleSearch({
           className="min-w-24 flex-1 bg-transparent text-[15px] leading-6 text-ink outline-none placeholder:text-ink-3"
         />
       </div>
-      {keyword && (
+      {people.status === 'error' && (
+        <p role="alert" className="flex items-center gap-2 text-[12px] leading-4 font-bold text-warning">
+          人員名單載入失敗
+          <button type="button" className="underline" onClick={() => void loadPeople()}>
+            重試
+          </button>
+        </p>
+      )}
+      {dropped > 0 && (
+        <p role="status" className="text-[12px] leading-4 font-bold text-warning">
+          已選的 {dropped} 位已不在人員名單，已從已選名單移除
+        </p>
+      )}
+      {people.status === 'loading' && <p className="text-[12px] leading-4 text-ink-3">人員名單載入中…</p>}
+      {/* 送出中（disabled）收起人選清單：等待回應時不能再改選到的人 */}
+      {keyword && !disabled && (
         <ul
           ref={list}
           id={`${id}-list`}

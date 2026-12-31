@@ -6,7 +6,8 @@ import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Avatar, Card, Page } from '../components/ui'
 import { useAccount } from '../data/useAccount'
-import { subtitleOf } from '../profileText'
+import { profileOf, useProfile } from '../data/useProfile'
+import { departmentText, subtitleOf } from '../profileText'
 import type { SectionKey } from '../routes'
 import { sectionTarget } from '../tabs/openTabs'
 import { useAccountTabs } from '../tabs/useAccountTabs'
@@ -20,6 +21,8 @@ const entries: { key: SectionKey; title: string; description: string }[] = [
 export function AccountHomePage() {
   const { currentUser } = useCurrentUser()
   const { account } = useAccount(currentUser.id)
+  // 職稱副標：後端模式讀取中、失敗時只顯示部門
+  const profile = profileOf(useProfile(currentUser.id))
   const { tabs } = useAccountTabs()
   const { signOut } = useAuth()
   const navigate = useNavigate()
@@ -38,7 +41,9 @@ export function AccountHomePage() {
         <Avatar name={currentUser.name} src={account.avatar} size={64} />
         <div className="min-w-0 flex-1">
           <p className="text-[20px] leading-7 font-bold">{currentUser.name}</p>
-          <p className="text-[13px] leading-5 text-ink-2">{subtitleOf(currentUser, account.jobTitle)}</p>
+          <p className="text-[13px] leading-5 text-ink-2">
+            {profile ? subtitleOf(currentUser, profile.jobTitle) : departmentText(currentUser)}
+          </p>
         </div>
         <Button variant="secondary" className="h-11 px-4" onClick={logout}>
           登出

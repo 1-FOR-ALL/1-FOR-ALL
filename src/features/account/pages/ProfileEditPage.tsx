@@ -4,10 +4,13 @@ import { useCurrentUser } from '../../../auth/currentUserContext'
 import { Button } from '../../../components/ui/Button'
 import { Dialog } from '../../../components/ui/Dialog'
 import { TextField } from '../../../components/ui/TextField'
+import { isApiEnabled } from '../../../lib/api/client'
 import { AvatarCropDialog } from '../components/AvatarCropDialog'
+import { ProfileStatus } from '../components/ProfileStatus'
 import { Avatar, Card, ErrorBanner, Page } from '../components/ui'
 import { AccountStorageError, type StoredAccount } from '../data/accountStore'
 import { useAccount } from '../data/useAccount'
+import { profileOf, useProfile } from '../data/useProfile'
 import { departmentText } from '../profileText'
 import { accountPaths } from '../routes'
 import { useIsActiveTab } from '../tabs/activeTab'
@@ -24,13 +27,18 @@ type SavedDialog = 'avatar' | 'data' | null
 
 /**
  * 編輯資料：姓名、員工編號、部門、職稱、Email 唯讀（Email 是登入帳號，只能由人員帳號後臺修改）；
- * 電話選填可改；頭像上傳、裁切、移除
+ * 電話選填可改；頭像上傳、裁切、移除。
+ * 後端模式：員工編號、職稱、Email、電話來自後端（GET /api/auth/me）且都唯讀（後端還沒有本人修改電話的 API，F2E05_projectData#17），
+ * 頭像只存在這台瀏覽器，「儲存」只存頭像
  */
 export function ProfileEditPage() {
   const navigate = useNavigate()
   const active = useIsActiveTab()
   const { currentUser } = useCurrentUser()
   const { account, update } = useAccount(currentUser.id)
+  const api = isApiEnabled()
+  const view = useProfile(currentUser.id)
+  const profile = profileOf(view)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const [phone, setPhone] = useState(account.phone)
@@ -61,12 +69,18 @@ export function ProfileEditPage() {
   }
 
   const save = () => {
-    const phoneResult = validatePhone(phone)
-    setErrors({ phone: phoneResult.ok ? undefined : phoneResult.error })
-    if (!phoneResult.ok) return
+    // 後端模式：電話唯讀、不存，只存頭像；頭像沒動時「儲存」是停用的
+    if (api && pending.kind === 'unchanged') return
+    let savedPhone: string | undefined
+    if (!api) {
+      const phoneResult = validatePhone(phone)
+      setErrors({ phone: phoneResult.ok ? undefined : phoneResult.error })
+      if (!phoneResult.ok) return
+      savedPhone = phoneResult.value
+    }
 
     const patch: StoredAccount = {}
-    if (phoneResult.value !== baselinePhone.trim()) patch.phone = phoneResult.value
+    if (savedPhone !== undefined && savedPhone !== baselinePhone.trim()) patch.phone = savedPhone
     if (pending.kind === 'selected') patch.avatar = pending.dataUrl
     if (pending.kind === 'removed') patch.avatar = null
     try {
@@ -79,8 +93,10 @@ export function ProfileEditPage() {
       throw error
     }
     setSaveError(null)
-    setPhone(phoneResult.value)
-    setBaselinePhone(phoneResult.value)
+    if (savedPhone !== undefined) {
+      setPhone(savedPhone)
+      setBaselinePhone(savedPhone)
+    }
     setSaved(pending.kind === 'unchanged' ? 'data' : 'avatar')
   }
 
@@ -114,46 +130,58 @@ export function ProfileEditPage() {
               />
             </div>
             <p className="text-[13px] leading-5 text-ink-2">{avatarNote}</p>
+            {api && <p className="text-[13px] leading-5 text-ink-2">頭像目前只存在這台瀏覽器，其他人與其他裝置看不到</p>}
           </div>
         </div>
         {fileError && <ErrorBanner title="錯誤" message={fileError} />}
 
         <div className="flex flex-col gap-3 border-t border-line pt-6">
           <p className="text-[13px] leading-5 text-ink-2">以下資料由人資部門維護，如需修改請聯絡人資</p>
-          <dl className="grid grid-cols-4 gap-6">
-            {(
-              [
-                ['姓名', currentUser.name],
-                ['員工編號', account.employeeNo],
-                ['部門', departmentText(currentUser)],
-                ['職稱', account.jobTitle || '—'],
-              ] as const
-            ).map(([label, value]) => (
-              <div key={label} className="flex min-w-0 flex-col gap-1">
-                <dt className="text-[12px] leading-4 font-bold text-ink-2">{label}</dt>
-                <dd className="text-[15px] leading-6 wrap-anywhere">{value}</dd>
+          <ProfileStatus view={view} onRetry={view.retry} />
+          {profile && (
+            <dl className="grid grid-cols-4 gap-6">
+              {(
+                [
+                  ['姓名', currentUser.name],
+                  ['員工編號', profile.employeeNo],
+                  ['部門', departmentText(currentUser)],
+                  ['職稱', profile.jobTitle || '—'],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label} className="flex min-w-0 flex-col gap-1">
+                  <dt className="text-[12px] leading-4 font-bold text-ink-2">{label}</dt>
+                  <dd className="text-[15px] leading-6 wrap-anywhere">{value}</dd>
+                </div>
+              ))}
+              {/* Email 較長，獨占一列，不擠在四欄的其中一欄 */}
+              <div className="col-span-4 flex min-w-0 flex-col gap-1">
+                <dt className="text-[12px] leading-4 font-bold text-ink-2">Email</dt>
+                <dd className="text-[15px] leading-6 wrap-anywhere">{profile.email || '—'}</dd>
               </div>
-            ))}
-            {/* Email 較長，獨占一列，不擠在四欄的其中一欄 */}
-            <div className="col-span-4 flex min-w-0 flex-col gap-1">
-              <dt className="text-[12px] leading-4 font-bold text-ink-2">Email</dt>
-              <dd className="text-[15px] leading-6 wrap-anywhere">{account.email || '—'}</dd>
-            </div>
-          </dl>
+              {api && (
+                <div className="col-span-4 flex min-w-0 flex-col gap-1">
+                  <dt className="text-[12px] leading-4 font-bold text-ink-2">電話</dt>
+                  <dd className="text-[15px] leading-6 wrap-anywhere">{profile.phone || '—'}</dd>
+                </div>
+              )}
+            </dl>
+          )}
         </div>
 
-        <div className="grid grid-cols-2 gap-6 border-t border-line pt-6">
-          <TextField
-            label="電話"
-            value={phone}
-            error={errors.phone}
-            hint="選填，只能包含數字、空白與 - +"
-            onChange={(event) => {
-              setPhone(event.target.value)
-              setErrors((current) => ({ ...current, phone: undefined }))
-            }}
-          />
-        </div>
+        {!api && (
+          <div className="grid grid-cols-2 gap-6 border-t border-line pt-6">
+            <TextField
+              label="電話"
+              value={phone}
+              error={errors.phone}
+              hint="選填，只能包含數字、空白與 - +"
+              onChange={(event) => {
+                setPhone(event.target.value)
+                setErrors((current) => ({ ...current, phone: undefined }))
+              }}
+            />
+          </div>
+        )}
 
         {errorCount > 0 && <ErrorBanner title={`有 ${errorCount} 個欄位格式不符`} message="請依欄位下方提示修正後再按「儲存」" />}
         {saveError && <ErrorBanner title="儲存失敗" message={saveError} />}
@@ -162,7 +190,7 @@ export function ProfileEditPage() {
           <Button variant="secondary" className="h-11 px-4" onClick={() => navigate(accountPaths.profile)}>
             取消
           </Button>
-          <Button className="h-11 px-4" onClick={save}>
+          <Button className="h-11 px-4" disabled={api && pending.kind === 'unchanged'} onClick={save}>
             儲存
           </Button>
         </div>

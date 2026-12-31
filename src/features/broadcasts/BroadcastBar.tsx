@@ -3,11 +3,16 @@ import { useState } from 'react'
 import { useBroadcasts } from './broadcastsContext'
 import type { Broadcast } from './types'
 
-const jumpButtonClass = 'flex h-7 shrink-0 items-center rounded bg-ink px-3 text-[15px] font-bold whitespace-nowrap text-white'
+// 窄螢幕（小於 640px）縮小字級與內距，把寬度留給廣播文字
+const jumpButtonClass =
+  'flex h-7 shrink-0 items-center rounded bg-ink px-2 text-[13px] font-bold whitespace-nowrap text-white sm:px-3 sm:text-[15px]'
 
 /**
  * 單列廣播（Design System「廣播列」）：高 36、yellow-100 → teal-100 水平漸層、左右內距 24、項目間距 24。
  * 管理端預覽時不傳計數與展開鈕，✕ 以 previewClose 顯示為示意。
+ * 窄螢幕（小於 640px）：內距與間距縮為 12／8、「廣播通知」只留圖示、計數只留數字，
+ * 讓唯一可以縮短的廣播文字有空間顯示（其餘項目都不能壓縮，否則文字會被擠到看不見）。
+ * counter 只傳數字（例如「1／3」），前面的「廣播」由這裡加上。
  */
 export function BroadcastRow({
   broadcast,
@@ -26,13 +31,15 @@ export function BroadcastRow({
   className?: string
 }) {
   return (
-    <div className={`flex h-(--spacing-banner) items-center gap-6 bg-linear-to-r from-yellow-100 to-teal-100 px-6 text-ink ${className}`}>
+    <div
+      className={`flex h-(--spacing-banner) items-center gap-2 bg-linear-to-r from-yellow-100 to-teal-100 px-3 text-ink sm:gap-6 sm:px-6 ${className}`}
+    >
       <span className="flex shrink-0 items-center gap-1 text-[12px] font-bold">
         <Megaphone className="size-4" strokeWidth={1.5} aria-hidden="true" />
-        廣播通知
+        <span className="max-sm:sr-only">廣播通知</span>
       </span>
-      <div className="flex min-w-0 flex-1 items-center gap-4">
-        <p className="truncate text-[13px] leading-5">{broadcast.message}</p>
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
+        <p className="min-w-0 truncate text-[13px] leading-5">{broadcast.message}</p>
         {broadcast.button_text &&
           (broadcast.link_url ? (
             <a href={broadcast.link_url} target="_blank" rel="noopener noreferrer" className={`${jumpButtonClass} hover:bg-ink-2`}>
@@ -43,7 +50,12 @@ export function BroadcastRow({
             <span className={jumpButtonClass}>{broadcast.button_text}</span>
           ))}
       </div>
-      {counter && <span className="shrink-0 font-mono text-[13px] font-medium">{counter}</span>}
+      {counter && (
+        <span className="shrink-0 font-mono text-[13px] font-medium">
+          <span className="max-sm:sr-only">廣播 </span>
+          {counter}
+        </span>
+      )}
       {expandControl && (
         <button
           type="button"
@@ -90,7 +102,7 @@ export function BroadcastBar() {
     <div data-app-banner className="sticky top-0 z-40 h-(--spacing-banner)" role="region" aria-label="全站廣播">
       <BroadcastRow
         broadcast={first}
-        counter={`廣播 1／${visible.length}`}
+        counter={`1／${visible.length}`}
         expandControl={visible.length > 1 ? { expanded: isExpanded, onToggle: () => setExpanded(!isExpanded) } : undefined}
         onDismiss={() => dismiss(first.id)}
       />

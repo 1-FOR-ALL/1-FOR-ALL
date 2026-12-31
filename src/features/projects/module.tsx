@@ -7,9 +7,14 @@ import { SettingsTab } from './pages/SettingsTab'
 import { TasksTab } from './pages/TasksTab'
 import { WorkspacePage } from './pages/WorkspacePage'
 import { ProjectsLayout } from './ProjectsLayout'
+import { ProjectsSync } from './ProjectsSync'
 
-/** 專案管理：只註冊路由；不需要 Provider 和側欄紅點。其他模組讀專案請用 ./api.ts */
+/**
+ * 專案管理：路由之外，註冊 ProjectsSync 讓後端模式下所有需登入的頁面都讀得到後端的專案（示範模式它什麼都不做）。
+ * 不需要側欄紅點。其他模組讀專案請用 ./api.ts
+ */
 export const featureModule: FeatureModule = {
+  Provider: ProjectsSync,
   routes: {
     '/projects': {
       element: <ProjectsLayout />,

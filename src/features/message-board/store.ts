@@ -78,8 +78,10 @@ export function normalizePosts(raw: Post[]): Post[] {
   }))
 }
 
-/** 置頂或取消置頂 */
+/** 置頂或取消置頂；只有一般狀態的留言可以改（和後端相同），封存或已刪除的留言不變更（回傳原陣列） */
 export function setPinned(posts: Post[], postId: string, pinned: boolean): Post[] {
+  const target = posts.find((post) => post.id === postId)
+  if (!target || target.status !== 'normal' || target.is_pinned === pinned) return posts
   return mapPost(posts, postId, (post) => ({ ...post, is_pinned: pinned }))
 }
 
@@ -122,10 +124,27 @@ export function setReplyDeleted(posts: Post[], postId: string, replyId: string, 
   }))
 }
 
+/** 字數上限（和後端相同）：去掉前後空白後，以 Unicode 字元計算，一個表情符號算 1 個字 */
+export const TITLE_MAX = 100
+export const BODY_MAX = 5000
+export const REPLY_MAX = 2000
+
+/** 去掉前後空白後的字數（Unicode 字元） */
+export function charCount(text: string): number {
+  return [...text.trim()].length
+}
+
 /** 欄位檢查：回傳每個欄位的錯誤訊息，沒有錯誤時回傳空物件 */
 export function validatePostForm(values: PostFormValues): Partial<Record<keyof PostFormValues, string>> {
   const errors: Partial<Record<keyof PostFormValues, string>> = {}
   if (!values.title.trim()) errors.title = '請輸入標題'
+  else if (charCount(values.title) > TITLE_MAX) errors.title = `標題最多 ${TITLE_MAX} 個字`
   if (!values.body.trim()) errors.body = '請輸入內文'
+  else if (charCount(values.body) > BODY_MAX) errors.body = `內文最多 ${BODY_MAX} 個字`
   return errors
+}
+
+/** 回覆的字數檢查：超過上限時回傳錯誤訊息，否則回傳 undefined（空白由送出按鈕停用處理） */
+export function validateReply(body: string): string | undefined {
+  return charCount(body) > REPLY_MAX ? `回覆最多 ${REPLY_MAX} 個字` : undefined
 }
