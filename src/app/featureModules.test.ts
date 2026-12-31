@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { navItems, publicPages, standalonePages } from '../config/navItems'
-import { mergeModuleRoutes, pickAllowedRoutes } from './featureModules'
+import { mergeModuleRoutes, mergeNotificationTypes, pickAllowedRoutes } from './featureModules'
 
 describe('Shared standalone page list', () => {
   it('帳號資訊是不在側欄的頁面，所有角色都能進入', () => {
@@ -114,5 +114,41 @@ describe('Merging routes from several modules', () => {
     expect(Object.keys(merged)).toEqual(['/forgot-password', '/login'])
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledWith('[featureModules] account 與 login 都註冊了路徑 /forgot-password，採用 login 的版本')
+  })
+})
+
+describe('Merging notification types from several modules', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const display = (title: string) => () => ({ title })
+
+  it('沒有模組註冊時是空的對照', () => {
+    expect(mergeNotificationTypes([{ name: 'files' }, { name: 'login', notificationTypes: undefined }])).toEqual({})
+  })
+
+  it('type 不重複時全部保留，不警告', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const dispatched = display('派發')
+    const added = display('邀請')
+    const merged = mergeNotificationTypes([
+      { name: 'calendar', notificationTypes: { calendar_added: added } },
+      { name: 'files', notificationTypes: { file_dispatched: dispatched } },
+    ])
+    expect(merged).toEqual({ calendar_added: added, file_dispatched: dispatched })
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('兩個模組註冊同一個 type 時採用排序較後的模組，並警告 type 與兩個模組名稱', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const later = display('後者')
+    const merged = mergeNotificationTypes([
+      { name: 'approvals', notificationTypes: { file_dispatched: display('前者') } },
+      { name: 'files', notificationTypes: { file_dispatched: later } },
+    ])
+    expect(merged.file_dispatched).toBe(later)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('[featureModules] approvals 與 files 都註冊了通知類型 file_dispatched，採用 files 的版本')
   })
 })

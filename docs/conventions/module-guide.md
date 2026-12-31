@@ -200,6 +200,37 @@ export const featureModule: FeatureModule = {
 
 通知 hook 在模組的 Provider 內執行。它應只回傳目前使用者有權查看的項目，沒有通知時回傳空陣列。鈴鐺會在切換身分時關閉清單，並為新身分重新取得通知。已讀狀態保存在當次頁面。
 
+### 後端模式的通知（`notificationTypes`）
+
+後端模式（設定了 `VITE_API_BASE_URL`）下，所有模組的通知都存在後端同一張表，由鈴鐺統一讀取 `GET /api/notifications`（最近 30 筆），打開鈴鐺時送 `PUT /api/notifications/read-all` 標成已讀。**模組不要自己讀 `/api/notifications`**，也不要在 `useNotifications` 回傳後端的通知，否則同一則會出現兩次。
+
+模組只需要在 `featureModule` 用 `notificationTypes` 宣告「自己負責的通知種類怎麼顯示」。key 是後端通知的 `type`，函式收到一則 `BackendNotification`（`id`、`type`、`title`、`targetId`、`data`、`actor`、`isRead`、`createdAt`），回傳 `{ title, detail?, message? }`：
+
+```tsx
+// src/features/files/module.tsx
+import type { BackendNotification, FeatureModule } from '../../app/featureModules'
+
+function fileDispatched(notice: BackendNotification) {
+  const count = typeof notice.data.count === 'number' ? notice.data.count : 1
+  return {
+    title: `${notice.actor?.name ?? '有人'} 派發了 ${count} 個檔案給你`,
+    detail: '檔案管理｜個人檔案區',
+    message: notice.title, // 後端的 title 是第一個檔案的檔名
+  }
+}
+
+export const featureModule: FeatureModule = {
+  routes: { /* … */ },
+  useNotifications: useFilesNotifications, // 兩種模式都會合併；後端已有的通知種類不要在這裡回傳
+  notificationTypes: { file_dispatched: fileDispatched },
+}
+```
+
+- 沒有模組註冊的 `type`，或函式回傳 `null`、拋錯時，鈴鐺直接用後端的 `title` 當標題。
+- 函式必須是純計算，不能呼叫 hook。`data` 的內容依 `type` 而不同，讀取前先檢查型別。
+- 兩個模組註冊同一個 `type` 時，採用資料夾名稱排序較後的模組，開發模式會在主控台警告。
+- 示範模式不會用到 `notificationTypes`，示範資料的通知仍由 `useNotifications` 提供。後端沒有通知種類、由模組自己資料算出的通知（例如出缺勤的審核結果），兩種模式都可以繼續用 `useNotifications` 回報。
+
 ## 回報側欄紅點
 
 側欄項目的紅點（有待處理事項）可以由模組依即時狀態決定，不必改 `src/mocks/pendingCounts.ts` 或側欄程式碼。在 `featureModule` 加上 `usePendingCount`：
