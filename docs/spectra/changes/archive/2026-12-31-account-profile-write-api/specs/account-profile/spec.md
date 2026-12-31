@@ -54,7 +54,7 @@ In backend mode (`VITE_API_BASE_URL` is set), the account module SHALL read the 
 
 While the data is loading, the 基本資料 section SHALL show 載入個人資料中… instead of the four fields, the subtitle on the account home page and the profile page header SHALL show only the department, and the avatar SHALL show the name initial. When the request fails with anything other than 401, the page SHALL show 無法讀取個人資料（<reason>） with a 重新載入 button; data already read for the same user SHALL stay shown. A 401 SHALL be left to the shared sign-in handling. A response whose `employee_no` is not a string, or whose `job_title`, `email`, `phone` or `avatar_url` is neither a string nor null (including a missing field), SHALL be treated as a failure with the reason 伺服器回應的格式不正確.
 
-When the avatar image fails to load, the avatar SHALL show the name initial, and the data SHALL be read again once in the background without showing 載入個人資料中…; a failure of the image from that new read SHALL NOT trigger another read. After a successful write described in Requirement: Saving profile changes to the backend, the shared result SHALL be updated from the write response without another `GET /api/auth/me`.
+When the avatar image fails to load, the avatar SHALL show the name initial, and the data SHALL be read again once in the background without showing 載入個人資料中…; a failure of the image from that new read SHALL NOT trigger another read until that image has loaded successfully once; after it has loaded, a later failure (for example when that address expires too) SHALL read again once in the same way. Several avatars failing on the same address at the same time SHALL trigger only one read. After a successful write described in Requirement: Saving profile changes to the backend, the shared result SHALL be updated from the write response without another `GET /api/auth/me`.
 
 When the signed-in user or the access token changes, the previous data SHALL be dropped, the previous request and any write response for the previous user SHALL be ignored even if they arrive later, and the data SHALL be read again.
 
@@ -77,6 +77,11 @@ When the signed-in user or the access token changes, the previous data SHALL be 
 
 - **WHEN** the avatar image from `avatar_url` fails to load
 - **THEN** the avatar shows the name initial, `GET /api/auth/me` is sent once more while the fields stay shown, and the new `avatar_url` is shown when it returns
+
+#### Scenario: New avatar address expires later
+
+- **WHEN** address A fails to load, the background read returns address B, B loads, and B fails later on another account page
+- **THEN** `GET /api/auth/me` is sent once more (three reads in total) and address C from that read is shown; if B had failed right away instead, no third read is sent
 
 ### Requirement: Edit page in backend mode
 
@@ -112,6 +117,8 @@ The phone SHALL be trimmed; an empty phone means clearing it. A non-empty phone 
 
 In backend mode 儲存 SHALL first send a changed phone with `PATCH /api/auth/me` and body `{ "phone": <value or null> }`, and only after it succeeds SHALL send a changed avatar: a new avatar as the cropped JPEG in multipart field `file` to `PUT /api/auth/me/avatar`, a removed avatar with `DELETE /api/auth/me/avatar`. An unchanged phone or avatar SHALL NOT be sent. While saving, 儲存, 取消, the avatar buttons and the phone field SHALL be disabled, and a second click SHALL NOT send another request.
 
+儲存 SHALL remember the signed-in user and access token when it is clicked, taken from the stored sign-in itself rather than the page's user data, and SHALL send nothing when they do not match the ones the page read its data with. Before sending the avatar request, and before showing any result or message, it SHALL check the current sign-in again; when the user or the access token has changed, the user has signed out, or the sign-in cannot be read, it SHALL stop without sending the avatar request and without showing a result dialog or message, because the avatar requests use the access token current at the time they are sent.
+
 When every sent request succeeds, the page SHALL open the result dialog described in Requirement: Saving profile changes. When the phone request fails, the avatar SHALL NOT be sent. When the phone succeeds and the avatar fails, the banner 儲存失敗 SHALL show 電話已儲存，頭像沒有儲存：<reason>, or 電話已儲存，頭像無法確認是否已儲存，請重新載入確認，或再按一次「儲存」 when the avatar request got no response, timed out or got an unreadable response; the saved phone SHALL become the new baseline, the unsaved avatar SHALL stay selected, and the next 儲存 SHALL send only the avatar. Failures SHALL be shown as follows, keeping every unsaved change:
 
 | Failure | Message |
@@ -146,6 +153,11 @@ Every message except the phone 400 and 401 SHALL be shown in the 儲存失敗 ba
 
 - **WHEN** the phone request succeeds and the avatar request cannot reach the server
 - **THEN** the banner shows 電話已儲存，頭像無法確認是否已儲存，請重新載入確認，或再按一次「儲存」 without saying the avatar was not saved, and the selected avatar stays
+
+#### Scenario: Another user signs in while saving
+
+- **WHEN** 王小明 changes the phone and uploads or removes the avatar, clicks 儲存, and 林冠宇 signs in in another tab (or 王小明 gets a new access token) before `PATCH /api/auth/me` returns successfully
+- **THEN** only `PATCH /api/auth/me` is sent, no `PUT` or `DELETE /api/auth/me/avatar` is sent, no result dialog appears, and 林冠宇's avatar is unchanged
 
 #### Scenario: Backend rejects the phone
 

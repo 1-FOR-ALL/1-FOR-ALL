@@ -164,6 +164,7 @@ describe('Profile data in backend mode: pages', () => {
     expect(avatarOf()).toBe('https://files.test/new.jpg')
   })
 
+  // spectra-scenario: account-profile / New avatar address expires later
   it('a new address that loaded once and expires on another page reads again and shows the next address', async () => {
     replies.push(me({ avatar_url: 'https://files.test/a.jpg' }), me({ avatar_url: 'https://files.test/b.jpg' }))
     await open('/account/profile')
@@ -538,6 +539,7 @@ describe('Saving profile changes to the backend', () => {
     expect(dialog()).toBeNull()
   })
 
+  // spectra-scenario: account-profile / Another user signs in while saving
   // 存電話時另一個分頁登入別人：頭像 API 會用當下的憑證，不能送出，否則改到別人的頭像
   for (const change of ['upload', 'remove'] as const) {
     it(`another user signs in while the phone is saving: the avatar ${change} is not sent and no success is shown`, async () => {
