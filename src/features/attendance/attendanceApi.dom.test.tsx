@@ -248,7 +248,7 @@ it('補登回覆已有待審申請，清單仍空時鎖定同一天的打卡方�
   await act(async () => {
     send()
   })
-  expect(dialog.textContent).toContain('待審核')
+  expect(dialog.textContent).toContain('這次打卡已有待審核的補登申請，請勿重複送件。若申請已審核完成，請重新整理頁面。')
   expect(screen.getByRole('button', { name: '送出申請' }).hasAttribute('disabled')).toBe(true)
   await act(async () => {
     send()
@@ -1144,7 +1144,7 @@ it.each([
   })
   await store.refresh()
   const form = { type: 'correction', date, punch: 'clockIn', time: '09:00', reason: '忘記打卡' } as const
-  await store.remote!.submit(form)
+  const pendingMessage = await store.remote!.submit(form)
   render(display(false))
   const buttons = () => screen.queryAllByRole('button', { name: /申請補登.*上班/ })
   expect(buttons()).toHaveLength(0)
@@ -1156,7 +1156,8 @@ it.each([
   }
   expect(buttons()).toHaveLength(0)
   await act(async () => store.refresh())
-  expect(await store.remote!.submit(form)).toContain('待審核')
+  expect(pendingMessage).toContain('待審核')
+  expect(await store.remote!.submit(form)).toBe(pendingMessage)
   expect(request.mock.calls.filter(([path]) => path === post)).toHaveLength(1)
   expect(buttons()).toHaveLength(0)
 })
