@@ -7,4 +7,6 @@
 
 ## 2. 合併後驗收
 
-- [ ] 2.1 [after: 1.3] Taipei event time（台北日期與時間）：#175 合併後於 dev 以 America/New_York 跑 calendarRules.dom.test.tsx，記錄提交及結果，確認台北 02:10 預填 02:30、拒絕 02:00 並接受 03:00。
+- [x] 2.1 [after: 1.3] Taipei event time（台北日期與時間）：#175 合併後於 dev 以 America/New_York 跑 calendarRules.dom.test.tsx，記錄提交及結果，確認台北 02:10 預填 02:30、拒絕 02:00 並接受 03:00。
+
+驗收紀錄（2.1）：dev 8a6a342 包含 #175 合併提交 9d45d59。America/New_York 執行 npx vitest run src/features/calendar/calendarRules.dom.test.tsx，15 項全數通過。台北 02:10 預填 02:30，02:00 被拒絕，03:00 可送出。
