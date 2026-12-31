@@ -1706,11 +1706,14 @@ describe('任務與檔案分頁（兩個模組都已接後端）', () => {
     const app = await mountProjects('/projects', EMPLOYEE)
     // mountProjects 會清空 localStorage，登入憑證要在掛載後寫入；任務派發送請求前會核對登入者
     writeApiSession({ user: user(EMPLOYEE), token: 'token', expiresAt: Date.now() + 60_000 })
+    await settle()
+    // 工作台的專案卡也會讀這個專案的任務（#179），所以只算進入任務分頁之後多出來的請求
+    const before = backend.sent('GET', '/api/tasks?project_id=12').length
     await act(async () => {
       await app.router.navigate('/projects/12/tasks')
     })
     await settle()
-    expect(backend.sent('GET', '/api/tasks?project_id=12')).toHaveLength(1)
+    expect(backend.sent('GET', '/api/tasks?project_id=12')).toHaveLength(before + 1)
     expect(pageText()).toContain('整理首頁文案')
     expect(notes()).toEqual([])
     expect(pageText()).not.toContain('尚未連接後端')
