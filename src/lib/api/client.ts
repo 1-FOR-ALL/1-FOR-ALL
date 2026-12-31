@@ -180,7 +180,9 @@ export interface ApiEventStreamOptions {
  * - 後端正常結束串流：Promise 完成
  * - 回應不是 2xx：丟 ApiError（status 為 HTTP 狀態碼）
  * - 等待回應超過 API_TIMEOUT_MS、連不上、讀取途中中斷、超過 idleTimeoutMs 沒有資料、回應不是 text/event-stream：丟狀態 0 的 ApiError
- * - 呼叫端自己取消（signal）：丟出 AbortError
+ * - 呼叫端自己取消（signal）：丟出 AbortError；取消後不再呼叫 onEvent，同一批已讀到的其他事件也不會派送
+ * - onOpen／onEvent 自己丟出錯誤：關閉串流，把那個錯誤原樣丟出（不會變成「無法連線」）
+ * 事件格式：換行接受 LF、CRLF、CR；: 開頭的註解行不產生事件，但算作收到資料。
  */
 export async function apiEventStream(path: string, options: ApiEventStreamOptions): Promise<void> {
   const base = apiBaseUrl()
@@ -208,6 +210,23 @@ export async function apiEventStream(path: string, options: ApiEventStreamOption
     return options.signal?.aborted ? new DOMException('The operation was aborted.', 'AbortError') : null
   }
 
+  /** onOpen／onEvent 丟出的錯誤 */
+  let handlerFailure: { error: unknown } | null = null
+  /**
+   * 呼叫 onOpen／onEvent。回呼丟出的錯誤記下來，之後原樣丟給呼叫端；
+   * 回呼裡取消了（或這期間已逾時）就立刻停止，同一批資料裡剩下的事件不再派送
+   */
+  const notify = (handler: () => void) => {
+    try {
+      handler()
+    } catch (error) {
+      handlerFailure = { error }
+      throw error
+    }
+    const reason = stopped()
+    if (reason) throw reason
+  }
+
   const headers: Record<string, string> = { Accept: 'text/event-stream' }
   if (options.token) headers.Authorization = `Bearer ${options.token}`
 
@@ -228,43 +247,58 @@ export async function apiEventStream(path: string, options: ApiEventStreamOption
         typeof body.code === 'string' ? body.code : undefined,
       )
     }
-    if (!response.body || !(response.headers.get('Content-Type') ?? '').toLowerCase().includes('text/event-stream')) {
-      throw new ApiError(0, '伺服器回應的格式不正確')
-    }
-    options.onOpen?.()
+    // 只看分號前的媒體類型，完全相同才算（text/event-stream-extra、參數裡剛好有這串字的都不算）
+    const mediaType = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase()
+    if (!response.body || mediaType !== 'text/event-stream') throw new ApiError(0, '伺服器回應的格式不正確')
+    notify(() => options.onOpen?.())
 
     reader = response.body.getReader()
     const decoder = new TextDecoder()
-    let buffer = ''
+    /** 還沒收到換行的那一行，留到下一塊資料再接起來 */
+    let line = ''
+    /** 上一個字元是 CR：緊接的 LF 屬於同一個換行（CRLF），就算分在兩塊資料也只算一次 */
+    let afterCarriageReturn = false
     let type = ''
     let data: string[] = []
+    const endLine = () => {
+      const current = line
+      line = ''
+      if (current === '') {
+        // 空行代表一個事件結束；沒有 data 的不算事件
+        const event = data.length > 0 ? { type: type || 'message', data: data.join('\n') } : null
+        type = ''
+        data = []
+        if (event) notify(() => options.onEvent(event))
+        return
+      }
+      if (current.startsWith(':')) return
+      const colon = current.indexOf(':')
+      const field = colon === -1 ? current : current.slice(0, colon)
+      const value = colon === -1 ? '' : current.slice(colon + 1).replace(/^ /, '')
+      if (field === 'event') type = value
+      else if (field === 'data') data.push(value)
+    }
     for (;;) {
       expectDataWithin(options.idleTimeoutMs, '即時連線沒有回應')
       const { done, value } = await reader.read()
       const reason = stopped()
       if (reason) throw reason
       if (done) return
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split(/\r?\n/)
-      // 最後一段還沒收到換行，留到下一塊資料再接起來
-      buffer = lines.pop() ?? ''
-      for (const line of lines) {
-        if (line === '') {
-          // 空行代表一個事件結束；沒有 data 的不算事件
-          if (data.length > 0) options.onEvent({ type: type || 'message', data: data.join('\n') })
-          type = ''
-          data = []
-          continue
+      // 換行可以是 LF、CRLF 或單獨的 CR
+      for (const character of decoder.decode(value, { stream: true })) {
+        if (afterCarriageReturn) {
+          afterCarriageReturn = false
+          if (character === '\n') continue
         }
-        if (line.startsWith(':')) continue
-        const colon = line.indexOf(':')
-        const field = colon === -1 ? line : line.slice(0, colon)
-        const value = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '')
-        if (field === 'event') type = value
-        else if (field === 'data') data.push(value)
+        if (character === '\r' || character === '\n') {
+          afterCarriageReturn = character === '\r'
+          endLine()
+        } else line += character
       }
     }
   } catch (error) {
+    // 回呼自己丟出的錯誤是呼叫端程式的問題，不是連線問題：原樣丟出，不包成「無法連線」
+    if (handlerFailure) throw handlerFailure.error
     if (error instanceof ApiError) throw error
     const reason = stopped()
     if (reason) throw reason

@@ -182,6 +182,9 @@ export function authorizedEnvelope(path: string, options: Omit<ApiRequestOptions
 /**
  * 帶登入憑證開啟事件串流（Server-Sent Events），讀取規則見 apiEventStream。
  * 送出前的登入檢查、後端回 401 時的處理都和 authorizedRequest 相同。
+ * 登入狀態只在開啟連線前檢查一次：連線開著之後，登出、換人登入、憑證更新或到期都不會讓它自己關閉，
+ * 這條連線會繼續用開啟時的憑證收事件。呼叫端必須在這些時候（以及元件卸載時）用 signal 取消，
+ * 需要的話再用新的登入者重新開啟，並確保舊連線晚到的事件不會更新新登入者的畫面。
  */
 export function authorizedEventStream(path: string, options: Omit<ApiEventStreamOptions, 'token'>): Promise<void> {
   return sendAuthorized(path, options, apiEventStream)

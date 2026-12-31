@@ -298,6 +298,129 @@ describe('apiEventStream', () => {
     await settled
   })
 
+  it('換行可以是 LF、CRLF 或單獨的 CR', async () => {
+    const source = stream()
+    const { events, settled } = open()
+    await flush()
+    source.push('data: lf\n\n')
+    source.push('data: crlf\r\n\r\n')
+    source.push('data: a\r\r')
+    await flush()
+    // 只用 CR 換行的事件在串流還開著時就收得到
+    expect(events).toEqual([
+      { type: 'message', data: 'lf' },
+      { type: 'message', data: 'crlf' },
+      { type: 'message', data: 'a' },
+    ])
+    source.end()
+    await settled
+  })
+
+  it('CRLF 剛好分在兩塊資料：只算一次換行，不會提早送出事件', async () => {
+    const source = stream()
+    const { events, settled } = open()
+    await flush()
+    source.push('data: a\r')
+    source.push('\ndata: b\r')
+    await flush()
+    expect(events).toEqual([])
+    source.push('\n\r')
+    source.push('\n')
+    await flush()
+    expect(events).toEqual([{ type: 'message', data: 'a\nb' }])
+    source.end()
+    await settled
+  })
+
+  it.each([
+    ['onEvent', 'data: x\n\n'],
+    ['onOpen', ''],
+  ])('%s 自己丟出錯誤：原樣丟給呼叫端，不會變成「無法連線」，串流關閉', async (which, chunk) => {
+    const source = stream()
+    const bug = new TypeError('handler bug')
+    const result = apiEventStream('/api/events', {
+      idleTimeoutMs: 60_000,
+      onOpen: () => {
+        if (which === 'onOpen') throw bug
+      },
+      onEvent: () => {
+        throw bug
+      },
+    }).then(
+      () => 'done',
+      (reason: unknown) => reason,
+    )
+    await flush()
+    if (chunk) source.push(chunk)
+    expect(await result).toBe(bug)
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  })
+
+  it('同一塊資料裡有兩個事件，第一個的 onEvent 裡取消：第二個不再派送，以 AbortError 結束', async () => {
+    const source = stream()
+    const controller = new AbortController()
+    const seen: string[] = []
+    const result = apiEventStream('/api/events', {
+      signal: controller.signal,
+      idleTimeoutMs: 60_000,
+      onEvent: ({ data }) => {
+        seen.push(data)
+        controller.abort()
+      },
+    }).then(
+      () => 'done',
+      (reason: unknown) => reason,
+    )
+    await flush()
+    source.push('data: a\n\ndata: b\n\n')
+    const reason = await result
+    expect(seen).toEqual(['a'])
+    expect(reason).not.toBeInstanceOf(ApiError)
+    expect((reason as Error).name).toBe('AbortError')
+  })
+
+  it('在 onOpen 裡取消：立刻以 AbortError 結束，不等第一筆資料或閒置逾時', async () => {
+    stream()
+    const controller = new AbortController()
+    const onEvent = vi.fn()
+    const result = apiEventStream('/api/events', {
+      signal: controller.signal,
+      idleTimeoutMs: 60_000,
+      onOpen: () => controller.abort(),
+      onEvent,
+    }).then(
+      () => 'done',
+      (reason: unknown) => reason,
+    )
+    // 不推進計時器
+    expect(((await result) as Error).name).toBe('AbortError')
+    expect(onEvent).not.toHaveBeenCalled()
+  })
+
+  it.each(['text/event-stream-extra', 'application/json; note="text/event-stream"'])(
+    'Content-Type 是 %s：狀態 0，不呼叫 onOpen 與 onEvent',
+    async (contentType) => {
+      const source = stream({ contentType })
+      const { settled, onOpen, events } = open()
+      expect(await settled).toMatchObject({ name: 'ApiError', status: 0, message: '伺服器回應的格式不正確' })
+      expect(onOpen).not.toHaveBeenCalled()
+      expect(() => source.push('data: x\n\n')).toThrow()
+      expect(events).toEqual([])
+    },
+  )
+
+  it('Content-Type 不分大小寫，可以帶參數', async () => {
+    const source = stream({ contentType: 'Text/Event-Stream; charset=utf-8' })
+    const { settled, onOpen, events } = open()
+    await flush()
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    source.push('data: x\n\n')
+    await flush()
+    expect(events).toEqual([{ type: 'message', data: 'x' }])
+    source.end()
+    expect(await settled).toBe('done')
+  })
+
   it('沒有 data 的事件不呼叫 onEvent', async () => {
     const source = stream()
     const { events, settled } = open()
