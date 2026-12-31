@@ -4,6 +4,7 @@ import { ApiError } from '../lib/api/client'
 import { clearApiSession, forgetApiSessionInPage, subscribeApiSession, writeApiSession } from './apiSession'
 import {
   authorizedEnvelope,
+  authorizedEventStream,
   authorizedRequest,
   changeOwnPassword,
   login,
@@ -170,5 +171,58 @@ describe('authorizedEnvelope', () => {
     fetchMock.mockResolvedValue(json(401, { message: 'Invalid or expired access token' }))
     await expect(authorizedEnvelope('/api/announcements/manage')).rejects.toMatchObject({ status: 401 })
     expect(rejected).toHaveBeenCalledWith('tok')
+  })
+})
+
+describe('authorizedEventStream', () => {
+  const user = { id: 21, name: '測試員', role: 'manager', department: 'hr' } as const
+  const rejected = vi.fn()
+  let unsubscribe: () => void
+  const eventStream = (text: string) => new Response(text, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+  const options = () => ({ idleTimeoutMs: 60_000, onOpen: vi.fn(), onEvent: vi.fn() })
+
+  beforeEach(() => {
+    rejected.mockReset()
+    unsubscribe = onSessionRejected(rejected)
+  })
+
+  afterEach(() => unsubscribe())
+
+  it('帶上登入憑證的 token，並把事件交給 onEvent', async () => {
+    writeApiSession({ token: 'tok', expiresAt: Date.now() + 60_000, user })
+    fetchMock.mockResolvedValue(eventStream('event: message_created\ndata: {"conversation_id":"1"}\n\n'))
+    const handlers = options()
+    await authorizedEventStream('/api/conversations/events', handlers)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/conversations/events')
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ Accept: 'text/event-stream', Authorization: 'Bearer tok' })
+    expect(handlers.onOpen).toHaveBeenCalledTimes(1)
+    expect(handlers.onEvent).toHaveBeenCalledWith({ type: 'message_created', data: '{"conversation_id":"1"}' })
+    expect(rejected).not.toHaveBeenCalled()
+  })
+
+  it('登入憑證已被清掉時不發出請求', async () => {
+    clearApiSession()
+    await expect(authorizedEventStream('/api/conversations/events', options())).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('登入憑證已到期時不發出請求', async () => {
+    writeApiSession({ token: 'tok', expiresAt: Date.now() - 1, user })
+    await expect(authorizedEventStream('/api/conversations/events', options())).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('後端回 401 時和 authorizedRequest 一樣通知登出', async () => {
+    writeApiSession({ token: 'tok', expiresAt: Date.now() + 60_000, user })
+    fetchMock.mockResolvedValue(json(401, { message: 'Invalid or expired access token' }))
+    await expect(authorizedEventStream('/api/conversations/events', options())).rejects.toMatchObject({ status: 401 })
+    expect(rejected).toHaveBeenCalledWith('tok')
+  })
+
+  it('其他失敗不通知登出', async () => {
+    writeApiSession({ token: 'tok', expiresAt: Date.now() + 60_000, user })
+    fetchMock.mockResolvedValue(json(503, { message: 'Service unavailable' }))
+    await expect(authorizedEventStream('/api/conversations/events', options())).rejects.toMatchObject({ status: 503 })
+    expect(rejected).not.toHaveBeenCalled()
   })
 })
