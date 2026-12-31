@@ -186,6 +186,7 @@ describe('版本衝突後重新載入', () => {
     return calls.find((call) => call.key === 'PUT /api/files/documents/40')!
   }
 
+  // spectra-scenario: file-backend / Reloading after a conflict while the new body is still loading
   it('新版內文還在下載時，按重新載入會等它讀到才換掉草稿，之後儲存帶 v1.1', async () => {
     let answer: (value: unknown) => void = () => {}
     await conflict(() => new Promise((resolve) => (answer = resolve)))
@@ -259,6 +260,7 @@ describe('版本衝突後重新載入', () => {
 describe('讀到內文後才重新命名', () => {
   const titleInput = () => [...document.querySelectorAll('input')].find((input) => input.value.startsWith('週會'))!
 
+  // spectra-scenario: file-backend / Renamed after the body was read
   it('編輯頁的主題名稱換成新名稱，儲存送出新名稱', async () => {
     routes['GET /api/files/40'] = doc('v1.0', { body: '原本的內容' })
     await openEditor()
@@ -290,6 +292,7 @@ describe('讀到內文後才重新命名', () => {
 })
 
 describe('內文超過上限', () => {
+  // spectra-scenario: file-backend / Body over the limit
   it('內文超過 20,000 字時顯示在內文下方，不送出', async () => {
     routes['GET /api/files/40'] = doc('v1.0', { body: '原本的內容' })
     await openEditor()

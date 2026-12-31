@@ -29,7 +29,7 @@
 ## Impact
 
 - 受影響的程式：`src/features/files/` 底下的 store（`store/fileStore.ts`、`store/hooks.ts`、`store/actions.ts`、`store/upload.ts`、`store/download.ts`、`store/print.ts`、`store/notifications.ts`）、`domain/availability.ts`、`domain/users.ts`、`domain/types.ts`、派發對象（`components/DispatchPeopleDialog.tsx`）、預覽（`components/PreviewDialog.tsx`）、首頁與編輯文件頁的載入狀態（`pages/FilesHomePage.tsx`、`pages/EditDocumentPage.tsx`）；新增後端用的 API 呼叫、資料轉換與 API store 檔案。
-- 間接影響：專案管理的 `src/features/projects/pages/FilesTab.tsx` 使用檔案管理的元件與資料，會跟著改讀後端；它在 #134 加的「檔案資料尚未連接後端」提示要由專案管理移除，本變更不修改該檔案。
+- 間接影響：專案管理的 `src/features/projects/pages/FilesTab.tsx` 使用檔案管理的元件與資料，會跟著改讀後端；它在 #134 加的「檔案資料尚未連接後端」提示要由專案管理移除（#153）。本變更只在該檔案加上檔案區載入狀態，「上傳檔案」「＋ 新增文件」依權限停用也由 #153 處理。
 - 共用檔案：不修改。`src/lib/api/client.ts` 已支援 `FormData`（#136）。
 - 後端 API（不需修改）：`GET /api/files`、`POST /api/files/upload`、`POST /api/files/folders`、`POST /api/files/documents`、`PUT /api/files/documents/:id`、`POST /api/files/dispatch`、`GET /api/files/:id`、`GET /api/files/:id/download`、`PATCH /api/files/:id`、`DELETE /api/files/:id`、`GET /api/departments`、`GET /api/directory`。
 - PR 說明要註明：專案檔案區的完整測試等 #134 合併後再做。

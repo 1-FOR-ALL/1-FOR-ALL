@@ -154,6 +154,7 @@ describe('後端模式的上傳', () => {
 describe('上傳途中換人', () => {
   const other: User = { id: 7, name: '李小華', role: 'employee', department: 'sales' }
 
+  // spectra-scenario: file-backend / Upload batch when the user changes
   it.each([
     ['成功', () => created('61', '第一份')],
     ['失敗', () => new ApiError(0, '無法連線')],

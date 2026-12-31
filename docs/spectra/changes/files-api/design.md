@@ -61,7 +61,7 @@ API store 不實作 `transact`／`commit`：那是本機清單的交易介面，
 
 12/31 task 6.4 實測：管理員從「歷史專案」打開封存的專案、切到「檔案」分頁，畫面一直是「載入中…」。原因是 `fileProjects(user)` 只列未封存的專案，`setViewer` 從來沒有讀這個專案的檔案區，而 `areaStatus` 對沒追蹤的專案區回傳 `loading`。
 
-決定：`store/hooks.ts` 的 `useAreaStatus(area)` 在後端模式遇到還沒追蹤的專案區時，請 API store 把它加進追蹤並讀取；`setViewer` 更新專案清單時保留這些額外加入的檔案區，換人時一起清掉。專案頁的 `FilesTab.tsx` 本來就呼叫 `useAreaStatus`，不需要修改（維持 Non-Goal「不修改專案管理的 `FilesTab.tsx`」）。
+決定：`store/hooks.ts` 的 `useAreaStatus(area)` 在後端模式遇到還沒追蹤的專案區時，請 API store 把它加進追蹤並讀取；`setViewer` 更新專案清單時保留這些額外加入的檔案區，換人時一起清掉。專案頁的 `FilesTab.tsx` 本來就呼叫 `useAreaStatus`，這個決定不需要再修改它（Non-Goal：`FilesTab.tsx` 只加上檔案區載入狀態）。`watchArea` 處理頁面要顯示、但不在專案清單裡的任何專案檔案區，不限封存專案：例如直接用網址打開自己不是成員的專案，會多送一個請求，後端拒絕後顯示「無法載入檔案資料」，不會一直停在「載入中…」。
 
 替代方案：`setViewer` 一律也讀封存專案的檔案區。只有管理員看得到封存專案，但這樣管理員每次進檔案管理都要多送「封存專案數」個請求，而首頁本來就不顯示封存專案，所以不採用。
 
@@ -162,8 +162,8 @@ API store 不實作 `transact`／`commit`：那是本機清單的交易介面，
 
 **介面與資料形狀：**
 
-- `getFileStore()` 回傳的物件在兩種模式都有 `getSnapshot(): readonly FileItem[]`、`subscribe`、`ready`、`reload`；API store 另有 `setViewer(user: User | null)`、`areaStatus(area: FileArea): 'loading' | 'ready' | 'failed' | 'unavailable'`、`reloadArea(area)`。
-- `FileItem` 新增選填 `remote?: true`；其他欄位不變。
+- `getFileStore()` 回傳的物件在兩種模式都有 `getSnapshot(): readonly FileItem[]`、`subscribe`、`ready`、`reload`；API store 另有 `setViewer(user: User | null)`、`areaStatus(area: FileArea): 'loading' | 'ready' | 'failed' | 'unavailable'`、`reloadArea(area)`、`areaAccess(area)`（後端的 `can_upload`、`can_create_folder`，還沒讀到時為 `undefined`）、`watchArea(area)`（加入不在專案清單裡的專案檔案區並讀取）。
+- `FileItem` 新增選填 `remote?: true` 與 `access?: { open: boolean; edit: boolean; dispatch: boolean }`（後端的 `can_open`、`can_edit`、`can_dispatch`，缺少時視為允許）；其他欄位不變。
 - `store/actions.ts` 匯出的函式簽名與回傳型別不變；`store/upload.ts` 的 `uploadEntries` 回傳 `UploadOutcome` 不變。
 
 **失敗方式：**
@@ -176,14 +176,15 @@ API store 不實作 `transact`／`commit`：那是本機清單的交易介面，
 
 - 以假的 `fetch` 測試每個 API 函式的方法、路徑、本文，以及錯誤對照表每一列。
 - store 測試涵蓋換人清空、晚到回應丟棄、專案 id 非數字不送請求、重讀失敗保留舊資料。
-- 頁面測試涵蓋載入中、讀取失敗後重新載入、上傳部分失敗、文件版本衝突、複製停用原因。
+- 頁面測試涵蓋載入中、讀取失敗後重新載入、上傳部分失敗、文件版本衝突、複製呼叫後端與失敗訊息、專案檔案區依後端權限停用。
 - 現有 `src/features/files/` 的測試全部照舊通過。
 - 使用者以本機 5173 連後端實測個人區與部門區的完整流程；專案區等 #134 合併後補測（PR 說明註明）。
 
 **範圍：**
 
 - 包含：`src/features/files/` 內的 store、domain、元件與頁面的必要修改與新增檔案。
-- 不包含：共用檔案、`src/features/projects/`、後端、通知鈴鐺、複製的實作、部門機密檔的設定。
+- 包含：`src/features/projects/pages/FilesTab.tsx` 的檔案區載入狀態（「專案尚未連接後端」時停用「新增文件」「上傳檔案」）。
+- 不包含：共用檔案、`src/features/projects/` 的其他修改（`FilesTab.tsx` 的建立按鈕依權限停用由 zxc 在 #153 處理）、後端、通知鈴鐺、部門機密檔的設定。
 
 ## Risks / Trade-offs
 

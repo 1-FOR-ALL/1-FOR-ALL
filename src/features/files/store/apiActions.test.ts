@@ -297,6 +297,7 @@ describe('換人後才回來的寫入回應', () => {
     return { result, release: () => release() }
   }
 
+  // spectra-scenario: file-backend / Late write response of the previous user
   it('A 新增文件的回應在 B 讀完清單後才到：B 的清單與上傳者姓名都沒有 A 的資料，也不多送重讀', async () => {
     const { result, release } = pendingCreate()
     await settle()
