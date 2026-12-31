@@ -31,10 +31,11 @@ vi.mock('../../../auth/authApi', async (importOriginal) => {
 const { featureModule } = await import('../module')
 const { AppLayout } = await import('../../../layouts/AppLayout')
 const { withModuleProviders } = await import('../test/moduleProviders')
-const { setFileStore } = await import('../store/fileStore')
+const { getApiFileStore, setFileStore } = await import('../store/fileStore')
 const { createFilesTabsStore, setFilesTabsStore } = await import('../tabs/useFilesTabs')
 const { createRemoteProjectStore, setProjectStore } = await import('../../projects/projectStore')
 const { createSeedProjects } = await import('../../projects/seed')
+const { type: typeInto, visible } = await import('../test/mountApp')
 
 const NOT_MEMBER = '只有專案成員可以使用這個專案的檔案'
 const admin: User = { id: 1, name: '張雅婷', role: 'admin', department: null }
@@ -182,5 +183,128 @@ describe('Project area permissions from the backend', () => {
     for (const label of ['新增資料夾', '新增文件', '上傳檔案']) expect(button(label).disabled).toBe(false)
     const menu = await menuOf('報告.pdf')
     for (const action of ['預覽', '下載', '重新命名', '複製', '刪除檔案']) expect(menu[action]).toBeNull()
+  })
+
+  describe('存放位置（上傳檔案、新增文件）', () => {
+    const PROJECT_LABEL = () => `專案檔案區／${createSeedProjects()[0].name}`
+    const writes = () => calls.filter((call) => /^POST \/api\/files\/(upload|documents)/.test(call))
+    const byText = (label: string) =>
+      visible<HTMLElement>('main button, [role="option"], [role="dialog"] button').find(
+        (element) => element.textContent?.replace(/^✓\s*/, '').trim() === label,
+      )!
+    const locationButton = () => {
+      const label = visible<HTMLElement>('main span').find((element) => element.textContent?.startsWith('存放位置'))!
+      return document.querySelector<HTMLButtonElement>(`[aria-labelledby="${label.id}"]`)!
+    }
+    /** 展開「存放位置」下拉選單，回傳選項文字後收起 */
+    async function locationOptions() {
+      await click(locationButton())
+      const options = visible<HTMLElement>('[role="option"]').map((option) => option.textContent!.replace(/^✓\s*/, '').trim())
+      await click(locationButton())
+      return options
+    }
+    async function chooseFile(name: string) {
+      const input = document.querySelector<HTMLInputElement>('main input[type="file"]')!
+      Object.defineProperty(input, 'files', { value: [new File(['x'], name)], configurable: true })
+      await act(async () => {
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      await click(byText('下一步'))
+      await click(byText('請選擇'))
+      await click(byText('報告'))
+    }
+    /** 表單開著時背景重讀專案 4 的檔案區，權限依 member */
+    async function reloadProject(member: boolean) {
+      routes['/api/files?area=project&project_id=4'] = projectListing(member)
+      await act(() => getApiFileStore()!.reloadArea({ type: 'project', projectId: '4' }))
+      await settle()
+    }
+    const titleInput = () => visible<HTMLInputElement>('main input:not([type="date"]):not([type="file"])')[0]
+
+    it('不是成員的管理員從個人區開上傳檔案：沒有專案 4 可選，也不送出', async () => {
+      routes['/api/files?area=project&project_id=4'] = projectListing(false)
+      await open(admin, '/files/upload')
+      await chooseFile('甲.pdf')
+      const options = await locationOptions()
+      expect(options).toContain('個人檔案區')
+      expect(options).not.toContain(PROJECT_LABEL())
+      expect(writes()).toEqual([])
+    })
+
+    it('不是成員的管理員從個人區開新增文件：沒有專案 4 可選', async () => {
+      routes['/api/files?area=project&project_id=4'] = projectListing(false)
+      await open(admin, '/files/new-document')
+      expect(await locationOptions()).not.toContain(PROJECT_LABEL())
+      expect(writes()).toEqual([])
+    })
+
+    it('專案 4 的權限還沒讀到時不能選', async () => {
+      routes['/api/files?area=project&project_id=4'] = new Promise(() => {})
+      await open(owner, '/files/new-document')
+      expect(await locationOptions()).not.toContain(PROJECT_LABEL())
+    })
+
+    it('專案 4 的權限讀取失敗時不能選', async () => {
+      routes['/api/files?area=project&project_id=4'] = new ApiError(500, 'boom')
+      await open(owner, '/files/new-document')
+      expect(await locationOptions()).not.toContain(PROJECT_LABEL())
+    })
+
+    it('成員從個人區開新增文件：可以選專案 4 並存進去', async () => {
+      routes['/api/files?area=project&project_id=4'] = projectListing(true)
+      routes['/api/files/documents'] = dto('40', '週報', 'file', {})
+      await open(owner, '/files/new-document')
+      await click(locationButton())
+      await click(byText(PROJECT_LABEL()))
+      await click(byText('下一步'))
+      await typeInto(titleInput(), '週報')
+      await click(byText('儲存'))
+      await settle()
+      expect(writes()).toEqual(['POST /api/files/documents'])
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(PROJECT_LABEL())
+    })
+
+    it('成員從個人區開上傳檔案：可以選專案 4 並存進去', async () => {
+      routes['/api/files?area=project&project_id=4'] = projectListing(true)
+      routes['/api/files/upload?area=project&project_id=4'] = dto('41', '甲', 'file', {})
+      await open(owner, '/files/upload')
+      await chooseFile('甲.pdf')
+      await click(locationButton())
+      await click(byText(PROJECT_LABEL()))
+      await click(byText('上傳'))
+      await settle()
+      expect(writes()).toEqual(['POST /api/files/upload?area=project&project_id=4'])
+    })
+
+    it('上傳表單開著時專案 4 的權限改成拒絕：按上傳不送出，檔案留著並提示重選位置', async () => {
+      routes['/api/files?area=project&project_id=4'] = projectListing(true)
+      await open(owner, '/files/upload?area=project&project=4')
+      await chooseFile('甲.pdf')
+      expect(locationButton().textContent).toContain(PROJECT_LABEL())
+      await reloadProject(false)
+      await click(byText('上傳'))
+      await settle()
+      expect(writes()).toEqual([])
+      expect(text()).toContain('請選擇存放位置')
+      expect(text()).toContain('甲.pdf')
+    })
+
+    it('新增文件表單開著時專案 4 的權限改成拒絕：按儲存不送出，內容留著並提示重選位置', async () => {
+      routes['/api/files?area=project&project_id=4'] = projectListing(true)
+      await open(owner, '/files/new-document?area=project&project=4')
+      await click(byText('下一步'))
+      expect(text()).toContain(`存放位置：${PROJECT_LABEL()}`)
+      await typeInto(titleInput(), '週報')
+      await reloadProject(false)
+      await click(byText('儲存'))
+      await settle()
+      expect(writes()).toEqual([])
+      expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('無法存到這個位置')
+      await click(byText('重新選擇存放位置'))
+      expect(text()).toContain('步驟 1／2')
+      await click(byText('下一步'))
+      expect(titleInput().value).toBe('週報')
+      expect(text()).toContain('存放位置：個人檔案區')
+    })
   })
 })

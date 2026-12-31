@@ -27,6 +27,8 @@ export interface ApiFileStore extends FileStore {
    */
   setViewer(user: User | null, projectIds: readonly string[]): void
   areaStatus(area: FileArea): AreaStatus
+  /** 這個檔案區是否在追蹤中；不在時 areaStatus 也回傳 loading，畫面用它分辨「還沒加入」和「讀取中」 */
+  hasArea(area: FileArea): boolean
   /** 後端回傳的這個檔案區的權限（can_upload、can_create_folder）；還沒讀到時為 undefined */
   areaAccess(area: FileArea): AreaAccess | undefined
   /**
@@ -309,6 +311,7 @@ export function createApiFileStore(): ApiFileStore {
       if (state) return state.status
       return area.type === 'project' && positiveId(area.projectId) === null ? 'unavailable' : 'loading'
     },
+    hasArea: (area) => areas.has(areaKey(area)),
     areaAccess: (area) => areas.get(areaKey(area))?.access,
     watchArea(area) {
       if (!viewer || area.type !== 'project' || areas.has(areaKey(area))) return

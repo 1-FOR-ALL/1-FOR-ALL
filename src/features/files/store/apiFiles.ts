@@ -51,8 +51,8 @@ export function positiveId(value: unknown): number | null {
 
 const idString = (value: unknown): string | null => (positiveId(value) === null ? null : String(value))
 const textOr = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback)
-/** 後端的權限旗標；缺少或不是布林值時視為允許（後端仍會擋下不允許的請求） */
-const flag = (value: unknown): boolean => value !== false
+/** 後端的權限旗標；缺少時視為允許（規格），有給但不是布林值時視為不允許，避免格式異常時誤開操作入口 */
+const flag = (value: unknown): boolean => (value === undefined ? true : value === true)
 
 /** ISO 時間在台北時區的日期 YYYY-MM-DD；無法解析時回傳 null */
 function taipeiDate(iso: unknown): string | null {

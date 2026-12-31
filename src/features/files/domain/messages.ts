@@ -11,6 +11,9 @@ export const DOC_CONFLICT = '這份文件已在其他地方儲存了新版本'
 /** 檔案區所屬的專案已封存（例如對話框或文件編輯頁開著時，專案在其他分頁被封存） */
 export const PROJECT_ARCHIVED = '專案已封存，檔案只能檢視；復原專案後才能異動。'
 
+/** 後端模式：專案檔案區的權限（can_upload、can_create_folder）還沒讀到，或第一次讀取失敗 */
+export const PROJECT_ACCESS_UNKNOWN = '還沒讀到這個專案的檔案權限，請稍後再試'
+
 /** 存放位置的資料夾已被刪除（例如保持開著的上傳頁籤） */
 export const MISSING_FOLDER = '存放位置的資料夾已不存在，請重新選擇存放位置'
 

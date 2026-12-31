@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
 import { createDemoItems } from './demoData'
-import { fileProjects } from './projects'
+import { canUseProjectArea, fileProjects } from './projects'
 import { storageLocations } from './locations'
 import {
   addSelected,
@@ -138,10 +138,13 @@ describe('Fill in information per file', () => {
     expect(labels.slice(7)).toEqual(['人資部檔案區', '財務部檔案區', '業務部檔案區', '行銷部檔案區', '資訊部檔案區'])
   })
 
-  it('location options: personal, six projects and the department', () => {
+  it('location options: personal, the projects the user may upload to, and the department', () => {
+    // 傳入全部示範專案時，只列出使用者能上傳的專案（成員才可以）
+    const own = demoProjects.filter((project) => canUseProjectArea(user(9), { type: 'project', projectId: project.id }))
+    expect(own.length).toBeLessThan(demoProjects.length)
     expect(locations.map((location) => location.label)).toEqual([
       '個人檔案區',
-      ...demoProjects.map((project) => `專案檔案區／${project.name}`),
+      ...own.map((project) => `專案檔案區／${project.name}`),
       '業務部檔案區',
     ])
     expect(demoProjects.map((project) => project.id)).toEqual(DEMO_PROJECT_IDS)

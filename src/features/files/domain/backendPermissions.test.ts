@@ -5,7 +5,7 @@ import { createSeedProjects } from '../../projects/seed'
 import type { ApiFileStore } from '../store/apiFileStore'
 import { NOT_ALLOWED } from '../store/apiErrors'
 import { setFileStore, type FileStore } from '../store/fileStore'
-import { PROJECT_ARCHIVED } from './messages'
+import { PROJECT_ACCESS_UNKNOWN, PROJECT_ARCHIVED } from './messages'
 import { NOT_PROJECT_MEMBER, can } from './permissions'
 import type { FileArea, FileItem } from './types'
 
@@ -101,10 +101,16 @@ describe('Project area permissions from the backend', () => {
     expect(can(王小明, 'upload', area).allowed).toBe(true)
   })
 
-  it('without backend flags (not loaded yet, or demo data) the existing rules decide', () => {
-    areaAccess = undefined
-    expect(can(admin, 'upload', area).allowed).toBe(true)
+  it('without item flags (demo data) the existing rules decide for item actions', () => {
     expect(can(admin, 'open', area, file(undefined)).allowed).toBe(true)
+  })
+
+  it('area actions are denied until the area access is read (not loaded yet, or the first read failed)', () => {
+    areaAccess = undefined
+    for (const user of [admin, 陳志豪]) {
+      expect(can(user, 'upload', area)).toEqual({ allowed: false, reason: PROJECT_ACCESS_UNKNOWN })
+      expect(can(user, 'createFolder', area)).toEqual({ allowed: false, reason: PROJECT_ACCESS_UNKNOWN })
+    }
   })
 
   it('demo mode keeps the existing rules: an administrator may open project files', () => {

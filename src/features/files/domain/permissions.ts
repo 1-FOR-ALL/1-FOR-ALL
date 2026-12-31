@@ -3,7 +3,7 @@ import { descendantsOf } from './listing'
 import { fullName } from './format'
 import { NOT_ALLOWED } from '../store/apiErrors'
 import { peekApiFileStore } from '../store/fileStore'
-import { PROJECT_ARCHIVED } from './messages'
+import { PROJECT_ACCESS_UNKNOWN, PROJECT_ARCHIVED } from './messages'
 import { areaArchived, canUseProjectArea, isProjectMember } from './projects'
 import type { FileArea, FileItem } from './types'
 
@@ -108,7 +108,14 @@ function withBackend(
   local: PermissionResult,
 ) {
   const backend = backendAllows(action, area, item)
-  if (backend === undefined) return local
+  if (backend === undefined) {
+    // 檔案區的操作（上傳、新增文件、新增資料夾）：後端模式下權限還沒讀到或第一次讀取失敗時先不允許，
+    // 不退回現有規則（否則不是成員的管理員會被當成允許）。示範模式沒有 API store，照現有規則
+    if (item === undefined && (action === 'upload' || action === 'createFolder') && peekApiFileStore()) {
+      return local.allowed ? deny(PROJECT_ACCESS_UNKNOWN) : local
+    }
+    return local
+  }
   if (local.allowed && backend) return ALLOWED
   if (user.role === 'admin' && !isProjectMember(user, area.projectId)) return deny(NOT_PROJECT_MEMBER)
   if (!local.allowed) return local

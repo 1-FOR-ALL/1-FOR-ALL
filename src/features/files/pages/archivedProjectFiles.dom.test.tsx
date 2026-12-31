@@ -175,6 +175,34 @@ describe('Files tab of an archived project', () => {
     expect(text()).not.toContain('載入中…')
   })
 
+  it('第一次讀取還沒回來時專案被封存：自動補讀一次，舊回應晚到也不會蓋掉，不會停在載入中', async () => {
+    routes['/api/projects'] = [rawProject('4', '檔案區測試')]
+    routes['/api/projects/archived'] = []
+    let releaseFirst!: (value: unknown) => void
+    routes[ARCHIVED_AREA] = new Promise((resolve) => (releaseFirst = resolve))
+    await open('/projects/4/files')
+    expect(calls.filter((call) => call === ARCHIVED_AREA)).toHaveLength(1)
+    expect(text()).toContain('載入中…')
+
+    // 另一位管理員封存了專案 4；第一次 GET 還沒回來
+    routes['/api/projects'] = []
+    routes['/api/projects/archived'] = [rawArchived('4', '檔案區測試', { my_role: null })]
+    routes[ARCHIVED_AREA] = listing(file('18', '封存後'))
+    await act(() => reloadProjects())
+    await settle()
+    expect(calls.filter((call) => call === ARCHIVED_AREA)).toHaveLength(2)
+    expect(text()).toContain('封存後.pdf')
+
+    // 第一次的回應最後才到：已被丟棄
+    await act(async () => releaseFirst(listing(file('17', '封存前'))))
+    await settle()
+    expect(getApiFileStore()!.areaStatus({ type: 'project', projectId: '4' })).toBe('ready')
+    expect(text()).toContain('封存後.pdf')
+    expect(text()).not.toContain('封存前.pdf')
+    expect(text()).not.toContain('載入中…')
+    expect(calls.filter((call) => call === ARCHIVED_AREA)).toHaveLength(2)
+  })
+
   it('不在檔案頁時被加入的專案：之後被封存，進檔案管理時移除它的檔案區', async () => {
     routes['/api/projects'] = [rawProject('4', '檔案區測試')]
     routes['/api/projects/archived'] = []

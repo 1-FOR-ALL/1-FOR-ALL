@@ -42,12 +42,15 @@ export function useAreaStatus(area: FileArea | null): AreaStatus {
   const status = useSyncExternalStore(subscribe, snapshot, snapshot)
   const readViewer = () => api?.viewerId() ?? null
   const viewerId = useSyncExternalStore(subscribe, readViewer, readViewer)
-  // 不在專案清單裡的專案檔案區（管理員打開封存專案的「檔案」分頁）：請 store 加入追蹤並讀取，否則會一直是「載入中」。
-  // 依賴 status：頁面開著時專案被封存，專案清單更新會移除它的檔案區（狀態變回 loading），這時要再請 store 加回來
   const projectId = area?.type === 'project' ? area.projectId : null
+  const readTracked = () => (api && projectId !== null ? api.hasArea({ type: 'project', projectId }) : true)
+  const tracked = useSyncExternalStore(subscribe, readTracked, readTracked)
+  // 不在專案清單裡的專案檔案區（管理員打開封存專案的「檔案」分頁）：請 store 加入追蹤並讀取，否則會一直是「載入中」。
+  // 依賴 tracked：頁面開著時專案被封存，專案清單更新會移除它的檔案區；第一次讀取還沒回來時狀態一樣是 loading、
+  // status 不會變，所以看「是否還在追蹤中」，被移除時再請 store 加回來
   useEffect(() => {
-    if (api && projectId !== null && viewerId !== null) api.watchArea({ type: 'project', projectId })
-  }, [api, projectId, viewerId, status])
+    if (api && projectId !== null && viewerId !== null && !tracked) api.watchArea({ type: 'project', projectId })
+  }, [api, projectId, viewerId, tracked])
   return status
 }
 

@@ -95,8 +95,20 @@ describe('fileItemOf: backend permission flags', () => {
     expect(item.access).toEqual({ open: false, edit: false, dispatch: true })
   })
 
-  it('a missing or non-boolean flag counts as allowed', () => {
+  it('a missing flag counts as allowed', () => {
     expect(fileItemOf(dto(), personal).item.access).toEqual({ open: true, edit: true, dispatch: true })
-    expect(fileItemOf(dto({ can_open: 'no', can_edit: null }), personal).item.access).toEqual({ open: true, edit: true, dispatch: true })
+  })
+
+  it('a flag that is present but not a boolean counts as denied', () => {
+    expect(fileItemOf(dto({ can_open: null, can_edit: 0, can_dispatch: 'false' }), personal).item.access).toEqual({
+      open: false,
+      edit: false,
+      dispatch: false,
+    })
+    expect(fileItemOf(dto({ can_open: 'true', can_edit: 1, can_dispatch: true }), personal).item.access).toEqual({
+      open: false,
+      edit: false,
+      dispatch: true,
+    })
   })
 })
