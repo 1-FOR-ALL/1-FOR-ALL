@@ -44,4 +44,4 @@
 ## 8. 後端核對送出的附件（#164）
 
 - [x] 8.1 [after: 7.7] 依「送出時帶 attachment_ids，由後端核對附件」修改 Attachments in backend mode：`submitRequest` 帶上 `attachment_ids`（最新內容裡保留的附件加上這次上傳的，沒有附件時帶 `[]`）；`failureOf` 把 409 `ATTACHMENTS_CHANGED` 分類為 `attachmentsChanged`；送出收到它時補讀申請，版本不同依版本衝突處理，附件不同時列出檔名、表單換成最新附件、已上傳的檔案留在草稿裡，讀不到或附件相同時依部分失敗處理。送出前的讀取保留。驗證：API 測試涵蓋送出的 body 與 `ATTACHMENTS_CHANGED` 的分類；store 測試涵蓋 409 後附件被刪、被新增、讀取失敗、附件相同、版本不同；DOM 測試涵蓋送出帶的 `attachment_ids`、「Another tab deleted an attachment right before the submit」「Another tab added an attachment right before the submit」。
-- [ ] 8.2 [after: 8.1] 使用者用部署的後端實測：送出一筆有附件的申請，確認 `PUT /api/approvals/:id/submit` 帶 `attachment_ids` 並成功送出；送出前在另一個分頁刪掉附件，確認出現「已在其他地方刪除」的提示且沒有送出。驗證：瀏覽器開發者工具的請求內容與畫面提示。
+- [x] 8.2 [after: 8.1] 使用者用部署的後端實測：送出一筆有附件的申請，確認 `PUT /api/approvals/:id/submit` 帶 `attachment_ids` 並成功送出；送出前在另一個分頁刪掉附件，確認出現「已在其他地方刪除」的提示且沒有送出。驗證：瀏覽器開發者工具的請求內容與畫面提示。
