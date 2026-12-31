@@ -10,9 +10,8 @@ import { StatusTag } from '../../../components/ui/StatusTag'
 import { TextField } from '../../../components/ui/TextField'
 import { departmentLabels, roleLabels, type Department, type Role } from '../../../types'
 import { useAdmin } from '../adminContext'
-import { DisableDialog, ResetPasswordDialog } from '../components/UserActionDialogs'
+import { ApiResetPasswordDialog, DisableDialog, ResetPasswordDialog } from '../components/UserActionDialogs'
 import { filterUsers, paginate, type DepartmentFilter, type RoleFilter } from '../data/filter'
-import { API_NOTE_TEXT } from '../data/employeesApi'
 import { canDisable, canManageUser } from '../data/rules'
 import type { AdminUser, AdminUserStatus } from '../data/types'
 import { LIST_PATH, tabPath } from '../tabs/openTabs'
@@ -48,7 +47,7 @@ function RowAction({ icon: Icon, label, name, onClick }: { icon: LucideIcon; lab
 
 /** 人員列表 /admin/users：啟用狀態頁籤（網址 ?status=disabled）、角色與部門篩選、搜尋、每頁 10 筆的表格 */
 export function UserListPage() {
-  const { users, currentUserId, currentUserRole, readOnly, list, setList, setUserStatus, showToast } = useAdmin()
+  const { users, currentUserId, currentUserRole, apiMode, list, setList, setUserStatus, resetPassword, showToast } = useAdmin()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const status: AdminUserStatus = searchParams.get('status') === 'disabled' ? 'disabled' : 'active'
@@ -110,7 +109,7 @@ export function UserListPage() {
       <div className="flex items-start justify-between gap-6">
         <div className="flex flex-col gap-1">
           <h1 className="text-[28px] leading-9 font-black text-ink">人員帳號</h1>
-          <p className="text-[13px] leading-5 text-ink-2">{readOnly ? API_NOTE_TEXT : '示範資料：這裡的修改只在後臺生效'}</p>
+          {!apiMode && <p className="text-[13px] leading-5 text-ink-2">示範資料：這裡的修改只在後臺生效</p>}
         </div>
         <Button onClick={() => navigate(tabPath('new'))}>
           <UserPlus className="size-4" strokeWidth={1.5} aria-hidden="true" />
@@ -266,11 +265,25 @@ export function UserListPage() {
           user={disabling}
           gone={!users.some((user) => user.uid === disabling.uid)}
           saving={disableSaving}
+          apiMode={apiMode}
           onCancel={() => setDisabling(null)}
           onConfirm={() => void confirmDisable(disabling)}
         />
       )}
-      {resetting && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />}
+      {resetting &&
+        (resetPassword ? (
+          <ApiResetPasswordDialog
+            user={resetting}
+            onReset={(password) => resetPassword({ id: resetting.id, uid: resetting.uid }, password)}
+            onDone={() => {
+              setResetting(null)
+              showToast(`已重設「${resetting.name}」的密碼`)
+            }}
+            onClose={() => setResetting(null)}
+          />
+        ) : (
+          <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />
+        ))}
     </section>
   )
 }

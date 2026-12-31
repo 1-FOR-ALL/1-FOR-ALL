@@ -7,13 +7,23 @@ import {
   canManageUser,
   draftFromUser,
   emptyDraft,
+  formatApiPhone,
   mergeDraft,
+  sameDraft,
   validateUserDraft,
 } from './rules'
 import { seedUsers } from './seed'
 import type { AdminUser, UserDraft } from './types'
 
-const valid: UserDraft = { name: '周子涵', email: 'zihan.chou@company.com', role: 'employee', department: 'it', jobTitle: '', phone: '' }
+const valid: UserDraft = {
+  name: '周子涵',
+  email: 'zihan.chou@company.com',
+  role: 'employee',
+  department: 'it',
+  jobTitle: '',
+  phone: '',
+  employeeNo: '',
+}
 const byName = (users: AdminUser[], name: string) => users.find((user) => user.name === name)!
 const setStatus = (users: AdminUser[], name: string, status: AdminUser['status']) =>
   users.map((user) => (user.name === name ? { ...user, status } : user))
@@ -99,7 +109,72 @@ describe('applyDraft', () => {
       phone: '',
       status: 'active',
     })
-    expect(emptyDraft()).toEqual({ name: '', email: '', role: '', department: '', jobTitle: '', phone: '' })
+    expect(emptyDraft()).toEqual({ name: '', email: '', role: '', department: '', jobTitle: '', phone: '', employeeNo: '' })
+  })
+
+  it('existing persons have an empty employeeNo in their draft, and sameDraft compares employeeNo', () => {
+    const original = draftFromUser(seedUsers()[8])
+    expect(original.employeeNo).toBe('')
+    expect(sameDraft(original, { ...original, employeeNo: 'E2001' })).toBe(false)
+    expect(sameDraft(original, { ...original })).toBe(true)
+  })
+})
+
+describe('Writes saved to the backend in API mode: field rules', () => {
+  const apiValid: UserDraft = { ...valid, employeeNo: 'E2001' }
+  const password = 'Start2026!'
+
+  it('accepts a valid new backend person', () => {
+    expect(validateUserDraft(apiValid, seedUsers(), undefined, { apiMode: true, password })).toEqual({})
+  })
+
+  // spectra-scenario: admin-user-accounts / Add form field rules / field rules added in API mode
+  it.each<[string, Partial<UserDraft>, string, 'employeeNo' | 'password' | 'phone', string]>([
+    ['empty 員工編號', { employeeNo: '' }, password, 'employeeNo', '請輸入員工編號'],
+    ['21-character 員工編號', { employeeNo: 'E'.repeat(21) }, password, 'employeeNo', '員工編號最多 20 字'],
+    ['empty 初始密碼', {}, '', 'password', '請輸入初始密碼'],
+    ['7-character 初始密碼', {}, 'abc1234', 'password', '密碼至少 8 字'],
+    ['landline phone', { phone: '02-2345-6789' }, password, 'phone', '電話格式為 09XX-XXX-XXX'],
+  ])('%s', (_, change, typed, key, message) => {
+    expect(validateUserDraft({ ...apiValid, ...change }, seedUsers(), undefined, { apiMode: true, password: typed })).toEqual({
+      [key]: message,
+    })
+  })
+
+  it('checks the password length limits at 8 and 128 characters', () => {
+    const check = (typed: string) => validateUserDraft(apiValid, seedUsers(), undefined, { apiMode: true, password: typed }).password
+    expect(check('12345678')).toBeUndefined()
+    expect(check('a'.repeat(128))).toBeUndefined()
+    expect(check('a'.repeat(129))).toBe('密碼最多 128 字')
+    expect(validateUserDraft(apiValid, seedUsers(), undefined, { apiMode: true }).password).toBe('請輸入初始密碼')
+  })
+
+  it('accepts 09XX-XXX-XXX, ten digits starting with 09, and an empty phone', () => {
+    for (const phone of ['0912-345-678', '0912345678', ' 0912345678 ', '']) {
+      expect(validateUserDraft({ ...apiValid, phone }, seedUsers(), undefined, { apiMode: true, password })).toEqual({})
+    }
+    for (const phone of ['091234567', '0812345678', '0912-345678', '+886912345678']) {
+      expect(validateUserDraft({ ...apiValid, phone }, seedUsers(), undefined, { apiMode: true, password }).phone).toBe(
+        '電話格式為 09XX-XXX-XXX',
+      )
+    }
+  })
+
+  it('editing in API mode needs no 員工編號 or password', () => {
+    const users = seedUsers()
+    const wang = byName(users, '王小明')
+    expect(validateUserDraft({ ...draftFromUser(wang), phone: '0912345678' }, users, wang, { apiMode: true })).toEqual({})
+  })
+
+  it('demo mode keeps the old phone rule and does not ask for 員工編號 or password', () => {
+    expect(validateUserDraft({ ...valid, phone: '02-2345-6789' }, seedUsers())).toEqual({})
+    expect(validateUserDraft({ ...valid, phone: '0912-abc' }, seedUsers()).phone).toBe('電話只能包含數字與 - +')
+  })
+
+  it('formatApiPhone turns blank into null and ten digits into 09XX-XXX-XXX', () => {
+    expect(formatApiPhone('  ')).toBeNull()
+    expect(formatApiPhone('0912345678')).toBe('0912-345-678')
+    expect(formatApiPhone(' 0912-345-678 ')).toBe('0912-345-678')
   })
 })
 
@@ -114,6 +189,11 @@ describe('mergeDraft', () => {
   it('clears the department when the merged role is admin', () => {
     const original = draftFromUser(seedUsers()[8])
     expect(mergeDraft(original, { ...original, role: 'admin', department: '' }, original)).toMatchObject({ role: 'admin', department: '' })
+  })
+
+  it('carries a changed employeeNo', () => {
+    const original = draftFromUser(seedUsers()[8])
+    expect(mergeDraft(original, { ...original, employeeNo: 'E2001' }, original).employeeNo).toBe('E2001')
   })
 })
 

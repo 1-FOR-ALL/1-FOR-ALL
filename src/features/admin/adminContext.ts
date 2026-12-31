@@ -3,6 +3,7 @@ import type { Role } from '../../types'
 import type { DepartmentFilter, RoleFilter } from './data/filter'
 import type { DraftErrors } from './data/rules'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
+import type { ResetPasswordResult } from './data/usersStore'
 import type { ToastKind } from './useToast'
 import type { AdminTabEntry, AdminTabId } from './tabs/openTabs'
 
@@ -27,19 +28,21 @@ export interface AdminContextValue {
   currentUserRole: Role
   /** 資料會存進瀏覽器；false 代表瀏覽器從一開始就封鎖儲存，修改只保留在這個分頁的記憶體 */
   persistent: boolean
-  /** 資料來自後端（設定了後端網址）：列表說明改成修改還不會存到後端；寫入由 backend 在儲存時擋下 */
-  readOnly: boolean
+  /** 資料來自後端（設定了後端網址）：寫入送到後端；新增表單多員工編號與初始密碼，編輯時 Email 唯讀 */
+  apiMode: boolean
   /**
    * 以下寫入都經過 data/usersStore 的跨分頁鎖：在鎖裡讀取儲存的最新資料（其他分頁可能剛改過）、檢查規則與目標，
    * 通過才寫入。寫入成功後才更新畫面；沒通過或寫入失敗時不改資料，並把畫面更新成儲存裡的最新資料。
    * uid 是開始操作時看到的人員 uid：存檔被重設後同一個 id 已是另一位人員，這時回傳原因、不寫入。
    */
-  /** 新增人員，回傳新的人員、欄位錯誤或原因 */
-  addUser: (draft: UserDraft) => Promise<SaveResult>
+  /** 新增人員，回傳新的人員、欄位錯誤或原因；secret 是後端模式的初始密碼（只送出，不保存） */
+  addUser: (draft: UserDraft, secret?: { password: string }) => Promise<SaveResult>
   /**
    * 更新人員欄位（狀態不變）：只套用 draft 與 original（開始編輯時的資料）不同的欄位，其他欄位保留最新值
    */
   updateUser: (id: number, uid: string | undefined, draft: UserDraft, original: UserDraft) => Promise<SaveResult>
+  /** 重設別人的密碼；只有後端模式有，示範模式為 undefined（對話框顯示尚未開放） */
+  resetPassword?: (target: { id: number; uid: string }, password: string) => Promise<ResetPasswordResult>
   /** 停用或啟用；違反主管規則、沒有權限、目標已不存在或寫入失敗時回傳原因（可直接顯示） */
   setUserStatus: (id: number, uid: string, status: AdminUserStatus) => Promise<StatusResult>
 

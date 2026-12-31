@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { emptyDraft } from './rules'
+import { draftFromUser, emptyDraft } from './rules'
 import { seedUsers } from './seed'
 import { toRecord, usersFromRecord } from './storage'
 import type { AdminUser, UserDraft } from './types'
@@ -83,6 +83,15 @@ describe('decide', () => {
     const { outcome, write } = decide(toRecord(stored), addUserStep({ ...zihan, email: 'xiaoming.wang@company.com' }, 'admin'))
     expect(write).toBeUndefined()
     expect(outcome).toMatchObject({ ok: false, kind: 'invalid', latest: stored })
+  })
+
+  it('in API mode an edit keeps the backend Email even when an old draft changed it', () => {
+    const users = seedUsers()
+    const target = users[8]
+    const original = draftFromUser(target)
+    const changed = { ...original, email: 'changed@company.com', jobTitle: '新職稱' }
+    const result = updateUserStep(target, changed, original, admin, { apiMode: true })(users, { empty: false })
+    expect(result).toMatchObject({ ok: true, value: { email: target.email, jobTitle: '新職稱' } })
   })
 
   it('refuses a person whose id was reused after the data was reset', () => {

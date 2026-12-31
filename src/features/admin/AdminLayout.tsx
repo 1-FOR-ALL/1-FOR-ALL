@@ -22,6 +22,7 @@ import {
   type UpdateOutcome,
   type UpdateStep,
   type UsersBackend,
+  type WriteExtras,
 } from './data/usersStore'
 import * as tabsLib from './tabs/openTabs'
 import { forgetTabSave, registerSaveFinisher, startTabSave, tabSaveState } from './tabs/tabSaves'
@@ -128,7 +129,7 @@ function AdminConsole() {
   // 每次讀取或交易依建立順序拿號碼，只顯示號碼比目前畫面新的結果：IndexedDB 依建立順序執行交易，號碼越大的資料越新，
   // 晚到的舊結果不會把畫面倒回去
   const persistent = backend?.persistent ?? true
-  const readOnly = backend?.readOnly ?? false
+  const apiMode = backend?.apiMode ?? false
   const ticket = useRef(0)
   const shown = useRef(0)
   /** 最近一次讀不到資料的號碼：號碼比它舊的結果晚到時照常顯示，但不清掉「名單可能不是最新的」提示 */
@@ -152,12 +153,12 @@ function AdminConsole() {
     setStale(true)
   }, [])
   const mutate = useCallback(
-    <T,>(step: UpdateStep<T>): Promise<UpdateOutcome<T>> => {
+    <T,>(step: UpdateStep<T>, extras?: WriteExtras): Promise<UpdateOutcome<T>> => {
       if (!backend) return Promise.resolve({ ok: false, kind: 'saveFailed', reason: LOADING_TEXT })
       const at = ++ticket.current
       // 結果沒有 latest 代表連存檔都讀不到（例如按下儲存時才發現連線已關閉、重連用完仍開不了）：
       // 除了表單上的儲存失敗，名單也提示可能不是最新的並提供「重試」
-      return backend.transact(step).then((outcome) => {
+      return backend.transact(step, extras).then((outcome) => {
         if (outcome.latest) show(outcome.latest, at, backend)
         else markStale(at, backend)
         return outcome
@@ -165,6 +166,18 @@ function AdminConsole() {
     },
     [backend, show, markStale],
   )
+  // 重設密碼不改名單，但會先重讀名單：用重讀結果更新列表（例如移除對話框開著時已被刪除的人員）
+  const resetViaBackend = useMemo(() => {
+    const reset = backend?.resetPassword
+    if (!backend || !reset) return undefined
+    return (target: { id: number; uid: string }, password: string) => {
+      const at = ++ticket.current
+      return reset(target, password).then((result) => {
+        if (result.latest) show(result.latest, at, backend)
+        return result
+      })
+    }
+  }, [backend, show])
 
   // 開啟 backend；其他分頁寫入成功（BroadcastChannel）或回到這個分頁時重讀存檔。
   // 資料庫被清除時重讀得到種子資料，之後的寫入也以種子資料為底，不會把舊清單寫回去。
@@ -215,7 +228,7 @@ function AdminConsole() {
         if (!active) return
         if (!outcome.latest) {
           // 後端模式由 backend 依原因給說明（連不上、沒有權限、格式錯誤）；IndexedDB 維持原本的說明
-          setLoadFailed(next.readOnly && !outcome.ok && outcome.kind !== 'invalid' ? outcome.reason : LOAD_FAILED_TEXT)
+          setLoadFailed(next.apiMode && !outcome.ok && outcome.kind !== 'invalid' ? outcome.reason : LOAD_FAILED_TEXT)
           return
         }
         live.current = next
@@ -295,10 +308,16 @@ function AdminConsole() {
       currentUserId: currentUser.id,
       currentUserRole: role,
       persistent,
-      readOnly,
-      addUser: (draft: UserDraft) => mutate(addUserStep(draft, role)).then(toSaveResult),
+      apiMode,
+      addUser: (draft: UserDraft, secret?: { password: string }) =>
+        mutate(addUserStep(draft, role, apiMode ? { apiMode, password: secret?.password } : undefined), {
+          password: secret?.password,
+        }).then(toSaveResult),
       updateUser: (id: number, uid: string | undefined, draft: UserDraft, original: UserDraft) =>
-        mutate(updateUserStep({ id, uid }, draft, original, { id: currentUser.id, role })).then(toSaveResult),
+        mutate(updateUserStep({ id, uid }, draft, original, { id: currentUser.id, role }, apiMode ? { apiMode } : undefined)).then(
+          toSaveResult,
+        ),
+      resetPassword: resetViaBackend,
       setUserStatus: (id: number, uid: string, status: AdminUserStatus) =>
         mutate(statusStep({ id, uid }, status, role)).then((outcome) =>
           outcome.ok ? { ok: true as const } : { ok: false as const, reason: outcome.kind === 'invalid' ? '' : outcome.reason },
@@ -316,7 +335,7 @@ function AdminConsole() {
       },
       submitTab: (id, run) => void startTabSave(owner, id, run, (tab) => closeStoredTab(owner, tab)),
     }),
-    [owner, users, currentUser.id, role, persistent, readOnly, mutate, list, listPath, showToast, tabs, requestCloseTab],
+    [owner, users, currentUser.id, role, persistent, apiMode, mutate, resetViaBackend, list, listPath, showToast, tabs, requestCloseTab],
   )
 
   const topBarTabs = useMemo<TopBarTab[]>(() => {
@@ -356,7 +375,7 @@ function AdminConsole() {
         )}
         {backend && stale && (
           <div role="alert" className="mx-8 mt-6 flex flex-col items-start gap-3 rounded border border-line bg-paper-soft px-4 py-3">
-            <p className="text-[13px] leading-5 text-ink-2">{readOnly ? API_STALE_TEXT : STALE_TEXT}</p>
+            <p className="text-[13px] leading-5 text-ink-2">{apiMode ? API_STALE_TEXT : STALE_TEXT}</p>
             <Button variant="secondary" onClick={retryStale} disabled={rereading}>
               {rereading ? '讀取中…' : '重試'}
             </Button>

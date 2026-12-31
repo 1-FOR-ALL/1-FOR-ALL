@@ -1,14 +1,47 @@
 import { departmentLabels, roleLabels, type Department, type Role } from '../../../types'
 import type { AdminUser, UserDraft } from './types'
 
-export type DraftErrors = Partial<Record<keyof UserDraft, string>>
+/** 欄位錯誤；password 是後端模式新增表單的初始密碼（不在草稿裡） */
+export type DraftErrors = Partial<Record<keyof UserDraft | 'password', string>>
+
+/** 後端模式的檢查選項：apiMode 時改用後端的電話格式，新增時另外檢查員工編號與初始密碼 */
+export interface DraftCheckOptions {
+  apiMode?: boolean
+  /** 新增表單輸入的初始密碼；沒有時視為空白 */
+  password?: string
+}
+
+/** 後端的密碼長度（和後端的 passwordSchema 一樣以字串長度計算） */
+export const PASSWORD_MIN = 8
+export const PASSWORD_MAX = 128
+export const API_PHONE_ERROR = '電話格式為 09XX-XXX-XXX'
+
+/**
+ * 後端模式的電話：去掉前後空白後，空白回傳 null（清除電話）；09XX-XXX-XXX 原樣、09 開頭的 10 位數字轉成 09XX-XXX-XXX；
+ * 其他格式回傳 undefined（不能送出）
+ */
+export function formatApiPhone(text: string): string | null | undefined {
+  const value = text.trim()
+  if (!value) return null
+  if (/^09\d{2}-\d{3}-\d{3}$/.test(value)) return value
+  const digits = /^(09\d{2})(\d{3})(\d{3})$/.exec(value)
+  return digits ? `${digits[1]}-${digits[2]}-${digits[3]}` : undefined
+}
+
+/** 密碼長度檢查（初始密碼與重設密碼共用）；empty 是空白時的訊息 */
+export function passwordError(password: string, empty: string): string | undefined {
+  if (!password) return empty
+  if (password.length < PASSWORD_MIN) return `密碼至少 ${PASSWORD_MIN} 字`
+  if (password.length > PASSWORD_MAX) return `密碼最多 ${PASSWORD_MAX} 字`
+  return undefined
+}
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_PATTERN = /^[0-9+\-\s]*$/
 const length = (text: string) => [...text].length
 
 export function emptyDraft(): UserDraft {
-  return { name: '', email: '', role: '', department: '', jobTitle: '', phone: '' }
+  return { name: '', email: '', role: '', department: '', jobTitle: '', phone: '', employeeNo: '' }
 }
 
 export function draftFromUser(user: AdminUser): UserDraft {
@@ -19,6 +52,7 @@ export function draftFromUser(user: AdminUser): UserDraft {
     department: user.department ?? '',
     jobTitle: user.jobTitle,
     phone: user.phone,
+    employeeNo: '',
   }
 }
 
@@ -39,8 +73,9 @@ export function managerConflictText(department: Department, manager: AdminUser):
 /**
  * 依目前資料檢查表單；回傳每個欄位的錯誤訊息，空物件代表通過。
  * editing 為正在編輯的人員（新增時省略）：自己的 Email 不算重複，主管規則依這位人員目前的啟用狀態判斷。
+ * options.apiMode 為後端模式：電話改用後端格式；新增時另外檢查員工編號與初始密碼。沒有 options 時是示範模式的規則
  */
-export function validateUserDraft(draft: UserDraft, users: AdminUser[], editing?: AdminUser): DraftErrors {
+export function validateUserDraft(draft: UserDraft, users: AdminUser[], editing?: AdminUser, options: DraftCheckOptions = {}): DraftErrors {
   const errors: DraftErrors = {}
   const others = users.filter((user) => user.id !== editing?.id)
 
@@ -63,7 +98,16 @@ export function validateUserDraft(draft: UserDraft, users: AdminUser[], editing?
   }
 
   if (length(draft.jobTitle.trim()) > 30) errors.jobTitle = '職稱最多 30 字'
-  if (!PHONE_PATTERN.test(draft.phone)) errors.phone = '電話只能包含數字與 - +'
+  if (options.apiMode) {
+    if (formatApiPhone(draft.phone) === undefined) errors.phone = API_PHONE_ERROR
+    if (!editing) {
+      const employeeNo = draft.employeeNo.trim()
+      if (!employeeNo) errors.employeeNo = '請輸入員工編號'
+      else if (length(employeeNo) > 20) errors.employeeNo = '員工編號最多 20 字'
+      const password = passwordError(options.password ?? '', '請輸入初始密碼')
+      if (password) errors.password = password
+    }
+  } else if (!PHONE_PATTERN.test(draft.phone)) errors.phone = '電話只能包含數字與 - +'
   return errors
 }
 
@@ -83,7 +127,9 @@ export function mergeDraft(original: UserDraft, draft: UserDraft, latest: UserDr
 /** 把通過檢查的表單內容套到人員資料上（去掉前後空白；管理員沒有部門） */
 export function applyDraft(draft: UserDraft, base: Pick<AdminUser, 'id' | 'uid' | 'status'>): AdminUser {
   const role = draft.role || 'employee'
+  const employeeNo = draft.employeeNo.trim()
   return {
+    ...(employeeNo ? { employeeNo } : {}),
     id: base.id,
     uid: base.uid,
     name: draft.name.trim(),

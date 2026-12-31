@@ -1,5 +1,5 @@
 import { ChevronLeft, Lock, UserX } from 'lucide-react'
-import type { FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Button } from '../../../components/ui/Button'
 import { EmptyState } from '../../../components/ui/EmptyState'
@@ -43,7 +43,7 @@ function BackLink() {
  * 沒有修改時直接顯示人員目前的資料，其他分頁改過也會跟著更新。
  */
 function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
-  const { currentUserId, currentUserRole, getTab, saveDraft, requestCloseTab, submitTab, addUser, updateUser } = useAdmin()
+  const { currentUserId, currentUserRole, apiMode, getTab, saveDraft, requestCloseTab, submitTab, addUser, updateUser } = useAdmin()
   const current = user ? draftFromUser(user) : emptyDraft()
   const tab = getTab(tabId)
   const editing = tab?.dirty && tab.draft ? tab.draft : null
@@ -56,6 +56,12 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
    */
   const { saving, errors, reason: failure } = useTabSave(currentUserId, tabId)
   const isSelf = user?.id === currentUserId
+  /**
+   * 後端模式新增時的初始密碼：只放在這個元件的狀態裡，不進草稿（草稿會存進 sessionStorage），
+   * 所以切換頁籤或重新整理後是空的
+   */
+  const [password, setPassword] = useState('')
+  const creatingInApi = apiMode && !user
 
   const update = (patch: Partial<UserDraft>) => {
     // 儲存期間欄位都已停用；這裡再擋一次，避免送出後的修改在儲存成功、關閉頁籤時被一起丟掉
@@ -76,7 +82,7 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
     event.preventDefault()
     // 以儲存裡的最新資料檢查（其他分頁可能剛改過）。送出的是按下儲存當下的草稿，寫入排隊期間欄位、「取消」與
     // 頂部列的 × 都停用。成功後由版面關閉頁籤並提示；失敗時欄位錯誤顯示在欄位下方，其他原因顯示在儲存按鈕上方，草稿保留
-    submitTab(tabId, () => (user ? updateUser(user.id, tab?.uid ?? user.uid, draft, original) : addUser(draft)))
+    submitTab(tabId, () => (user ? updateUser(user.id, tab?.uid ?? user.uid, draft, original) : addUser(draft, { password })))
   }
 
   return (
@@ -98,11 +104,41 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
           <TextField
             label="Email *"
             type="email"
-            value={draft.email}
+            // 後端模式編輯時顯示後端的 Email（舊草稿可能留著改過、但不會儲存的 Email）
+            value={apiMode && user ? user.email : draft.email}
             error={errors.email}
             disabled={saving}
+            // 後端模式的 Email 是登入帳號，建立後不能修改（後端的修改 API 也不收 Email）
+            readOnly={apiMode && !!user}
+            inputClassName={apiMode && user ? 'text-ink-2' : ''}
+            hint={apiMode && user ? 'Email 是登入帳號，建立後不能修改' : undefined}
             onChange={(event) => update({ email: event.target.value })}
           />
+          {creatingInApi && (
+            <>
+              <TextField
+                label="員工編號 *"
+                value={draft.employeeNo}
+                error={errors.employeeNo}
+                disabled={saving}
+                onChange={(event) => update({ employeeNo: event.target.value })}
+              />
+              <TextField
+                label="初始密碼 *"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                error={errors.password}
+                hint="對方第一次登入時必須改密碼；切換頁籤或重新整理後需要重新輸入"
+                disabled={saving}
+                onChange={(event) => {
+                  if (saving) return
+                  setPassword(event.target.value)
+                  clearTabSaveErrors(currentUserId, tabId, ['password'])
+                }}
+              />
+            </>
+          )}
           <div className="flex flex-col gap-1">
             <Select
               label="角色 *"

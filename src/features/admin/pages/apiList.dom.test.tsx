@@ -3,25 +3,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { forgetApiSessionInPage, writeApiSession } from '../../../auth/apiSession'
 import type { ApiEmployee } from '../data/employeesApi'
 import { openUsersBackend, usersBackendSource } from '../data/usersStore'
-import {
-  byText,
-  click,
-  dialog,
-  dialogButton,
-  field,
-  location,
-  mainText,
-  mountAdmin,
-  pageText,
-  row,
-  rowNames,
-  tabLabels,
-  toastText,
-  type,
-} from '../test/mountAdmin'
+import { byText, click, field, mainText, mountAdmin, pageText, row, rowNames, tabLabels, type } from '../test/mountAdmin'
 
 /*
- * 後端模式（設定了 VITE_API_BASE_URL）：人員帳號改讀 GET /api/employees，修改在儲存時擋下，不送出寫入請求。
+ * 後端模式（設定了 VITE_API_BASE_URL）：人員帳號改讀 GET /api/employees（寫入見 apiWrite.dom.test.tsx）。
  * 用真正的 openUsersBackend（mountAdmin 預設換成記憶體版），fetch 換成可控制的假回應
  */
 
@@ -65,7 +50,6 @@ const employees: ApiEmployee[] = [
 const respondWith = (response: () => Promise<Response>) => fetchMock.mockImplementation(response)
 const okList = () => respondWith(async () => json(200, { message: 'ok', data: employees }))
 const methods = () => fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')
-const action = (name: string, label: string) => row(name).querySelector<HTMLButtonElement>(`button[aria-label="${label}「${name}」"]`)
 const contentTab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === label)!
 
 const signIn = () =>
@@ -107,7 +91,7 @@ describe('Backend employee list in API mode', () => {
       '—',
       'e002@example.com',
     ])
-    expect(mainText()).toContain('資料來自後端；這裡的修改還不會存到後端')
+    expect(mainText()).not.toContain('資料來自後端')
     expect(mainText()).not.toContain('示範資料')
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/employees')
   })
@@ -131,55 +115,15 @@ describe('Backend employee list in API mode', () => {
   })
 })
 
-describe('Writes blocked at save in API mode', () => {
-  // spectra-scenario: admin-user-accounts / Save blocked after validation passes
-  it('editing keeps the tab and draft and shows the not-yet-saved reason, with only GET requests', async () => {
-    okList()
-    const mounted = await mountApi('/admin/users')
-    expect(byText('新增人員')).toBeTruthy()
-    await click(action('沒信箱', '編輯')!)
-    expect(location(mounted)).toBe('/admin/users/499')
-    await type(field('Email *'), 'hr@example.com')
-    await type(field('職稱'), '資深專員')
-    await click(byText('儲存'))
-    expect(mainText()).toContain('後端尚未開放修改，這次的變更沒有儲存')
-    expect(location(mounted)).toBe('/admin/users/499')
-    expect(tabLabels()).toContain('編輯：沒信箱')
-    expect(field('職稱').value).toBe('資深專員')
-    expect(methods().every((method) => method === 'GET')).toBe(true)
-  })
-
-  // spectra-scenario: admin-user-accounts / Save blocked after validation passes / field error first
-  it('an empty name shows its field error and not the not-yet-saved reason', async () => {
+describe('Field errors before writing in API mode', () => {
+  it('an empty name shows its field error and sends no write', async () => {
     okList()
     await mountApi('/admin/users/new')
     expect(tabLabels()).toContain('新增人員')
     await type(field('Email *'), 'new@example.com')
     await click(byText('儲存'))
     expect(mainText()).toContain('請輸入姓名')
-    expect(mainText()).not.toContain('後端尚未開放修改')
-  })
-
-  // spectra-scenario: admin-user-accounts / Disable blocked
-  it('confirming disable shows the blocked notice and the employee stays active', async () => {
-    okList()
-    await mountApi('/admin/users')
-    await click(action('林小華', '停用')!)
-    await click(dialogButton('停用'))
-    expect(toastText()).toContain('後端尚未開放修改，這次的變更沒有儲存')
-    expect(rowNames()).toContain('林小華')
     expect(methods().every((method) => method === 'GET')).toBe(true)
-  })
-
-  // spectra-scenario: admin-user-accounts / Reset password without email
-  it('reset password for someone without email shows no empty address and sends nothing', async () => {
-    okList()
-    await mountApi('/admin/users')
-    const before = fetchMock.mock.calls.length
-    await click(action('沒信箱', '重設密碼')!)
-    expect(dialog()?.textContent).toContain('重設密碼（尚未開放）')
-    expect(dialog()?.textContent).not.toMatch(/寄送重設密碼信至\s*。/)
-    expect(fetchMock.mock.calls.length).toBe(before)
   })
 })
 

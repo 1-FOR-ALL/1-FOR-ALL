@@ -10,6 +10,7 @@ import {
   draftFromUser,
   mergeDraft,
   validateUserDraft,
+  type DraftCheckOptions,
   type DraftErrors,
 } from './rules'
 import { newUserUid, nextUserId, toRecord, usersFromRecord } from './storage'
@@ -87,16 +88,32 @@ export type UpdateOutcome<T> = (
  */
 export type BackendEvent = 'changed' | 'unreadable' | 'forbidden'
 
+/**
+ * 只有後端模式用得到、不屬於人員資料的寫入資訊：新增時的初始密碼（員工編號隨 AdminUser.employeeNo 送出）。
+ * 只在這次請求裡使用，不寫進任何儲存
+ */
+export interface WriteExtras {
+  password?: string
+}
+
+/**
+ * 重設密碼的結果；errors.password 顯示在新密碼欄下方，reason 顯示在對話框裡。
+ * latest 是重設前重讀到的名單（讀不到時沒有），版面用它更新列表，例如移除已被刪除的人員
+ */
+export type ResetPasswordResult = ({ ok: true } | { ok: false; reason: string; errors?: { password?: string } }) & { latest?: AdminUser[] }
+
 /** 存放人員資料的地方：IndexedDB，或只存在記憶體（瀏覽器封鎖時與測試） */
 export interface UsersBackend {
   /** false 代表資料只存在這個分頁的記憶體 */
   persistent: boolean
-  /** true 代表資料來自後端且還不能修改（後端模式，見 employeesApi）；沒設定視為 false */
-  readOnly?: boolean
+  /** true 代表資料來自後端（後端模式，見 employeesApi），寫入會送到後端；沒設定視為 false */
+  apiMode?: boolean
   /** 讀取目前的人員清單（沒有存檔時為種子資料） */
   read: () => Promise<AdminUser[]>
-  /** 在一筆交易裡讀取最新存檔、執行 step、寫入；不會拋錯 */
-  transact: <T>(step: UpdateStep<T>) => Promise<UpdateOutcome<T>>
+  /** 在一筆交易裡讀取最新存檔、執行 step、寫入；不會拋錯。extras 只有後端模式使用，其他 backend 忽略 */
+  transact: <T>(step: UpdateStep<T>, extras?: WriteExtras) => Promise<UpdateOutcome<T>>
+  /** 重設別人的密碼；只有後端模式提供，示範模式沒有（對話框顯示尚未開放） */
+  resetPassword?: (target: { id: number; uid: string }, password: string) => Promise<ResetPasswordResult>
   /** 其他分頁寫入成功、或背景重連的結果出來時通知 */
   subscribe: (listener: (event: BackendEvent) => void) => () => void
   close: () => void
@@ -515,10 +532,13 @@ export function findTarget(users: AdminUser[], id: number, uid?: string): AdminU
   return user && (!uid || user.uid === uid) ? user : null
 }
 
-/** 新增人員：以最新資料檢查欄位與主管規則，通過時給新的 id 與 uid */
-export function addUserStep(draft: UserDraft, actorRole: Role): UpdateStep<AdminUser> {
+/**
+ * 新增人員：以最新資料檢查欄位與主管規則，通過時給新的 id 與 uid。
+ * options 是後端模式的檢查（電話格式、員工編號、初始密碼）；後端模式的 id 與 uid 由後端回傳的員工取代
+ */
+export function addUserStep(draft: UserDraft, actorRole: Role, options?: DraftCheckOptions): UpdateStep<AdminUser> {
   return (latest) => {
-    const errors = validateUserDraft(draft, latest)
+    const errors = validateUserDraft(draft, latest, undefined, options)
     if (draft.role === 'admin' && actorRole !== 'admin') errors.role = ADMIN_ROLE_ONLY_TEXT
     if (Object.keys(errors).length > 0) return { ok: false, kind: 'invalid', errors }
     const user = applyDraft(draft, { id: nextUserId(latest), uid: newUserUid(), status: 'active' })
@@ -535,17 +555,20 @@ export function updateUserStep(
   draft: UserDraft,
   original: UserDraft,
   actor: { id: number; role: Role },
+  options?: DraftCheckOptions,
 ): UpdateStep<AdminUser> {
   return (latest) => {
     const existing = findTarget(latest, target.id, target.uid)
     if (!existing) return { ok: false, kind: 'gone', reason: GONE_TEXT }
     if (!canManageUser(actor.role, existing)) return { ok: false, kind: 'blocked', reason: ADMIN_ONLY_TEXT }
     const merged = mergeDraft(original, draft, draftFromUser(existing))
+    // 後端模式的 Email 是登入帳號，不能修改：舊草稿（Email 欄唯讀前留下的）改過的 Email 也不採用
+    if (options?.apiMode) merged.email = existing.email
     if (existing.id === actor.id) {
       merged.role = existing.role
       merged.department = existing.department ?? ''
     }
-    const errors = validateUserDraft(merged, latest, existing)
+    const errors = validateUserDraft(merged, latest, existing, options)
     if (merged.role === 'admin' && actor.role !== 'admin') errors.role = ADMIN_ROLE_ONLY_TEXT
     if (Object.keys(errors).length > 0) return { ok: false, kind: 'invalid', errors }
     const user = applyDraft(merged, existing)

@@ -20,6 +20,8 @@ export interface AdminUser {
   /** 可為空字串 */
   phone: string
   status: AdminUserStatus
+  /** 員工編號：只有後端模式新增時、從表單帶到送出的請求；列表與示範模式不使用 */
+  employeeNo?: string
 }
 
 /** 新增／編輯表單的內容；下拉未選時為空字串 */
@@ -30,6 +32,8 @@ export interface UserDraft {
   department: Department | ''
   jobTitle: string
   phone: string
+  /** 員工編號：只有後端模式的新增表單會填，其他情況一律空字串（既有人員的員工編號不在表單裡修改） */
+  employeeNo: string
 }
 
 /** localStorage／sessionStorage 的最小介面，測試可換成記憶體版 */

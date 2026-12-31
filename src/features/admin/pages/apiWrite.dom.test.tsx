@@ -1,0 +1,362 @@
+// @vitest-environment happy-dom
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { forgetApiSessionInPage, writeApiSession } from '../../../auth/apiSession'
+import type { ApiEmployee } from '../data/employeesApi'
+import { openUsersBackend, usersBackendSource } from '../data/usersStore'
+import {
+  byText,
+  choose,
+  click,
+  dialog,
+  dialogButton,
+  field,
+  location,
+  mainText,
+  mountAdmin,
+  row,
+  rowNames,
+  tabLabels,
+  toastText,
+  topTab,
+  type,
+} from '../test/mountAdmin'
+
+/*
+ * 後端模式（設定了 VITE_API_BASE_URL）的寫入：新增、編輯、停用、啟用、重設密碼送到後端。
+ * 用真正的 openUsersBackend（mountAdmin 預設換成記憶體版），fetch 換成假的後端
+ */
+
+const testOpen = usersBackendSource.open
+const fetchMock = vi.fn<typeof fetch>()
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+
+const employee = (overrides: Partial<ApiEmployee>): ApiEmployee => ({
+  id: '1',
+  employee_no: 'E001',
+  name: '後端管理員',
+  job_title: '系統管理員',
+  department_id: null,
+  department: null,
+  job_grade_id: '1',
+  job_grade: 'admin',
+  email: 'admin@example.com',
+  account_status: 'active',
+  created_at: '2026-12-01T00:00:00.000Z',
+  ...overrides,
+})
+
+const departments = ['hr', 'finance', 'sales', 'marketing', 'it'].map((name, index) => ({ id: String(index + 1), name }))
+const jobGrades = ['admin', 'manager', 'employee'].map((name, index) => ({ id: String(index + 1), name }))
+
+/** 假的後端：記錄每一筆寫入；handlers 可以換掉某一種寫入的回應 */
+function fakeServer() {
+  let employees: ApiEmployee[] = [
+    employee({}),
+    employee({ id: '497', name: '林小華', job_grade: 'manager', department: 'sales', job_title: null, email: 'e002@example.com' }),
+    employee({ id: '498', name: '陳停用', job_grade: 'employee', department: 'it', email: 'e003@example.com', account_status: 'disabled' }),
+  ]
+  const writes: { method: string; path: string; body: Record<string, unknown> }[] = []
+  const handlers: Record<string, () => Promise<Response> | Response> = {}
+  fetchMock.mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    const method = init?.method ?? 'GET'
+    if (method === 'GET' && path === '/api/employees') return json(200, { message: 'ok', data: employees })
+    if (method === 'GET' && path === '/api/departments') return json(200, { message: 'ok', data: departments })
+    if (method === 'GET' && path === '/api/job-grades') return json(200, { message: 'ok', data: jobGrades })
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+    writes.push({ method, path, body })
+    const key = `${method} ${path.replace(/\d+/, ':id')}`
+    if (handlers[key]) return handlers[key]()
+    const id = /\/api\/employees\/(\d+)/.exec(path)?.[1]
+    if (key === 'POST /api/employees') {
+      const created = employee({
+        id: '30',
+        name: String(body.name),
+        email: String(body.email),
+        job_grade: jobGrades.find((item) => Number(item.id) === body.job_grade_id)!.name,
+        department: departments.find((item) => Number(item.id) === body.department_id)?.name ?? null,
+        job_title: (body.job_title as string | null) ?? null,
+        phone: (body.phone as string | null) ?? null,
+      })
+      employees = [...employees, created]
+      return json(201, { message: 'created', data: created })
+    }
+    if (key === 'PATCH /api/employees/:id') {
+      employees = employees.map((item) =>
+        item.id === id ? { ...item, ...('job_title' in body ? { job_title: body.job_title as string } : {}) } : item,
+      )
+      return json(200, { message: 'ok', data: employees.find((item) => item.id === id) })
+    }
+    if (key === 'PUT /api/employees/:id/account-status') {
+      employees = employees.map((item) => (item.id === id ? { ...item, account_status: String(body.status) } : item))
+      return json(200, { message: 'ok', data: { employee_id: id, status: body.status } })
+    }
+    if (key === 'PUT /api/employees/:id/password') return new Response(null, { status: 204 })
+    return json(404, { message: 'Not found' })
+  })
+  return { writes, handlers, remove: (id: string) => (employees = employees.filter((item) => item.id !== id)) }
+}
+
+const signIn = () =>
+  writeApiSession({
+    token: 'tok-1',
+    expiresAt: Date.now() + 3_600_000,
+    user: { id: 1, name: '後端管理員', role: 'admin', department: null },
+  })
+const mountApi = (path: string) => mountAdmin(path, { beforeMount: signIn })
+const action = (name: string, label: string) => row(name).querySelector<HTMLButtonElement>(`button[aria-label="${label}「${name}」"]`)!
+
+beforeEach(() => {
+  usersBackendSource.open = openUsersBackend
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.stubGlobal('fetch', fetchMock)
+  forgetApiSessionInPage()
+})
+
+afterEach(() => {
+  fetchMock.mockReset()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+afterAll(() => {
+  usersBackendSource.open = testOpen
+})
+
+/** 填好新增表單（初始密碼另外填） */
+async function fillNewPerson() {
+  await type(field('姓名 *'), '周子涵')
+  await type(field('Email *'), 'zihan.chou@company.com')
+  await type(field('員工編號 *'), 'E2001')
+  await choose('角色 *', '員工')
+  await choose('部門', '資訊部')
+  await type(field('電話'), '0912345678')
+}
+
+describe('Writes saved to the backend in API mode: form', () => {
+  // spectra-scenario: admin-user-accounts / Add a backend employee
+  it('adds a person: POST with the form values, the tab closes, the toast shows and the list has the person', async () => {
+    const server = fakeServer()
+    const mounted = await mountApi('/admin/users/new')
+    await fillNewPerson()
+    await type(field('初始密碼 *'), 'Start2026!')
+    await click(byText('儲存'))
+    expect(server.writes).toEqual([
+      {
+        method: 'POST',
+        path: '/api/employees',
+        body: {
+          employee_no: 'E2001',
+          name: '周子涵',
+          email: 'zihan.chou@company.com',
+          password: 'Start2026!',
+          job_grade_id: 3,
+          department_id: 5,
+          job_title: null,
+          phone: '0912-345-678',
+        },
+      },
+    ])
+    expect(location(mounted)).toBe('/admin/users')
+    expect(tabLabels()).toEqual(['人員帳號'])
+    expect(toastText()).toContain('已新增「周子涵」')
+    expect(rowNames()).toContain('周子涵')
+  })
+
+  // spectra-scenario: admin-user-accounts / Add form field rules
+  it('the add form checks the initial password and sends nothing while it is missing', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users/new')
+    await fillNewPerson()
+    await click(byText('儲存'))
+    expect(mainText()).toContain('請輸入初始密碼')
+    expect(server.writes).toEqual([])
+  })
+
+  // spectra-scenario: admin-user-accounts / Initial password not stored
+  it('the initial password is never written to sessionStorage and is empty after switching tabs', async () => {
+    fakeServer()
+    await mountApi('/admin/users/new')
+    await type(field('姓名 *'), '周子涵')
+    await type(field('初始密碼 *'), 'Secret-2026')
+    expect(mainText()).toContain('對方第一次登入時必須改密碼；切換頁籤或重新整理後需要重新輸入')
+    await click(topTab('人員帳號'))
+    const stored = Object.keys(sessionStorage).map((key) => sessionStorage.getItem(key) ?? '')
+    expect(stored.some((value) => value.includes('周子涵'))).toBe(true)
+    expect(stored.some((value) => value.includes('Secret-2026'))).toBe(false)
+    expect(Object.keys(localStorage).some((key) => (localStorage.getItem(key) ?? '').includes('Secret-2026'))).toBe(false)
+    await click(topTab('新增人員'))
+    expect(field('姓名 *').value).toBe('周子涵')
+    expect(field('初始密碼 *').value).toBe('')
+  })
+
+  // spectra-scenario: admin-user-accounts / Email read-only on edit
+  it('the edit form shows Email read-only; editing sends PATCH with only the job title', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users/497')
+    expect(field('Email *').readOnly).toBe(true)
+    expect(mainText()).toContain('Email 是登入帳號，建立後不能修改')
+    expect(() => field('員工編號 *')).toThrow()
+    expect(() => field('初始密碼 *')).toThrow()
+    await type(field('職稱'), '資深業務專員')
+    await click(byText('儲存'))
+    // spectra-scenario: admin-user-accounts / Edit sends only changed fields
+    expect(server.writes).toEqual([{ method: 'PATCH', path: '/api/employees/497', body: { job_title: '資深業務專員' } }])
+    expect(toastText()).toContain('已儲存「林小華」的資料')
+  })
+
+  it('demo mode keeps the old form: no 員工編號 or 初始密碼 and Email can be edited', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', '')
+    await mountAdmin('/admin/users/new')
+    expect(() => field('員工編號 *')).toThrow()
+    expect(() => field('初始密碼 *')).toThrow()
+    await mountAdmin('/admin/users/2')
+    expect(field('Email *').readOnly).toBe(false)
+  })
+})
+
+const contentTab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === label)!
+
+describe('Disable, enable and reset password in API mode', () => {
+  // spectra-scenario: admin-user-accounts / Disable dialog text in API mode
+  it('the disable dialog says the person can no longer sign in; confirming sends PUT and moves the person', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users')
+    await click(action('林小華', '停用'))
+    expect(dialog()?.textContent).toContain('停用後，林小華 將無法登入，在後臺會列為「已停用」。')
+    expect(dialog()?.textContent).not.toContain('示範狀態')
+    await click(dialogButton('停用'))
+    expect(server.writes).toEqual([{ method: 'PUT', path: '/api/employees/497/account-status', body: { status: 'disabled' } }])
+    expect(toastText()).toContain('已停用「林小華」')
+    expect(rowNames()).not.toContain('林小華')
+  })
+
+  // spectra-scenario: admin-user-accounts / Enable a backend employee
+  it('enabling a disabled person sends PUT active and shows the toast', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users')
+    await click(contentTab('已停用'))
+    await click(action('陳停用', '啟用'))
+    expect(server.writes).toEqual([{ method: 'PUT', path: '/api/employees/498/account-status', body: { status: 'active' } }])
+    expect(toastText()).toContain('已啟用「陳停用」')
+  })
+
+  // spectra-scenario: admin-user-accounts / Reset a password
+  it('resets a password: PUT with the new password, the dialog closes and the toast shows', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users')
+    await click(action('林小華', '重設密碼'))
+    expect(dialog()?.textContent).toContain('設定新密碼後，林小華 下次登入時必須改密碼。')
+    await type(field('新密碼'), 'NewPass2026')
+    await type(field('確認新密碼'), 'NewPass2026')
+    await click(dialogButton('重設密碼'))
+    expect(server.writes).toEqual([{ method: 'PUT', path: '/api/employees/497/password', body: { new_password: 'NewPass2026' } }])
+    expect(dialog()).toBeNull()
+    expect(toastText()).toContain('已重設「林小華」的密碼')
+    expect(Object.keys(sessionStorage).some((key) => (sessionStorage.getItem(key) ?? '').includes('NewPass2026'))).toBe(false)
+  })
+
+  // spectra-scenario: admin-user-accounts / Passwords differ
+  it.each<[string, string, string, string]>([
+    ['differ', 'NewPass2026', 'NewPass2027', '兩次輸入的密碼不一致'],
+    ['empty', '', '', '請輸入新密碼'],
+    ['too short', 'abc1234', 'abc1234', '密碼至少 8 字'],
+    ['too long', 'a'.repeat(129), 'a'.repeat(129), '密碼最多 128 字'],
+  ])('passwords that %s show an error and send nothing', async (_name, first, second, message) => {
+    const server = fakeServer()
+    await mountApi('/admin/users')
+    await click(action('林小華', '重設密碼'))
+    await type(field('新密碼'), first)
+    await type(field('確認新密碼'), second)
+    await click(dialogButton('重設密碼'))
+    expect(dialog()?.textContent).toContain(message)
+    expect(server.writes).toEqual([])
+  })
+
+  it('a rejected reset keeps the dialog open with the reason', async () => {
+    const server = fakeServer()
+    server.handlers['PUT /api/employees/:id/password'] = () => json(403, { message: 'Only admins' })
+    await mountApi('/admin/users')
+    await click(action('林小華', '重設密碼'))
+    await type(field('新密碼'), 'NewPass2026')
+    await type(field('確認新密碼'), 'NewPass2026')
+    await click(dialogButton('重設密碼'))
+    expect(dialog()?.textContent).toContain('你沒有權限變更這位人員')
+    expect(toastText() ?? '').not.toContain('已重設')
+  })
+
+  it('a person deleted while the reset dialog is open disappears from the list', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users')
+    await click(action('林小華', '重設密碼'))
+    server.remove('497')
+    await type(field('新密碼'), 'NewPass2026')
+    await type(field('確認新密碼'), 'NewPass2026')
+    await click(dialogButton('重設密碼'))
+    expect(dialog()?.textContent).toContain('這位人員已不存在')
+    expect(rowNames()).not.toContain('林小華')
+    expect(server.writes).toEqual([])
+  })
+
+  it('while the reset is waiting both buttons are disabled', async () => {
+    const server = fakeServer()
+    let release: (response: Response) => void = () => {}
+    server.handlers['PUT /api/employees/:id/password'] = () => new Promise<Response>((resolve) => (release = resolve))
+    await mountApi('/admin/users')
+    await click(action('林小華', '重設密碼'))
+    await type(field('新密碼'), 'NewPass2026')
+    await type(field('確認新密碼'), 'NewPass2026')
+    await click(dialogButton('重設密碼'))
+    expect(dialogButton('重設密碼').disabled).toBe(true)
+    expect(dialogButton('取消').disabled).toBe(true)
+    release(new Response(null, { status: 204 }))
+    await click(document.body)
+    expect(dialog()).toBeNull()
+  })
+})
+
+describe('Backend write errors in API mode', () => {
+  // spectra-scenario: admin-user-accounts / Email already used
+  it('an add rejected with EMAIL_TAKEN shows the Email error and keeps the tab and draft', async () => {
+    const server = fakeServer()
+    server.handlers['POST /api/employees'] = () => json(409, { message: 'taken', code: 'EMAIL_TAKEN' })
+    const mounted = await mountApi('/admin/users/new')
+    await fillNewPerson()
+    await type(field('初始密碼 *'), 'Start2026!')
+    await click(byText('儲存'))
+    expect(server.writes).toHaveLength(1)
+    expect(mainText()).toContain('這個 Email 已有人使用')
+    expect(location(mounted)).toBe('/admin/users/new')
+    expect(tabLabels()).toContain('新增人員')
+    expect(field('姓名 *').value).toBe('周子涵')
+  })
+
+  // spectra-scenario: admin-user-accounts / No answer from the server
+  it('an edit without an answer is not resent, the list is reloaded and the reason is shown above the save button', async () => {
+    const server = fakeServer()
+    server.handlers['PATCH /api/employees/:id'] = () => Promise.reject(new TypeError('Failed to fetch'))
+    const mounted = await mountApi('/admin/users/497')
+    await type(field('職稱'), '資深業務專員')
+    const before = fetchMock.mock.calls.length
+    await click(byText('儲存'))
+    expect(server.writes).toHaveLength(1)
+    // 儲存前讀一次名單、寫入一次、失敗後重讀一次
+    expect(fetchMock.mock.calls.length - before).toBe(3)
+    const alert = document.querySelector('main [role="alert"]')
+    expect(alert?.textContent).toBe('無法確認這次的變更是否已儲存，名單已重新讀取，請確認後再操作')
+    // 原因在「儲存」按鈕上方（DOM 順序在前）
+    expect(alert!.compareDocumentPosition(byText('儲存')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(location(mounted)).toBe('/admin/users/497')
+    expect(field('職稱').value).toBe('資深業務專員')
+  })
+
+  it('a rejected disable shows the reason in the 無法完成 notice and keeps the list', async () => {
+    const server = fakeServer()
+    server.handlers['PUT /api/employees/:id/account-status'] = () => json(409, { message: 'last', code: 'LAST_ADMIN' })
+    await mountApi('/admin/users')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    expect(toastText()).toContain('這是最後一位啟用中的管理員，不能變更角色或停用')
+    expect(rowNames()).toContain('林小華')
+  })
+})
