@@ -241,3 +241,46 @@ it('shares changes with home and removes moved and deleted rows on refresh', asy
     vi.unstubAllGlobals()
   }
 })
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Sidebar on login
+it('updates the pending count before visiting calendar and after leaving it', async () => {
+  const { useCalendarPendingCount } = await import('./calendarEventsContext')
+  function Count() {
+    const { remote } = useCalendarEvents()
+    return <button onClick={() => remote?.setRange(remoteRange)}>{useCalendarPendingCount()['/calendar']}</button>
+  }
+  let remoteRange = '2026-01-01|2026-01-31'
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.mocked(listEvents).mockResolvedValue([])
+  const auth = await import('../../auth/authApi')
+  let notices = [{ id: 1, target_id: 48, type: 'calendar_added', is_read: false }]
+  const get = vi.spyOn(auth, 'authorizedRequest').mockImplementation(async () => notices)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () =>
+      root.render(
+        <CurrentUserContext.Provider value={{ currentUser: mockUsers[0], setCurrentUserId: () => {} }}>
+          <CalendarProvider>
+            <Count />
+          </CalendarProvider>
+        </CurrentUserContext.Provider>,
+      ),
+    )
+    expect(host.textContent).toBe('1')
+    await act(async () => host.querySelector('button')!.click())
+    remoteRange = ''
+    await act(async () => host.querySelector('button')!.click())
+    notices = []
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(host.textContent).toBe('0')
+  } finally {
+    await act(async () => root.unmount())
+    get.mockRestore()
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})

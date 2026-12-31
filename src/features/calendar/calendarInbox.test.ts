@@ -27,3 +27,19 @@ it('rejects invalid notice IDs before building a read URL', async () => {
   vi.mocked(authorizedRequest).mockResolvedValueOnce([{ id: null, type: 'calendar_added', target_id: 8, is_read: false }])
   await expect(readInvitations(new AbortController().signal)).rejects.toThrow()
 })
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Ended participation
+it('honors read cancellation and removal across pages without hiding a later invitation', async () => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({ id: 200 - i, type: 'other', target_id: 78, is_read: false }))
+  rows[0].type = 'calendar_added'
+  rows[1] = { id: 199, type: 'calendar_removed', target_id: 78, is_read: true }
+  rows[2] = { id: 198, type: 'calendar_cancelled', target_id: 77, is_read: false }
+  vi.mocked(authorizedRequest)
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce([
+      { id: 4, type: 'calendar_added', target_id: 78, is_read: false },
+      { id: 3, type: 'calendar_created', target_id: 77, is_read: false },
+    ])
+  expect([...(await readInvitations(new AbortController().signal))]).toEqual([['78', ['200']]])
+  expect(vi.mocked(authorizedRequest).mock.calls[0][0]).toContain('unread=false')
+})

@@ -9,7 +9,19 @@
 
 ## Decisions
 
-依登入者隔離，以 before 翻頁讀取未讀，僅採用 calendar_created、calendar_added、calendar_updated。開啟時逐筆 PUT，失敗保留未讀。匯出採單次授權查詢，沿用原有展開與分類，超限要求縮短。
+依登入者隔離，以 before 翻頁讀取含已讀的通知，僅採用 calendar_created、calendar_added、calendar_updated。開啟時逐筆 PUT，失敗保留未讀。匯出採單次授權查詢，沿用原有展開與分類，超限要求縮短。
+
+### 已讀範圍與重試
+
+GET /api/notifications?unread=false&limit=100 以最後一筆 ID 作為下一頁 before。依 target_id 分組，同一行程只顯示一個紅點。開啟詳情時對該組通知逐筆呼叫 PUT /api/notifications/:id/read。成功才移除該筆，重新開啟只重試剩餘未讀。讀取失敗可獨立重查。切換帳號時重建行事曆狀態。
+
+### 區間與資料完整性
+
+GET /api/calendar/events 使用選取的 from、to。沿用 API 日期契約，起訖落在 2000-01-01 至 2100-12-31 且相差最多 366 日。依可見性及所選分類篩選，展開重複和跨日行程。無資料時提示更改日期，載入失敗時保留輸入，不列印當前畫面的快取。
+
+### 邀請有效期間
+
+首頁即載入，切換範圍或視窗重新取得焦點會更新。由新到舊遇到移出或取消後，忽略更早的邀請。保留鈴鐺的已讀狀態，避免清除未開啟的通知。代價是必須讀取歷史分頁。查詢中的開啟紀錄只屬於該次查詢，帳號切換即取消。
 
 ## Risks / Trade-offs
 

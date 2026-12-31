@@ -569,3 +569,31 @@ it('retains only failed notices on retry and never reads another event', async (
     expect([...unread]).toEqual([3])
   })
 })
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Details before notifications
+it('acknowledges late invitations only for the opened event and the current request', async () => {
+  let release!: (rows: unknown[]) => void
+  const waiting = new Promise<unknown[]>((resolve) => {
+    release = resolve
+  })
+  const attempts: string[] = []
+  const auth = await import('../../auth/authApi')
+  vi.spyOn(auth, 'authorizedRequest').mockImplementation(async (url) => {
+    if (url.startsWith('/api/notifications?')) return waiting
+    attempts.push(url)
+    return undefined
+  })
+  await withRemotePage(
+    [{ id: '48', title: '晚到邀請', scope: 'company', date: '2026-05-29', time: '10:00', endTime: '11:00' }],
+    async (host) => {
+      await act(async () => host.querySelector<HTMLButtonElement>('.timeline-event')!.click())
+      expect(host.textContent).toContain('返回日檢視')
+      await act(async () => release([1, 2, 3].map((id) => ({ id, target_id: id === 3 ? 49 : 48, type: 'calendar_added', is_read: false }))))
+      expect(attempts).toEqual(['/api/notifications/1/read', '/api/notifications/2/read'])
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(attempts).toHaveLength(2)
+    },
+  )
+})

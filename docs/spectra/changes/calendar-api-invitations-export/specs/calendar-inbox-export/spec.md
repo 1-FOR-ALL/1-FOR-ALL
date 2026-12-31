@@ -7,6 +7,22 @@ Provide durable calendar read status and complete range previews.
 ### Requirement: Invitation reads
 The calendar SHALL read authorized unread event notifications and acknowledge only opened events.
 
+#### Scenario: Paginated inbox
+- **WHEN** the first page contains 100 unread notifications including unrelated types
+- **THEN** the calendar SHALL use the last ID as the next cursor and group only authorized unread calendar creation, addition and update notices by event
+
+#### Scenario: Ended participation
+- **WHEN** a removal or cancellation follows an invitation, even on another page or after the notice was read
+- **THEN** earlier notices for that event SHALL NOT count and a newer invitation SHALL remain eligible
+
+#### Scenario: Sidebar on login
+- **WHEN** the signed-in user starts outside the calendar or refocuses the window after leaving it
+- **THEN** the sidebar SHALL refresh the number of distinct unread calendar events
+
+#### Scenario: Details before notifications
+- **WHEN** the user opens details during an active notification request
+- **THEN** only unread invitations for that event from that request SHALL be acknowledged once, ignoring aborted queries and later updates
+
 #### Scenario: Open invitation
 - **WHEN** an invitee opens an event with multiple unread invitations
 - **THEN** only those notifications are acknowledged and failed acknowledgements remain unread
@@ -20,9 +36,13 @@ The calendar SHALL read authorized unread event notifications and acknowledge on
 ### Requirement: Complete range preview
 The export SHALL query the selected dates before printing.
 
+#### Scenario: Range limit
+- **WHEN** the selected dates are within 2000-01-01 through 2100-12-31 and differ by more than 366 days
+- **THEN** the calendar SHALL request a shorter interval without fetching or printing events
+
 #### Scenario: Filtered export
 - **WHEN** a user requests a range outside the current screen
-- **THEN** only matching events returned for that range appear and a failed request allows retry without a partial preview
+- **THEN** only matching events returned for that range appear and a failed request allows retry without a partial preview and an empty result shows an empty state
 
 ##### Example: Separate months
 
