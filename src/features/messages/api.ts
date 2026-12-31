@@ -175,7 +175,7 @@ export async function postMessage(roomId: string, text: string): Promise<SendRes
       case 0:
         return { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true }
       case 400:
-        return { ok: false, error: '訊息內容不符合規定，請修改後再試。', refresh: false }
+        return { ok: false, error: '訊息內容不符合規定，請修改後再試（訊息最多 5000 字，表情符號可能算 2 字以上）。', refresh: false }
       case 404:
         return { ok: false, error: ROOM_GONE, refresh: true }
       default:

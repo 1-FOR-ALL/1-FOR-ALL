@@ -61,6 +61,8 @@ export interface Room {
   /** 後端還有更早的訊息沒讀進來 */
   hasEarlier?: boolean
   /** 這個聊天室的訊息讀取狀態（後端模式）；沒有時視為已讀取完成 */
+  /** 這個聊天室上一次傳送沒有成功的原因（後端模式）：只在這個聊天室顯示，直到再次送出 */
+  sendError?: string
   messagesState?: MessagesLoadState
 }
 

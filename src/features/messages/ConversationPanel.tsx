@@ -2,6 +2,7 @@ import { ArrowLeft, BellOff, MessageSquare, Paperclip } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { FieldError } from '../../components/ui/FieldError'
 import { StatusTag } from '../../components/ui/StatusTag'
 import { TextArea } from '../../components/ui/TextArea'
 import { AttachmentDialog, AttachmentPreview, ImagePreview } from './AttachmentDialog'
@@ -359,6 +360,11 @@ export function ConversationPanel({
           </div>
         )}
       </div>
+      {room.sendError && (
+        <div className="border-t border-line px-4 pt-3 @3xl:px-6">
+          <FieldError>{room.sendError}</FieldError>
+        </div>
+      )}
       <form
         onSubmit={submit}
         className={`grid gap-x-2 gap-y-1 border-t border-line p-4 @3xl:px-6 ${features.attachments ? '@md:grid-cols-[auto_minmax(0,1fr)_auto]' : '@md:grid-cols-[minmax(0,1fr)_auto]'}`}

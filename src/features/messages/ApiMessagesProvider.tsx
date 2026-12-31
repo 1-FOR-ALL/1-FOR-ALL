@@ -164,6 +164,8 @@ function createSession(userId: number) {
   /** 每個聊天室最後一次回報的訊息 id：相同的不重複送 */
   const reportedReads = new Map<string, string>()
   const failedReads = new Set<string>()
+  /** 每個聊天室上一次傳送沒有成功的原因：回應多晚回來都記在送出的那個聊天室，不受其他操作影響 */
+  const sendErrors = new Map<string, string>()
   const busyThreads = new Set<string>()
 
   let controller = new AbortController()
@@ -189,6 +191,7 @@ function createSession(userId: number) {
         messages: thread?.messages ?? [],
         hasEarlier: thread?.hasEarlier ?? false,
         messagesState: thread?.state ?? 'loading',
+        sendError: sendErrors.get(room.id),
         unread: read && (!last || !newer(last, read)) ? 0 : room.unread,
       }
     })
@@ -231,7 +234,14 @@ function createSession(userId: number) {
       // 上一次沒存成功的已讀：下一次捲到底時可以再送
       failedReads.forEach((id) => reportedReads.delete(id))
       failedReads.clear()
-      emit({ loadState: 'ready', loadError: '', syncFailed: false })
+      // 傳送失敗的聊天室已經不在清單裡：畫面會回到列表，原因改顯示在頁面上方
+      let goneError: string | undefined
+      sendErrors.forEach((error, id) => {
+        if (ids.has(id)) return
+        sendErrors.delete(id)
+        goneError = error
+      })
+      emit({ loadState: 'ready', loadError: '', syncFailed: false, ...(goneError ? { writeError: goneError } : {}) })
       if (openId) syncThread(openId)
     } catch (error) {
       if (signal.aborted || request < appliedRequest || request <= staleRequest) return
@@ -357,11 +367,13 @@ function createSession(userId: number) {
   async function sendMessage(id: string, text: string) {
     if (snapshot.saving) return false
     const { signal } = controller
+    sendErrors.delete(id)
     emit({ saving: true, writeError: '' })
     const result = await postMessage(id, text.trim())
     if (signal.aborted) return false
     if (!result.ok) {
-      emit({ saving: false, writeError: result.error })
+      sendErrors.set(id, result.error)
+      emit({ saving: false })
       if (result.refresh) void refresh()
       return false
     }
