@@ -30,3 +30,9 @@ export function boardPath(scope: BoardScope): string {
 
 /** 寫入前重查權限沒通過（例如開著編輯框時切換了身分）時顯示；輸入的內容會保留 */
 export const NOT_SAVED = '沒有權限，這次的修改沒有儲存'
+
+/** 後端搜尋字（q）的長度上限，超過會被拒絕（400）；和後端一樣以 UTF-16 長度計算，一個表情符號算 2 */
+export const SEARCH_MAX = 100
+
+/** 套用到列表的搜尋字：去掉頭尾空白，超過上限的部分截掉 */
+export const clipSearch = (text: string) => text.trim().slice(0, SEARCH_MAX).trim()
