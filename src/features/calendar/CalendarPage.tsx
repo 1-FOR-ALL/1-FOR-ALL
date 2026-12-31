@@ -435,6 +435,14 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
           )}
         </div>
       )}
+      {remote?.inbox?.error && (
+        <p aria-live="polite" className="flex items-center gap-3 rounded border border-line p-3 text-sm">
+          {remote.inbox.error}
+          <Button variant="secondary" onClick={remote.inbox.retry}>
+            重新查詢未讀
+          </Button>
+        </p>
+      )}
       {remote?.loading && (
         <p role="status" className="p-3 text-sm text-ink-2">
           載入行程中…
