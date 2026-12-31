@@ -1,5 +1,6 @@
 import { mockUsers } from '../../mocks/users'
 import { departmentLabels, type User } from '../../types'
+import type { PendingMessage } from './outbox'
 
 export interface DirectoryContact {
   id: number
@@ -18,25 +19,18 @@ export interface Message {
   automated?: boolean
   /** 後端回傳的發送者姓名；沒有時用 contactName(authorId) */
   authorName?: string
-  /** 後端模式的附件只有檔名（attachment 不填） */
-  attachmentName?: string
+  /** 後端模式的附件：只有檔案資訊，內容要另外向後端取得網址（attachment 不填） */
+  file?: MessageFile
+}
+
+export interface MessageFile {
+  name: string
+  mimeType: string
+  /** 位元組 */
+  size: number
 }
 
 export type MessagesLoadState = 'loading' | 'ready' | 'failed'
-
-/** 還沒串接後端的功能在後端模式先不顯示入口；示範模式全部開啟 */
-export interface MessagesFeatures {
-  /** 建立群組、邀請與移除成員、交接管理權限、離開群組、更換群組頭貼 */
-  groups: boolean
-  /** 傳送、預覽與下載附件 */
-  attachments: boolean
-  /** 釘選訊息 */
-  pins: boolean
-  /** 搜尋訊息 */
-  search: boolean
-}
-
-export const allFeatures: MessagesFeatures = { groups: true, attachments: true, pins: true, search: true }
 
 export interface RoomSettings {
   readCount?: number
@@ -54,18 +48,33 @@ export interface Room {
   pinnedIds?: string[]
   pinnedId?: string
   avatar?: File
+  /** 後端的群組頭貼網址（後端模式）：有簽章、幾分鐘後失效 */
+  avatarUrl?: string
+  /** 後端回傳的成員（後端模式），含帳號已停用的人；沒有時成員的姓名與部門從通訊錄查 */
+  members?: RoomMember[]
   /** 後端回傳的未讀數；沒有時由 messages 與 readCount 計算 */
   unread?: number
   /** 後端回傳的最後一則訊息（列表預覽用）；沒有時用 messages 的最後一則 */
   lastMessage?: MessagePreview
   /** 後端還有更早的訊息沒讀進來 */
   hasEarlier?: boolean
+  /** 釘選的訊息內容（後端模式）：可能包含還沒讀進 messages 的舊訊息；沒有時從 messages 裡找 */
+  pinnedMessages?: Message[]
   /** 這個聊天室的訊息讀取狀態（後端模式）；沒有時視為已讀取完成 */
   messagesState?: MessagesLoadState
-  /** 這個聊天室上一次傳送沒有成功的原因（後端模式）：只在這個聊天室顯示，直到再次送出 */
-  sendError?: string
+  /** 還沒由後端確認的訊息（後端模式）：傳送中、未送出、無法確認是否送出，照送出的順序 */
+  pending?: PendingMessage[]
   /** 上一次載入更早的訊息沒有成功的原因（後端模式）：顯示在「載入更早的訊息」旁，成功後清除 */
   earlierError?: string
+}
+
+export interface RoomMember {
+  id: number
+  name: string
+  /** 部門代碼或名稱；沒有部門時是空字串 */
+  department: string
+  /** false：帳號已停用 */
+  active: boolean
 }
 
 export interface MessagePreview {
@@ -77,12 +86,12 @@ export interface MessagePreview {
 
 export type RoomAction = 'info' | 'search' | 'notifications' | 'transfer' | 'leave'
 
-export function roomActions(room: Room, userId: number, features: MessagesFeatures = allFeatures): RoomAction[] {
+export function roomActions(room: Room, userId: number): RoomAction[] {
   const actions: RoomAction[] = ['info']
-  if (features.search) actions.push('search')
+  actions.push('search')
   if (room.kind !== 'notes') {
     actions.push('notifications')
-    if (room.kind === 'group' && features.groups) {
+    if (room.kind === 'group') {
       if (room.managerId === userId) actions.push('transfer')
       actions.push('leave')
     }
@@ -157,7 +166,7 @@ export function unreadCount(room: Room, userId: number) {
 }
 
 export function messagePreview(message: Message) {
-  return message.text || message.attachment?.name || message.attachmentName || ''
+  return message.text || message.attachment?.name || message.file?.name || ''
 }
 
 /** 聊天室列表顯示的最後一則訊息：後端有回傳就用它，否則用已讀取的最後一則 */

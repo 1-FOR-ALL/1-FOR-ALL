@@ -8,7 +8,7 @@ import {
   openMessageChangesChannel,
   type RoomChange,
 } from './messageStorage'
-import { allFeatures, directRoom, notesRoomId, type Message, type Room, type RoomSettings } from './messagesData'
+import { directRoom, newRoom, notesRoomId, pinnedMessageIds, type Message, type Room, type RoomSettings } from './messagesData'
 import { useMessagesDirectory } from './useMessagesDirectory'
 
 const noop = () => {}
@@ -16,6 +16,9 @@ const stopWatching = () => noop
 const loaded = async () => {}
 
 /** 示範模式的資料層：聊天室整包存在瀏覽器的 IndexedDB（eip-messages），同一個瀏覽器的分頁之間同步 */
+const noAttachment = async () => null
+const alwaysFound = async () => 'found' as const
+
 export function LocalMessagesProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
   const userId = currentUser.id
@@ -171,6 +174,57 @@ export function LocalMessagesProvider({ children }: { children: ReactNode }) {
     [updateRoom, userId],
   )
 
+  const setPinned = useCallback(
+    (id: string, messageId: string, pinned: boolean) =>
+      updateRoom(id, (room) => {
+        if (!room.messages.some((entry) => entry.id === messageId)) return null
+        const pins = pinnedMessageIds(room)
+        if (pins.includes(messageId) === pinned) return room
+        return { ...room, pinnedIds: pinned ? [messageId, ...pins] : pins.filter((pin) => pin !== messageId) }
+      }),
+    [updateRoom],
+  )
+
+  const createGroup = useCallback(
+    async (name: string, memberIds: number[], avatar?: File) => {
+      const room = newRoom({
+        id: `group-${crypto.randomUUID()}`,
+        title: name,
+        kind: 'group',
+        managerId: userId,
+        memberIds: [userId, ...memberIds],
+        avatar,
+      })
+      return (await addRoom(room)) ? room.id : null
+    },
+    [addRoom, userId],
+  )
+
+  /** 只有管理者能改群組：不是管理者時不儲存 */
+  const manage = useCallback(
+    (id: string, change: (room: Room) => Room | null) =>
+      updateRoom(id, (room) => (room.kind === 'group' && room.managerId === userId ? change(room) : null)),
+    [updateRoom, userId],
+  )
+
+  const inviteMembers = useCallback(
+    (id: string, memberIds: number[]) => manage(id, (room) => ({ ...room, memberIds: [...new Set([...room.memberIds, ...memberIds])] })),
+    [manage],
+  )
+
+  const removeMember = useCallback(
+    (id: string, memberId: number) => manage(id, (room) => ({ ...room, memberIds: room.memberIds.filter((entry) => entry !== memberId) })),
+    [manage],
+  )
+
+  const transferManager = useCallback(
+    (id: string, memberId: number) =>
+      manage(id, (room) => (memberId !== userId && room.memberIds.includes(memberId) ? { ...room, managerId: memberId } : null)),
+    [manage, userId],
+  )
+
+  const setGroupAvatar = useCallback((id: string, file: File) => manage(id, (room) => ({ ...room, avatar: file })), [manage])
+
   const leaveGroup = useCallback(
     (id: string) =>
       save((rooms) => {
@@ -247,16 +301,25 @@ export function LocalMessagesProvider({ children }: { children: ReactNode }) {
         directory,
         directoryState: 'ready',
         refreshDirectory: noop,
-        features: allFeatures,
         homeRoomId: notesRoomId(userId),
         watch: stopWatching,
         openRoom: noop,
         loadEarlier: loaded,
         reloadMessages: noop,
         sendMessage,
+        retrySend: noop,
+        discardPending: noop,
+        openAttachment: noAttachment,
         addFriend,
-        addRoom,
-        updateRoom,
+        createGroup,
+        inviteMembers,
+        removeMember,
+        transferManager,
+        setGroupAvatar,
+        refreshRoom: noop,
+        setPinned,
+        searchMessages: null,
+        revealMessage: alwaysFound,
         leaveGroup,
         setRoomSettings,
         markRead,

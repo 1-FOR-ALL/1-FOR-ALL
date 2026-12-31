@@ -819,26 +819,20 @@ describe('通訊管理問題回歸', () => {
 
 describe('通訊資料跨登入工作階段保留', () => {
   it('員工寫入訊息、附件與個人記事，登出後主管能讀取共同聊天室', async () => {
+    saved = [...saved, newRoom({ id: roomId, title: '', kind: 'direct', memberIds: [employeeId, supervisorId] })]
     const router = await mount()
-    const direct = newRoom({ id: roomId, title: '', kind: 'direct', memberIds: [employeeId, supervisorId] })
-    const group = newRoom({
-      id: 'test-group',
-      title: '測試群組',
-      kind: 'group',
-      managerId: employeeId,
-      memberIds: [employeeId, supervisorId],
-      avatar: fixtureAvatar,
-    })
-    const note = { id: 'private', authorId: employeeId, text: '個人記事', sentAt: '2026-12-15T00:00:00Z' }
-    const message = { ...note, id: 'shared', text: '交接資料', attachment: fixtureFile }
+    let groupId: string | null = null
+    let sharedId = ''
 
     await act(async () => {
-      expect(await messages.addRoom(direct)).toBe(true)
-      expect(await messages.addRoom(group)).toBe(true)
-      expect(await messages.updateRoom(roomId, (room) => ({ ...room, messages: [message], pinnedIds: [message.id] }))).toBe(true)
-      expect(await messages.updateRoom(notesRoomId(employeeId), (room) => ({ ...room, messages: [note] }))).toBe(true)
-      expect(await messages.setRoomSettings(roomId, { muted: true })).toBe(true)
+      groupId = await messages.createGroup('測試群組', [supervisorId], fixtureAvatar)
+      expect(groupId).not.toBeNull()
     })
+    await act(async () => expect(await messages.sendMessage(roomId, '交接資料', fixtureFile)).toBe(true))
+    sharedId = getRoom(messages.rooms, roomId)!.messages[0].id
+    await act(async () => expect(await messages.setPinned(roomId, sharedId, true)).toBe(true))
+    await act(async () => expect(await messages.sendMessage(notesRoomId(employeeId), '個人記事')).toBe(true))
+    await act(async () => expect(await messages.setRoomSettings(roomId, { muted: true })).toBe(true))
 
     await act(async () => auth.signOut())
     expect(router.state.location.pathname).toBe('/login')
@@ -848,9 +842,9 @@ describe('通訊資料跨登入工作階段保留', () => {
     await act(async () => router.navigate('/messages'))
     expect(messageStorage.read).toHaveBeenCalledTimes(2)
     expect(getRoom(messages.rooms, notesRoomId(employeeId))).toBeUndefined()
-    expect(getRoom(messages.rooms, roomId)?.pinnedIds).toEqual(['shared'])
+    expect(getRoom(messages.rooms, roomId)?.pinnedIds).toEqual([sharedId])
     expect(getRoom(messages.rooms, roomId)?.settings[supervisorId]?.muted).toBeUndefined()
-    expect(getRoom(messages.rooms, 'test-group')?.avatar?.name).toBe('group.png')
+    expect(getRoom(messages.rooms, groupId!)?.avatar?.name).toBe('group.png')
     expect(await getRoom(messages.rooms, roomId)?.messages[0].attachment?.text()).toBe('attachment text')
     const previous = pendingCount
     await act(async () => router.navigate(chatPath))
