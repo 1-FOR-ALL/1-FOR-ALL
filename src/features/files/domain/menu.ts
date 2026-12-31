@@ -62,7 +62,7 @@ export function menuEntries(
   }
   entries.push(
     { action: 'rename', label: '重新命名', disabledReason: rename },
-    { action: 'copy', label: '複製', disabledReason: both(open, can(user, 'upload', area)) },
+    { action: 'copy', label: '複製', disabledReason: both(open, can(user, 'upload', area)) ?? availability('copy') },
     { action: 'print', label: '列印', disabledReason: withAvailability('print', reasonOf(open)) },
     { action: 'delete', label: '刪除檔案', disabledReason: remove, danger: true },
   )

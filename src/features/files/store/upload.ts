@@ -4,7 +4,8 @@ import type { FileItem } from '../domain/types'
 import type { UploadForm } from '../domain/upload'
 import { addItems, newId } from './actions'
 import { newBlobKey, releaseBlob, saveBlob } from './blobStore'
-import { getFileStore } from './fileStore'
+import { getApiFileStore, getFileStore } from './fileStore'
+import { remoteUpload } from './apiActions'
 
 export interface UploadEntry {
   /** 已選檔案的識別（重新上傳時用來找出失敗的檔案） */
@@ -28,6 +29,8 @@ export interface UploadOutcome {
  * 寫入資訊前會用當下資料再檢查同名，衝突的檔案列在 conflicts；寫入失敗的檔案列在 failed，可只重試這些檔案。
  */
 export async function uploadEntries(entries: readonly UploadEntry[], userId: number): Promise<UploadOutcome> {
+  const remote = getApiFileStore()
+  if (remote) return remoteUpload(remote, entries)
   const results = await Promise.all(
     entries.map(async (entry) => {
       const blobKey = newBlobKey()

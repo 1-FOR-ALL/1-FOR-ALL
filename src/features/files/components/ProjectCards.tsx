@@ -5,6 +5,8 @@ import { formatMonthDay } from '../domain/format'
 import { areaStats } from '../domain/listing'
 import type { FileArea, FileItem, Project } from '../domain/types'
 import { homeHref } from '../routes'
+import { useAreaStatus } from '../store/hooks'
+import { areaStatusText } from '../domain/areaStatus'
 
 interface Card {
   key: string
@@ -19,7 +21,6 @@ function AreaCards({ cards, items, footer }: { cards: Card[]; items: readonly Fi
     <div className="flex flex-col gap-6">
       <ul className="grid grid-cols-3 gap-6">
         {cards.map((card) => {
-          const { count, latest } = areaStats(items, card.area)
           return (
             <li key={card.key}>
               <Link to={card.href} className="flex h-19 items-center gap-4 rounded-lg border border-line bg-white px-4 hover:bg-paper-soft">
@@ -28,9 +29,7 @@ function AreaCards({ cards, items, footer }: { cards: Card[]; items: readonly Fi
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[16px] leading-6 font-bold text-ink">{card.name}</span>
-                  <span className="text-[13px] leading-5 text-ink-2">
-                    {count} 個檔案{latest && `・更新 ${formatMonthDay(latest)}`}
-                  </span>
+                  <CardSummary area={card.area} items={items} />
                 </span>
                 <ArrowRight className="size-5 shrink-0 text-ink" strokeWidth={1.5} aria-hidden="true" />
               </Link>
@@ -40,6 +39,17 @@ function AreaCards({ cards, items, footer }: { cards: Card[]; items: readonly Fi
       </ul>
       <p className="text-[13px] leading-5 text-ink-2">{footer}</p>
     </div>
+  )
+}
+
+/** 「N 個檔案・更新 MM/DD」；後端模式還沒讀到時顯示檔案區的載入狀態 */
+function CardSummary({ area, items }: { area: FileArea; items: readonly FileItem[] }) {
+  const status = areaStatusText(useAreaStatus(area))
+  const { count, latest } = areaStats(items, area)
+  return (
+    <span className="text-[13px] leading-5 text-ink-2">
+      {status ?? `${count} 個檔案${latest ? `・更新 ${formatMonthDay(latest)}` : ''}`}
+    </span>
   )
 }
 

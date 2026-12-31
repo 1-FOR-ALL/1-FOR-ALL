@@ -63,6 +63,15 @@ describe('Data persistence in the browser', () => {
     expect(parseStored(storage.data.get(STORAGE_KEY)!)).toHaveLength(2)
   })
 
+  // spectra-scenario: file-browsing / Corrupted storage
+  it('a corrupted copy is replaced by valid demo data', async () => {
+    const storage = memoryStorage({ [STORAGE_KEY]: 'not json' })
+    const store = createFileStore(storage, createMemoryItemsBackend())
+    await store.ready
+    expect(store.getSnapshot()).toHaveLength(demoCount)
+    expect(() => JSON.parse(storage.getItem(STORAGE_KEY) ?? '')).not.toThrow()
+  })
+
   it('a corrupted copy or one of another version falls back to the demo data', () => {
     expect(createFileStore(memoryStorage({ [STORAGE_KEY]: 'not json' }), createMemoryItemsBackend()).getSnapshot()).toHaveLength(demoCount)
     const otherVersion = memoryStorage({ [STORAGE_KEY]: JSON.stringify({ version: 2, items: [] }) })

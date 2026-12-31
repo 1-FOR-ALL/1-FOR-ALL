@@ -5,11 +5,11 @@ import { Checkbox } from '../../../components/ui/Checkbox'
 import { TabDialog as Dialog } from './TabDialog'
 import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
-import { mockUsers } from '../../../mocks/users'
 import { departmentLabels, roleLabels, type Department, type User } from '../../../types'
 import { fullName } from '../domain/format'
 import { personLabel } from '../domain/messages'
 import type { FileItem } from '../domain/types'
+import { useDirectory } from '../store/directory'
 
 const departments = Object.keys(departmentLabels) as Department[]
 
@@ -33,7 +33,8 @@ export function DispatchPeopleDialog({
   const [selected, setSelected] = useState<User[]>([])
   const [notify, setNotify] = useState(true)
 
-  const people = mockUsers.filter(
+  const directory = useDirectory()
+  const people = directory.users.filter(
     (user) => user.department === department && user.id !== currentUser.id && user.name.includes(query.trim()),
   )
   const isSelected = (user: User) => selected.some((person) => person.id === user.id)
@@ -89,7 +90,16 @@ export function DispatchPeopleDialog({
         )}
       </div>
       <ul aria-label="人員" className="flex max-h-72 flex-col overflow-y-auto rounded border border-line">
-        {people.length === 0 && <li className="px-3 py-3 text-[13px] text-ink-2">沒有符合的人員</li>}
+        {directory.status === 'loading' && <li className="px-3 py-3 text-[13px] text-ink-2">載入中…</li>}
+        {directory.status === 'failed' && (
+          <li className="flex items-center justify-between gap-3 px-3 py-2 text-[13px] text-ink-2">
+            無法載入人員名單
+            <Button variant="secondary" onClick={directory.reload}>
+              重新載入
+            </Button>
+          </li>
+        )}
+        {directory.status === 'ready' && people.length === 0 && <li className="px-3 py-3 text-[13px] text-ink-2">沒有符合的人員</li>}
         {people.map((user) => (
           <li key={user.id} className="flex h-12 items-center justify-between border-b border-line px-3 last:border-b-0">
             <Checkbox checked={isSelected(user)} onChange={() => toggle(user)}>
