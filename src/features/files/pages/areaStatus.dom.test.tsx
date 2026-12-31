@@ -34,6 +34,8 @@ const { AppLayout } = await import('../../../layouts/AppLayout')
 const { withModuleProviders } = await import('../test/moduleProviders')
 const { setFileStore, getFileStore } = await import('../store/fileStore')
 const { createFilesTabsStore, setFilesTabsStore } = await import('../tabs/useFilesTabs')
+const { createProjectStore, createRemoteProjectStore, setProjectStore } = await import('../../projects/projectStore')
+const { createSeedProjects } = await import('../../projects/seed')
 
 const me: User = { id: 9, name: '王小明', role: 'employee', department: 'sales' }
 
@@ -55,6 +57,19 @@ function item(id: string, name: string) {
   }
 }
 const listing = (...items: unknown[]) => ({ can_upload: true, can_create_folder: true, items })
+
+/** 專案清單還是示範專案（id 不是數字，例如 website-refresh），存在記憶體 */
+function withDemoProjects() {
+  let saved: string | null = null
+  setProjectStore(createProjectStore({ available: () => true, read: () => saved, write: (value) => ((saved = value), true) }))
+}
+
+/** 後端讀回來的專案：id 是數字，王小明是成員 */
+function withBackendProject(id: string) {
+  const store = createRemoteProjectStore()
+  store.replaceAll([{ ...createSeedProjects()[0], id }], 'ready')
+  setProjectStore(store)
+}
 
 let root: Root | null = null
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -99,6 +114,7 @@ afterEach(() => {
   document.body.innerHTML = ''
   vi.unstubAllEnvs()
   setFileStore(null)
+  setProjectStore(undefined)
 })
 
 describe('檔案區載入狀態', () => {
@@ -139,6 +155,7 @@ describe('檔案區載入狀態', () => {
 
   // spectra-scenario: file-backend / Demo project id
   it('示範專案 id：不送請求，顯示專案尚未連接後端，寫入按鈕停用', async () => {
+    withDemoProjects()
     routes['/api/files?area=personal'] = listing()
     await open('/files?area=project&project=website-refresh')
     expect(calls.some((path) => path.includes('project_id=website-refresh'))).toBe(false)
@@ -148,9 +165,22 @@ describe('檔案區載入狀態', () => {
   })
 
   it('專案卡片顯示專案尚未連接後端', async () => {
+    withDemoProjects()
     routes['/api/files?area=personal'] = listing()
     await open('/files?area=project')
     expect(text()).toContain('專案尚未連接後端')
     expect(text()).not.toMatch(/\d+ 個檔案/)
+  })
+
+  // #134 合併後專案來自後端，id 是數字：檔案區照常讀取，不顯示尚未連接
+  it('後端專案（數字 id）：讀取專案檔案區並顯示項目', async () => {
+    withBackendProject('17')
+    routes['/api/files?area=personal'] = listing()
+    routes['/api/files?area=project&project_id=17'] = listing(item('5', '專案計畫書'))
+    await open('/files?area=project&project=17')
+    expect(calls).toContain('/api/files?area=project&project_id=17')
+    expect(text()).not.toContain('專案尚未連接後端')
+    expect(text()).toContain('專案計畫書.pdf')
+    expect(buttons('上傳檔案').every((button) => !button.disabled)).toBe(true)
   })
 })
