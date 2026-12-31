@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 /** 頁面容器：內容區左右上下留白 32 */
 export function Page({ title, children }: { title?: string; children: ReactNode }) {
@@ -33,9 +33,39 @@ export function ErrorBanner({ title, message }: { title: string; message?: strin
 }
 
 /** 圓形頭像：有圖片顯示圖片，否則顯示姓名第一個字 */
-export function Avatar({ name, src, size }: { name: string; src: string | null; size: 64 | 80 }) {
+/**
+ * 頭像：有圖片時顯示圖片，沒有或圖片載入失敗時顯示姓名第一個字。
+ * onError 收到載入失敗的網址（後端的頭像網址是短效的，頁面用它重新讀取個人資料）。
+ */
+export function Avatar({
+  name,
+  src,
+  size,
+  onError,
+  onLoad,
+}: {
+  name: string
+  src: string | null
+  size: 64 | 80
+  onError?: (src: string) => void
+  onLoad?: (src: string) => void
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const box = size === 64 ? 'size-16' : 'size-20'
-  if (src) return <img src={src} alt={`${name}的頭像`} className={`${box} shrink-0 rounded-full object-cover`} />
+  if (src && src !== failedSrc) {
+    return (
+      <img
+        src={src}
+        alt={`${name}的頭像`}
+        className={`${box} shrink-0 rounded-full object-cover`}
+        onError={() => {
+          setFailedSrc(src)
+          onError?.(src)
+        }}
+        onLoad={() => onLoad?.(src)}
+      />
+    )
+  }
   return (
     <div
       className={`${box} flex shrink-0 items-center justify-center rounded-full bg-yellow-200 text-[20px] font-bold text-ink`}

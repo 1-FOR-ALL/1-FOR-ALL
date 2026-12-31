@@ -100,6 +100,7 @@ describe('Edit page fields', () => {
 })
 
 describe('Phone validation', () => {
+  // spectra-scenario: account-profile / Invalid phone
   it('Invalid phone', async () => {
     app = await mountAccount('/account/profile/edit', 9)
     await type(field('電話'), '0912-34x')
@@ -134,6 +135,7 @@ describe('Saving profile changes', () => {
     expect(mainText()).toContain('02-1234 5678')
   })
 
+  // spectra-scenario: account-profile / Invalid phone / validation table
   it('an empty phone is saved and shown as —', async () => {
     app = await mountAccount('/account/profile/edit', 9)
     await type(field('電話'), '   ')

@@ -34,8 +34,9 @@ function infoLabel(room: Room) {
 }
 
 export function RoomMenu({ room, userId, onAction }: { room: Room; userId: number; onAction: (action: RoomAction) => void }) {
+  const { features } = useMessages()
   const disclosure = useRef<HTMLDetailsElement>(null)
-  const actions = roomActions(room, userId)
+  const actions = roomActions(room, userId, features)
   return (
     <details
       ref={disclosure}
@@ -93,7 +94,7 @@ export function RoomActionDialog({
   onExit: () => void
   onMessageSelect: (id: string) => void
 }) {
-  const { updateRoom, leaveGroup, setRoomSettings, saving, writeError, clearWriteError } = useMessages()
+  const { updateRoom, leaveGroup, setRoomSettings, saving, writeError, clearWriteError, features } = useMessages()
   useLayoutEffect(() => clearWriteError, [clearWriteError])
   const [query, setQuery] = useState('')
   const [muted, setMuted] = useState(room.settings[userId]?.muted ?? false)
@@ -105,7 +106,8 @@ export function RoomActionDialog({
   const [showAvatarEditor, setShowAvatarEditor] = useState(false)
   const [draftAvatar, setDraftAvatar] = useState<File>()
   const [editingAvatar, setEditingAvatar] = useState(false)
-  const isManager = room.kind === 'group' && room.managerId === userId
+  // 群組管理（邀請、移除、換頭貼）還沒串接後端時不提供入口
+  const isManager = features.groups && room.kind === 'group' && room.managerId === userId
   if (removeId !== undefined && (!isManager || !room.memberIds.includes(removeId))) setRemoveId(undefined)
   if (!isManager && (inviting || showAvatarEditor || draftAvatar || editingAvatar)) {
     setInviting(false)

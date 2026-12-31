@@ -15,19 +15,7 @@ import { groupNameLengthError, messageLengthError } from './messageLimits'
 import { PersonAvatar } from './PersonAvatar'
 import { RoomActionDialog } from './RoomControls'
 import { useMessages } from './messagesContext'
-import {
-  directRoom,
-  messagePreview,
-  newRoom,
-  notesRoomId,
-  pinnedMessageIds,
-  roomActions,
-  roomTitle,
-  unreadCount,
-  type Message,
-  type RoomAction,
-} from './messagesData'
-import { useMessagesDirectory } from './useMessagesDirectory'
+import { latestMessage, newRoom, pinnedMessageIds, roomActions, roomTitle, unreadCount, type RoomAction } from './messagesData'
 
 const roomIcons = { notes: NotebookPen, department: Building2, group: Users }
 const roomPath = (id: string) => `/messages/chat/${id}`
@@ -36,21 +24,23 @@ export function MessagesPage() {
   const { currentUser } = useCurrentUser()
   const { roomId } = useParams()
   const navigate = useNavigate()
+  const { homeRoomId } = useMessages()
   const [viewUserId, setViewUserId] = useState(currentUser.id)
-  const notesId = notesRoomId(currentUser.id)
   const switchingUser = viewUserId !== currentUser.id
+  // 換人後先離開前一位的聊天室：示範模式回到新登入者的記事，後端模式（還不知道有哪些聊天室）回到列表
+  const atHome = roomId === homeRoomId
 
-  if (switchingUser && roomId === notesId) setViewUserId(currentUser.id)
+  if (switchingUser && atHome) setViewUserId(currentUser.id)
 
   useEffect(() => {
-    if (switchingUser && roomId !== notesId) void navigate(roomPath(notesId), { replace: true })
-  }, [navigate, notesId, roomId, switchingUser])
+    if (switchingUser && !atHome) void navigate(homeRoomId ? roomPath(homeRoomId) : '/messages', { replace: true })
+  }, [navigate, homeRoomId, atHome, switchingUser])
 
   // 切換完成前，舊帳號的聊天室路由不能觸發新帳號的已讀回報。
-  return <MessagesWorkspace key={currentUser.id} user={currentUser} roomId={switchingUser ? undefined : roomId} />
+  return <MessagesWorkspace key={currentUser.id} user={currentUser} roomId={switchingUser ? undefined : roomId} switching={switchingUser} />
 }
 
-function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
+function MessagesWorkspace({ user, roomId, switching }: { user: User; roomId?: string; switching: boolean }) {
   const {
     rooms,
     loadState,
@@ -62,19 +52,32 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
     clearWriteError,
     drafts,
     updateDraft,
+    directory,
+    directoryState,
+    refreshDirectory,
+    features,
+    loadEarlier,
+    reloadMessages,
+    watch,
+    openRoom: setOpenRoom,
+    sendMessage: send,
+    addFriend: befriend,
     addRoom,
     updateRoom,
     markRead,
   } = useMessages()
   const navigate = useNavigate()
-  const directory = useMessagesDirectory()
   const [dialog, setDialog] = useState<'friend' | 'group' | { action: RoomAction; roomId: string; routeRoomId?: string } | null>(null)
   const [messageTarget, setMessageTarget] = useState<{ roomId: string; id: string }>()
   const dialogTrigger = useRef<HTMLElement>(null)
   const listHeading = useRef<HTMLHeadingElement>(null)
   const room = rooms.find(({ id }) => id === roomId)
-  const openRoomId = room?.id
-  const activeRoom = room ?? rooms[0]
+  // 網址沒有指定聊天室時顯示第一個，並固定下來：後端的清單會依最新訊息重新排序，
+  // 不固定的話別的聊天室來了新訊息，使用者正在打字的聊天室就被換掉
+  const [defaultRoomId, setDefaultRoomId] = useState<string>()
+  const defaultRoom = rooms.find(({ id }) => id === defaultRoomId) ?? rooms[0]
+  if (defaultRoom && defaultRoom.id !== defaultRoomId) setDefaultRoomId(defaultRoom.id)
+  const activeRoom = room ?? defaultRoom
   const activeRoomId = activeRoom?.id
   const roomDraft = activeRoomId ? drafts[activeRoomId] : undefined
   const draft = roomDraft?.text ?? ''
@@ -85,7 +88,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
     (dialog.routeRoomId !== roomId ||
       !actionRoom ||
       actionRoom.id !== activeRoomId ||
-      !roomActions(actionRoom, user.id).includes(dialog.action))
+      !roomActions(actionRoom, user.id, features).includes(dialog.action))
   if (actionUnavailable) setDialog(null)
   const friends = new Set(rooms.flatMap((entry) => (entry.kind === 'direct' ? entry.memberIds.filter((id) => id !== user.id) : [])))
   const contacts = directory.filter(({ id }) => id !== user.id)
@@ -96,6 +99,15 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
     [navigate],
   )
   useTopBarTabs(tabs)
+
+  // 停在通訊管理的期間，資料層用較短的間隔重新讀取（後端模式）
+  useEffect(() => watch(), [watch])
+
+  // 畫面上顯示的聊天室：資料層據此讀取它的訊息（後端模式）
+  useEffect(() => {
+    setOpenRoom(activeRoomId)
+  }, [activeRoomId, setOpenRoom])
+  useEffect(() => () => setOpenRoom(undefined), [setOpenRoom])
 
   useEffect(() => {
     if (dialog !== null || !dialogTrigger.current) return
@@ -136,8 +148,8 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
 
   async function addFriend(id: number) {
     if (!contacts.some((entry) => entry.id === id)) return
-    const entry = directRoom(user, id)
-    if (await addRoom(entry)) openRoom(entry.id)
+    const friendRoomId = await befriend(id)
+    if (friendRoomId) openRoom(friendRoomId)
   }
 
   async function createGroup(title: string, memberIds: number[], avatar?: File) {
@@ -155,14 +167,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
 
   async function sendMessage(attachment?: File) {
     if (!activeRoomId || messageLengthError(draft) || (!draft.trim() && !attachment)) return false
-    const message: Message = {
-      id: crypto.randomUUID(),
-      authorId: user.id,
-      text: draft.trim(),
-      sentAt: new Date().toISOString(),
-      attachment,
-    }
-    const sent = await updateRoom(activeRoomId, (current) => ({ ...current, messages: [...current.messages, message] }))
+    const sent = await send(activeRoomId, draft, attachment)
     if (sent) {
       updateDraft(activeRoomId, (current) => ({
         text: current.text === draft ? '' : current.text,
@@ -238,12 +243,20 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
               聊天室
             </h1>
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={(event) => openDialog('friend', event.currentTarget)}>
+              <Button
+                variant="secondary"
+                onClick={(event) => {
+                  refreshDirectory()
+                  openDialog('friend', event.currentTarget)
+                }}
+              >
                 <UserPlus size={16} aria-hidden="true" /> 加入好友
               </Button>
-              <Button variant="secondary" onClick={(event) => openDialog('group', event.currentTarget)}>
-                <Plus size={16} aria-hidden="true" /> 建立群組
-              </Button>
+              {features.groups && (
+                <Button variant="secondary" onClick={(event) => openDialog('group', event.currentTarget)}>
+                  <Plus size={16} aria-hidden="true" /> 建立群組
+                </Button>
+              )}
             </div>
           </header>
           <nav aria-label="聊天室" className="flex-1 overflow-y-auto p-2">
@@ -255,7 +268,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
                 const selected = entry.id === activeRoomId
                 const selectedStyle = entry.kind === 'notes' ? 'bg-yellow-100' : 'bg-teal-100'
                 const hoverStyle = entry.kind === 'notes' ? 'hover:bg-yellow-50' : 'hover:bg-teal-50'
-                const latest = entry.messages.at(-1)
+                const latest = latestMessage(entry)
                 const lastSentAt = latest ? new Date(latest.sentAt) : undefined
                 const lastSentDay = lastSentAt ? messageDay.format(lastSentAt) : undefined
                 const lastSentTime = lastSentAt ? messageTime.format(lastSentAt) : undefined
@@ -297,7 +310,7 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
                         </span>
                         {(latest || muted || unread > 0) && (
                           <span className="flex items-center gap-2">
-                            <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{latest && messagePreview(latest)}</span>
+                            <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{latest?.text}</span>
                             {muted && <BellOff size={14} aria-label="通知已靜音" className="shrink-0 text-ink-2" />}
                             {unread > 0 && (
                               <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning px-1.5 font-mono text-xs font-bold text-paper">
@@ -328,9 +341,13 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
               attachment={roomDraft?.attachment}
               onAttachmentChange={(attachment) => updateDraft(activeRoom.id, (current) => ({ ...current, attachment }))}
               onSend={sendMessage}
-              canMarkRead={openRoomId === activeRoom.id && dialog === null}
+              // 網址沒有指定聊天室時，寬畫面右側顯示的預設聊天室也算開著；聊天區有沒有顯示由 ConversationPanel 判斷
+              canMarkRead={!switching && dialog === null}
               onRead={markRead}
               saving={saving}
+              features={features}
+              onLoadEarlier={() => loadEarlier(activeRoom.id)}
+              onReloadMessages={() => reloadMessages(activeRoom.id)}
               onSetPinned={setPinned}
               onAction={roomAction}
               messageTarget={messageTarget?.roomId === activeRoomId ? messageTarget : undefined}
@@ -338,13 +355,24 @@ function MessagesWorkspace({ user, roomId }: { user: User; roomId?: string }) {
             />
           ) : (
             <div className="mx-auto w-full px-4 [&>div]:max-w-full">
-              <EmptyState title="目前沒有聊天室" description="可以加入好友或建立群組開始對話。" />
+              <EmptyState
+                title="目前沒有聊天室"
+                description={features.groups ? '可以加入好友或建立群組開始對話。' : '可以加入好友開始對話。'}
+              />
             </div>
           )}
         </div>
       </div>
       {dialog === 'friend' && (
-        <DirectoryDialog mode="friend" contacts={contacts} friends={friends} onClose={closeDialog} onAddFriend={addFriend} />
+        <DirectoryDialog
+          mode="friend"
+          contacts={contacts}
+          loading={directoryState === 'loading'}
+          loadFailed={directoryState === 'failed'}
+          friends={friends}
+          onClose={closeDialog}
+          onAddFriend={addFriend}
+        />
       )}
       {dialog === 'group' && <DirectoryDialog mode="group" contacts={contacts} onClose={closeDialog} onCreateGroup={createGroup} />}
       {actionRoom && dialog && typeof dialog === 'object' && (

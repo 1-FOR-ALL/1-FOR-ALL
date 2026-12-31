@@ -10,16 +10,27 @@ import { FooterActions, PageHeader } from '../components/ui'
 import { useFileProjects } from '../domain/projects'
 import { templateInfo } from '../domain/docs'
 import { today } from '../domain/format'
-import { defaultLocationKey, storageLocations, type StorageLocation } from '../domain/locations'
+import { defaultLocationKey, locationKey as keyOf, storageLocations, type StorageLocation } from '../domain/locations'
+import { can } from '../domain/permissions'
 import type { DocTemplate } from '../domain/types'
-import { createDocument, MISSING_FOLDER, validateDocument, type DocumentInput } from '../store/actions'
+import {
+  createDocument,
+  MISSING_FOLDER,
+  validateDocument,
+  hasDocumentErrors,
+  type DocumentErrors,
+  type DocumentInput,
+} from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { homeHref, locationHref, parseLocation, resolveArea } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
 import { useSubmitting } from '../components/useSubmitting'
 
 type Result =
-  { type: 'saved'; title: string; location: StorageLocation } | { type: 'failed'; message: string } | { type: 'missing'; label: string }
+  | { type: 'saved'; title: string; location: StorageLocation }
+  | { type: 'failed'; message: string }
+  | { type: 'missing'; label: string }
+  | { type: 'denied'; label: string; reason: string }
 
 /** 新增文件（設計稿 2、2-1、2-2、2-3）：步驟 1 選模板與存放位置、步驟 2 填寫文件 */
 export function NewDocumentPage() {
@@ -41,11 +52,14 @@ export function NewDocumentPage() {
     setVisited([...visited, origin])
   }
   const locations = storageLocations(currentUser, items, projects, origin, visited)
-  const [locationKey, setLocationKey] = useState(() => defaultLocationKey(locations, origin))
+  // 進來時的位置先記下：專案的權限還沒讀到時不在選項裡（下拉選單暫時顯示預設位置），讀到且允許後自動選回來
+  const [locationKey, setLocationKey] = useState(() =>
+    origin ? keyOf(origin.area, origin.parentId) : defaultLocationKey(locations, origin),
+  )
   const [step, setStep] = useState<1 | 2>(1)
   const [template, setTemplate] = useState<DocTemplate>('blank')
   const [form, setForm] = useState<DocumentInput>({ template: 'blank', title: '', date: today(), body: '' })
-  const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
+  const [errors, setErrors] = useState<DocumentErrors>({})
   const [result, setResult] = useState<Result | null>(null)
 
   const location =
@@ -68,8 +82,13 @@ export function NewDocumentPage() {
     run(async () => {
       const validation = validateDocument(form)
       setErrors(validation)
-      if (validation.title || validation.date) return
-      if (!chosenNow) return setResult({ type: 'missing', label: chosen.label })
+      if (hasDocumentErrors(validation)) return
+      if (!chosenNow) {
+        // 表單開著時權限改成不允許（例如專案的 can_upload 變成 false）：不送出、不改存別處，請使用者重新選擇
+        const permission = can(currentUser, 'upload', chosen.area)
+        if (!permission.allowed) return setResult({ type: 'denied', label: chosen.label, reason: permission.reason })
+        return setResult({ type: 'missing', label: chosen.label })
+      }
       const saved = await createDocument(chosenNow.area, chosenNow.parentId, form, currentUser.id)
       if (saved.ok) return setResult({ type: 'saved', title: saved.value.name, location: chosenNow })
       if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
@@ -156,6 +175,27 @@ export function NewDocumentPage() {
           }
         >
           <p>「{result.label}」已被刪除，文件尚未儲存。</p>
+          <p className="text-ink-2">您填寫的內容已保留，請重新選擇存放位置後再儲存。</p>
+        </MessageDialog>
+      )}
+      {result?.type === 'denied' && (
+        <MessageDialog
+          title="無法存到這個位置"
+          onClose={() => setResult(null)}
+          actions={
+            <Button
+              onClick={() => {
+                setResult(null)
+                setStep(1)
+              }}
+            >
+              重新選擇存放位置
+            </Button>
+          }
+        >
+          <p>
+            無法存到「{result.label}」：{result.reason.replace(/。$/, '')}。文件尚未儲存。
+          </p>
           <p className="text-ink-2">您填寫的內容已保留，請重新選擇存放位置後再儲存。</p>
         </MessageDialog>
       )}

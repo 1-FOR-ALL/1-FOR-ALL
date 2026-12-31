@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { ALL_DAY_LABEL, EVENT_SCOPE_LABELS, type CalendarEvent } from '../calendar'
-import { getCalendarCells, getDateKey, WEEKDAYS } from '../utils/calendarDates'
+import { getCalendarCells, getDateKey, WEEK_COLUMNS } from '../utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes, getOccurrenceKey } from '../utils/calendarOccurrences'
 
 type DayEvents = ReturnType<typeof getCalendarOccurrences>
@@ -233,7 +233,7 @@ function ExportPreview({
                 <table className="calendar-export-month" aria-label="月曆">
                   <thead>
                     <tr>
-                      {WEEKDAYS.map((day) => (
+                      {WEEK_COLUMNS.map((day) => (
                         <th key={day} scope="col">
                           {day}
                         </th>

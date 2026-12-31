@@ -23,7 +23,7 @@ export function locationLabel(items: readonly FileItem[], projects: readonly Pro
 }
 
 /**
- * 存放位置選項：個人檔案區、每個專案、可上傳時的部門檔案區（皆為根目錄），
+ * 存放位置選項：個人檔案區、可上傳時的專案與部門檔案區（皆為根目錄），
  * 再加上使用者進來時所在的資料夾（若不是根目錄）。
  * keep 為這個頁籤先前開啟過的位置（頁籤重用時網址換成新位置，卡片已選的舊資料夾仍要能選）；
  * 資料夾都要還在且可上傳。
@@ -41,10 +41,12 @@ export function storageLocations(
     area,
     parentId,
   })
-  const roots: FileArea[] = [
-    { type: 'personal', ownerId: user.id },
-    ...projects.map((project) => ({ type: 'project', projectId: project.id }) as const),
-  ]
+  const roots: FileArea[] = [{ type: 'personal', ownerId: user.id }]
+  // 專案根目錄也要能上傳（後端模式含 can_upload；權限還沒讀到或讀取失敗時不列出）
+  for (const project of projects) {
+    const area: FileArea = { type: 'project', projectId: project.id }
+    if (can(user, 'upload', area).allowed) roots.push(area)
+  }
   // 一般使用者只有自己部門；管理員列出全部部門
   const departments = user.department ? [user.department] : user.role === 'admin' ? (Object.keys(departmentLabels) as Department[]) : []
   for (const department of departments) {

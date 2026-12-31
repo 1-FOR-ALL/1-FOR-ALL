@@ -22,7 +22,7 @@ import {
   type EventScope,
 } from './calendar'
 import { useCalendarEvents } from './calendarEventsContext'
-import { addDays, getCalendarCells, getDateKey, getWeekDates, WEEKDAYS } from './utils/calendarDates'
+import { addDays, companyDateTime, getCalendarCells, getDateKey, getWeekDates, WEEK_COLUMNS } from './utils/calendarDates'
 import { getCalendarOccurrences, getEventDayTimes, getOccurrenceKey } from './utils/calendarOccurrences'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import './CalendarPage.css'
@@ -43,7 +43,7 @@ const FILTERS: { id: CalendarFilter; label: string; color?: string }[] = [
 export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
   const { currentUser } = useCurrentUser()
   const { remote, events, dispatch, unreadNoticesByEvent, markEventRead } = useCalendarEvents()
-  const todayKey = remote?.today ?? getDateKey(new Date())
+  const todayKey = remote?.today ?? companyDateTime().date
   const [visibleDate, setVisibleDate] = useState(() => new Date(`${requestedDay ?? todayKey}T00:00:00`))
   const [view, setView] = useState<CalendarView>(requestedDay ? 'day' : 'month')
   const [previousRequestedDay, setPreviousRequestedDay] = useState(requestedDay)
@@ -595,7 +595,7 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
 
               {view === 'month' ? (
                 <div className="calendar-grid" role="grid" aria-label={`${year} 年 ${month + 1} 月`}>
-                  {WEEKDAYS.map((weekday) => (
+                  {WEEK_COLUMNS.map((weekday) => (
                     <div className="weekday" role="columnheader" key={weekday}>
                       {weekday}
                     </div>

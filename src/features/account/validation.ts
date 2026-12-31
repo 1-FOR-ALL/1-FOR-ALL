@@ -19,6 +19,21 @@ export function validatePhone(input: string): FieldResult<string> {
   return { ok: true, value }
 }
 
+export const BACKEND_PHONE_FORMAT_ERROR = '電話格式為 09XX-XXX-XXX'
+
+/**
+ * 後端模式的電話（和後端相同的格式 09XX-XXX-XXX）：去掉前後空白；空白代表清除（null）；
+ * 也接受 09 開頭的 10 位數字，統一成 09XX-XXX-XXX 送出
+ */
+export function validateBackendPhone(input: string): FieldResult<string | null> {
+  const value = input.trim()
+  if (value === '') return { ok: true, value: null }
+  if (/^09\d{2}-\d{3}-\d{3}$/.test(value)) return { ok: true, value }
+  const digits = /^(09\d{2})(\d{3})(\d{3})$/.exec(value)
+  if (digits) return { ok: true, value: `${digits[1]}-${digits[2]}-${digits[3]}` }
+  return { ok: false, error: BACKEND_PHONE_FORMAT_ERROR }
+}
+
 export type PasswordRuleId = 'length' | 'upper' | 'lower' | 'digit' | 'symbol' | 'history'
 
 export interface PasswordRule {

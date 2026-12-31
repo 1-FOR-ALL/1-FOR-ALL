@@ -1,7 +1,10 @@
 import { availability, contentKind } from '../domain/availability'
 import { formatDate } from '../domain/format'
 import type { DocContent, FileItem } from '../domain/types'
+import { downloadUrl } from './apiCalls'
 import { loadBlob } from './blobStore'
+import { loadDocContent } from './docContent'
+import { DOWNLOAD_FAILED } from './download'
 
 /*
  * 列印（Browser print）：把要印的內容放進只在列印時顯示的容器，再呼叫瀏覽器內建的 window.print()，
@@ -78,7 +81,7 @@ function printImage(url: string): Promise<void> {
     const image = document.createElement('img')
     image.alt = ''
     const start = () => {
-      printContainer(cleanup, () => URL.revokeObjectURL(url))
+      printContainer(cleanup, () => url.startsWith('blob:') && URL.revokeObjectURL(url))
       resolve()
     }
     image.onload = start
@@ -120,7 +123,20 @@ export async function printItem(item: FileItem): Promise<PrintResult> {
   if (blocked) return { ok: false, error: blocked }
   const kind = contentKind(item)
   if (kind === 'doc') {
-    printDocument(item.doc!)
+    try {
+      printDocument(item.doc ?? (await loadDocContent(item)))
+    } catch {
+      return { ok: false, error: DOWNLOAD_FAILED }
+    }
+    return { ok: true }
+  }
+  if (item.remote) {
+    // 只剩圖片（PDF 已由 availability 擋下）：<img> 顯示網址不受跨網域限制
+    try {
+      await printImage(await downloadUrl(item.id, true))
+    } catch {
+      return { ok: false, error: DOWNLOAD_FAILED }
+    }
     return { ok: true }
   }
   const loaded = await loadBlob(item.blobKey!)

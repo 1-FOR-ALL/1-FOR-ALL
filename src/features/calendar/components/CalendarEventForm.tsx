@@ -11,7 +11,7 @@ import {
 } from '../calendar'
 import { DEMO_DEPARTMENTS } from '../data/mockEvents'
 import { getCalendarDepartments } from '../utils/calendarDepartments'
-import { companyNow, getDateKey, WEEKDAYS } from '../utils/calendarDates'
+import { companyDateTime, WEEKDAYS } from '../utils/calendarDates'
 import { CalendarParticipantPicker } from './CalendarParticipantPicker'
 
 const SCOPES = Object.keys(EVENT_SCOPE_LABELS) as EventScope[]
@@ -32,19 +32,20 @@ const ORDINALS = ['一', '二', '三', '四', '五']
 
 // 當日期是今天，預填下一個半小時及其結束時間。
 
-function getInitialTimes(initialDate: string, personalOnly: boolean) {
-  const now = personalOnly ? companyNow() : new Date()
-  const today = getDateKey(now)
+function getInitialTimes(initialDate: string) {
+  const now = companyDateTime()
+  const today = now.date
   if (initialDate > today) return { date: initialDate, endDate: initialDate, time: '09:00', endTime: '09:30', allDayDate: initialDate }
   const halfHour = 30 * 60_000
-  const start = new Date((Math.floor(now.getTime() / halfHour) + 1) * halfHour)
-  const end = new Date(start.getTime() + halfHour)
+  const startAt = (Math.floor(now.timestamp / halfHour) + 1) * halfHour
+  const start = companyDateTime(startAt)
+  const end = companyDateTime(startAt + halfHour)
   return {
-    date: getDateKey(start),
-    endDate: getDateKey(end),
+    date: start.date,
+    endDate: end.date,
     allDayDate: today,
-    time: start.toTimeString().slice(0, 5),
-    endTime: end.toTimeString().slice(0, 5),
+    time: start.time,
+    endTime: end.time,
   }
 }
 
@@ -67,7 +68,7 @@ export function CalendarEventForm({
   onCancel: () => void
 }) {
   const fieldId = useId()
-  const today = getDateKey(personalOnly ? companyNow() : new Date())
+  const today = companyDateTime().date
   const [initial] = useState(() =>
     editingEvent
       ? {
@@ -77,7 +78,7 @@ export function CalendarEventForm({
           time: editingEvent.allDay ? '09:00' : editingEvent.time,
           endTime: editingEvent.allDay ? '09:30' : editingEvent.endTime,
         }
-      : getInitialTimes(initialDate, personalOnly),
+      : getInitialTimes(initialDate),
   )
   const [date, setDate] = useState(initial.date)
   const [endDate, setEndDate] = useState(initial.endDate)
@@ -147,7 +148,7 @@ export function CalendarEventForm({
     const endDate = String(data.get('endDate') ?? '')
     const time = allDay ? '' : String(data.get('time') ?? '')
     const endTime = allDay ? '' : String(data.get('endTime') ?? '')
-    const now = personalOnly ? companyNow() : new Date()
+    const now = companyDateTime()
     const originalStartDate = personalOnly ? !!editingEvent : editingEvent?.date === date
     const interval = frequency === 'custom' ? Number(data.get('repeatInterval')) : 1
     const nextErrors: FieldErrors = {}
@@ -163,12 +164,12 @@ export function CalendarEventForm({
       nextErrors.meetingLink = '請輸入有效的 HTTP 或 HTTPS 會議連結'
     }
     if (!date) nextErrors.date = '請選擇開始日期'
-    else if (!originalStartDate && date < getDateKey(now)) nextErrors.date = '開始日期不可早於今天'
+    else if (!originalStartDate && date < now.date) nextErrors.date = '開始日期不可早於今天'
     if (!endDate) nextErrors.endDate = '請選擇結束日期'
     else if (date && endDate < date) nextErrors.endDate = '結束日期不可早於開始日期'
     if (!allDay) {
       if (!time) nextErrors.time = '請選擇開始時間'
-      else if (!originalStartDate && date && new Date(`${date}T${time}`) <= now) nextErrors.time = '開始時間須晚於現在'
+      else if (!originalStartDate && date && Date.parse(`${date}T${time}+08:00`) <= now.timestamp) nextErrors.time = '開始時間須晚於現在'
       if (!endTime) nextErrors.endTime = '請選擇結束時間'
       else if (date === endDate && time && endTime <= time) nextErrors.endTime = '結束時間須晚於開始時間'
     }

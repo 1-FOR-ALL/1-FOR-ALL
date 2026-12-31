@@ -47,7 +47,7 @@ describe('calendar form and all-day regressions', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    vi.setSystemTime(new Date(2026, 11, 28, 23, 45))
+    vi.setSystemTime(new Date('2026-12-28T23:45:00+08:00'))
     onSave.mockClear()
     container = document.createElement('div')
     document.body.append(container)
@@ -92,6 +92,25 @@ describe('calendar form and all-day regressions', () => {
           expect.objectContaining({ date: '2026-12-29', allDay: true, repeat: expect.objectContaining({ interval: Number(value) }) }),
         )
     }
+  })
+
+  // spectra-scenario: calendar-week-start / Taipei event time / New York spring transition
+  // spectra-scenario: calendar-week-start / Taipei event time / Validate the start in Taipei
+  it('uses Taipei time during the New York daylight saving gap', async () => {
+    vi.setSystemTime(new Date('2026-03-07T18:10:00Z'))
+    await renderForm(undefined, false, '2026-03-08')
+    expect(field('time').value).toBe('02:30')
+    expect(field('endTime').value).toBe('03:00')
+    field('title').value = '台北會議'
+    field('time').value = '02:00'
+    field('endTime').value = '02:30'
+    await submit()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('開始時間須晚於現在')
+    field('time').value = '03:00'
+    field('endTime').value = '03:30'
+    await submit()
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-03-08', time: '03:00', endTime: '03:30' }))
   })
 
   it('allows an all-day event today even after 23:30, without workday times', async () => {

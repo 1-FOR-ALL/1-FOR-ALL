@@ -14,6 +14,17 @@ async function openBell(): Promise<string> {
 
 const dispatchButton = () => visible<HTMLButtonElement>('button').find((button) => button.textContent === '派發') as HTMLButtonElement
 
+/**
+ * 按「派發」並等對話框出現：負載高（大量平行執行）時，勾選後的畫面或人員清單可能還沒更新完。
+ * 先確認按鈕可按，失敗時訊息會指出是勾選沒生效，而不是只看到對話框是 null
+ */
+async function openDispatch() {
+  expect(dispatchButton().disabled).toBe(false)
+  await click(dispatchButton())
+  for (let index = 0; index < 20 && (!dialog() || dialog()!.textContent!.includes('載入中…')); index++) await settle(1)
+  expect(dialog()).not.toBeNull()
+}
+
 describe('Dispatch files to colleagues: list', () => {
   it('starts with nothing selected; folders have no checkbox; select all picks the page', async () => {
     app = await mountFiles('/files/dispatch', 9)
@@ -30,7 +41,7 @@ describe('Dispatch files to colleagues: list', () => {
     app = await mountFiles('/files/dispatch?area=department', 9)
     await click(byLabel('選取 2027_人事預算.xlsx'))
     expect(pageText()).toContain('已選取 1 個檔案')
-    await click(dispatchButton())
+    await openDispatch()
     expect(dialog()?.getAttribute('aria-label')).toBe('權限不足')
     expect(pageText()).toContain('您沒有派發「2027_人事預算.xlsx」的權限。')
     expect(pageText()).toContain('部門機密檔案僅限部門主管派發。')
@@ -42,7 +53,7 @@ describe('Dispatch files to colleagues: people and result', () => {
     app = await mountFiles('/files/dispatch', 9)
     await click(byLabel('選取 Q4_行銷企劃_v2.pptx'))
     await click(byLabel('選取 客戶拜訪報告_A公司.pdf'))
-    await click(dispatchButton())
+    await openDispatch()
     expect(dialog()?.getAttribute('aria-label')).toBe('選取派發人員')
     expect(pageText()).toContain('派發檔案：Q4_行銷企劃_v2.pptx、客戶拜訪報告_A公司.pdf')
 
@@ -84,7 +95,7 @@ describe('Dispatch files to colleagues: people and result', () => {
   it('keeping 同時發送通知 checked says the recipient is notified', async () => {
     app = await mountFiles('/files/dispatch', 9)
     await click(byLabel('選取 Q4_行銷企劃_v2.pptx'))
-    await click(dispatchButton())
+    await openDispatch()
     await type(dialog()!.querySelector<HTMLInputElement>('input[placeholder="搜尋姓名"]')!, '林')
     await click(dialog()!.querySelector('[aria-label="人員"] input[type="checkbox"]')!)
     await click(byText('確認派發'))
@@ -104,7 +115,7 @@ describe('Dispatch after a source was deleted', () => {
   it('says the file is gone, drops it from the selection and creates nothing', async () => {
     app = await mountFiles('/files/dispatch', 9)
     await click(byLabel('選取 Q4_行銷企劃_v2.pptx'))
-    await click(dispatchButton())
+    await openDispatch()
     await type(dialog()!.querySelector<HTMLInputElement>('input[placeholder="搜尋姓名"]')!, '林')
     await click(dialog()!.querySelector('[aria-label="人員"] input[type="checkbox"]')!)
 

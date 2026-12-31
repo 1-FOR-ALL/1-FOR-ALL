@@ -23,6 +23,8 @@ import { useCalendarEvents } from '../calendar/calendarEventsContext'
 import { currentDay } from '../attendance/attendanceApi'
 import { getCalendarOccurrences } from '../calendar/utils/calendarOccurrences'
 import { useProjects } from '../projects/api'
+import { isRemoteMode } from '../projects/mode'
+import { MY_TASKS, useRemoteTaskLists } from '../projects/useRemoteTaskLists'
 import { useTaskStats } from '../projects/useTaskStats'
 import { taskWorkspace } from '../task-dispatch/access'
 import { TASK_STATUS_LABELS } from '../task-dispatch/model'
@@ -68,6 +70,11 @@ function DetailLink({ to, children, shared = false }: { to: string; children: Re
       <ArrowRight size={16} aria-hidden="true" />
     </Link>
   )
+}
+
+/** 同一區有多個資料來源讀不到時，把說明串在一起 */
+function notices(...items: (string | undefined)[]) {
+  return items.filter(Boolean).join('；') || undefined
 }
 
 type DashboardItem = {
@@ -127,10 +134,18 @@ export function HomePage() {
       day,
       day,
     )[day] ?? []
-  const taskSnapshot = useTaskStats()
+  const localTasks = useTaskStats()
+  // 後端模式改讀交辦任務頁同一份清單（GET /api/tasks），示範模式沿用本機存檔。
+  const remoteTasks = useRemoteTaskLists([MY_TASKS], currentUser.id)
+  const tasksRemote = isRemoteMode()
+  const remoteList = remoteTasks(MY_TASKS)
+  const taskSnapshot = tasksRemote ? (Array.isArray(remoteList) ? remoteList : []) : localTasks
+  // 任務清單還沒讀到時不能顯示「沒有待處理項目」，改說明任務成果的讀取狀態。
+  const taskNotice = tasksRemote && !Array.isArray(remoteList) ? `任務成果${remoteList === 'error' ? '暫時無法讀取' : '讀取中'}` : undefined
   // 訂閱專案封存與復原，讓可審核的任務成果筆數同步更新。
   useProjects()
-  const workspace = taskWorkspace({ version: 1, tasks: [...taskSnapshot] }, currentUser.id)
+  const actor = tasksRemote ? { id: currentUser.id, role: currentUser.role, department: currentUser.department } : undefined
+  const workspace = taskWorkspace({ version: 1, tasks: [...taskSnapshot], actor }, currentUser.id)
   const pendingReviews = pendingTaskReviews(taskSnapshot, currentUser.id)
   const pendingReviewIds = new Set(pendingReviews.map(({ id }) => id))
   const managedIds = new Set(workspace.tasks.map((task) => task.id))
@@ -246,13 +261,14 @@ export function HomePage() {
                 <DashboardItems
                   items={pending}
                   empty="目前沒有待處理項目"
-                  notice={
+                  notice={notices(
                     attendanceReviewer && reviewStatus
                       ? `請假申請${reviewStatus}`
                       : attendanceReviewer && limited?.pendingLeaves
                         ? '待審請假已達查詢上限'
-                        : undefined
-                  }
+                        : undefined,
+                    taskNotice,
+                  )}
                 />
               </section>
               <section aria-labelledby="home-progress" className="border-t border-line py-2">
@@ -262,9 +278,10 @@ export function HomePage() {
                 <DashboardItems
                   items={progress}
                   empty="暫無進度更新"
-                  notice={
-                    personalLeaveStatus ? `我的請假${personalLeaveStatus}` : limited?.personalLeaves ? '我的請假已達查詢上限' : undefined
-                  }
+                  notice={notices(
+                    personalLeaveStatus ? `我的請假${personalLeaveStatus}` : limited?.personalLeaves ? '我的請假已達查詢上限' : undefined,
+                    taskNotice,
+                  )}
                 />
               </section>
             </div>

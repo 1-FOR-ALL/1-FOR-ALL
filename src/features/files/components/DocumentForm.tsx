@@ -57,7 +57,7 @@ export function DocumentForm({
   /** 「步驟 2／2」；編輯時不顯示 */
   step?: string
   value: DocumentInput
-  errors: { title?: string; date?: string }
+  errors: { title?: string; date?: string; body?: string }
   locationText: string
   backLabel: string
   onBack: () => void
@@ -95,7 +95,13 @@ export function DocumentForm({
           error={errors.date}
         />
       </div>
-      <TextArea label="內文" value={value.body} onChange={(event) => onChange({ ...value, body: event.target.value })} className="flex-1" />
+      <TextArea
+        label="內文"
+        error={errors.body}
+        value={value.body}
+        onChange={(event) => onChange({ ...value, body: event.target.value })}
+        className="flex-1"
+      />
       <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-2">
         <p className="text-[13px] leading-5 text-ink-2">存放位置：{locationText}</p>
         <div className="flex gap-3">

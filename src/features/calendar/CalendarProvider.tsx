@@ -5,7 +5,7 @@ import { calendarReducer, initializeCalendar, noticeMarksEvent } from './calenda
 import { MOCK_CALENDAR_EVENTS } from './data/mockEvents'
 import { addReadInvitation, loadReadInvitations, saveReadInvitation, subscribeToReadInvitations } from './utils/calendarInvitations'
 
-import { companyNow, getDateKey } from './utils/calendarDates'
+import { companyDateTime } from './utils/calendarDates'
 import { isApiEnabled } from '../../lib/api/client'
 import { listEvents } from './calendarApi'
 import type { CalendarEvent } from './calendar'
@@ -16,7 +16,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
 }
 
 function readToday() {
-  return getDateKey(companyNow())
+  return companyDateTime().date
 }
 
 // 首頁與日期檢視分開載入。導覽期間保留同帳號上一批資料，由畫面依新區間展開。
