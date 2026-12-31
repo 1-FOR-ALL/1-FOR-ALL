@@ -63,6 +63,8 @@ export interface Room {
   /** 這個聊天室的訊息讀取狀態（後端模式）；沒有時視為已讀取完成 */
   /** 這個聊天室上一次傳送沒有成功的原因（後端模式）：只在這個聊天室顯示，直到再次送出 */
   sendError?: string
+  /** 上一次載入更早的訊息沒有成功的原因（後端模式）：顯示在「載入更早的訊息」旁，成功後清除 */
+  earlierError?: string
   messagesState?: MessagesLoadState
 }
 

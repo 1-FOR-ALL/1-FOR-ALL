@@ -239,7 +239,7 @@ describe('後端模式：傳送結果不明的提示', () => {
     await act(async () => void router.navigate('/messages/chat/2'))
     await wait()
     expect(heading()).toContain('聊天室 2')
-    await act(async () => finish({ ok: false, error: UNKNOWN, refresh: true }))
+    await act(async () => finish({ ok: false, error: UNKNOWN, refresh: true, roomGone: false }))
     await wait()
     expect(document.body.textContent).not.toContain(UNKNOWN)
 
@@ -263,5 +263,84 @@ describe('後端模式：傳送結果不明的提示', () => {
     await act(async () => void router.navigate('/messages/chat/1'))
     await wait()
     expect(document.body.textContent).toContain(UNKNOWN)
+  })
+
+  it('送出的聊天室之後從清單消失時，舊的提示不會出現在別的聊天室', async () => {
+    rooms.mockResolvedValue([room('1', '10'), room('2', '20')])
+    messagesOf.mockResolvedValue({ messages: [message('10')], hasMore: false })
+    send.mockResolvedValueOnce({ ok: false, error: UNKNOWN, refresh: true, roomGone: false })
+    const router = await mount('/messages/chat/1')
+    await type('給 A 的訊息')
+    await act(async () => document.querySelector('form')!.requestSubmit())
+    await wait()
+    expect(document.body.textContent).toContain(UNKNOWN)
+
+    await act(async () => void router.navigate('/messages/chat/2'))
+    await wait()
+    expect(heading()).toContain('聊天室 2')
+    expect(document.body.textContent).not.toContain(UNKNOWN)
+
+    // 下一輪清單裡已經沒有 A
+    rooms.mockResolvedValue([room('2', '20')])
+    await wait(5_000)
+    expect(heading()).toContain('聊天室 2')
+    expect(document.body.textContent).not.toContain(UNKNOWN)
+  })
+})
+
+describe('後端模式：載入更早的訊息失敗', () => {
+  const EARLIER_FAILED = '無法載入更早的訊息，請稍後再試。'
+  const press = (name: string) =>
+    act(async () => [...document.querySelectorAll('button')].find((entry) => entry.textContent?.trim().includes(name))!.click())
+  const shown = () => [...document.querySelectorAll('[role="log"] li[id^="message-"]')].map((entry) => entry.id)
+  const pages = (earlier: () => Promise<{ messages: Message[]; hasMore: boolean }>) =>
+    messagesOf.mockImplementation(async (id, query) => {
+      if (query?.before) return earlier()
+      return id === '1' ? { messages: [message('10')], hasMore: true } : { messages: [message('20')], hasMore: false }
+    })
+
+  it('提示只顯示在原本的聊天室，切回去後可以重試', async () => {
+    rooms.mockResolvedValue([room('1', '10'), room('2', '20')])
+    let fail!: (error: unknown) => void
+    const earlier = vi.fn(() => new Promise<{ messages: Message[]; hasMore: boolean }>((_, reject) => void (fail = reject)))
+    pages(earlier)
+    const router = await mount('/messages/chat/1')
+    await press('載入更早的訊息')
+    expect(messagesOf).toHaveBeenCalledWith('1', { before: '10' }, expect.anything())
+
+    await act(async () => void router.navigate('/messages/chat/2'))
+    await wait()
+    expect(heading()).toContain('聊天室 2')
+    await act(async () => fail(new Error('連線失敗')))
+    await wait()
+    expect(document.body.textContent).not.toContain(EARLIER_FAILED)
+
+    await act(async () => void router.navigate('/messages/chat/1'))
+    await wait()
+    expect(document.body.textContent).toContain(EARLIER_FAILED)
+    earlier.mockResolvedValueOnce({ messages: [message('9')], hasMore: false })
+    await press('載入更早的訊息')
+    await wait()
+    expect(shown()).toEqual(['message-9', 'message-10'])
+    expect(document.body.textContent).not.toContain(EARLIER_FAILED)
+  })
+
+  it('第一次失敗、重試成功後，提示與按鈕都消失', async () => {
+    rooms.mockResolvedValue([room('1', '10')])
+    const earlier = vi
+      .fn<() => Promise<{ messages: Message[]; hasMore: boolean }>>()
+      .mockRejectedValueOnce(new Error('連線失敗'))
+      .mockResolvedValueOnce({ messages: [message('9')], hasMore: false })
+    pages(earlier)
+    await mount('/messages/chat/1')
+    await press('載入更早的訊息')
+    await wait()
+    expect(document.body.textContent).toContain(EARLIER_FAILED)
+
+    await press('載入更早的訊息')
+    await wait()
+    expect(shown()).toEqual(['message-9', 'message-10'])
+    expect(document.body.textContent).not.toContain(EARLIER_FAILED)
+    expect(document.body.textContent).not.toContain('載入更早的訊息')
   })
 })

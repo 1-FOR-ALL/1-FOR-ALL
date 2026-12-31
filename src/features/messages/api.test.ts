@@ -210,7 +210,7 @@ describe('傳送文字訊息', () => {
     [413, '無法傳送訊息，請稍後再試。', false],
   ])('後端回應 %i 時的提示與是否重新讀取', async (status, error, refresh) => {
     request.mockRejectedValue(rejected(status))
-    expect(await postMessage('12', '午安')).toEqual({ ok: false, error, refresh })
+    expect(await postMessage('12', '午安')).toEqual({ ok: false, error, refresh, roomGone: status === 404 })
   })
 
   it('無法確認是否送出時不重送', async () => {
@@ -221,7 +221,12 @@ describe('傳送文字訊息', () => {
 
   it('成功但回應格式不符時當成無法確認，請資料層重新讀取', async () => {
     request.mockResolvedValue({ id: '50' })
-    expect(await postMessage('12', '午安')).toEqual({ ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true })
+    expect(await postMessage('12', '午安')).toEqual({
+      ok: false,
+      error: '無法確認訊息是否送出，請確認聊天室後再試。',
+      refresh: true,
+      roomGone: false,
+    })
   })
 })
 

@@ -154,7 +154,9 @@ export function loadFailureReason(error: unknown): string {
 const statusOf = (error: unknown) => (error instanceof ApiError ? error.status : -1)
 const ROOM_GONE = '這個聊天室已不存在，或你已不是成員。'
 
-export type SendResult = { ok: true; message: Message } | { ok: false; error: string; refresh: boolean }
+export type SendResult =
+  | { ok: true; message: Message }
+  | { ok: false; error: string; refresh: boolean; /** 後端回 404：聊天室已不存在，或登入者已不是成員 */ roomGone: boolean }
 
 /**
  * POST /api/conversations/:id/messages：傳文字訊息。
@@ -171,15 +173,20 @@ export async function postMessage(roomId: string, text: string): Promise<SendRes
   } catch (error) {
     switch (statusOf(error)) {
       case 401:
-        return { ok: false, error: '', refresh: false }
+        return { ok: false, error: '', refresh: false, roomGone: false }
       case 0:
-        return { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true }
+        return { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false }
       case 400:
-        return { ok: false, error: '訊息內容不符合規定，請修改後再試（訊息最多 5000 字，表情符號可能算 2 字以上）。', refresh: false }
+        return {
+          ok: false,
+          error: '訊息內容不符合規定，請修改後再試（訊息最多 5000 字，表情符號可能算 2 字以上）。',
+          refresh: false,
+          roomGone: false,
+        }
       case 404:
-        return { ok: false, error: ROOM_GONE, refresh: true }
+        return { ok: false, error: ROOM_GONE, refresh: true, roomGone: true }
       default:
-        return { ok: false, error: '無法傳送訊息，請稍後再試。', refresh: false }
+        return { ok: false, error: '無法傳送訊息，請稍後再試。', refresh: false, roomGone: false }
     }
   }
 }

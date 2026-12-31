@@ -253,10 +253,11 @@ export function ConversationPanel({
               </li>
             )}
             {room.hasEarlier && (
-              <li className="flex justify-center">
+              <li className="flex flex-col items-center gap-2">
                 <Button variant="secondary" disabled={loadingEarlier} onClick={() => void loadEarlier()}>
                   {loadingEarlier ? '載入中…' : '載入更早的訊息'}
                 </Button>
+                {room.earlierError && !loadingEarlier && <FieldError>{room.earlierError}</FieldError>}
               </li>
             )}
             {room.messages.map(({ id, authorId, authorName, text, sentAt, attachment, attachmentName, automated }, index) => {

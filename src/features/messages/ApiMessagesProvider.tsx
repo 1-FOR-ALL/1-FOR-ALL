@@ -129,6 +129,8 @@ interface Thread {
    * 自己剛傳出去的訊息會先加進 messages，但不會推進這個位置，別人在那之前傳的訊息才不會被跳過。
    */
   synced?: string
+  /** 上一次載入更早的訊息沒有成功的原因 */
+  earlierError?: string
 }
 
 /** 後端的訊息 id 是遞增的整數（以字串回傳） */
@@ -192,6 +194,7 @@ function createSession(userId: number) {
         hasEarlier: thread?.hasEarlier ?? false,
         messagesState: thread?.state ?? 'loading',
         sendError: sendErrors.get(room.id),
+        earlierError: thread?.earlierError,
         unread: read && (!last || !newer(last, read)) ? 0 : room.unread,
       }
     })
@@ -234,14 +237,11 @@ function createSession(userId: number) {
       // 上一次沒存成功的已讀：下一次捲到底時可以再送
       failedReads.forEach((id) => reportedReads.delete(id))
       failedReads.clear()
-      // 傳送失敗的聊天室已經不在清單裡：畫面會回到列表，原因改顯示在頁面上方
-      let goneError: string | undefined
-      sendErrors.forEach((error, id) => {
-        if (ids.has(id)) return
-        sendErrors.delete(id)
-        goneError = error
+      // 已經不在清單裡的聊天室：它的傳送提示一併清掉，不搬到別的聊天室
+      sendErrors.forEach((_, id) => {
+        if (!ids.has(id)) sendErrors.delete(id)
       })
-      emit({ loadState: 'ready', loadError: '', syncFailed: false, ...(goneError ? { writeError: goneError } : {}) })
+      emit({ loadState: 'ready', loadError: '', syncFailed: false })
       if (openId) syncThread(openId)
     } catch (error) {
       if (signal.aborted || request < appliedRequest || request <= staleRequest) return
@@ -334,14 +334,28 @@ function createSession(userId: number) {
     if (!oldest || threads[id]?.state !== 'ready' || busyThreads.has(id)) return
     busyThreads.add(id)
     const { signal } = controller
+    const before = threads[id]
+    if (before?.earlierError) {
+      setThread(id, { ...before, earlierError: undefined })
+      emit()
+    }
     try {
       const page = await fetchMessages(id, { before: oldest }, signal)
       const thread = threads[id]
       if (signal.aborted || !thread) return
-      setThread(id, { ...thread, messages: mergeMessages(thread.messages, page.messages), hasEarlier: page.hasMore })
+      setThread(id, {
+        ...thread,
+        messages: mergeMessages(thread.messages, page.messages),
+        hasEarlier: page.hasMore,
+        earlierError: undefined,
+      })
       emit()
     } catch {
-      if (!signal.aborted) emit({ writeError: '無法載入更早的訊息，請稍後再試。' })
+      // 原因記在這個聊天室：回應多晚回來都不會顯示在別的聊天室
+      const thread = threads[id]
+      if (signal.aborted || !thread) return
+      setThread(id, { ...thread, earlierError: '無法載入更早的訊息，請稍後再試。' })
+      emit()
     } finally {
       busyThreads.delete(id)
     }
@@ -372,8 +386,14 @@ function createSession(userId: number) {
     const result = await postMessage(id, text.trim())
     if (signal.aborted) return false
     if (!result.ok) {
-      sendErrors.set(id, result.error)
-      emit({ saving: false })
+      if (result.roomGone) {
+        // 聊天室會從清單消失、畫面回到列表：原因顯示在頁面上方，並標出是哪個聊天室
+        const title = summaries.find((entry) => entry.id === id)?.title
+        emit({ saving: false, writeError: title ? `聊天室「${title}」已不存在，或你已不是成員。` : result.error })
+      } else {
+        if (result.error) sendErrors.set(id, result.error)
+        emit({ saving: false })
+      }
       if (result.refresh) void refresh()
       return false
     }

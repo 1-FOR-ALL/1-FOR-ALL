@@ -328,6 +328,24 @@ describe('後端模式：聊天室的訊息', () => {
     expect(theRoom('1')?.hasEarlier).toBe(false)
   })
 
+  it('載入更早的訊息失敗時原因記在那個聊天室，重試成功後清除', async () => {
+    rooms.mockResolvedValue([room('1', { last: '10' }), room('2')])
+    messagesOf.mockResolvedValueOnce({ messages: [message('10')], hasMore: true })
+    await render()
+    await run(() => context.openRoom('1'))
+    messagesOf.mockRejectedValueOnce(new ApiError(500, '伺服器錯誤'))
+    await run(() => context.loadEarlier('1'))
+    expect(theRoom('1')?.earlierError).toBe('無法載入更早的訊息，請稍後再試。')
+    expect(theRoom('2')?.earlierError).toBeUndefined()
+    expect(context.writeError).toBe('')
+    expect(theRoom('1')?.hasEarlier).toBe(true)
+
+    messagesOf.mockResolvedValueOnce({ messages: [message('9')], hasMore: false })
+    await run(() => context.loadEarlier('1'))
+    expect(theRoom('1')?.earlierError).toBeUndefined()
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['9', '10'])
+  })
+
   // spectra-scenario: messages-api / 訊息讀取失敗
   it('訊息讀取失敗時標示失敗，重試後顯示訊息；聊天室清單不受影響', async () => {
     messagesOf.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
@@ -430,7 +448,7 @@ describe('後端模式：傳訊息與加入好友', () => {
     rooms.mockResolvedValue([room('1', { last: '10' }), room('2')])
     await render()
     await run(() => context.openRoom('1'))
-    send.mockResolvedValueOnce({ ok: false, error: '無法傳送訊息，請稍後再試。', refresh: false })
+    send.mockResolvedValueOnce({ ok: false, error: '無法傳送訊息，請稍後再試。', refresh: false, roomGone: false })
     let sent = true
     await run(async () => void (sent = await context.sendMessage('1', '午安')))
     expect(sent).toBe(false)
@@ -440,7 +458,7 @@ describe('後端模式：傳訊息與加入好友', () => {
     expect(context.saving).toBe(false)
     expect(rooms).toHaveBeenCalledTimes(1)
 
-    send.mockResolvedValueOnce({ ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true })
+    send.mockResolvedValueOnce({ ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false })
     await run(async () => void (await context.sendMessage('1', '午安')))
     expect(theRoom('1')?.sendError).toBe('無法確認訊息是否送出，請確認聊天室後再試。')
     expect(rooms).toHaveBeenCalledTimes(2)
@@ -457,14 +475,32 @@ describe('後端模式：傳訊息與加入好友', () => {
     expect(theRoom('1')?.sendError).toBeUndefined()
   })
 
-  it('傳送失敗的聊天室已經不在清單裡時，原因改顯示在頁面上方', async () => {
+  it('傳送時聊天室已經不存在：原因顯示在頁面上方並標出聊天室名稱', async () => {
     await render()
-    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true })
+    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true, roomGone: true })
     rooms.mockResolvedValue([room('2')])
     await run(() => context.sendMessage('1', '午安'))
     await wait()
     expect(theRoom('1')).toBeUndefined()
-    expect(context.writeError).toBe('這個聊天室已不存在，或你已不是成員。')
+    expect(context.writeError).toBe('聊天室「聊天室 1」已不存在，或你已不是成員。')
+  })
+
+  it('傳送失敗過的聊天室之後從清單消失：它的提示一併清掉，不顯示在頁面上方', async () => {
+    rooms.mockResolvedValue([room('1', { last: '10' }), room('2')])
+    await render()
+    send.mockResolvedValueOnce({ ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false })
+    await run(() => context.sendMessage('1', '午安'))
+    await wait()
+    expect(theRoom('1')?.sendError).toBe('無法確認訊息是否送出，請確認聊天室後再試。')
+
+    rooms.mockResolvedValue([room('2')])
+    await wait(30_000)
+    expect(theRoom('1')).toBeUndefined()
+    expect(context.writeError).toBe('')
+    // 之後又回到清單時，舊的提示不會跟著回來
+    rooms.mockResolvedValue([room('1', { last: '10' }), room('2')])
+    await wait(30_000)
+    expect(theRoom('1')?.sendError).toBeUndefined()
   })
 
   // spectra-scenario: messages-api / 加入好友後開啟聊天室
