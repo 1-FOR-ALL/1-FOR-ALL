@@ -52,6 +52,7 @@ export function CalendarTimeline({
   dates,
   eventsByDate,
   todayKey,
+  showEmpty = true,
   onOpenDay,
   onOpenEvent,
   unreadEventIds,
@@ -60,6 +61,7 @@ export function CalendarTimeline({
   dates: Date[]
   eventsByDate: Record<string, CalendarEvent[]>
   todayKey: string
+  showEmpty?: boolean
   onOpenDay: (date: Date) => void
   onOpenEvent: (event: CalendarEvent) => void
   unreadEventIds: ReadonlySet<string>
@@ -161,7 +163,7 @@ export function CalendarTimeline({
           ))}
         </div>
       )}
-      {!isWeek && events.length === 0 && columns.every(({ allDayEvents }) => allDayEvents.length === 0) && (
+      {showEmpty && !isWeek && events.length === 0 && columns.every(({ allDayEvents }) => allDayEvents.length === 0) && (
         <p className="timeline-empty">當天沒有行程</p>
       )}
       <div className="timeline-body" style={{ '--timeline-rows': hours.length } as CSSProperties}>
