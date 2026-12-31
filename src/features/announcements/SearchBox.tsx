@@ -1,5 +1,6 @@
 import { Search, X } from 'lucide-react'
 import { useState } from 'react'
+import { SEARCH_MAX } from './types'
 
 /**
  * 標題搜尋框（畫板 2-3a）：輸入後按 Enter 才套用；套用中顯示 ✕，按下清除並回到完整列表。
@@ -25,10 +26,11 @@ export function SearchBox({
         type="search"
         aria-label="搜尋公告標題"
         placeholder="搜尋公告標題"
+        maxLength={SEARCH_MAX}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') onApply(text.trim())
+          if (event.key === 'Enter') onApply(text.trim().slice(0, SEARCH_MAX).trim())
         }}
         className="min-w-0 flex-1 bg-transparent text-[15px] leading-6 text-ink outline-none placeholder:text-ink-3 [&::-webkit-search-cancel-button]:hidden"
       />

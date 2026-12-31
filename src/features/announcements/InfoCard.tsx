@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { creatorName, formatDateTime } from './format'
+import { announcementCreatorName, formatDateTime } from './format'
 import type { Announcement } from './types'
 
 function InfoItem({
@@ -44,7 +44,7 @@ export function InfoCard({
         {formatDateTime(announcement.expire_at)}
       </InfoItem>
       <InfoItem labelWidth={labelWidth} label="建立者" mono={false}>
-        {creatorName(announcement.created_by)}
+        {announcementCreatorName(announcement)}
       </InfoItem>
       <InfoItem labelWidth={labelWidth} label="建立時間">
         {formatDateTime(announcement.created_at)}

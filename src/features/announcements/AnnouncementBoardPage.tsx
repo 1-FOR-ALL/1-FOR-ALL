@@ -10,7 +10,7 @@ import { departmentLabels, type Department } from '../../types'
 import { AnnouncementCard } from './AnnouncementCard'
 import { useAnnouncements } from './announcementsContext'
 import { BoardDetailDialog } from './BoardDetailDialog'
-import { LoadFailed } from './LoadFailed'
+import { LoadFailed, Loading } from './LoadFailed'
 import { boardTabs, canSeeOnBoard, filterBoard, paginate } from './logic'
 import { SearchBox } from './SearchBox'
 import { PAGE_SIZE } from './types'
@@ -24,7 +24,12 @@ type BoardTab = 'company' | Department
  */
 export function AnnouncementBoardPage() {
   const { currentUser } = useCurrentUser()
-  const { announcements, now, loadFailed, reload } = useAnnouncements()
+  const { board, now, watch, reload } = useAnnouncements()
+  // 這一頁開著的期間才讀取（後端模式）
+  useEffect(() => watch('board'), [watch])
+  const announcements = board.items
+  /** 清單還沒讀到（或讀取失敗）：這時不能判斷網址指定的公告看不看得到 */
+  const notLoaded = board.state !== 'ready'
   const tabs = boardTabs(currentUser)
   const [selectedTab, setTab] = useState<BoardTab>('company')
   const [search, setSearch] = useState('')
@@ -47,11 +52,11 @@ export function AnnouncementBoardPage() {
   const tab = openedTab ?? (tabs.includes(selectedTab) ? selectedTab : 'company')
 
   useEffect(() => {
-    if (openedId === null || opened || loadFailed) return
+    if (openedId === null || opened || notLoaded) return
     const next = new URLSearchParams(params)
     next.delete('announcement')
     setParams(next, { replace: true })
-  }, [openedId, opened, loadFailed, params, setParams])
+  }, [openedId, opened, notLoaded, params, setParams])
 
   // 頁籤列放不下時可以左右捲：選中的頁籤被捲出去（切換分類、視窗變窄、從公告詳情帶入部門）就捲回可視範圍
   const tabsScrollRef = useRef<HTMLDivElement>(null)
@@ -110,8 +115,10 @@ export function AnnouncementBoardPage() {
         />
       </div>
 
-      {loadFailed ? (
-        <LoadFailed onReload={reload} />
+      {board.state === 'loading' ? (
+        <Loading />
+      ) : board.state === 'error' ? (
+        <LoadFailed denied={board.denied} onReload={() => reload('board')} />
       ) : (
         <>
           <p className="text-[13px] leading-5 text-ink-2">

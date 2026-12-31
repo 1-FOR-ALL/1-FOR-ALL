@@ -146,6 +146,15 @@ function fakeBackend() {
       return json(201, { message: 'ok', data: attachment })
     }
     if (method === 'PUT' && url.endsWith('/submit')) {
+      hooks.beforeSubmit?.()
+      hooks.beforeSubmit = undefined
+      // 和後端一樣核對 attachment_ids：不看順序，和目前的附件不同就回 409、不送出
+      const body = JSON.parse(init!.body as string)
+      submittedIds.push(body.attachment_ids)
+      const current = (draft!.attachments as { id: string }[]).map((item) => item.id).sort()
+      if (body.attachment_ids && JSON.stringify([...body.attachment_ids].sort()) !== JSON.stringify(current)) {
+        return json(409, { message: 'Attachments have changed', code: 'ATTACHMENTS_CHANGED' })
+      }
       draft = {
         ...draft,
         revision: (draft!.revision as number) + 1,
@@ -185,9 +194,14 @@ function fakeBackend() {
   }
   /** 接下來幾次讀單筆申請連不上 */
   const failures = { get: 0 }
-  /** afterUpload：下一次上傳完成時執行一次（模擬上傳期間其他分頁的操作） */
-  const hooks: { afterUpload?: () => void } = {}
-  return { handle, calls, deleteElsewhere, addElsewhere, failures, hooks }
+  /**
+   * afterUpload：下一次上傳完成時執行一次（模擬上傳期間其他分頁的操作）；
+   * beforeSubmit：下一次送出、後端核對附件前執行一次（模擬最後一次讀取到送出之間其他分頁的操作）
+   */
+  const hooks: { afterUpload?: () => void; beforeSubmit?: () => void } = {}
+  /** 每次送出帶的 attachment_ids */
+  const submittedIds: unknown[] = []
+  return { handle, calls, deleteElsewhere, addElsewhere, failures, hooks, submittedIds }
 }
 
 async function chooseFiles(names: string[]) {
@@ -707,6 +721,49 @@ describe('Checking attachments before submitting, and attachments removed in two
     await page.clickButton('送出申請')
     expect(backend.calls.filter((call) => call.startsWith('DELETE'))).toEqual(['DELETE /api/approvals/12/attachments/42'])
     expect(backend.calls.filter((call) => call.startsWith('POST') && call.includes('/attachments'))).toHaveLength(1)
+    expect(submitted()).toBe(true)
+  })
+
+  // #164：送出時帶上確認要送出的附件，讓後端核對
+  it('submitting sends the attachments the form kept plus the ones just uploaded as attachment_ids', async () => {
+    const backend = await openSavedDraft(['a.pdf', 'b.pdf'])
+    await removeAttachment('b.pdf')
+    await chooseFiles(['c.pdf'])
+    await page.clickButton('送出申請')
+    expect(backend.submittedIds).toEqual([['41', '43']])
+    expect(submitted()).toBe(true)
+  })
+
+  // spectra-scenario: approval-backend / Another tab deleted an attachment right before the submit
+  it('another tab deleting quote.pdf after the last read: the backend answers 409, the form removes it, and submitting again submits once', async () => {
+    const backend = await openSavedDraft(['quote.pdf'])
+    backend.hooks.beforeSubmit = () => backend.deleteElsewhere('41')
+    await page.clickButton('送出申請')
+    expect(alerts()).toContain('附件「quote.pdf」已在其他地方刪除，表單已移除。這次沒有異動附件，也沒有送出，請確認後再操作一次')
+    expect(backend.calls).toEqual(['GET /api/approvals/12', 'PUT /api/approvals/12/submit', 'GET /api/approvals/12'])
+    expect(removeLabels()).toEqual([])
+    expect(submitted()).toBe(false)
+
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.submittedIds.at(-1)).toEqual([])
+    expect(submitted()).toBe(true)
+  })
+
+  // spectra-scenario: approval-backend / Another tab added an attachment right before the submit
+  it('another tab adding internal.pdf after c.pdf was uploaded and checked: not submitted, both are on the form, and submitting again does not upload c.pdf again', async () => {
+    const backend = await openSavedDraft(['quote.pdf'])
+    await chooseFiles(['c.pdf'])
+    backend.hooks.beforeSubmit = () => backend.addElsewhere('internal.pdf')
+    await page.clickButton('送出申請')
+    expect(alerts()).toContain('其他地方新增了附件「internal.pdf」，已加到表單上。附件的異動已存成草稿，這次沒有送出，請確認後再操作一次')
+    expect(removeLabels()).toEqual(['移除 quote.pdf', '移除 c.pdf', '移除 internal.pdf'])
+    expect(submitted()).toBe(false)
+
+    backend.calls.length = 0
+    await page.clickButton('送出申請')
+    expect(backend.calls.some((call) => call.startsWith('POST') && call.includes('/attachments'))).toBe(false)
+    expect(backend.calls.filter((call) => call.endsWith('/submit'))).toEqual(['PUT /api/approvals/12/submit'])
     expect(submitted()).toBe(true)
   })
 })
