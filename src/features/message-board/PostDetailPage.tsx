@@ -60,7 +60,8 @@ function ReplyItem({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const mine = canEdit(currentUser, reply)
-  const editField = useMentionField(text, setText, post.scope)
+  // 儲存期間鎖定編輯框與提及選單：這時多打的字不會送出，成功後編輯框關閉就消失了
+  const editField = useMentionField(text, setText, post.scope, undefined, saving)
   const unsaved = editing || saving || error !== null
   useEffect(() => {
     onKeep(reply, unsaved)

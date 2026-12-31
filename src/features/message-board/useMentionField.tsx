@@ -12,13 +12,23 @@ type Field = HTMLInputElement | HTMLTextAreaElement
  * 候選人向資料層查詢（示範模式立即回來，後端模式要等後端回應）：結果回來前選單不顯示內容、Enter 沒有作用，
  * 較早的查詢比較晚回來時丟棄；查不到時顯示「同事名單載入失敗」，Enter 的行為和沒有符合的同事相同。
  * onPick：使用者從選單選了一位同事時通知（新增留言的表單用來記下提及過的人）。
+ * disabled：送出後、結果回來前為 true。欄位鎖定、選單關閉，晚回來的同事名單也不會再打開選單或改寫文字；
+ * 否則這段期間多打的字不會送到後端，成功後畫面關閉或換頁，使用者會以為也存到了。
  */
-export function useMentionField(value: string, onChange: (value: string) => void, scope: BoardScope, onPick?: (member: Member) => void) {
+export function useMentionField(
+  value: string,
+  onChange: (value: string) => void,
+  scope: BoardScope,
+  onPick?: (member: Member) => void,
+  disabled = false,
+) {
   const { searchMembers } = useMessageBoard()
   const listId = useId()
   const fieldRef = useRef<Field | null>(null)
   const [mention, setMention] = useState<{ start: number; caret: number; query: string } | null>(null)
   const [active, setActive] = useState(0)
+  // 鎖定時關掉開著的選單；解除鎖定後也不會自己再打開
+  if (disabled && mention !== null) setMention(null)
   // 按 Esc 關掉的「@」位置：之後只移動游標（React 的 onSelect 在放開按鍵時也會觸發）不會重新打開，改了文字才會
   const dismissedRef = useRef<number | null>(null)
 
@@ -49,6 +59,7 @@ export function useMentionField(value: string, onChange: (value: string) => void
 
   const sync = (field: Field) => {
     fieldRef.current = field
+    if (disabled) return
     const caret = field.selectionStart ?? field.value.length
     const match = activeMentionQuery(field.value, caret)
     const next = match && match.start !== dismissedRef.current ? match : null
@@ -58,7 +69,7 @@ export function useMentionField(value: string, onChange: (value: string) => void
   }
 
   const pick = (member: Member) => {
-    if (!mention) return
+    if (!mention || disabled) return
     const next = insertMention(value, mention.start, mention.caret, member.name)
     onChange(next.text)
     onPick?.(member)
@@ -74,11 +85,13 @@ export function useMentionField(value: string, onChange: (value: string) => void
 
   const fieldProps = {
     value,
+    disabled,
     'aria-autocomplete': 'list' as const,
     'aria-expanded': mention !== null,
     'aria-controls': mention ? listId : undefined,
     'aria-activedescendant': mention && options.length > 0 ? `${listId}-${activeIndex}` : undefined,
     onChange: (event: ChangeEvent<Field>) => {
+      if (disabled) return
       dismissedRef.current = null
       onChange(event.target.value)
       sync(event.target)
@@ -86,7 +99,7 @@ export function useMentionField(value: string, onChange: (value: string) => void
     onSelect: (event: SyntheticEvent<Field>) => sync(event.currentTarget),
     onBlur: () => setMention(null),
     onKeyDown: (event: KeyboardEvent<Field>) => {
-      if (!mention || event.nativeEvent.isComposing) return
+      if (!mention || disabled || event.nativeEvent.isComposing) return
       if (event.key === 'Escape') {
         event.preventDefault()
         dismissedRef.current = mention.start
@@ -116,7 +129,7 @@ export function useMentionField(value: string, onChange: (value: string) => void
 
   // 結果還沒回來時先不顯示選單，避免閃一下「沒有符合的同事」
   const menu =
-    mention && loaded ? (
+    mention && loaded && !disabled ? (
       <ul
         id={listId}
         role="listbox"

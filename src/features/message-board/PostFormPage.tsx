@@ -71,7 +71,7 @@ function PostForm({
   const [values, setValues] = useState(initial)
   const [errors, setErrors] = useState<Errors>({})
   const [department, setDepartment] = useState<Department | ''>('')
-  /** 結果回來前不能重複送出 */
+  /** 結果回來前不能重複送出，標題、內文與「發布到」也鎖定：這時改的內容不會送出，成功後換頁就消失了 */
   const [submitting, setSubmitting] = useState(false)
   /** 這個表單經由「@」選單插入過的同事：發布到部門前用來確認他們看得到該部門的留言 */
   const [picked, setPicked] = useState<Member[]>([])
@@ -80,6 +80,7 @@ function PostForm({
   useEffect(() => onKeep?.(unsent), [onKeep, unsent])
 
   const change = (field: keyof PostFormValues, value: string) => {
+    if (submitting) return
     setValues((current) => ({ ...current, [field]: value }))
     setErrors((current) => ({ ...current, [field]: undefined }))
   }
@@ -90,6 +91,7 @@ function PostForm({
     (value) => change('body', value),
     mentionScope,
     (member) => setPicked((current) => (current.some((item) => item.id === member.id) ? current : [...current, member])),
+    submitting,
   )
 
   const submit = async (event: FormEvent) => {
@@ -143,14 +145,22 @@ function PostForm({
           value={department}
           options={departmentOptions}
           error={errors.department}
+          disabled={submitting}
           onChange={(value) => {
+            if (submitting) return
             setDepartment(value)
             setErrors((current) => ({ ...current, department: undefined }))
           }}
         />
       )}
 
-      <TextField label="標題 *" value={values.title} error={errors.title} onChange={(event) => change('title', event.target.value)} />
+      <TextField
+        label="標題 *"
+        value={values.title}
+        error={errors.title}
+        disabled={submitting}
+        onChange={(event) => change('title', event.target.value)}
+      />
 
       <div className="relative flex flex-col gap-1">
         <label htmlFor={bodyId} className="text-[13px] leading-5 font-bold text-ink">
@@ -178,7 +188,7 @@ function PostForm({
             id={bodyId}
             {...body.fieldProps}
             aria-invalid={errors.body ? true : undefined}
-            className="h-[360px] resize-y px-4 py-4 text-[15px] leading-6 text-ink outline-none placeholder:text-ink-3"
+            className="h-[360px] resize-y px-4 py-4 text-[15px] leading-6 text-ink outline-none placeholder:text-ink-3 disabled:bg-paper-soft disabled:text-ink-3"
           />
         </div>
         {body.menu}
