@@ -1145,6 +1145,41 @@ describe('後端模式：跳到還沒讀進來的訊息', () => {
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['180', '299', '300', '301'])
   })
 
+  describe('空的聊天室收到第一則訊息', () => {
+    async function openEmpty() {
+      rooms.mockResolvedValue([{ ...room('1'), lastMessage: undefined }])
+      messagesOf.mockReset()
+      messagesOf.mockResolvedValueOnce({ messages: [], hasMore: false })
+      await render()
+      await run(() => context.openRoom('1'))
+      await wait()
+      expect(theRoom('1')?.messagesState).toBe('ready')
+      messagesOf.mockClear()
+    }
+
+    it('不等下一次定時讀取：補讀一次最新一頁就找到，訊息只出現一次', async () => {
+      await openEmpty()
+      messagesOf.mockResolvedValueOnce({ messages: [message('11')], hasMore: false })
+      expect(await reveal('11')).toBe('found')
+      expect(messagesOf).toHaveBeenCalledTimes(1)
+      expect(messagesOf.mock.calls[0][1]).toEqual({})
+      expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['11'])
+    })
+
+    it('補讀失敗：回傳 failed，不是 tooEarly', async () => {
+      await openEmpty()
+      messagesOf.mockRejectedValueOnce(new ApiError(500, 'x'))
+      expect(await reveal('11')).toBe('failed')
+    })
+
+    it('補讀後還是沒有那一則：回傳 tooEarly', async () => {
+      await openEmpty()
+      messagesOf.mockResolvedValueOnce({ messages: [], hasMore: false })
+      expect(await reveal('11')).toBe('tooEarly')
+      expect(messagesOf).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('要找的訊息比已讀取的還新：往後補抓，不往前讀', async () => {
     await openWithEarlier()
     messagesOf.mockResolvedValueOnce({ messages: [message('301', other.id, '會議改 3 點')], hasMore: false })
@@ -1350,6 +1385,35 @@ describe('後端模式：群組與成員', () => {
     await wait()
     expect(theRoom('1')?.memberIds).toEqual([me.id])
     expect(theRoom('1')?.members?.map(({ id }) => id)).toEqual([me.id])
+  })
+
+  // 連續開啟聊天室資訊、邀請成員會各查一次；第二次查到另一位管理者剛邀請的人
+  it.each([
+    ['先發出的先回來', ['first', 'second']],
+    ['後發出的先回來', ['second', 'first']],
+  ] as const)('連續查詢同一個聊天室兩次（%s）：採用後發出的那一次', async (_name, order) => {
+    await start()
+    const answers = { first: deferred<Room>(), second: deferred<Room>() }
+    oneRoom.mockReturnValueOnce(answers.first.promise).mockReturnValueOnce(answers.second.promise)
+    await run(() => void context.refreshRoom('1'))
+    await run(() => void context.refreshRoom('1'))
+    const data = { first: groupRoom('1', [me.id, other.id]), second: groupRoom('1', [me.id, other.id, 3]) }
+    for (const which of order) await run(() => answers[which].resolve(data[which]))
+    await wait()
+    expect(theRoom('1')?.memberIds).toEqual([me.id, other.id, 3])
+    expect(theRoom('1')?.members?.map(({ id }) => id)).toEqual([me.id, other.id, 3])
+  })
+
+  it('連續查詢兩次，先發出的那一次後來才回 404：不顯示提示', async () => {
+    await start()
+    const first = deferred<Room>()
+    oneRoom.mockReturnValueOnce(first.promise).mockResolvedValueOnce(groupRoom('1', [me.id, other.id, 3]))
+    await run(() => void context.refreshRoom('1'))
+    await run(() => context.refreshRoom('1'))
+    await run(() => first.reject(new ApiError(404, 'Conversation not found')))
+    await wait()
+    expect(context.writeError).toBe('')
+    expect(theRoom('1')?.memberIds).toEqual([me.id, other.id, 3])
   })
 
   it('較早送出的單一聊天室查詢在清單更新後才回 404：不顯示提示', async () => {

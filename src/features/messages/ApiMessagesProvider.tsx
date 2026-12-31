@@ -247,6 +247,8 @@ function createSession(userId: number) {
   let staleRequest = 0
   /** 聊天室清單每更新一次就加一（重新讀取、寫入成功）：比這更早送出的單一聊天室查詢回來時已經過期，不採用 */
   let roomsVersion = 0
+  /** 每個聊天室最後一次單一聊天室查詢的序號 */
+  const roomRequests = new Map<string, number>()
   let watchers = 0
   let openId: string | undefined
   let directoryLoaded = false
@@ -402,7 +404,8 @@ function createSession(userId: number) {
     }
   }
 
-  async function loadLatest(id: string) {
+  /** 讀最新一頁；回傳 true 表示這次有讀到 */
+  async function loadLatest(id: string): Promise<boolean | undefined> {
     if (busyThreads.has(id)) return
     busyThreads.add(id)
     const { signal } = controller
@@ -429,6 +432,7 @@ function createSession(userId: number) {
       reconcilePending(id)
       emit()
       void syncPinned(id)
+      return true
     } catch (error) {
       if (signal.aborted) return
       const current = threads[id]
@@ -514,6 +518,12 @@ function createSession(userId: number) {
     }
     if (loaded()) return 'found'
     if (threads[id]?.state !== 'ready') return 'failed'
+    // 聊天室是空的、也沒有讀到哪裡的紀錄（剛建立，對方傳了第一則）：沒有東西可以比新舊，先讀最新一頁
+    if (!threads[id]?.synced && !threads[id]?.messages.length) {
+      const read = await loadLatest(id)
+      if (signal.aborted || !threads[id] || !read) return 'failed'
+      if (loaded()) return 'found'
+    }
     // 要找的訊息比已讀取的還新（搜尋找到別人剛傳、這裡還沒補抓到的訊息）：往後補抓，不往前讀
     const newest = threads[id]?.synced ?? threads[id]?.messages.at(-1)?.id
     if (newest && newer(messageId, newest)) {
@@ -723,6 +733,7 @@ function createSession(userId: number) {
       return false
     }
     onSaved(result.value)
+    roomsVersion++
     emit({ saving: false })
     refreshAfterWrite()
     return true
@@ -757,7 +768,6 @@ function createSession(userId: number) {
     summaries = summaries.some(({ id }) => id === room.id)
       ? summaries.map((entry) => (entry.id === room.id ? room : entry))
       : [room, ...summaries]
-    roomsVersion++
   }
 
   async function createGroup(name: string, memberIds: number[], avatar?: File) {
@@ -773,13 +783,16 @@ function createSession(userId: number) {
       return null
     }
     applyRoom(created.value)
+    roomsVersion++
     let writeError = ''
     if (avatar) {
       // 頭貼是第二個請求：沒存成功時群組仍然保留
       const saved = await putAvatar(userId, created.value.id, avatar)
       if (signal.aborted) return null
-      if (saved.ok) applyRoom(saved.value)
-      else writeError = AVATAR_NOT_SAVED
+      if (saved.ok) {
+        applyRoom(saved.value)
+        roomsVersion++
+      } else writeError = AVATAR_NOT_SAVED
     }
     emit({ saving: false, writeError })
     refreshAfterWrite()
@@ -817,14 +830,18 @@ function createSession(userId: number) {
     const { signal } = controller
     const title = summaries.find((room) => room.id === id)?.title
     const version = roomsVersion
+    const request = (roomRequests.get(id) ?? 0) + 1
+    roomRequests.set(id, request)
+    // 只採用這個聊天室最後發出的那一次查詢（連續開啟兩個視窗會各查一次，先回來的不一定比較新）；
+    // 等待期間清單被重新讀取或寫入更新過（例如剛移除成員）的話，這個回應比較舊，也不採用
+    const outdated = () => signal.aborted || request !== roomRequests.get(id) || version !== roomsVersion
     try {
       const room = await fetchRoom(userId, id, signal)
-      // 等待期間清單已經更新過（例如剛移除成員）：這個回應比較舊，不拿來覆蓋
-      if (signal.aborted || version !== roomsVersion || !summaries.some((entry) => entry.id === id)) return
+      if (outdated() || !summaries.some((entry) => entry.id === id)) return
       applyRoom(room)
       emit()
     } catch (error) {
-      if (signal.aborted || version !== roomsVersion || !(error instanceof ApiError) || error.status !== 404) return
+      if (outdated() || !(error instanceof ApiError) || error.status !== 404) return
       // 聊天室已不存在或已不是成員：重新讀取清單讓它消失（開著的視窗跟著關閉），並在頁面上方提示
       emit({ writeError: roomGoneMessage(title) })
       staleRequest = requestCount
