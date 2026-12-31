@@ -291,6 +291,8 @@ describe('後端模式：無法確認是否送出的訊息', () => {
     await say('收到了嗎')
     await wait(15_000)
     expect(entries().at(-1)).toContain('收到了嗎無法確認是否送出')
+    // 後端可能已經收到：提醒重新傳送可能重複
+    expect(entries().at(-1)).toContain('可能已送出，重新傳送可能重複。')
     expect(send).toHaveBeenCalledTimes(1)
 
     send.mockResolvedValueOnce({ ok: true, message: mine('11', '收到了嗎') })

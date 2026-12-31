@@ -245,6 +245,8 @@ function createSession(userId: number) {
   let appliedRequest = 0
   /** 這個序號（含）之前送出的清單讀取，是在某次寫入成功之前送出的：回來時不採用 */
   let staleRequest = 0
+  /** 聊天室清單每更新一次就加一（重新讀取、寫入成功）：比這更早送出的單一聊天室查詢回來時已經過期，不採用 */
+  let roomsVersion = 0
   let watchers = 0
   let openId: string | undefined
   let directoryLoaded = false
@@ -325,6 +327,7 @@ function createSession(userId: number) {
       if (signal.aborted || request < appliedRequest || request <= staleRequest) return
       appliedRequest = request
       summaries = rooms.map(keepAvatar)
+      roomsVersion++
       hasSummaries = true
       avatars.forEach((_, id) => {
         if (!rooms.some((room) => room.id === id)) avatars.delete(id)
@@ -364,6 +367,8 @@ function createSession(userId: number) {
     // 還沒讀過，或上一次的讀取被取消而停在載入中：讀最新一頁
     if (!thread || (thread.state === 'loading' && !busyThreads.has(id))) return void loadLatest(id)
     void syncPinned(id)
+    // 有訊息不知道有沒有送出，而上一次讀取失敗：補讀最新一頁才對照得到（只補讀，不重送）
+    if (thread.state === 'failed' && outbox[id]?.some((item) => item.state === 'unknown')) return void loadLatest(id)
     if (thread.state !== 'ready') return
     const last = room.lastMessage?.id
     if (!last) return
@@ -509,6 +514,12 @@ function createSession(userId: number) {
     }
     if (loaded()) return 'found'
     if (threads[id]?.state !== 'ready') return 'failed'
+    // 要找的訊息比已讀取的還新（搜尋找到別人剛傳、這裡還沒補抓到的訊息）：往後補抓，不往前讀
+    const newest = threads[id]?.synced ?? threads[id]?.messages.at(-1)?.id
+    if (newest && newer(messageId, newest)) {
+      await catchUp(id)
+      return !signal.aborted && loaded() ? 'found' : 'failed'
+    }
     busyThreads.add(id)
     try {
       for (let round = 0; round < REVEAL_MAX_ROUNDS; round++) {
@@ -635,6 +646,7 @@ function createSession(userId: number) {
     if (room && (!room.lastMessage?.id || newer(message.id, room.lastMessage.id))) {
       const lastMessage = { id: message.id, text: message.text || message.file?.name || '', sentAt: message.sentAt }
       summaries = [{ ...room, lastMessage }, ...summaries.filter((entry) => entry !== room)]
+      roomsVersion++
     }
     emit()
     refreshAfterWrite()
@@ -690,6 +702,7 @@ function createSession(userId: number) {
     summaries = summaries.map((room) =>
       room.id === id ? { ...room, settings: { ...room.settings, [userId]: { ...room.settings[userId], muted } } } : room,
     )
+    roomsVersion++
     emit({ saving: false })
     refreshAfterWrite()
     return true
@@ -717,6 +730,7 @@ function createSession(userId: number) {
 
   function patchRoom(id: string, change: (room: Room) => Room) {
     summaries = summaries.map((room) => (room.id === id ? change(room) : room))
+    roomsVersion++
   }
 
   /**
@@ -743,6 +757,7 @@ function createSession(userId: number) {
     summaries = summaries.some(({ id }) => id === room.id)
       ? summaries.map((entry) => (entry.id === room.id ? room : entry))
       : [room, ...summaries]
+    roomsVersion++
   }
 
   async function createGroup(name: string, memberIds: number[], avatar?: File) {
@@ -792,6 +807,7 @@ function createSession(userId: number) {
       () => postLeave(id),
       () => {
         summaries = summaries.filter((room) => room.id !== id)
+        roomsVersion++
       },
     )
   }
@@ -800,13 +816,15 @@ function createSession(userId: number) {
   async function refreshRoom(id: string) {
     const { signal } = controller
     const title = summaries.find((room) => room.id === id)?.title
+    const version = roomsVersion
     try {
       const room = await fetchRoom(userId, id, signal)
-      if (signal.aborted || !summaries.some((entry) => entry.id === id)) return
+      // 等待期間清單已經更新過（例如剛移除成員）：這個回應比較舊，不拿來覆蓋
+      if (signal.aborted || version !== roomsVersion || !summaries.some((entry) => entry.id === id)) return
       applyRoom(room)
       emit()
     } catch (error) {
-      if (signal.aborted || !(error instanceof ApiError) || error.status !== 404) return
+      if (signal.aborted || version !== roomsVersion || !(error instanceof ApiError) || error.status !== 404) return
       // 聊天室已不存在或已不是成員：重新讀取清單讓它消失（開著的視窗跟著關閉），並在頁面上方提示
       emit({ writeError: roomGoneMessage(title) })
       staleRequest = requestCount

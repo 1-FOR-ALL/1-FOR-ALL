@@ -643,6 +643,57 @@ describe('後端模式：訊息先顯示再依序送出', () => {
     expect(pendingOf('1')).toEqual([])
   })
 
+  it('訊息讀取失敗的聊天室有無法確認的訊息：重新讀取清單時補讀並對照，不用手動重新載入，也不重送', async () => {
+    messagesOf.mockReset()
+    messagesOf.mockRejectedValueOnce(new ApiError(500, 'x'))
+    await render()
+    await run(() => context.openRoom('1'))
+    await wait()
+    expect(theRoom('1')?.messagesState).toBe('failed')
+
+    send.mockResolvedValueOnce(UNKNOWN)
+    messagesOf.mockRejectedValueOnce(new ApiError(500, 'x'))
+    await run(() => context.sendMessage('1', '收到'))
+    await wait()
+    expect(pendingOf('1')).toEqual(['收到:unknown'])
+
+    // 讀回來沒有對應的訊息：仍然保留
+    messagesOf.mockResolvedValueOnce({ messages: [message('10')], hasMore: false })
+    await wait(30_000)
+    expect(pendingOf('1')).toEqual(['收到:unknown'])
+
+    // 再讀一次又失敗，回到讀取失敗的狀態
+    messagesOf.mockRejectedValueOnce(new ApiError(500, 'x'))
+    await run(() => context.reloadMessages('1'))
+    await wait()
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockResolvedValue({ messages: [message('10'), message('11', me.id, '收到')], hasMore: false })
+    await wait(30_000)
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('第一次讀取還在進行時送出、之後讀取才失敗：下一次重新讀取清單時補讀並對照', async () => {
+    messagesOf.mockReset()
+    const first = deferred<{ messages: Message[]; hasMore: boolean }>()
+    messagesOf.mockReturnValueOnce(first.promise)
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValueOnce(UNKNOWN)
+    await run(() => context.sendMessage('1', '收到'))
+    await run(() => first.reject(new ApiError(500, 'x')))
+    expect(theRoom('1')?.messagesState).toBe('failed')
+    expect(pendingOf('1')).toEqual(['收到:unknown'])
+
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockResolvedValue({ messages: [message('10'), message('11', me.id, '收到')], hasMore: false })
+    await wait(30_000)
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it('沒有開著的聊天室有無法確認的訊息時也會補抓來對照', async () => {
     await render()
     await run(() => context.openRoom('1'))
@@ -1094,6 +1145,15 @@ describe('後端模式：跳到還沒讀進來的訊息', () => {
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['180', '299', '300', '301'])
   })
 
+  it('要找的訊息比已讀取的還新：往後補抓，不往前讀', async () => {
+    await openWithEarlier()
+    messagesOf.mockResolvedValueOnce({ messages: [message('301', other.id, '會議改 3 點')], hasMore: false })
+    expect(await reveal('301')).toBe('found')
+    expect(messagesOf).toHaveBeenCalledTimes(1)
+    expect(messagesOf.mock.calls[0][1]).toMatchObject({ after: '300' })
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['300', '301'])
+  })
+
   it('往前讀 2 次後找到：每次 100 則，讀到的訊息都留在畫面上', async () => {
     await openWithEarlier()
     messagesOf.mockResolvedValueOnce({ messages: [message('200'), message('299')], hasMore: true })
@@ -1274,6 +1334,34 @@ describe('後端模式：群組與成員', () => {
     await wait()
     expect(context.rooms.map((entry) => entry.id)).toEqual(['2'])
     expect(context.writeError).toBe('聊天室「專案群」已不存在，或你已不是成員。')
+  })
+
+  it('較早送出的單一聊天室查詢比移除成員晚回來：不覆蓋新的名單', async () => {
+    await start()
+    const stale = deferred<Room>()
+    oneRoom.mockReturnValueOnce(stale.promise)
+    await run(() => void context.refreshRoom('1'))
+    remove.mockResolvedValueOnce({ ok: true, value: undefined })
+    rooms.mockResolvedValue([groupRoom('1', [me.id])])
+    await run(() => context.removeMember('1', other.id))
+    expect(theRoom('1')?.memberIds).toEqual([me.id])
+
+    await run(() => stale.resolve(groupRoom('1', [me.id, other.id])))
+    await wait()
+    expect(theRoom('1')?.memberIds).toEqual([me.id])
+    expect(theRoom('1')?.members?.map(({ id }) => id)).toEqual([me.id])
+  })
+
+  it('較早送出的單一聊天室查詢在清單更新後才回 404：不顯示提示', async () => {
+    await start()
+    const stale = deferred<Room>()
+    oneRoom.mockReturnValueOnce(stale.promise)
+    await run(() => void context.refreshRoom('1'))
+    await wait(30_000)
+    await run(() => stale.reject(new ApiError(404, 'Conversation not found')))
+    await wait()
+    expect(context.writeError).toBe('')
+    expect(theRoom('1')).toBeDefined()
   })
 
   it('重新讀取單一聊天室的其他失敗不顯示提示', async () => {
