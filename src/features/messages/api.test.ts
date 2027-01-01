@@ -241,6 +241,7 @@ describe('傳送文字訊息', () => {
   })
 
   // spectra-scenario: messages-api / 傳送失敗的訊息留在聊天室並可以重新傳送 / 後端回應與提示的對應
+  // spectra-scenario: messages-api / 閘道錯誤視為結果不明
   // spectra-scenario: messages-api / 後端拒絕附件 / 附件的後端回應與提示
   it.each([
     [0, '無法確認訊息是否送出，請確認聊天室後再試。', true],

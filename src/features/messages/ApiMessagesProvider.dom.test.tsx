@@ -750,6 +750,7 @@ describe('後端模式：識別碼與自動重送', () => {
     expect(send).toHaveBeenCalledTimes(5)
   })
 
+  // spectra-scenario: messages-api / 排在前面的訊息還沒等夠久
   it('兩則都無法確認：排在前面的還沒等夠久時，後面已經等夠久的照樣重送；一直沒有結果時兩則輪流', async () => {
     await render()
     send.mockResolvedValue(UNKNOWN)
@@ -779,6 +780,7 @@ describe('後端模式：識別碼與自動重送', () => {
     expect([...keysOf('A')][0]).not.toBe([...keysOf('B')][0])
   })
 
+  // spectra-scenario: messages-api / 其中一則一直沒有結果
   it('兩則都等夠久：先送上一次送出最早的；它又沒有結果時下一輪換另一則，同一個聊天室不會同時送兩則', async () => {
     await render()
     send.mockResolvedValue(UNKNOWN)

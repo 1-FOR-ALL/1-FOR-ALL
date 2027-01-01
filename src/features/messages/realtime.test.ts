@@ -108,6 +108,7 @@ describe('即時通知連線', () => {
     stop()
   })
 
+  // spectra-scenario: messages-api / 連上後馬上被結束
   it('連上後馬上被結束：等待時間照樣依序拉長，不會每秒重連一次', async () => {
     const stop = connectRealtime(handlers)
     for (const [index, delay] of [1_000, 2_000, 5_000, 10_000, 30_000, 30_000].entries()) {

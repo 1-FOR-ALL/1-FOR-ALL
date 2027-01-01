@@ -197,6 +197,7 @@ describe('後端模式：即時通知', () => {
     expect(listReads()).toBe(before + 1)
   })
 
+  // spectra-scenario: messages-api / 補抓期間清單又讀到更新的訊息
   it('補抓訊息期間又收到通知：補抓結束後接著補到最新，不必等下一個通知或保險讀取', async () => {
     await openConnected()
     const slow = deferred<Page>()
@@ -251,6 +252,7 @@ describe('後端模式：即時通知', () => {
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['9', '10', '11'])
   })
 
+  // spectra-scenario: messages-api / 補抓期間收到通知而補抓失敗
   it('補抓期間收到通知、補抓卻失敗：只再試一次，不會連續重試', async () => {
     await openConnected()
     const slow = deferred<Page>()
