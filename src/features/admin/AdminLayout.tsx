@@ -12,6 +12,7 @@ import { browserStorage, readItem, writeItem } from './data/storage'
 import type { AdminUser, AdminUserStatus, UserDraft } from './data/types'
 import {
   addUserStep,
+  applyChange,
   findTarget,
   LOADING_TEXT,
   seedStep,
@@ -140,8 +141,13 @@ function AdminConsole() {
    * 所以重試仍被拒絕時，舊的回應不會把已移除的名單帶回來
    */
   const live = useRef<UsersBackend | null>(null)
+  /**
+   * 最近一次套用「已確認的單筆變更」的號碼（後端模式寫入成功、重讀失敗時）。和 shown（完整名單）分開記：
+   * 號碼比它舊的完整名單是在那筆寫入完成前送出的，可能還沒有那筆變更，晚到也不顯示
+   */
+  const patched = useRef(0)
   const show = useCallback((next: AdminUser[], at: number, from: UsersBackend) => {
-    if (live.current !== from || at < shown.current) return
+    if (live.current !== from || at < shown.current || at < patched.current) return
     shown.current = at
     setUsers(next)
     if (at > failed.current) setStale(false)
@@ -160,10 +166,19 @@ function AdminConsole() {
       // 否則寫入期間的背景重讀號碼比較新、帶著寫入前的名單先回來，寫入後讀到的正確名單反而被丟掉
       const onRead = () => void (at = ++ticket.current)
       // 結果沒有 latest 代表連存檔都讀不到（例如按下儲存時才發現連線已關閉、重連用完仍開不了；
-      // 後端模式寫入結果不明而重讀也失敗）：除了表單上的儲存失敗，名單也提示可能不是最新的並提供「重試」
+      // 後端模式寫入結果不明而重讀也失敗）：除了表單上的儲存失敗，名單也提示可能不是最新的並提供「重試」。
+      // 後端模式寫入成功但重讀失敗時帶 change：套在畫面目前的名單上（保留期間其他讀取顯示的更新），同樣提示並提供「重試」；
+      // 已顯示號碼更新的完整名單時，那份名單是寫入完成後才送出的讀取，已經含這筆變更，不再套用
       return backend.transact(step, { ...extras, onRead }).then((outcome) => {
         if (outcome.latest) show(outcome.latest, at, backend)
-        else markStale(at, backend)
+        else {
+          const { change } = outcome
+          if (change && live.current === backend && at > shown.current) {
+            patched.current = Math.max(patched.current, at)
+            setUsers((prev) => applyChange(prev, change))
+          }
+          markStale(at, backend)
+        }
         return outcome
       })
     },

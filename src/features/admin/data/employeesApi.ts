@@ -7,6 +7,7 @@ import {
   findTarget,
   GONE_TEXT,
   type BackendEvent,
+  type ConfirmedChange,
   type ResetPasswordResult,
   type UpdateOutcome,
   type UpdateStep,
@@ -223,7 +224,7 @@ function needsLookups(request: WriteRequest): boolean {
 
 /**
  * 後端模式的 backend：read 讀 GET /api/employees；transact 以最新名單執行 step，檢查通過後依名單差異送出一個寫入請求
- * （requestOf），成功後重讀名單當作 latest（重讀失敗時用最新名單套上寫入的結果）。
+ * （requestOf），成功後重讀名單當作 latest（重讀失敗時不帶 latest，改帶後端已確認的那一筆 change）。
  * 新增與編輯的 value 換成後端回傳的員工（新增的 id 是後端給的）。部門與職等的 id 第一次需要時才讀，留在這個 backend 裡。
  * 欄位錯誤、權限、目標已不存在照常回傳。沒有跨分頁通知（回到分頁時版面會重讀）。
  * 讀取或儲存前的檢查收到 403 時通知 forbidden（第一次開啟時還沒有訂閱者，由版面依 transact 的結果顯示）；寫入的 403 不通知
@@ -325,16 +326,15 @@ export function employeesApiBackend(): UsersBackend {
       } catch (error) {
         return writeFailure(error, request, latest, readList)
       }
-      // 寫入後的名單：重讀後端；重讀失敗時用最新名單套上寫入的結果
-      const applied =
-        request.kind === 'add'
-          ? [...latest, written!]
-          : request.kind === 'update'
-            ? latest.map((user) => (user.id === written!.id ? written! : user))
-            : latest.map((user) => (user.id === request.user.id ? { ...user, status: request.status } : user))
-      const reloaded = await readList().catch(() => applied)
+      // 寫入後重讀後端名單。重讀失敗時不用寫入前的名單推算（期間可能已顯示其他人員更新後的狀態），
+      // 只回傳後端已確認的這一筆，由版面套在畫面目前的名單上並提示名單可能不是最新的
       const value = (written ?? result.value) as T
-      return { ok: true, value, latest: reloaded }
+      const change: ConfirmedChange =
+        request.kind === 'status'
+          ? { kind: 'status', id: request.user.id, uid: request.user.uid, status: request.status }
+          : { kind: 'upsert', user: written! }
+      const reloaded = await readList().catch(() => null)
+      return reloaded ? { ok: true, value, latest: reloaded } : { ok: true, value, change }
     },
     subscribe: (listener) => {
       listeners.add(listener)
@@ -361,6 +361,8 @@ const targetOf = (request: WriteRequest) => (request.kind === 'update' ? request
  * 重複的 Email、員工編號與主管衝突是欄位錯誤（啟用時主管衝突是原因），其他是原因；目標不存在是 gone。
  * 沒有確定答案（沒有回應、逾時、5xx、成功但回應格式不對）時請求可能已生效：不重送、重讀名單並說明；
  * 重讀也失敗時不帶 latest（版面把名單標成可能不是最新的並提供只重讀的「重試」）。
+ * 目標不存在與主管衝突後也會重讀；重讀失敗時同樣不帶 latest，不把寫入前讀到的名單當成最新的結果
+ * （期間畫面可能已顯示其他人員更新後的狀態）。
  * 寫入的 403 只代表這一筆不能改，不發出 forbidden、不移除名單
  */
 async function writeFailure<T>(
@@ -369,25 +371,30 @@ async function writeFailure<T>(
   latest: AdminUser[],
   read: () => Promise<AdminUser[]>,
 ): Promise<UpdateOutcome<T>> {
-  const reread = () => read().catch(() => latest)
+  const reread = () => read().catch(() => undefined)
   if (error instanceof LookupError) return { ok: false, kind: 'saveFailed', reason: API_LOOKUP_FAILED_TEXT, latest }
   if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) {
     const reloaded = await read().catch(() => null)
     if (!reloaded) return { ok: false, kind: 'saveFailed', reason: API_OUTCOME_UNKNOWN_REREAD_FAILED_TEXT }
     return { ok: false, kind: 'saveFailed', reason: API_OUTCOME_UNKNOWN_TEXT, latest: reloaded }
   }
-  const blocked = (reason: string, users = latest): UpdateOutcome<T> => ({ ok: false, kind: 'blocked', reason, latest: users })
+  const blocked = (reason: string, users: AdminUser[] | undefined): UpdateOutcome<T> => ({
+    ok: false,
+    kind: 'blocked',
+    reason,
+    latest: users,
+  })
   if (error.status === 409 && error.code === 'EMAIL_TAKEN')
     return { ok: false, kind: 'invalid', errors: { email: API_EMAIL_TAKEN_TEXT }, latest }
   if (error.status === 409 && error.code === 'EMPLOYEE_NO_TAKEN') {
     return { ok: false, kind: 'invalid', errors: { employeeNo: API_EMPLOYEE_NO_TAKEN_TEXT }, latest }
   }
   if (error.status === 409 && error.code === 'MANAGER_EXISTS') {
-    // 重讀名單找出那位主管；找不到（例如被鎖定、名單讀不到）時只說部門已有主管
+    // 重讀名單找出那位主管；找不到（例如被鎖定）或名單讀不到時只說部門已有主管，不從寫入前的名單推斷是誰
     const users = await reread()
     const target = targetOf(request)
     const department = target.department
-    const manager = department ? activeManagerOf(users, department, target.id) : undefined
+    const manager = department && users ? activeManagerOf(users, department, target.id) : undefined
     const text = !department
       ? API_REJECTED_TEXT
       : manager
@@ -396,10 +403,10 @@ async function writeFailure<T>(
     if (request.kind === 'status') return blocked(`${text}，請先調整後再啟用`, users)
     return { ok: false, kind: 'invalid', errors: { department: text }, latest: users }
   }
-  if (error.status === 409 && error.code === 'LAST_ADMIN') return blocked(API_LAST_ADMIN_TEXT)
-  if (error.status === 403 && error.code === 'SELF_CHANGE') return blocked(API_SELF_CHANGE_TEXT)
-  if (error.status === 403) return blocked(API_WRITE_FORBIDDEN_TEXT)
+  if (error.status === 409 && error.code === 'LAST_ADMIN') return blocked(API_LAST_ADMIN_TEXT, latest)
+  if (error.status === 403 && error.code === 'SELF_CHANGE') return blocked(API_SELF_CHANGE_TEXT, latest)
+  if (error.status === 403) return blocked(API_WRITE_FORBIDDEN_TEXT, latest)
   if (error.status === 404) return { ok: false, kind: 'gone', reason: GONE_TEXT, latest: await reread() }
-  if (error.status === 401) return blocked(API_SIGNED_OUT_TEXT)
-  return blocked(API_REJECTED_TEXT)
+  if (error.status === 401) return blocked(API_SIGNED_OUT_TEXT, latest)
+  return blocked(API_REJECTED_TEXT, latest)
 }

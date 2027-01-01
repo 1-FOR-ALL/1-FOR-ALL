@@ -109,8 +109,21 @@ function fakeServer() {
     if (key === 'PUT /api/employees/:id/password') return new Response(null, { status: 204 })
     return json(404, { message: 'Not found' })
   })
-  return { writes, handlers, hold, control, remove: (id: string) => (employees = employees.filter((item) => item.id !== id)) }
+  return {
+    writes,
+    handlers,
+    hold,
+    control,
+    remove: (id: string) => (employees = employees.filter((item) => item.id !== id)),
+    /** 另一位管理員直接在後端新增或修改人員（不經過這個畫面） */
+    add: (item: ApiEmployee) => (employees = [...employees, item]),
+    update: (id: string, patch: Partial<ApiEmployee>) =>
+      (employees = employees.map((item) => (item.id === id ? { ...item, ...patch } : item))),
+  }
 }
+
+/** 另一位啟用中的人員，給「期間其他人員被更新」的情境用 */
+const WANG = employee({ id: '499', name: '王大明', job_grade: 'employee', department: 'it', job_title: null, email: 'e004@example.com' })
 
 const signIn = () =>
   writeApiSession({
@@ -288,6 +301,87 @@ describe('Disable, enable and reset password in API mode', () => {
     expect(toastText()).toContain('已停用「林小華」')
   })
 
+  // spectra-scenario: admin-user-accounts / Reload fails after a successful write
+  it('a successful disable whose reload fails keeps the other person updated by a background reload', async () => {
+    const server = fakeServer()
+    server.add(WANG)
+    await mountApi('/admin/users')
+    const releasePut = server.hold('PUT /api/employees/:id/account-status')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    // 等待期間另一位管理員停用王大明，背景重讀已顯示
+    server.update('499', { account_status: 'disabled' })
+    await becomeVisible()
+    expect(rowNames()).toContain('林小華')
+    expect(rowNames()).not.toContain('王大明')
+    // 停用成功，但之後的名單讀取失敗
+    server.control.listFails = true
+    releasePut()
+    await flush()
+    expect(toastText()).toContain('已停用「林小華」')
+    expect(rowNames()).not.toContain('林小華')
+    expect(rowNames()).not.toContain('王大明')
+    expect(pageText()).toContain(API_STALE_TEXT)
+    await click(contentTab('已停用'))
+    expect(rowNames()).toEqual(expect.arrayContaining(['林小華已停用', '王大明已停用']))
+    expect(server.writes.filter((write) => write.method === 'PUT')).toHaveLength(1)
+
+    server.control.listFails = false
+    const before = fetchMock.mock.calls.length
+    await click(byText('重試'))
+    expect(fetchMock.mock.calls.slice(before).map(([, init]) => init?.method ?? 'GET')).toEqual(['GET'])
+    expect(pageText()).not.toContain(API_STALE_TEXT)
+    expect(rowNames()).toEqual(expect.arrayContaining(['林小華已停用', '王大明已停用']))
+  })
+
+  // spectra-scenario: admin-user-accounts / Reload fails after a successful write
+  it('an old background reload that arrives after a successful write with a failed reload does not undo the write', async () => {
+    const server = fakeServer()
+    await mountApi('/admin/users')
+    const releasePut = server.hold('PUT /api/employees/:id/account-status')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    // 停用期間送出的背景重讀拿到「啟用中」的名單，但在停用成功、重讀失敗之後才回來
+    const releaseRead = server.hold('GET /api/employees')
+    await becomeVisible()
+    server.control.listFails = true
+    releasePut()
+    await flush()
+    expect(rowNames()).not.toContain('林小華')
+    releaseRead()
+    await flush()
+    expect(rowNames()).not.toContain('林小華')
+    expect(pageText()).toContain(API_STALE_TEXT)
+  })
+
+  // spectra-scenario: admin-user-accounts / Overlapping writes and a failed reload
+  it('overlapping writes to two people keep both changes when the later reload fails', async () => {
+    const server = fakeServer()
+    server.add(WANG)
+    const mounted = await mountApi('/admin/users/497')
+    // 林小華的編輯先送出、還在等
+    const releasePatch = server.hold('PATCH /api/employees/:id')
+    await type(field('職稱'), '資深業務專員')
+    await click(byText('儲存'))
+    // 這段期間停用王大明：寫入與重讀都成功
+    await click(topTab('人員帳號'))
+    expect(location(mounted)).toBe('/admin/users')
+    await click(action('王大明', '停用'))
+    await click(dialogButton('停用'))
+    expect(toastText()).toContain('已停用「王大明」')
+    expect(rowNames()).not.toContain('王大明')
+    // 編輯成功，但之後的名單讀取失敗
+    server.control.listFails = true
+    releasePatch()
+    await flush()
+    expect(row('林小華').textContent).toContain('資深業務專員')
+    expect(rowNames()).not.toContain('王大明')
+    expect(pageText()).toContain(API_STALE_TEXT)
+    await click(contentTab('已停用'))
+    expect(rowNames()).toContain('王大明已停用')
+    expect(server.writes.map((write) => write.method)).toEqual(['PATCH', 'PUT'])
+  })
+
   // spectra-scenario: admin-user-accounts / Enable a backend employee
   it('enabling a disabled person sends PUT active and shows the toast', async () => {
     const server = fakeServer()
@@ -431,6 +525,30 @@ describe('Backend write errors in API mode', () => {
     expect(fetchMock.mock.calls.slice(before).map(([, init]) => init?.method ?? 'GET')).toEqual(['GET'])
     expect(pageText()).not.toContain(API_STALE_TEXT)
     expect(server.writes).toHaveLength(1)
+  })
+
+  // spectra-scenario: admin-user-accounts / Rejected write and the list cannot be reloaded
+  it('a disable answered with 404 whose reload fails keeps the other person updated by a background reload', async () => {
+    const server = fakeServer()
+    server.add(WANG)
+    await mountApi('/admin/users')
+    const releasePut = server.hold('PUT /api/employees/:id/account-status')
+    server.handlers['PUT /api/employees/:id/account-status'] = () => {
+      server.control.listFails = true
+      return json(404, { message: 'Employee not found' })
+    }
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    server.update('499', { account_status: 'disabled' })
+    await becomeVisible()
+    expect(rowNames()).not.toContain('王大明')
+    releasePut()
+    await flush()
+    expect(toastText()).toContain('這位人員已不存在，或人員資料已被其他分頁重設，這次的變更沒有儲存')
+    expect(rowNames()).not.toContain('王大明')
+    expect(rowNames()).toContain('林小華')
+    expect(pageText()).toContain(API_STALE_TEXT)
+    expect(server.writes.filter((write) => write.method === 'PUT')).toHaveLength(1)
   })
 
   it('a rejected disable shows the reason in the 無法完成 notice and keeps the list', async () => {

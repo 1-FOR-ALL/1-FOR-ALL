@@ -77,8 +77,28 @@ export type UpdateOutcome<T> = (
   /** 檢查通過但沒有寫進儲存，資料維持原樣 */
   | { ok: false; kind: 'saveFailed'; reason: string }
 ) & {
-  /** 畫面該顯示的最新資料：成功時是新清單，失敗時是儲存裡原本的資料；連讀取都失敗時沒有 */
+  /**
+   * 畫面該顯示的最新資料，一定是成功讀到的完整名單（或這次交易寫入的新清單）：成功時是新清單，失敗時是儲存裡原本的資料；
+   * 讀不到時沒有，不會用較早讀到的名單代替
+   */
   latest?: AdminUser[]
+  /**
+   * 後端模式寫入已確認成功、但之後重讀名單失敗（沒有 latest）時，後端已確認的那一筆變更：
+   * 版面把它套在畫面目前的名單上，並提示完整名單可能不是最新的
+   */
+  change?: ConfirmedChange
+}
+
+/** 後端已確認的一筆變更：新增或編輯帶後端回傳的人員；停用、啟用只帶目標與新狀態 */
+export type ConfirmedChange = { kind: 'upsert'; user: AdminUser } | { kind: 'status'; id: number; uid: string; status: AdminUserStatus }
+
+/** 把已確認的變更套在名單上：新增或編輯依 id 取代或加在最後；停用、啟用只改同一位人員（id 與 uid 都相同）的狀態 */
+export function applyChange(users: AdminUser[], change: ConfirmedChange): AdminUser[] {
+  if (change.kind === 'upsert') {
+    const { user } = change
+    return users.some((item) => item.id === user.id) ? users.map((item) => (item.id === user.id ? user : item)) : [...users, user]
+  }
+  return users.map((item) => (item.id === change.id && item.uid === change.uid ? { ...item, status: change.status } : item))
 }
 
 /**

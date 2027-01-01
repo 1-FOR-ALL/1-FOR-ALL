@@ -744,12 +744,23 @@ tests:
 ---
 ### Requirement: Writes saved to the backend in API mode
 
-When the backend address is set, the console SHALL show no note under the title (the demo-data note appears only in demo mode), and saving SHALL first run the same field and rule checks as demo mode against the latest backend list and send nothing while any check fails. The add form SHALL additionally show 員工編號 (required, at most 20 characters) and 初始密碼 (required, 8 to 128 characters, with the hint 對方第一次登入時必須改密碼；切換頁籤或重新整理後需要重新輸入); the initial password SHALL NOT be written to sessionStorage or any other browser storage. The phone SHALL be empty, `09XX-XXX-XXX`, or ten digits starting with `09` (sent as `09XX-XXX-XXX`), otherwise the error 電話格式為 09XX-XXX-XXX SHALL be shown. A passing add SHALL send `POST /api/employees` with `employee_no`, `name`, `email`, `password`, `job_grade_id`, `department_id`, `job_title` and `phone`, using the ids from `GET /api/job-grades` and `GET /api/departments` and `null` for an empty job title, empty phone and an administrator's department. A passing edit SHALL send `PATCH /api/employees/:id` with only the fields whose values differ from the latest backend data, and SHALL send no request when nothing differs. On the edit form the Email field SHALL be read-only with the hint Email 是登入帳號，建立後不能修改, and Email SHALL never be sent in `PATCH`. Disable and enable SHALL send `PUT /api/employees/:id/account-status` with `{ status }`. After a successful write the console SHALL reload `GET /api/employees`, show the reloaded list, and show the same toasts and tab behavior as demo mode. Because backend responses can arrive in any order, a list read sent earlier (for example a background reload when the tab becomes visible during a write) SHALL NOT replace a list from a read sent later, including the reload after a write.
+When the backend address is set, the console SHALL show no note under the title (the demo-data note appears only in demo mode), and saving SHALL first run the same field and rule checks as demo mode against the latest backend list and send nothing while any check fails. The add form SHALL additionally show 員工編號 (required, at most 20 characters) and 初始密碼 (required, 8 to 128 characters, with the hint 對方第一次登入時必須改密碼；切換頁籤或重新整理後需要重新輸入); the initial password SHALL NOT be written to sessionStorage or any other browser storage. The phone SHALL be empty, `09XX-XXX-XXX`, or ten digits starting with `09` (sent as `09XX-XXX-XXX`), otherwise the error 電話格式為 09XX-XXX-XXX SHALL be shown. A passing add SHALL send `POST /api/employees` with `employee_no`, `name`, `email`, `password`, `job_grade_id`, `department_id`, `job_title` and `phone`, using the ids from `GET /api/job-grades` and `GET /api/departments` and `null` for an empty job title, empty phone and an administrator's department. A passing edit SHALL send `PATCH /api/employees/:id` with only the fields whose values differ from the latest backend data, and SHALL send no request when nothing differs. On the edit form the Email field SHALL be read-only with the hint Email 是登入帳號，建立後不能修改, and Email SHALL never be sent in `PATCH`. Disable and enable SHALL send `PUT /api/employees/:id/account-status` with `{ status }`. After a successful write the console SHALL reload `GET /api/employees`, show the reloaded list, and show the same toasts and tab behavior as demo mode. Because backend responses can arrive in any order, a list read sent earlier (for example a background reload when the tab becomes visible during a write) SHALL NOT replace a list from a read sent later, including the reload after a write. When a write succeeds but the reload after it fails, the console SHALL apply only the change the backend confirmed (the added or edited person from the response, or the new status) to the list currently shown, keep every other row as shown, mark the list as possibly out of date with 重試, and SHALL NOT show a list built from the read before the write; a list read sent before that reload SHALL NOT replace it either.
 
 #### Scenario: Background reload during a write
 
 - **WHEN** an administrator disables 林小華, the tab becomes visible again while the `PUT` is still waiting, and that background reload returns the list in which 林小華 is still active, either before the write finishes or after it
 - **THEN** after the write finishes the toast 已停用「林小華」 is shown, 林小華 is listed under 已停用 and not in the active tab, and `PUT` is sent once
+
+#### Scenario: Reload fails after a successful write
+
+- **WHEN** an administrator disables 林小華, another administrator disables 王大明 while the `PUT` is still waiting, a background reload already shows 王大明 as disabled, the `PUT` succeeds and the reload after it fails
+- **THEN** the toast 已停用「林小華」 is shown, both 林小華 and 王大明 are listed under 已停用, the list shows 無法讀取最新的人員資料，下面的名單不保證是最新的，請稍後按「重試」。, and `PUT` is sent once
+- **AND** pressing 重試 sends only `GET /api/employees`
+
+#### Scenario: Overlapping writes and a failed reload
+
+- **WHEN** an edit of 林小華's job title is still waiting, a disable of 王大明 finishes and its reload succeeds, then the edit succeeds and the reload after it fails
+- **THEN** the list shows 林小華's new job title and 王大明 under 已停用, and the list is marked as possibly out of date
 
 #### Scenario: Add a backend employee
 
@@ -857,7 +868,7 @@ tests:
 ---
 ### Requirement: Backend write errors in API mode
 
-When a backend write fails, the console SHALL keep the draft and the open tab (or the open dialog) and SHALL show the error as listed in the example; field errors appear under their field and other reasons appear where demo mode shows them (above the save button, in the 無法完成 toast for disable and enable, inside the reset password dialog). A rejected write SHALL NOT remove the list. When the request fails without a definite answer (no response, timeout or a 5xx status) the console SHALL NOT resend it, SHALL reload `GET /api/employees`, and SHALL show 無法確認這次的變更是否已儲存，名單已重新讀取，請確認後再操作. When that reload also fails, the console SHALL keep the list shown, mark it as possibly out of date with 重試 (which reloads the list only and never resends the write), and SHALL show 無法確認這次的變更是否已儲存，也無法重新讀取名單。請先重試讀取名單，再確認結果。 instead. When the departments or job grades cannot be read, or the chosen department or role has no backend id, the console SHALL send no write and show 無法讀取後端的部門或角色資料，這次的變更沒有儲存，請稍後再試.
+When a backend write fails, the console SHALL keep the draft and the open tab (or the open dialog) and SHALL show the error as listed in the example; field errors appear under their field and other reasons appear where demo mode shows them (above the save button, in the 無法完成 toast for disable and enable, inside the reset password dialog). A rejected write SHALL NOT remove the list. When the request fails without a definite answer (no response, timeout or a 5xx status) the console SHALL NOT resend it, SHALL reload `GET /api/employees`, and SHALL show 無法確認這次的變更是否已儲存，名單已重新讀取，請確認後再操作. When that reload also fails, the console SHALL keep the list shown, mark it as possibly out of date with 重試 (which reloads the list only and never resends the write), and SHALL show 無法確認這次的變更是否已儲存，也無法重新讀取名單。請先重試讀取名單，再確認結果。 instead. When the backend answers 404 or 409 `MANAGER_EXISTS` and the reload after it fails, the console SHALL show the same error (for `MANAGER_EXISTS` the general reason without a manager name), keep the list currently shown without replacing it with the list read before the write, and mark it as possibly out of date. When the departments or job grades cannot be read, or the chosen department or role has no backend id, the console SHALL send no write and show 無法讀取後端的部門或角色資料，這次的變更沒有儲存，請稍後再試.
 
 #### Scenario: Email already used
 
@@ -874,6 +885,11 @@ When a backend write fails, the console SHALL keep the draft and the open tab (o
 - **WHEN** an edit request gets no response or a 5xx status and the reload of `GET /api/employees` after it also fails
 - **THEN** the request is not resent, the draft and the edit tab are kept, the reason 無法確認這次的變更是否已儲存，也無法重新讀取名單。請先重試讀取名單，再確認結果。 is shown above the save button, and the list shows 無法讀取最新的人員資料，下面的名單不保證是最新的，請稍後按「重試」。
 - **AND** pressing 重試 sends only `GET /api/employees`; when it succeeds the list is updated and the out-of-date notice disappears
+
+#### Scenario: Rejected write and the list cannot be reloaded
+
+- **WHEN** an administrator disables 林小華, a background reload already shows 王大明 as disabled, the backend answers the `PUT` with 404 and the reload after it also fails
+- **THEN** the 無法完成 notice shows 這位人員已不存在，或人員資料已被其他分頁重設，這次的變更沒有儲存, 王大明 stays under 已停用, and the list is marked as possibly out of date
 
 ##### Example: error mapping
 

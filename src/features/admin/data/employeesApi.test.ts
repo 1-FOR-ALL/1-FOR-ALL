@@ -511,7 +511,7 @@ describe('employeesApiBackend writes', () => {
     expect(outcome.latest?.[0].status).toBe('disabled')
   })
 
-  it('when reloading after a successful write fails, the list still shows the written result', async () => {
+  it('when reloading after a successful write fails, the outcome carries only the confirmed change, not a list built from the earlier read', async () => {
     const server = fakeServer([employee()])
     const original = draftOf(employee())
     server.handlers['PATCH /api/employees/:id'] = () => {
@@ -528,7 +528,26 @@ describe('employeesApiBackend writes', () => {
       updateUserStep({ id: 21, uid: 'api-21' }, { ...original, jobTitle: '資深專員' }, original, actor, { apiMode: true }),
     )
     expect(outcome).toMatchObject({ ok: true, value: { jobTitle: '資深專員' } })
-    expect(outcome.latest?.[0].jobTitle).toBe('資深專員')
+    expect(outcome.latest).toBeUndefined()
+    expect(outcome.change).toMatchObject({ kind: 'upsert', user: { id: 21, uid: 'api-21', jobTitle: '資深專員' } })
+  })
+
+  it('when reloading after a successful status change fails, the change carries only the target and its new status', async () => {
+    const server = fakeServer([employee()])
+    server.handlers['PUT /api/employees/:id/account-status'] = () => {
+      const next = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (input, init) =>
+        new URL(String(input)).pathname === '/api/employees' && (init?.method ?? 'GET') === 'GET'
+          ? json(500, { message: 'boom' })
+          : next(input, init),
+      )
+      return json(200, { message: 'ok', data: { employee_id: '21', status: 'disabled' } })
+    }
+    const outcome = await employeesApiBackend().transact(statusStep({ id: 21, uid: 'api-21' }, 'disabled', 'admin'))
+    expect(server.writes).toHaveLength(1)
+    expect(outcome).toMatchObject({ ok: true })
+    expect(outcome.latest).toBeUndefined()
+    expect(outcome.change).toEqual({ kind: 'status', id: 21, uid: 'api-21', status: 'disabled' })
   })
 
   it('departments and job grades are read once per backend', async () => {
@@ -621,6 +640,34 @@ describe('employeesApiBackend write errors', () => {
     server.handlers['PUT /api/employees/:id/account-status'] = () => json(409, { message: 'exists', code: 'MANAGER_EXISTS' })
     const outcome = await employeesApiBackend().transact(statusStep({ id: 21, uid: 'api-21' }, 'active', 'admin'))
     expect(outcome).toMatchObject({ ok: false, kind: 'blocked', reason: '業務部已有啟用中的主管，請先調整後再啟用' })
+  })
+
+  /** 這次寫入回 response，之後讀名單都失敗 */
+  const failListReadsAfter = (response: Response) => () => {
+    const next = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) =>
+      new URL(String(input)).pathname === '/api/employees' && (init?.method ?? 'GET') === 'GET'
+        ? json(500, { message: 'boom' })
+        : next(input, init),
+    )
+    return response
+  }
+
+  it('MANAGER_EXISTS with a failed reload keeps the error, gives the general reason and carries no earlier list', async () => {
+    const server = fakeServer([employee({ job_grade: 'manager', department: 'sales', account_status: 'disabled' })])
+    server.handlers['PUT /api/employees/:id/account-status'] = failListReadsAfter(json(409, { message: 'exists', code: 'MANAGER_EXISTS' }))
+    const outcome = await employeesApiBackend().transact(statusStep({ id: 21, uid: 'api-21' }, 'active', 'admin'))
+    expect(outcome).toMatchObject({ ok: false, kind: 'blocked', reason: '業務部已有啟用中的主管，請先調整後再啟用' })
+    expect(outcome.latest).toBeUndefined()
+    expect(outcome.change).toBeUndefined()
+  })
+
+  it('a 404 with a failed reload keeps gone and carries no earlier list', async () => {
+    const server = fakeServer([employee()])
+    server.handlers['PATCH /api/employees/:id'] = failListReadsAfter(json(404, { message: 'Employee not found' }))
+    const outcome = await editTitle()
+    expect(outcome).toMatchObject({ ok: false, kind: 'gone', reason: GONE_TEXT })
+    expect(outcome.latest).toBeUndefined()
   })
 
   // spectra-scenario: admin-user-accounts / No answer from the server / error mapping
