@@ -347,3 +347,52 @@ it('keeps the second opening when the first PUT completes during a focus refresh
     vi.unstubAllGlobals()
   }
 })
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Replacement query
+it.each(['focus', 'range'])('keeps an opened event across a replacement %s query', async (trigger) => {
+  const { useRemoteInvitations } = await import('./useRemoteInvitations')
+  function Probe({ range }: { range: string }) {
+    const inbox = useRemoteInvitations(range)
+    return <button onClick={() => inbox.markEventRead('48')}>{inbox.unreadNoticesByEvent.size}</button>
+  }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const rows = [{ id: 1, type: 'calendar_added', target_id: 48, is_read: false }]
+  let release!: (data: typeof rows) => void
+  const delayed = new Promise<typeof rows>((resolve) => {
+    release = resolve
+  })
+  let queries = 0
+  const writes: string[] = []
+  const auth = await import('../../auth/authApi')
+  const api = vi.spyOn(auth, 'authorizedRequest').mockImplementation(async (url) => {
+    if (url.includes('type=')) return []
+    if (url.startsWith('/api/notifications?')) return ++queries === 2 ? delayed : writes.length ? [] : rows
+    writes.push(url)
+    return undefined
+  })
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const focus = () =>
+    act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+  try {
+    await act(async () => root.render(<Probe range="A" />))
+    expect(host.textContent).toBe('1')
+    await focus()
+    expect(queries).toBe(2)
+    await act(async () => host.querySelector('button')!.click())
+    if (trigger === 'focus') await focus()
+    else await act(async () => root.render(<Probe range="B" />))
+    expect(writes).toEqual(['/api/notifications/1/read'])
+    expect(host.textContent).toBe('0')
+    await act(async () => release(rows))
+    await focus()
+    expect(writes).toHaveLength(1)
+    expect(host.textContent).toBe('0')
+  } finally {
+    await act(async () => root.unmount())
+    api.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})

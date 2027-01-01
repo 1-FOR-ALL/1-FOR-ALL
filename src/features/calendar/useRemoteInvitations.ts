@@ -121,7 +121,8 @@ export function useRemoteInvitations(range: string) {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    const opened = new Set<string>()
+    // 同帳號重查時接手尚未核對的開啟紀錄，查詢完成後即清空。
+    const opened = new Set<string>(loading.current ?? [])
     loading.current = opened
     readInvitations(signal).then(
       (rows) => {

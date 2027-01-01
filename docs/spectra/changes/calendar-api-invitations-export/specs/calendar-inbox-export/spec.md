@@ -31,6 +31,10 @@ The calendar SHALL read authorized unread event notifications and acknowledge on
 - **WHEN** the unread query finishes
 - **THEN** the calendar SHALL skip history for an empty inbox or scan only removals and cancellations down to the oldest unread invitation
 
+#### Scenario: Replacement query
+- **WHEN** focus or date navigation replaces a pending query after an event is opened
+- **THEN** the latest query for the same account SHALL acknowledge the opened event once and ignore the aborted response
+
 #### Scenario: Open invitation
 - **WHEN** an invitee opens an event with multiple unread invitations
 - **THEN** only those notifications are acknowledged and failed acknowledgements remain unread
