@@ -27,6 +27,8 @@ import { MessagesPage } from './MessagesPage'
 
 /** 後端模式下頁面與資料層接在一起的行為：只把 api.ts 換成假的 */
 
+// 即時通知另有專門的測試；這裡不連線，清單照定時重新讀取
+vi.mock('./realtime', () => ({ connectRealtime: () => () => undefined }))
 vi.mock('./api', async (importActual) => ({
   ...(await importActual<typeof import('./api')>()),
   fetchRooms: vi.fn(),

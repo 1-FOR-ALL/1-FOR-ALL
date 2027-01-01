@@ -27,12 +27,20 @@ import {
 import { MessagesContext, type RevealResult, type MessageDraft, type MessagesContextValue } from './messagesContext'
 import type { DirectoryContact, Message, MessagesLoadState, Room, RoomSettings } from './messagesData'
 import * as pendingQueue from './outbox'
-import type { Outbox } from './outbox'
+import type { Outbox, PendingMessage } from './outbox'
+import { connectRealtime } from './realtime'
 
-/** 重新讀取聊天室清單的間隔：使用者停在通訊管理時 */
+/** 以下兩個間隔用在即時通知沒有連線的時候。重新讀取聊天室清單的間隔：使用者停在通訊管理時 */
 const FAST_REFRESH_MS = 5_000
 /** 重新讀取聊天室清單的間隔：使用者在其他頁面時（只為了側欄未讀數） */
 const SLOW_REFRESH_MS = 30_000
+/** 即時通知連線期間的保險讀取：通知漏掉時最晚這麼久補上 */
+const LIVE_REFRESH_MS = 60_000
+
+/** 傳訊息連不上或逾時時，自動重送前各等多久；用完仍然沒有結果才標示「無法確認是否送出」 */
+const AUTO_RESEND_DELAYS_MS = [2_000, 5_000, 10_000]
+/** 無法確認的訊息：清單讀取成功、而且距離上一次送出超過這麼久，就再自動送一次 */
+const UNKNOWN_RESEND_AFTER_MS = 30_000
 
 /** 跳到較早的訊息時每次往前讀幾則、最多讀幾次（上限 2,000 則） */
 const REVEAL_PAGE_SIZE = 100
@@ -51,7 +59,7 @@ const noDrafts: MessagesDrafts = {}
 
 /**
  * 後端模式的資料層：聊天室清單、訊息、通訊錄、已讀與靜音都讀寫後端。
- * 清單定時重新讀取；訊息只讀開過的聊天室，有新訊息時才補抓。登入者換人時整個重來。
+ * 清單在收到後端的即時通知時重新讀取，沒有連線時改為定時重新讀取；訊息只讀開過的聊天室，有新訊息時才補抓。登入者換人時整個重來。
  */
 export function ApiMessagesProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useCurrentUser()
@@ -202,17 +210,22 @@ function createSession(userId: number) {
   const failedReads = new Set<string>()
   /** 還沒由後端確認的訊息（傳送中、未送出、無法確認）；只存在這個頁面，登入者換人時跟著這個物件一起丟掉 */
   let outbox: Outbox = {}
-  /** 已經確定是某一次傳送結果的後端訊息 id（依聊天室）：不再拿來對照別則待送訊息 */
-  const claimed = new Map<string, Set<string>>()
   let localCount = 0
   const busyThreads = new Set<string>()
   /** 等某個聊天室的讀取結束的人 */
   const idleWaiters = new Map<string, (() => void)[]>()
+  /**
+   * 讀取訊息期間又被要求同步的聊天室：那一次同步被跳過，讀取結束後要再比對一次，
+   * 否則讀取期間才出現在清單上的新訊息要等到下一次清單讀取才補得到。同一間的多次要求只補做一次
+   */
+  const resyncThreads = new Set<string>()
   function release(id: string) {
     busyThreads.delete(id)
     const waiters = idleWaiters.get(id)
     idleWaiters.delete(id)
     waiters?.forEach((done) => done())
+    // 只在讀取期間真的有同步被跳過時補做：讀取失敗不會因此立刻重試
+    if (resyncThreads.delete(id) && running && openId === id) syncThread(id)
   }
   const whenIdle = (id: string) =>
     new Promise<void>((done) => {
@@ -250,6 +263,12 @@ function createSession(userId: number) {
   /** 每個聊天室最後一次單一聊天室查詢的序號 */
   const roomRequests = new Map<string, number>()
   let watchers = 0
+  /** 即時通知目前是否連線中；停止函式有值表示正在連線或等待重連 */
+  let live = false
+  let stopRealtime: (() => void) | undefined
+  /** 進行中的清單讀取數，以及讀取期間是否又收到通知（結束後要再讀一次） */
+  let refreshing = 0
+  let refreshAgain = false
   let openId: string | undefined
   let directoryLoaded = false
   let directoryLoading = false
@@ -259,7 +278,7 @@ function createSession(userId: number) {
       const thread = threads[room.id]
       const read = readUpTo.get(room.id)
       const last = room.lastMessage?.id
-      const pending = pendingQueue.visiblePending(outbox, room.id)
+      const pending = pendingQueue.visiblePending(outbox[room.id] ?? [], thread?.messages ?? [], userId)
       // 還在傳送的最後一則當作列表預覽；失敗與結果不明的不算
       const outgoing = pending.findLast((item) => item.state === 'queued' || item.state === 'sending')
       return {
@@ -289,28 +308,51 @@ function createSession(userId: number) {
     threads = { ...threads, [id]: thread }
   }
 
-  function claim(roomId: string, messageId: string) {
-    const ids = claimed.get(roomId) ?? new Set<string>()
-    ids.add(messageId)
-    claimed.set(roomId, ids)
-  }
-
-  /** 讀進新訊息後：傳送中與無法確認的訊息對照後端讀回的訊息 */
-  function reconcilePending(roomId: string) {
-    const items = outbox[roomId]
-    const thread = threads[roomId]
-    if (!items || !thread) return
-    const result = pendingQueue.reconcile(items, thread.messages, userId, claimed.get(roomId) ?? new Set())
-    if (!result.claimed.length) return
-    result.claimed.forEach((id) => claim(roomId, id))
-    outbox = { ...outbox, [roomId]: result.items }
-    if (!result.items.length) outbox = pendingQueue.clearRoom(outbox, roomId)
-  }
-
   function schedule() {
     window.clearTimeout(timer)
     if (!running || document.visibilityState !== 'visible') return
-    timer = window.setTimeout(() => void refresh(), watchers > 0 ? FAST_REFRESH_MS : SLOW_REFRESH_MS)
+    const delay = live ? LIVE_REFRESH_MS : watchers > 0 ? FAST_REFRESH_MS : SLOW_REFRESH_MS
+    timer = window.setTimeout(() => void refresh(), delay)
+  }
+
+  /**
+   * 連上即時通知。連線期間清單只在收到通知時讀取（另有較久一次的保險讀取）；
+   * 沒連上或斷線時照原本的間隔定時讀取。分頁在背景時不連線；清單還沒讀到過也不連線。
+   */
+  function startRealtime() {
+    if (stopRealtime || !running || !hasSummaries || document.visibilityState !== 'visible') return
+    // 這條連線關閉之後才到的通知一律不處理（例如登入者已經換人）
+    let closed = false
+    const stop = connectRealtime({
+      // 後端不會補送斷線期間的通知：每次連上都讀一次
+      onOpen() {
+        if (closed) return
+        live = true
+        void refresh()
+      },
+      // 通知只說有變動：重新讀取清單，之後的補抓和定時讀取相同。讀取進行中就等它結束後再讀一次
+      onChange() {
+        if (closed) return
+        if (refreshing > 0) refreshAgain = true
+        else void refresh()
+      },
+      onDown() {
+        if (closed || !live) return
+        live = false
+        schedule()
+      },
+    })
+    stopRealtime = () => {
+      closed = true
+      stop()
+    }
+  }
+
+  function endRealtime() {
+    stopRealtime?.()
+    stopRealtime = undefined
+    live = false
+    refreshAgain = false
   }
 
   /** 寫入成功後呼叫：還在路上的清單讀取是寫入之前的資料，回來時丟棄，再立即讀一次 */
@@ -324,6 +366,7 @@ function createSession(userId: number) {
     window.clearTimeout(timer)
     const request = ++requestCount
     const { signal } = controller
+    refreshing += 1
     try {
       const rooms = await fetchRooms(userId, signal)
       if (signal.aborted || request < appliedRequest || request <= staleRequest) return
@@ -343,21 +386,21 @@ function createSession(userId: number) {
       for (const id of Object.keys(outbox)) {
         if (!ids.has(id)) outbox = pendingQueue.clearRoom(outbox, id)
       }
-      claimed.forEach((_, id) => {
-        if (!ids.has(id)) claimed.delete(id)
-      })
       emit({ loadState: 'ready', loadError: '', syncFailed: false })
       if (openId) syncThread(openId)
-      // 有訊息不知道有沒有送出的聊天室：就算沒開著也補抓，才對照得到
-      for (const [id, items] of Object.entries(outbox)) {
-        if (id !== openId && items?.some((item) => item.state === 'unknown')) syncThread(id)
-      }
+      resendUnknown()
+      // 清單讀得到（登入有效、後端連得上）才連即時通知；已經連著或正在重連時不重複
+      startRealtime()
     } catch (error) {
       if (signal.aborted || request < appliedRequest || request <= staleRequest) return
       if (hasSummaries) emit({ syncFailed: true })
       else emit({ loadState: 'failed', loadError: loadFailureReason(error) })
     } finally {
-      if (request === requestCount) schedule()
+      refreshing -= 1
+      if (refreshAgain && refreshing === 0 && !signal.aborted) {
+        refreshAgain = false
+        void refresh()
+      } else if (request === requestCount) schedule()
     }
   }
 
@@ -369,8 +412,8 @@ function createSession(userId: number) {
     // 還沒讀過，或上一次的讀取被取消而停在載入中：讀最新一頁
     if (!thread || (thread.state === 'loading' && !busyThreads.has(id))) return void loadLatest(id)
     void syncPinned(id)
-    // 有訊息不知道有沒有送出，而上一次讀取失敗：補讀最新一頁才對照得到（只補讀，不重送）
-    if (thread.state === 'failed' && outbox[id]?.some((item) => item.state === 'unknown')) return void loadLatest(id)
+    // 這個聊天室正在讀取訊息（初次載入、補抓、往前翻頁）：記下來，讀取結束後再比對一次
+    if (busyThreads.has(id)) return void resyncThreads.add(id)
     if (thread.state !== 'ready') return
     const last = room.lastMessage?.id
     if (!last) return
@@ -378,12 +421,17 @@ function createSession(userId: number) {
     if (newer(last, thread.synced)) void catchUp(id)
   }
 
+  /** 清單上這個聊天室目前的釘選名單（新釘的在前）；聊天室不在清單裡時沒有 */
+  function pinnedKeyOf(id: string): string | undefined {
+    const room = summaries.find((entry) => entry.id === id)
+    return room && (room.pinnedIds ?? []).join(',')
+  }
+
   /** 釘選名單和已讀取的不一樣時，讀取釘選訊息的內容（被釘選的可能是還沒讀進畫面的舊訊息） */
   async function syncPinned(id: string) {
-    const room = summaries.find((entry) => entry.id === id)
+    const key = pinnedKeyOf(id)
     const thread = threads[id]
-    if (!room || !thread) return
-    const key = (room.pinnedIds ?? []).join(',')
+    if (key === undefined || !thread) return
     if (thread.pinnedKey === key || pinnedLoading.has(id)) return
     if (!key) {
       setThread(id, { ...thread, pinned: [], pinnedKey: key })
@@ -394,13 +442,18 @@ function createSession(userId: number) {
     try {
       const pinned = await fetchPinned(id, signal)
       const current = threads[id]
-      if (signal.aborted || !current) return
+      // 等待期間釘選名單又變了：這份內容是舊名單的，不採用（下面會照新的名單再讀一次）
+      if (signal.aborted || !current || pinnedKeyOf(id) !== key) return
       setThread(id, { ...current, pinned, pinnedKey: key })
       emit()
     } catch {
       // 下一次重新讀取清單時再試；讀不到時釘選區先用已讀取的訊息顯示
     } finally {
       pinnedLoading.delete(id)
+      // 讀取期間名單變了的那幾次同步都被跳過：照最新的名單補讀一次（全部取消釘選時直接清空）。
+      // 用「名單和這次請求的不同」判斷，不看有沒有讀成功：名單沒變而讀取失敗時不會連續重試
+      const latest = pinnedKeyOf(id)
+      if (!signal.aborted && running && openId === id && latest !== undefined && latest !== key) void syncPinned(id)
     }
   }
 
@@ -429,7 +482,6 @@ function createSession(userId: number) {
         pinned: current.pinned,
         pinnedKey: current.pinnedKey,
       })
-      reconcilePending(id)
       emit()
       void syncPinned(id)
       return true
@@ -463,7 +515,6 @@ function createSession(userId: number) {
         if (signal.aborted || !thread) return
         const last = page.messages.at(-1)?.id
         setThread(id, { ...thread, messages: mergeMessages(thread.messages, page.messages), synced: last ?? thread.synced })
-        reconcilePending(id)
         emit()
         if (!page.hasMore || !last) return
       }
@@ -581,6 +632,7 @@ function createSession(userId: number) {
     localCount += 1
     outbox = pendingQueue.enqueue(outbox, id, {
       localId: `local-${localCount}`,
+      key: crypto.randomUUID(),
       text: content,
       attachment,
       createdAt: new Date().toISOString(),
@@ -590,7 +642,7 @@ function createSession(userId: number) {
     return true
   }
 
-  /** 這個聊天室目前已知的最新訊息 id：之後比它新的後端訊息才可能是正要送出的這一則 */
+  /** 這個聊天室目前已知的最新訊息 id */
   function latestKnownId(id: string): string | undefined {
     const loaded = threads[id]?.messages.at(-1)?.id
     const listed = summaries.find((entry) => entry.id === id)?.lastMessage?.id
@@ -598,24 +650,46 @@ function createSession(userId: number) {
     return newer(listed, loaded) ? listed : loaded
   }
 
-  /** 送出這個聊天室排在最前面的那一則；同一個聊天室一次只送一則，有結果後接著送下一則 */
+  const pendingItem = (roomId: string, localId: string) => outbox[roomId]?.find((entry) => entry.localId === localId)
+
+  /** 等一段時間；停止（登入者換人、登出）時不再繼續 */
+  const pause = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((done) => {
+      const finish = () => {
+        window.clearTimeout(wait)
+        signal.removeEventListener('abort', finish)
+        done()
+      }
+      const wait = window.setTimeout(finish, ms)
+      signal.addEventListener('abort', finish, { once: true })
+    })
+
+  /**
+   * 送出這個聊天室排在最前面的那一則；同一個聊天室一次只送一則，有結果後接著送下一則。
+   * 連不上或逾時時用同一個識別碼自動重送（後端不會重複建立），期間維持「傳送中」，後面的訊息排隊等待；
+   * 重送幾次仍然沒有結果才標示無法確認。
+   */
   async function pump(id: string) {
     const item = pendingQueue.nextToSend(outbox, id)
     if (!item) return
     const { signal } = controller
     const { localId } = item
-    outbox = pendingQueue.markSending(outbox, id, localId, latestKnownId(id))
-    emit()
     // 等回應的期間清單可能已經更新、這個聊天室已不在裡面，所以名稱要在送出前先記下來
     const sentRoomTitle = summaries.find((entry) => entry.id === id)?.title
-    const result = await (item.attachment ? postMessage(id, item.text, item.attachment) : postMessage(id, item.text))
-    if (signal.aborted) return
-    const current = outbox[id]?.find((entry) => entry.localId === localId)
-    // 傳送中就先對到的後端訊息：回應回來才知道對得對不對
-    const guessed = current?.matchedId
+    let result: Awaited<ReturnType<typeof postMessage>>
+    for (;;) {
+      outbox = pendingQueue.markSending(outbox, id, localId, Date.now(), latestKnownId(id))
+      emit()
+      result = await postMessage(id, item.text, item.attachment, item.key)
+      if (signal.aborted) return
+      if (result.ok || !result.unknown) break
+      const delay = AUTO_RESEND_DELAYS_MS[(pendingItem(id, localId)?.attempts ?? Infinity) - 1]
+      if (delay === undefined) break
+      await pause(delay, signal)
+      // 等待期間聊天室從清單消失（待送訊息已清除）就不用再送
+      if (signal.aborted || !pendingItem(id, localId)) return
+    }
     if (!result.ok) {
-      // 沒有送出，先前對到的那則不是它：放掉，留給別則對照
-      if (guessed) claimed.get(id)?.delete(guessed)
       if (result.roomGone) {
         // 聊天室會從清單消失、畫面回到列表：還沒送出的訊息一併清除，原因顯示在頁面上方並標出是哪個聊天室
         outbox = pendingQueue.clearRoom(outbox, id)
@@ -623,29 +697,15 @@ function createSession(userId: number) {
         void refresh()
         return
       }
-      if (result.refresh) {
-        // 連不上或逾時：可能已經寫進後端，不重送；重新讀取後對照
-        outbox = pendingQueue.markUnknown(outbox, id, localId)
-        reconcilePending(id)
-        emit()
-        void refresh()
-      } else {
-        outbox = pendingQueue.markFailed(outbox, id, localId, result.error)
-        if (guessed) reconcilePending(id)
-        emit()
-      }
+      outbox = result.unknown ? pendingQueue.markUnknown(outbox, id, localId) : pendingQueue.markFailed(outbox, id, localId, result.error)
+      emit()
       return void pump(id)
     }
     const { message } = result
-    claim(id, message.id)
     outbox = pendingQueue.remove(outbox, id, localId)
     const thread = threads[id]
+    // 重送時後端回的是第一次建立的那一則，可能已經因為重新讀取而在畫面上：依 id 合併，不會出現兩次
     if (thread) setThread(id, { ...thread, messages: mergeMessages(thread.messages, [message]) })
-    if (guessed && guessed !== message.id) {
-      // 先前對到的是別的訊息（例如另一個裝置傳的相同文字）：放掉，重新對照其他待送訊息
-      claimed.get(id)?.delete(guessed)
-    }
-    reconcilePending(id)
     // 後端在傳訊息時會把傳送者的已讀位置往前推。
     // 等回應的期間可能已經讀到並回報了更新的訊息：已讀位置和列表預覽都只往前推，不退回這一則
     const reported = reportedReads.get(id)
@@ -665,7 +725,28 @@ function createSession(userId: number) {
     void pump(id)
   }
 
-  /** 未送出或無法確認的訊息重新排隊 */
+  /**
+   * 清單讀取成功代表連線恢復：無法確認的訊息距離上一次送出夠久了就再送一次（同一個識別碼，不會重複）。
+   * 每個聊天室一次只送一則：從已經等夠久的裡面挑上一次送出最早的，其中一則一直沒有結果時其他的仍然輪得到；
+   * 已有訊息在傳送中的聊天室先不動。
+   */
+  function resendUnknown() {
+    const now = Date.now()
+    for (const [id, items] of Object.entries(outbox)) {
+      if (!items || items.some((item) => item.state === 'sending' || item.state === 'queued')) continue
+      const item = items
+        .filter((entry) => entry.state === 'unknown' && now - (entry.lastSentAt ?? 0) > UNKNOWN_RESEND_AFTER_MS)
+        .reduce<PendingMessage | undefined>(
+          (earliest, entry) => (!earliest || (entry.lastSentAt ?? 0) < (earliest.lastSentAt ?? 0) ? entry : earliest),
+          undefined,
+        )
+      if (!item) continue
+      outbox = pendingQueue.requeueInPlace(outbox, id, item.localId)
+      void pump(id)
+    }
+  }
+
+  /** 未送出或無法確認的訊息重新排隊（識別碼不變） */
   function retrySend(roomId: string, localId: string) {
     outbox = pendingQueue.requeue(outbox, roomId, localId)
     emit()
@@ -880,8 +961,14 @@ function createSession(userId: number) {
   }
 
   function onVisibilityChange() {
-    if (document.visibilityState === 'visible') void refresh()
-    else window.clearTimeout(timer)
+    if (document.visibilityState === 'visible') {
+      void refresh()
+      startRealtime()
+    } else {
+      // 背景分頁不讀取，也不占後端一條連線
+      window.clearTimeout(timer)
+      endRealtime()
+    }
   }
 
   return {
@@ -890,19 +977,22 @@ function createSession(userId: number) {
       return () => void listeners.delete(listener)
     },
     getSnapshot: () => snapshot,
-    /** 開始定時重新讀取；回傳停止的函式（取消進行中的請求） */
+    /** 開始讀取並連上即時通知；回傳停止的函式（取消進行中的請求與連線） */
     start() {
       running = true
       document.addEventListener('visibilitychange', onVisibilityChange)
       void refresh()
+      startRealtime()
       return () => {
         running = false
+        endRealtime()
         // 取消進行中的請求（它們的結果不再採用）。換一個新的 controller：
         // 開發模式的 StrictMode 會先停止再重新開始，頁面的 watch() 可能在重新開始之前就先發出請求
         controller.abort()
         controller = new AbortController()
         // 被取消的請求不會再回來更新狀態，把「進行中」的記號清掉，重新開始後才能再讀
         busyThreads.clear()
+        resyncThreads.clear()
         idleWaiters.forEach((waiters) => waiters.forEach((done) => done()))
         idleWaiters.clear()
         pinnedLoading.clear()

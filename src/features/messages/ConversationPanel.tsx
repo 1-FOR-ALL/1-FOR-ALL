@@ -382,12 +382,7 @@ export function ConversationPanel({
                     </p>
                   )}
                   {state === 'failed' && <FieldError>{error ? `未送出：${error}` : '未送出'}</FieldError>}
-                  {state === 'unknown' && (
-                    <>
-                      <FieldError>無法確認是否送出</FieldError>
-                      <p className="text-xs text-ink-2">可能已送出，重新傳送可能重複。</p>
-                    </>
-                  )}
+                  {state === 'unknown' && <FieldError>無法確認是否送出</FieldError>}
                   {unsent && (
                     <div className="flex items-center gap-1">
                       <Button

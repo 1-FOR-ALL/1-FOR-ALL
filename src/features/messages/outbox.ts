@@ -7,7 +7,9 @@ import type { Message } from './messagesData'
  * - queued：排隊中，等同一個聊天室的前一則有結果
  * - sending：已送給後端，等回應
  * - failed：後端明確拒絕或回應錯誤，可以重新傳送或刪除
- * - unknown：連不上或逾時，不知道有沒有送出；不自動重送，讀進新訊息時對照
+ * - unknown：連不上或逾時，自動重送幾次後仍然不知道有沒有送出；可以重新傳送或刪除
+ *
+ * 每一則有自己的識別碼（key）：不論送幾次都帶同一個，後端只會建立一則。
  */
 export type PendingState = 'queued' | 'sending' | 'failed' | 'unknown'
 
@@ -21,22 +23,18 @@ export interface PendingMessage {
   state: PendingState
   /** 沒有送出的原因（failed 才有；空字串表示不顯示原因） */
   error?: string
-  /** 開始傳送時這個聊天室已知的最新訊息 id：只有比它新的後端訊息才拿來對照 */
+  /** 防止重複的識別碼（UUID）：這則訊息的每一次送出都放在 Idempotency-Key */
+  key: string
+  /** 這一輪已經送出幾次（重新傳送時歸零） */
+  attempts: number
+  /** 上一次送出的時間（毫秒） */
+  lastSentAt?: number
+  /** 第一次送出時這個聊天室已知的最新訊息 id：只用來決定傳送中的這一則要不要暫時不顯示（見 visiblePending） */
   sentAfter?: string
-  /**
-   * 傳送中就先在後端讀回的訊息裡對到的那一則：畫面改顯示後端的訊息，這一則先不顯示，
-   * 等回應回來才確定對得對不對。
-   */
-  matchedId?: string
 }
 
 /** 依聊天室 id 分開，各自照送出的順序排列 */
 export type Outbox = Partial<Record<string, PendingMessage[]>>
-
-/** 後端只保留檔名的前 255 個字元 */
-const FILE_NAME_LIMIT = 255
-
-const newer = (a: string, b: string) => Number(a) > Number(b)
 
 function update(outbox: Outbox, roomId: string, change: (items: PendingMessage[]) => PendingMessage[]): Outbox {
   const next = change(outbox[roomId] ?? [])
@@ -53,9 +51,9 @@ const patch = (outbox: Outbox, roomId: string, localId: string, change: (item: P
 export function enqueue(
   outbox: Outbox,
   roomId: string,
-  item: Pick<PendingMessage, 'localId' | 'text' | 'attachment' | 'createdAt'>,
+  item: Pick<PendingMessage, 'localId' | 'text' | 'attachment' | 'createdAt' | 'key'>,
 ): Outbox {
-  return update(outbox, roomId, (items) => [...items, { ...item, state: 'queued' }])
+  return update(outbox, roomId, (items) => [...items, { ...item, state: 'queued', attempts: 0 }])
 }
 
 /** 這個聊天室接下來要送的那一則；已經有一則在傳送中時沒有（一次只送一則） */
@@ -65,16 +63,24 @@ export function nextToSend(outbox: Outbox, roomId: string): PendingMessage | und
   return items.find((item) => item.state === 'queued')
 }
 
-export function markSending(outbox: Outbox, roomId: string, localId: string, sentAfter: string | undefined): Outbox {
-  return patch(outbox, roomId, localId, (item) => ({ ...item, state: 'sending', sentAfter, error: undefined, matchedId: undefined }))
+/** 開始送出（含自動重送）：記下次數與時間；latestKnownId 只在第一次送出時記下 */
+export function markSending(outbox: Outbox, roomId: string, localId: string, now: number, latestKnownId?: string): Outbox {
+  return patch(outbox, roomId, localId, (item) => ({
+    ...item,
+    state: 'sending',
+    error: undefined,
+    attempts: item.attempts + 1,
+    lastSentAt: now,
+    sentAfter: item.lastSentAt === undefined ? latestKnownId : item.sentAfter,
+  }))
 }
 
 export function markFailed(outbox: Outbox, roomId: string, localId: string, error: string): Outbox {
-  return patch(outbox, roomId, localId, (item) => ({ ...item, state: 'failed', error, matchedId: undefined }))
+  return patch(outbox, roomId, localId, (item) => ({ ...item, state: 'failed', error }))
 }
 
 export function markUnknown(outbox: Outbox, roomId: string, localId: string): Outbox {
-  return patch(outbox, roomId, localId, (item) => ({ ...item, state: 'unknown', error: undefined, matchedId: undefined }))
+  return patch(outbox, roomId, localId, (item) => ({ ...item, state: 'unknown', error: undefined }))
 }
 
 /** 後端確認已送出，或使用者刪除 */
@@ -82,14 +88,20 @@ export function remove(outbox: Outbox, roomId: string, localId: string): Outbox 
   return update(outbox, roomId, (items) => items.filter((item) => item.localId !== localId))
 }
 
-/** 重新傳送：未送出或無法確認的那一則移到最後重新排隊；其他狀態不動 */
+/** 重新傳送：未送出或無法確認的那一則移到最後重新排隊，識別碼不變；其他狀態不動 */
 export function requeue(outbox: Outbox, roomId: string, localId: string): Outbox {
   return update(outbox, roomId, (items) => {
     const item = items.find((entry) => entry.localId === localId)
     if (!item || (item.state !== 'failed' && item.state !== 'unknown')) return items
-    const { localId: id, text, attachment, createdAt } = item
-    return [...items.filter((entry) => entry !== item), { localId: id, text, attachment, createdAt, state: 'queued' }]
+    return [...items.filter((entry) => entry !== item), { ...item, state: 'queued', error: undefined, attempts: 0 }]
   })
+}
+
+/**
+ * 連線恢復後再送一次：無法確認的那一則留在原位重新排隊，次數不歸零（這次沒有結果就直接回到無法確認）。
+ */
+export function requeueInPlace(outbox: Outbox, roomId: string, localId: string): Outbox {
+  return patch(outbox, roomId, localId, (item) => (item.state === 'unknown' ? { ...item, state: 'queued' } : item))
 }
 
 /** 聊天室已不存在：它還沒送出的訊息全部清除 */
@@ -97,56 +109,32 @@ export function clearRoom(outbox: Outbox, roomId: string): Outbox {
   return update(outbox, roomId, () => [])
 }
 
-/** 畫面上要顯示的待送訊息：傳送中就已經對到後端訊息的那幾則不顯示 */
-export function visiblePending(outbox: Outbox, roomId: string): PendingMessage[] {
-  return (outbox[roomId] ?? []).filter((item) => !item.matchedId)
-}
-
-function sameMessage(item: PendingMessage, message: Message, userId: number): boolean {
-  return (
-    message.authorId === userId &&
-    !message.automated &&
-    message.text === item.text &&
-    (message.file?.name ?? '') === (item.attachment?.name.slice(0, FILE_NAME_LIMIT) ?? '') &&
-    (!item.sentAfter || newer(message.id, item.sentAfter))
-  )
-}
+/** 後端只保留檔名的前 255 個字元 */
+const FILE_NAME_LIMIT = 255
 
 /**
- * 依後端讀回的訊息對照一個聊天室的待送訊息。
- * 只對照傳送中與無法確認的訊息；已認領的後端訊息（某次傳送的回應回傳的，或已經被別則對到的）不拿來對照。
- * - 無法確認的訊息對到：視為已送出，從待送清單移除
- * - 傳送中的訊息對到：先記下 matchedId（畫面不再顯示這一則），等回應回來再確定
- * 傳送中的先對照：定時重新讀取比回應早讀到訊息時，那則訊息最可能是正在傳送的這一則。
- * 回傳新的待送訊息，以及這次新認領的後端訊息 id。
+ * 畫面上要顯示的待送訊息（只影響顯示，不改待送清單）。
+ * 後端讀回的訊息不帶識別碼，重新讀取比傳送的回應早回來時，同一則會同時以已送出和「傳送中」出現兩次；
+ * 所以傳送中的訊息在已讀取的訊息裡找得到「自己在它第一次送出之後傳的、文字與附件檔名相同」的一則時，先不顯示。
+ * 一則後端訊息只用來隱藏一則待送訊息。比對錯了也不會弄丟訊息：被隱藏的那一則仍在清單裡繼續送，
+ * 有結果後由後端回傳的訊息取代，或在未送出、無法確認時重新顯示。
  */
-export function reconcile(
-  items: PendingMessage[],
-  messages: Message[],
-  userId: number,
-  claimed: ReadonlySet<string>,
-): { items: PendingMessage[]; claimed: string[] } {
-  const taken = new Set(claimed)
-  const newlyClaimed: string[] = []
-  const matches = new Map<string, string>()
-  const candidates = [
-    ...items.filter((item) => item.state === 'sending' && !item.matchedId),
-    ...items.filter((item) => item.state === 'unknown'),
-  ]
-  for (const item of candidates) {
-    const match = messages.find((message) => !taken.has(message.id) && sameMessage(item, message, userId))
-    if (!match) continue
-    taken.add(match.id)
-    newlyClaimed.push(match.id)
-    matches.set(item.localId, match.id)
-  }
-  if (!matches.size) return { items, claimed: [] }
-  return {
-    items: items.flatMap((item) => {
-      const matchedId = matches.get(item.localId)
-      if (!matchedId) return [item]
-      return item.state === 'unknown' ? [] : [{ ...item, matchedId }]
-    }),
-    claimed: newlyClaimed,
-  }
+export function visiblePending(items: PendingMessage[], messages: Message[], userId: number): PendingMessage[] {
+  if (!items.some((item) => item.state === 'sending')) return items
+  const used = new Set<string>()
+  return items.filter((item) => {
+    if (item.state !== 'sending') return true
+    const match = messages.find(
+      (message) =>
+        !used.has(message.id) &&
+        message.authorId === userId &&
+        !message.automated &&
+        message.text === item.text &&
+        (message.file?.name ?? '') === (item.attachment?.name.slice(0, FILE_NAME_LIMIT) ?? '') &&
+        (!item.sentAfter || Number(message.id) > Number(item.sentAfter)),
+    )
+    if (!match) return true
+    used.add(match.id)
+    return false
+  })
 }

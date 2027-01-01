@@ -227,46 +227,59 @@ describe('第一次讀取失敗的原因', () => {
 })
 
 describe('傳送文字訊息', () => {
+  const KEY = '3f2b0c1e-5a44-4d1e-9a52-0b6c1f7e8d90'
+
   it('成功時回傳後端建立的訊息', async () => {
     request.mockResolvedValue(message({ id: '50', sender_id: '9', sender_name: '林員工', content: '午安' }))
-    const result = await postMessage('12', '午安')
-    expect(request).toHaveBeenCalledWith('/api/conversations/12/messages', { method: 'POST', body: { content: '午安' } })
+    const result = await postMessage('12', '午安', undefined, KEY)
+    expect(request).toHaveBeenCalledWith('/api/conversations/12/messages', {
+      method: 'POST',
+      body: { content: '午安' },
+      headers: { 'Idempotency-Key': KEY },
+    })
     expect(result).toMatchObject({ ok: true, message: { id: '50', authorId: 9, text: '午安' } })
   })
 
   // spectra-scenario: messages-api / 傳送失敗的訊息留在聊天室並可以重新傳送 / 後端回應與提示的對應
+  // spectra-scenario: messages-api / 閘道錯誤視為結果不明
   // spectra-scenario: messages-api / 後端拒絕附件 / 附件的後端回應與提示
   it.each([
     [0, '無法確認訊息是否送出，請確認聊天室後再試。', true],
+    [408, '無法確認訊息是否送出，請確認聊天室後再試。', true],
+    [502, '無法確認訊息是否送出，請確認聊天室後再試。', true],
+    [503, '無法確認訊息是否送出，請確認聊天室後再試。', true],
+    [504, '無法確認訊息是否送出，請確認聊天室後再試。', true],
     [400, '訊息內容不符合規定，請修改後再試。', false],
-    [404, '這個聊天室已不存在，或你已不是成員。', true],
+    [404, '這個聊天室已不存在，或你已不是成員。', false],
     [401, '', false],
     [500, '無法傳送訊息，請稍後再試。', false],
     [413, '檔案超過大小上限（影片 20 MB、其他檔案 10 MB）。', false],
-  ])('後端回應 %i 時的提示與是否重新讀取', async (status, error, refresh) => {
+  ])('後端回應 %i 時的提示，以及是不是結果不明（可以用同一個識別碼再送）', async (status, error, unknown) => {
     request.mockRejectedValue(rejected(status))
-    expect(await postMessage('12', '午安')).toEqual({ ok: false, error, refresh, roomGone: status === 404 })
+    expect(await postMessage('12', '午安', undefined, KEY)).toEqual({ ok: false, error, unknown, roomGone: status === 404 })
   })
 
   it('影片太長（400 VIDEO_TOO_LONG）有自己的原因', async () => {
     request.mockRejectedValue(rejected(400, 'VIDEO_TOO_LONG'))
-    expect(await postMessage('12', '', new File(['x'], 'a.mp4', { type: 'video/mp4' }))).toEqual({
+    expect(await postMessage('12', '', new File(['x'], 'a.mp4', { type: 'video/mp4' }), KEY)).toEqual({
       ok: false,
       error: '影片超過 1 分鐘。',
-      refresh: false,
+      unknown: false,
       roomGone: false,
     })
   })
 
-  it('有附件時以 multipart/form-data 送出 content 與 file', async () => {
+  // spectra-scenario: messages-api / 附件訊息也帶識別碼
+  it('有附件時以 multipart/form-data 送出 content 與 file，一樣帶識別碼', async () => {
     request.mockResolvedValue(
       message({ id: '51', content: '', attachment: { file_name: '合照.png', mime_type: 'image/png', file_size: 3 } }),
     )
     const file = new File(['abc'], '合照.png', { type: 'image/png' })
-    const result = await postMessage('12', '看這張', file)
+    const result = await postMessage('12', '看這張', file, KEY)
     const [path, options] = request.mock.calls[0]
     expect(path).toBe('/api/conversations/12/messages')
     expect(options?.method).toBe('POST')
+    expect(options?.headers).toEqual({ 'Idempotency-Key': KEY })
     const body = options?.body as FormData
     expect(body).toBeInstanceOf(FormData)
     expect(body.get('content')).toBe('看這張')
@@ -274,18 +287,18 @@ describe('傳送文字訊息', () => {
     expect(result).toMatchObject({ ok: true, message: { id: '51', file: { name: '合照.png', mimeType: 'image/png', size: 3 } } })
   })
 
-  it('無法確認是否送出時不重送', async () => {
+  it('這裡不重送：一次呼叫只發一次請求，重送由資料層決定', async () => {
     request.mockRejectedValue(new ApiError(0, '伺服器沒有回應'))
-    await postMessage('12', '午安')
+    await postMessage('12', '午安', undefined, KEY)
     expect(request).toHaveBeenCalledTimes(1)
   })
 
-  it('成功但回應格式不符時當成無法確認，請資料層重新讀取', async () => {
+  it('成功但回應格式不符時當成結果不明', async () => {
     request.mockResolvedValue({ id: '50' })
-    expect(await postMessage('12', '午安')).toEqual({
+    expect(await postMessage('12', '午安', undefined, KEY)).toEqual({
       ok: false,
       error: '無法確認訊息是否送出，請確認聊天室後再試。',
-      refresh: true,
+      unknown: true,
       roomGone: false,
     })
   })

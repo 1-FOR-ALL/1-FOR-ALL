@@ -27,6 +27,8 @@ import { ApiMessagesProvider } from './ApiMessagesProvider'
 import { useMessages, useMessagesPendingCount, type MessagesContextValue } from './messagesContext'
 import type { Message, Room } from './messagesData'
 
+// 即時通知另有專門的測試；這裡不連線，清單照定時重新讀取
+vi.mock('./realtime', () => ({ connectRealtime: () => () => undefined }))
 vi.mock('./api', async (importActual) => ({
   ...(await importActual<typeof import('./api')>()),
   fetchRooms: vi.fn(),
@@ -131,8 +133,8 @@ const theRoom = (id: string) => context.rooms.find((entry) => entry.id === id)
 /** 這個聊天室還沒由後端確認的訊息，寫成「文字:狀態」 */
 const pendingOf = (id: string) => (theRoom(id)?.pending ?? []).map(({ text, state }) => `${text}:${state}`)
 type Sent = Awaited<ReturnType<typeof postMessage>>
-const FAILED: Sent = { ok: false, error: '無法傳送訊息，請稍後再試。', refresh: false, roomGone: false }
-const UNKNOWN: Sent = { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false }
+const FAILED: Sent = { ok: false, error: '無法傳送訊息，請稍後再試。', unknown: false, roomGone: false }
+const UNKNOWN: Sent = { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', unknown: true, roomGone: false }
 
 async function setVisibility(state: DocumentVisibilityState) {
   visibility = state
@@ -493,12 +495,12 @@ describe('後端模式：訊息先顯示再依序送出', () => {
     await run(() => context.sendMessage('1', '第二則'))
     expect(pendingOf('1')).toEqual(['第一則:sending', '第二則:queued'])
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenLastCalledWith('1', '第一則')
+    expect(send).toHaveBeenLastCalledWith('1', '第一則', undefined, expect.any(String))
 
     send.mockResolvedValueOnce({ ok: true, message: message('12', me.id, '第二則') })
     await run(() => first.resolve({ ok: true, message: message('11', me.id, '第一則') }))
     expect(send).toHaveBeenCalledTimes(2)
-    expect(send).toHaveBeenLastCalledWith('1', '第二則')
+    expect(send).toHaveBeenLastCalledWith('1', '第二則', undefined, expect.any(String))
     expect(pendingOf('1')).toEqual([])
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11', '12'])
   })
@@ -543,7 +545,7 @@ describe('後端模式：訊息先顯示再依序送出', () => {
     // 重新傳送：以相同內容再送一次
     send.mockResolvedValueOnce({ ok: true, message: message('12', me.id, '甲') })
     await run(() => context.retrySend('1', theRoom('1')!.pending![0].localId))
-    expect(send).toHaveBeenLastCalledWith('1', '甲')
+    expect(send).toHaveBeenLastCalledWith('1', '甲', undefined, expect.any(String))
     expect(pendingOf('1')).toEqual([])
     expect(theRoom('1')?.messages.map(({ text }) => text)).toEqual(['訊息 10', '乙', '甲'])
 
@@ -583,7 +585,7 @@ describe('後端模式：訊息先顯示再依序送出', () => {
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
   })
 
-  it('傳送中先對到的其實是別的裝置傳的相同文字：回應回來後兩則都在，沒有殘留', async () => {
+  it('傳送中先被隱藏的其實是別的分頁傳的相同文字：回應回來後兩則都在，沒有殘留', async () => {
     await render()
     await run(() => context.openRoom('1'))
     const response = deferred<Sent>()
@@ -592,12 +594,14 @@ describe('後端模式：訊息先顯示再依序送出', () => {
     rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
     messagesOf.mockResolvedValueOnce({ messages: [message('11', me.id, '好')], hasMore: false })
     await wait(30_000)
+    expect(pendingOf('1')).toEqual([])
     await run(() => response.resolve({ ok: true, message: message('12', me.id, '好') }))
     expect(pendingOf('1')).toEqual([])
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11', '12'])
   })
 
-  it('傳送中先對到後端訊息，結果這次傳送其實失敗：這一則恢復顯示為未送出', async () => {
+  // spectra-scenario: messages-api / 被隱藏的訊息其實沒有送出
+  it('傳送中先被隱藏，結果這次傳送其實失敗：這一則重新顯示為未送出', async () => {
     await render()
     await run(() => context.openRoom('1'))
     const response = deferred<Sent>()
@@ -609,129 +613,292 @@ describe('後端模式：訊息先顯示再依序送出', () => {
     expect(pendingOf('1')).toEqual([])
     await run(() => response.resolve(FAILED))
     expect(pendingOf('1')).toEqual(['好:failed'])
-  })
-
-  // spectra-scenario: messages-api / 逾時但後端其實已收到
-  it('無法確認是否送出：立即重新讀取，在後端讀回的訊息裡找到就視為已送出，不重送', async () => {
-    await render()
-    await run(() => context.openRoom('1'))
-    send.mockResolvedValueOnce(UNKNOWN)
-    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
-    messagesOf.mockResolvedValueOnce({ messages: [message('11', me.id, '收到了嗎')], hasMore: false })
-    const before = rooms.mock.calls.length
-    await run(() => context.sendMessage('1', '收到了嗎'))
-    await wait()
-    expect(rooms.mock.calls.length).toBe(before + 1)
-    expect(pendingOf('1')).toEqual([])
-    expect(theRoom('1')?.messages.map(({ text }) => text)).toEqual(['訊息 10', '收到了嗎'])
-    expect(send).toHaveBeenCalledTimes(1)
-  })
-
-  // spectra-scenario: messages-api / 逾時而且後端沒有收到
-  it('無法確認是否送出而且後端沒有這則訊息：維持標示，使用者重新傳送才再送一次', async () => {
-    await render()
-    await run(() => context.openRoom('1'))
-    send.mockResolvedValueOnce(UNKNOWN)
-    await run(() => context.sendMessage('1', '收到了嗎'))
-    await wait(30_000)
-    expect(pendingOf('1')).toEqual(['收到了嗎:unknown'])
-    expect(send).toHaveBeenCalledTimes(1)
-
-    send.mockResolvedValueOnce({ ok: true, message: message('11', me.id, '收到了嗎') })
-    await run(() => context.retrySend('1', theRoom('1')!.pending![0].localId))
-    expect(send).toHaveBeenCalledTimes(2)
-    expect(pendingOf('1')).toEqual([])
-  })
-
-  it('訊息讀取失敗的聊天室有無法確認的訊息：重新讀取清單時補讀並對照，不用手動重新載入，也不重送', async () => {
-    messagesOf.mockReset()
-    messagesOf.mockRejectedValueOnce(new ApiError(500, 'x'))
-    await render()
-    await run(() => context.openRoom('1'))
-    await wait()
-    expect(theRoom('1')?.messagesState).toBe('failed')
-
-    send.mockResolvedValueOnce(UNKNOWN)
-    messagesOf.mockRejectedValueOnce(new ApiError(500, 'x'))
-    await run(() => context.sendMessage('1', '收到'))
-    await wait()
-    expect(pendingOf('1')).toEqual(['收到:unknown'])
-
-    // 讀回來沒有對應的訊息：仍然保留
-    messagesOf.mockResolvedValueOnce({ messages: [message('10')], hasMore: false })
-    await wait(30_000)
-    expect(pendingOf('1')).toEqual(['收到:unknown'])
-
-    // 再讀一次又失敗，回到讀取失敗的狀態
-    messagesOf.mockRejectedValueOnce(new ApiError(500, 'x'))
-    await run(() => context.reloadMessages('1'))
-    await wait()
-    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
-    messagesOf.mockResolvedValue({ messages: [message('10'), message('11', me.id, '收到')], hasMore: false })
-    await wait(30_000)
-    expect(pendingOf('1')).toEqual([])
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
-    expect(send).toHaveBeenCalledTimes(1)
   })
+})
 
-  it('第一次讀取還在進行時送出、之後讀取才失敗：下一次重新讀取清單時補讀並對照', async () => {
-    messagesOf.mockReset()
-    const first = deferred<{ messages: Message[]; hasMore: boolean }>()
-    messagesOf.mockReturnValueOnce(first.promise)
+describe('後端模式：識別碼與自動重送', () => {
+  const keys = () => send.mock.calls.map((call) => call[3])
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+  // spectra-scenario: messages-api / 內容相同的兩則訊息識別碼不同
+  it('每則訊息有自己的識別碼（UUID），內容相同也不同', async () => {
     await render()
-    await run(() => context.openRoom('1'))
-    send.mockResolvedValueOnce(UNKNOWN)
-    await run(() => context.sendMessage('1', '收到'))
-    await run(() => first.reject(new ApiError(500, 'x')))
-    expect(theRoom('1')?.messagesState).toBe('failed')
-    expect(pendingOf('1')).toEqual(['收到:unknown'])
-
-    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
-    messagesOf.mockResolvedValue({ messages: [message('10'), message('11', me.id, '收到')], hasMore: false })
-    await wait(30_000)
-    expect(pendingOf('1')).toEqual([])
-    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
-    expect(send).toHaveBeenCalledTimes(1)
-  })
-
-  it('沒有開著的聊天室有無法確認的訊息時也會補抓來對照', async () => {
-    await render()
-    await run(() => context.openRoom('1'))
-    send.mockResolvedValueOnce(UNKNOWN)
-    await run(() => context.sendMessage('1', '收到了嗎'))
-    await run(() => context.openRoom('2'))
-    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
-    messagesOf.mockImplementation(async (id, query) =>
-      id === '1' && query?.after === '10'
-        ? { messages: [message('11', me.id, '收到了嗎')], hasMore: false }
-        : { messages: [message(id === '1' ? '10' : '20')], hasMore: false },
-    )
-    await wait(30_000)
-    expect(pendingOf('1')).toEqual([])
-  })
-
-  // spectra-scenario: messages-api / 連續傳兩則相同文字時第一則逾時
-  it('連續傳兩則相同文字、第一則逾時而第二則成功：第一則不會被第二則的結果消掉', async () => {
-    await render()
-    await run(() => context.openRoom('1'))
-    send.mockResolvedValueOnce(UNKNOWN).mockResolvedValueOnce({ ok: true, message: message('11', me.id, '好') })
-    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
-    messagesOf.mockImplementation(async (_id, query) =>
-      query?.after ? { messages: [message('11', me.id, '好')], hasMore: false } : { messages: [message('10')], hasMore: false },
-    )
+    send.mockResolvedValueOnce({ ok: true, message: message('11', me.id, '好') })
+    send.mockResolvedValueOnce({ ok: true, message: message('12', me.id, '好') })
     await run(async () => {
       void context.sendMessage('1', '好')
       void context.sendMessage('1', '好')
     })
+    await wait()
+    expect(keys()).toHaveLength(2)
+    expect(keys()[0]).toMatch(UUID)
+    expect(keys()[1]).toMatch(UUID)
+    expect(keys()[0]).not.toBe(keys()[1])
+  })
+
+  // spectra-scenario: messages-api / 重新傳送沿用同一個識別碼
+  it('後端拒絕後按重新傳送：用同一個識別碼', async () => {
+    await render()
+    send.mockResolvedValueOnce(FAILED)
+    await run(() => context.sendMessage('1', '午安'))
+    expect(pendingOf('1')).toEqual(['午安:failed'])
+    send.mockResolvedValueOnce({ ok: true, message: message('11', me.id, '午安') })
+    await run(() => context.retrySend('1', theRoom('1')!.pending![0].localId))
+    expect(keys()).toHaveLength(2)
+    expect(keys()[1]).toBe(keys()[0])
+  })
+
+  // spectra-scenario: messages-api / 後端明確拒絕時不自動重送
+  it('後端明確拒絕：標示未送出，不自動重送', async () => {
+    await render()
+    send.mockResolvedValue(FAILED)
+    await run(() => context.sendMessage('1', '午安'))
+    await wait(60_000)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(pendingOf('1')).toEqual(['午安:failed'])
+  })
+
+  // spectra-scenario: messages-api / 第一次逾時、自動重送成功
+  it('第一次連不上：維持傳送中，2 秒後用同一個識別碼自動重送，成功後只有一則', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValueOnce(UNKNOWN).mockResolvedValueOnce({ ok: true, message: message('11', me.id, '收到了嗎') })
+    await run(() => context.sendMessage('1', '收到了嗎'))
+    expect(pendingOf('1')).toEqual(['收到了嗎:sending'])
+    await wait(1_999)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(pendingOf('1')).toEqual(['收到了嗎:sending'])
+    await wait(1)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(keys()[1]).toBe(keys()[0])
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ text }) => text)).toEqual(['訊息 10', '收到了嗎'])
+  })
+
+  // spectra-scenario: messages-api / 一直連不上
+  it('一直連不上：依 2、5、10 秒自動重送 3 次，總共送 4 次後才標示無法確認', async () => {
+    rooms.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    rooms.mockResolvedValueOnce([room('1', { last: '10' }), room('2', { last: '20' })])
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(() => context.sendMessage('1', '午安'))
+    const sentAt = [0, 2_000, 5_000, 10_000]
+    for (const [index, delay] of sentAt.entries()) {
+      await wait(delay)
+      expect(send).toHaveBeenCalledTimes(index + 1)
+      expect(pendingOf('1')).toEqual([index < 3 ? '午安:sending' : '午安:unknown'])
+    }
+    expect(new Set(keys()).size).toBe(1)
+    // 清單一直讀不到：不再自動送
+    await wait(120_000)
+    expect(send).toHaveBeenCalledTimes(4)
+  })
+
+  it('自動重送期間，同一個聊天室後面的訊息排隊等待；別的聊天室不受影響', async () => {
+    await render()
+    send.mockImplementation(async (id, text) =>
+      text === '第一則' && send.mock.calls.filter((call) => call[1] === '第一則').length < 2
+        ? UNKNOWN
+        : { ok: true, message: message(id === '1' ? (text === '第一則' ? '11' : '12') : '21', me.id, text) },
+    )
+    await run(async () => {
+      void context.sendMessage('1', '第一則')
+      void context.sendMessage('1', '第二則')
+      void context.sendMessage('2', '另一間')
+    })
+    expect(pendingOf('1')).toEqual(['第一則:sending', '第二則:queued'])
+    expect(pendingOf('2')).toEqual([])
+    await wait(2_000)
+    expect(send.mock.calls.map((call) => call[1])).toEqual(['第一則', '另一間', '第一則', '第二則'])
+    expect(pendingOf('1')).toEqual([])
+  })
+
+  // spectra-scenario: messages-api / 連線恢復後再送一次
+  it('無法確認超過 30 秒後清單讀取成功：用同一個識別碼再送一次', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValue(UNKNOWN)
+    await run(() => context.sendMessage('1', '午安'))
+    // 2 + 5 + 10 秒後第 4 次送出；這期間清單讀取成功也不會多送
+    await wait(17_000)
+    expect(send).toHaveBeenCalledTimes(4)
+    expect(pendingOf('1')).toEqual(['午安:unknown'])
+    // 第 30 秒的清單讀取：距離上一次送出（第 17 秒）還不到 30 秒，不送
+    await wait(25_000)
+    expect(send).toHaveBeenCalledTimes(4)
+
+    // 第 60 秒的清單讀取：已超過 30 秒，再送一次
+    send.mockResolvedValue({ ok: true, message: message('11', me.id, '午安') })
+    await wait(20_000)
+    expect(send).toHaveBeenCalledTimes(5)
+    expect(new Set(keys()).size).toBe(1)
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+  })
+
+  it('連線恢復後再送的那一次仍然沒有結果：回到無法確認，不再接著自動重送', async () => {
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(() => context.sendMessage('1', '午安'))
+    await wait(17_000)
+    expect(send).toHaveBeenCalledTimes(4)
+    await wait(45_000)
+    expect(send).toHaveBeenCalledTimes(5)
+    expect(pendingOf('1')).toEqual(['午安:unknown'])
+    await wait(20_000)
+    expect(send).toHaveBeenCalledTimes(5)
+  })
+
+  // spectra-scenario: messages-api / 排在前面的訊息還沒等夠久
+  it('兩則都無法確認：排在前面的還沒等夠久時，後面已經等夠久的照樣重送；一直沒有結果時兩則輪流', async () => {
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(async () => {
+      void context.sendMessage('1', 'A')
+      void context.sendMessage('1', 'B')
+    })
+    // A 在第 0、2、7、17 秒送出，B 接著在第 17、19、24、34 秒送出
+    await wait(34_000)
+    expect(send).toHaveBeenCalledTimes(8)
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:unknown'])
+    const resent = () => send.mock.calls.slice(8).map((call) => call[1])
+    // 第 60 秒的清單讀取：A 已過 43 秒，B 才 26 秒，只送 A
+    await wait(26_000)
+    expect(resent()).toEqual(['A'])
+    // 第 90 秒：A 剛送過（30 秒，還沒超過），B 已過 56 秒：送 B，不因為 A 排在前面而整間跳過
     await wait(30_000)
+    expect(resent()).toEqual(['A', 'B'])
+    // 之後一直沒有結果：每次讀取送上一次送出最早的那一則
+    await wait(120_000)
+    expect(resent()).toEqual(['A', 'B', 'A', 'B', 'A', 'B'])
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:unknown'])
+    // 每一則從頭到尾都用自己的識別碼
+    const keysOf = (text: string) => new Set(send.mock.calls.filter((call) => call[1] === text).map((call) => call[3]))
+    expect(keysOf('A').size).toBe(1)
+    expect(keysOf('B').size).toBe(1)
+    expect([...keysOf('A')][0]).not.toBe([...keysOf('B')][0])
+  })
+
+  // spectra-scenario: messages-api / 其中一則一直沒有結果
+  it('兩則都等夠久：先送上一次送出最早的；它又沒有結果時下一輪換另一則，同一個聊天室不會同時送兩則', async () => {
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(async () => {
+      void context.sendMessage('1', 'A')
+      void context.sendMessage('1', 'B')
+    })
+    await wait(34_000)
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:unknown'])
+    const resent = () => send.mock.calls.slice(8).map((call) => call[1])
+    // 分頁在背景時不讀取清單；第 94 秒回到前景時兩則都超過 30 秒（A 77 秒、B 60 秒）：送 A，它又沒有結果
+    await setVisibility('hidden')
+    await wait(60_000)
+    expect(resent()).toEqual([])
+    await setVisibility('visible')
+    await wait()
+    expect(resent()).toEqual(['A'])
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:unknown'])
+    // 第 125 秒再回到前景，兩則又都超過 30 秒（A 31 秒、B 91 秒）：這次輪到 B
+    await setVisibility('hidden')
+    await wait(31_000)
+    const slow = deferred<Sent>()
+    send.mockReturnValueOnce(slow.promise)
+    await setVisibility('visible')
+    await wait()
+    expect(resent()).toEqual(['A', 'B'])
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:sending'])
+    // B 還在等回應：這期間清單讀取成功也不會再送 A
+    await wait(60_000)
+    expect(resent()).toEqual(['A', 'B'])
+    await run(() => slow.resolve({ ok: true, message: message('11', me.id, 'B') }))
+    expect(theRoom('1')?.pending?.some(({ text }) => text === 'B')).toBe(false)
+    const keysOf = (text: string) => new Set(send.mock.calls.filter((call) => call[1] === text).map((call) => call[3]))
+    expect(keysOf('B').size).toBe(1)
+  })
+
+  it('無法確認的訊息按重新傳送：用同一個識別碼，重新開始自動重送', async () => {
+    rooms.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    rooms.mockResolvedValueOnce([room('1', { last: '10' }), room('2', { last: '20' })])
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(() => context.sendMessage('1', '午安'))
+    await wait(17_000)
+    expect(pendingOf('1')).toEqual(['午安:unknown'])
+    send.mockResolvedValueOnce(UNKNOWN).mockResolvedValueOnce({ ok: true, message: message('11', me.id, '午安') })
+    await run(() => context.retrySend('1', theRoom('1')!.pending![0].localId))
+    expect(pendingOf('1')).toEqual(['午安:sending'])
+    await wait(2_000)
+    expect(send).toHaveBeenCalledTimes(6)
+    expect(new Set(keys()).size).toBe(1)
+    expect(pendingOf('1')).toEqual([])
+  })
+
+  // spectra-scenario: messages-api / 自動重送期間後端的那一則先讀回來
+  // spectra-scenario: messages-api / 後端回應之前已經建立
+  it('後端其實已收到、回應遺失：重新讀取先讀到那一則時不會出現兩次，重送的回應（同一則）回來後仍只有一則', async () => {
+    await render()
+    await run(() => context.openRoom('1'))
+    const again = deferred<Sent>()
+    send.mockResolvedValueOnce(UNKNOWN).mockReturnValueOnce(again.promise)
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockResolvedValueOnce({ messages: [message('11', me.id, '午安')], hasMore: false })
+    await run(() => context.sendMessage('1', '午安'))
+    await wait(5_000)
+    expect(send).toHaveBeenCalledTimes(2)
+    await run(() => context.reload())
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+    expect(pendingOf('1')).toEqual([])
+
+    await run(() => again.resolve({ ok: true, message: message('11', me.id, '午安') }))
+    expect(pendingOf('1')).toEqual([])
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+  })
+
+  // spectra-scenario: messages-api / 另一個分頁傳了相同文字
+  it('無法確認的「好」不會因為讀到另一個分頁傳的「好」而消失', async () => {
+    rooms.mockResolvedValue([room('1', { last: '10' }), room('2', { last: '20' })])
+    await render()
+    await run(() => context.openRoom('1'))
+    send.mockResolvedValue(UNKNOWN)
+    await run(() => context.sendMessage('1', '好'))
+    await wait(17_000)
+    expect(pendingOf('1')).toEqual(['好:unknown'])
+    rooms.mockResolvedValue([room('1', { last: '11' }), room('2', { last: '20' })])
+    messagesOf.mockResolvedValueOnce({ messages: [message('11', me.id, '好')], hasMore: false })
+    await run(() => context.reload())
     expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
     expect(pendingOf('1')).toEqual(['好:unknown'])
   })
 
+  it('自動重送的等待期間聊天室從清單消失：待送訊息清除，不再送', async () => {
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(() => context.sendMessage('1', '午安'))
+    rooms.mockResolvedValue([room('2', { last: '20' })])
+    await run(() => context.reload())
+    await wait(60_000)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(theRoom('1')).toBeUndefined()
+  })
+
+  it('登入者換人後，前一位等待中的自動重送不會再送', async () => {
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(() => context.sendMessage('1', '甲的訊息'))
+    rooms.mockResolvedValue([room('1', { last: '10', userId: other.id })])
+    await render(other)
+    await wait(60_000)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(context.rooms.flatMap((entry) => entry.pending ?? [])).toEqual([])
+  })
+})
+
+describe('後端模式：聊天室已不存在與換人登入時的待送訊息', () => {
   // spectra-scenario: messages-api / 聊天室已不存在時清除還沒送出的訊息
   it('後端回 404：這個聊天室還沒送出的訊息全部清除，排在後面的不再送', async () => {
     await render()
-    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true, roomGone: true })
+    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', unknown: false, roomGone: true })
     rooms.mockResolvedValue([room('2', { last: '20' })])
     await run(async () => {
       void context.sendMessage('1', '甲')
@@ -770,7 +937,7 @@ describe('後端模式：傳訊息與加入好友', () => {
     let sent = false
     await run(async () => void (sent = await context.sendMessage('1', '  午安  ')))
     expect(sent).toBe(true)
-    expect(send).toHaveBeenCalledWith('1', '午安')
+    expect(send).toHaveBeenCalledWith('1', '午安', undefined, expect.any(String))
     expect(context.saving).toBe(false)
     expect(context.rooms.map(({ id }) => id)).toEqual(['1', '2'])
     expect(theRoom('1')?.lastMessage?.text).toBe('午安')
@@ -785,7 +952,7 @@ describe('後端模式：傳訊息與加入好友', () => {
 
   it('傳送時聊天室已經不存在：原因顯示在頁面上方並標出聊天室名稱', async () => {
     await render()
-    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true, roomGone: true })
+    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', unknown: false, roomGone: true })
     rooms.mockResolvedValue([room('2')])
     await run(() => context.sendMessage('1', '午安'))
     await wait()
@@ -796,10 +963,10 @@ describe('後端模式：傳訊息與加入好友', () => {
   it('傳送沒有成功過的聊天室之後從清單消失：還沒送出的訊息一併清掉，之後回到清單也不會跟著回來', async () => {
     rooms.mockResolvedValue([room('1', { last: '10' }), room('2')])
     await render()
-    send.mockResolvedValueOnce({ ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false })
+    send.mockResolvedValueOnce(FAILED)
     await run(() => context.sendMessage('1', '午安'))
     await wait()
-    expect(pendingOf('1')).toEqual(['午安:unknown'])
+    expect(pendingOf('1')).toEqual(['午安:failed'])
 
     rooms.mockResolvedValue([room('2')])
     await wait(30_000)

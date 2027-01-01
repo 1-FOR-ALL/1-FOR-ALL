@@ -23,6 +23,8 @@ import { MessagesPage } from './MessagesPage'
 
 /** 後端模式下頁面與資料層接在一起的行為：只把 api.ts 換成假的 */
 
+// 即時通知另有專門的測試；這裡不連線，清單照定時重新讀取
+vi.mock('./realtime', () => ({ connectRealtime: () => () => undefined }))
 vi.mock('./api', async (importActual) => ({
   ...(await importActual<typeof import('./api')>()),
   fetchRooms: vi.fn(),
@@ -169,7 +171,7 @@ describe('後端模式：傳送附件', () => {
     expect(dialog()).toBeNull()
     expect(entries().at(-1)).toContain('合照.png')
     expect(entries().at(-1)).toContain('傳送中')
-    expect(send).toHaveBeenCalledWith('1', '', photo)
+    expect(send).toHaveBeenCalledWith('1', '', photo, expect.any(String))
     expect(button('加入附件')).toBeDefined()
 
     const file = { name: '合照.png', mimeType: 'image/png', size: 3 }
@@ -188,7 +190,7 @@ describe('後端模式：傳送附件', () => {
       box.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await sendAttachment(photo)
-    expect(send).toHaveBeenCalledWith('1', '看這張', photo)
+    expect(send).toHaveBeenCalledWith('1', '看這張', photo, expect.any(String))
     expect(document.querySelector('textarea')!.value).toBe('')
     expect(button('加入附件')).toBeDefined()
   })
@@ -199,7 +201,7 @@ describe('後端模式：傳送附件', () => {
     ['413', '檔案超過大小上限（影片 20 MB、其他檔案 10 MB）。'],
     ['400 VIDEO_TOO_LONG', '影片超過 1 分鐘。'],
   ])('後端回應 %s：那則訊息標示未送出與原因', async (_name, error) => {
-    send.mockResolvedValueOnce({ ok: false, error, refresh: false, roomGone: false })
+    send.mockResolvedValueOnce({ ok: false, error, unknown: false, roomGone: false })
     await mount('/messages/chat/1')
     await sendAttachment(photo)
     expect(entries().at(-1)).toContain('合照.png')

@@ -13,6 +13,8 @@ import { MessagesPage } from './MessagesPage'
 
 /** 後端模式下頁面與資料層接在一起的行為：只把 api.ts 換成假的 */
 
+// 即時通知另有專門的測試；這裡不連線，清單照定時重新讀取
+vi.mock('./realtime', () => ({ connectRealtime: () => () => undefined }))
 vi.mock('./api', async (importActual) => ({
   ...(await importActual<typeof import('./api')>()),
   fetchRooms: vi.fn(),
@@ -104,8 +106,8 @@ afterEach(async () => {
 
 type Sent = Awaited<ReturnType<typeof postMessage>>
 const mine = (id: string, text: string): Message => ({ ...message(id, text), authorId: me.id })
-const FAILED: Sent = { ok: false, error: '無法傳送訊息，請稍後再試。', refresh: false, roomGone: false }
-const UNKNOWN: Sent = { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', refresh: true, roomGone: false }
+const FAILED: Sent = { ok: false, error: '無法傳送訊息，請稍後再試。', unknown: false, roomGone: false }
+const UNKNOWN: Sent = { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', unknown: true, roomGone: false }
 
 function deferred() {
   let resolve!: (result: Sent) => void
@@ -148,7 +150,7 @@ describe('後端模式：傳出的訊息立刻顯示', () => {
     expect(document.querySelector('textarea')!.value).toBe('')
     expect(document.querySelector('nav[aria-label="聊天室"] a')!.textContent).toContain('聊天室 1')
     expect(row('聊天室 1')).toContain('午安')
-    expect(send).toHaveBeenCalledWith('1', '午安')
+    expect(send).toHaveBeenCalledWith('1', '午安', undefined, expect.any(String))
 
     await act(async () => response.resolve({ ok: true, message: mine('11', '午安') }))
     await wait()
@@ -178,7 +180,7 @@ describe('後端模式：傳出的訊息立刻顯示', () => {
     await act(async () => first.resolve({ ok: true, message: mine('11', '第一則') }))
     await wait()
     expect(send).toHaveBeenCalledTimes(2)
-    expect(send).toHaveBeenLastCalledWith('1', '第二則')
+    expect(send).toHaveBeenLastCalledWith('1', '第二則', undefined, expect.any(String))
     expect(log().textContent).not.toContain('傳送中')
     expect(entries().slice(-2)).toEqual([expect.stringContaining('第一則'), expect.stringContaining('第二則')])
   })
@@ -205,7 +207,7 @@ describe('後端模式：傳出的訊息立刻顯示', () => {
     await press('重新傳送：午安')
     await wait()
     expect(send).toHaveBeenCalledTimes(2)
-    expect(send).toHaveBeenLastCalledWith('1', '午安')
+    expect(send).toHaveBeenLastCalledWith('1', '午安', undefined, expect.any(String))
     expect(count('午安')).toBe(1)
     expect(log().textContent).not.toContain('未送出')
   })
@@ -225,16 +227,17 @@ describe('後端模式：傳出的訊息立刻顯示', () => {
     ['狀態 0', UNKNOWN, '無法確認是否送出'],
     [
       '400',
-      { ok: false, error: '訊息內容不符合規定，請修改後再試。', refresh: false, roomGone: false },
+      { ok: false, error: '訊息內容不符合規定，請修改後再試。', unknown: false, roomGone: false },
       '未送出：訊息內容不符合規定，請修改後再試。',
     ],
-    ['401', { ok: false, error: '', refresh: false, roomGone: false }, '未送出'],
+    ['401', { ok: false, error: '', unknown: false, roomGone: false }, '未送出'],
     ['其他', FAILED, '未送出：無法傳送訊息，請稍後再試。'],
   ])('後端回應 %s 時這則訊息的標示', async (_name, result, label) => {
-    send.mockResolvedValueOnce(result)
+    send.mockResolvedValue(result)
     await mount('/messages/chat/1')
     await say('午安')
-    await wait()
+    // 狀態 0 會先自動重送 3 次（2、5、10 秒）才標示
+    await wait(17_000)
     const entry = entries().at(-1)!
     expect(entry).toContain('午安')
     expect(entry).toContain(label)
@@ -257,7 +260,7 @@ describe('後端模式：傳出的訊息立刻顯示', () => {
 
   // spectra-scenario: messages-api / 聊天室已不存在時清除還沒送出的訊息
   it('後端回應 404：頁面上方標出聊天室名稱，別的聊天室看不到那則訊息', async () => {
-    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true, roomGone: true })
+    send.mockResolvedValueOnce({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', unknown: false, roomGone: true })
     await mount('/messages/chat/1')
     rooms.mockResolvedValue([room('2', '20')])
     await say('給一的訊息')
@@ -268,57 +271,60 @@ describe('後端模式：傳出的訊息立刻顯示', () => {
   })
 })
 
-describe('後端模式：無法確認是否送出的訊息', () => {
-  // spectra-scenario: messages-api / 逾時但後端其實已收到
-  it('重新讀取後在聊天室裡找到這則訊息：只出現一次，標示消失，沒有再送', async () => {
-    send.mockResolvedValueOnce(UNKNOWN)
+describe('後端模式：連不上或逾時的訊息', () => {
+  // spectra-scenario: messages-api / 第一次逾時、自動重送成功
+  it('第一次逾時：維持「傳送中」，自動重送成功後只出現一次，從頭到尾沒有「無法確認是否送出」', async () => {
+    send.mockResolvedValueOnce(UNKNOWN).mockResolvedValueOnce({ ok: true, message: mine('11', '收到了嗎') })
     await mount('/messages/chat/1')
-    rooms.mockResolvedValue([room('1', '11'), room('2', '20')])
-    messagesOf.mockImplementation(async (_id, query) =>
-      query?.after ? { messages: [mine('11', '收到了嗎')], hasMore: false } : { messages: [message('10')], hasMore: false },
-    )
     await say('收到了嗎')
-    await wait()
-    expect(count('收到了嗎')).toBe(1)
+    await wait(1_000)
+    expect(entries().at(-1)).toContain('收到了嗎傳送中')
     expect(log().textContent).not.toContain('無法確認是否送出')
-    expect(send).toHaveBeenCalledTimes(1)
-  })
-
-  // spectra-scenario: messages-api / 逾時而且後端沒有收到
-  it('後端沒有這則訊息：維持標示且不自動重送，按「重新傳送」才再送一次', async () => {
-    send.mockResolvedValueOnce(UNKNOWN)
-    await mount('/messages/chat/1')
-    await say('收到了嗎')
-    await wait(15_000)
-    expect(entries().at(-1)).toContain('收到了嗎無法確認是否送出')
-    // 後端可能已經收到：提醒重新傳送可能重複
-    expect(entries().at(-1)).toContain('可能已送出，重新傳送可能重複。')
-    expect(send).toHaveBeenCalledTimes(1)
-
-    send.mockResolvedValueOnce({ ok: true, message: mine('11', '收到了嗎') })
-    await press('重新傳送：收到了嗎')
-    await wait()
+    await wait(1_000)
     expect(send).toHaveBeenCalledTimes(2)
     expect(count('收到了嗎')).toBe(1)
+    expect(log().textContent).not.toContain('傳送中')
     expect(log().textContent).not.toContain('無法確認是否送出')
   })
 
-  // spectra-scenario: messages-api / 連續傳兩則相同文字時第一則逾時
-  it('連續傳兩則「好」、第一則逾時而第二則成功：一則已送出，另一則維持標示', async () => {
-    send.mockResolvedValueOnce(UNKNOWN).mockResolvedValueOnce({ ok: true, message: mine('11', '好') })
+  // spectra-scenario: messages-api / 一直連不上
+  // spectra-scenario: messages-api / 不再顯示可能重複的提醒
+  it('一直連不上：送 4 次後標示「無法確認是否送出」，可以重新傳送或刪除，沒有可能重複的提醒', async () => {
+    send.mockResolvedValue(UNKNOWN)
     await mount('/messages/chat/1')
+    await say('收到了嗎')
+    await wait(16_000)
+    expect(entries().at(-1)).toContain('收到了嗎傳送中')
+    await wait(1_000)
+    expect(send).toHaveBeenCalledTimes(4)
+    expect(entries().at(-1)).toContain('收到了嗎無法確認是否送出')
+    expect(document.body.textContent).not.toContain('可能已送出')
+    expect(document.querySelector('[aria-label="刪除：收到了嗎"]')).not.toBeNull()
+
+    send.mockResolvedValue({ ok: true, message: mine('11', '收到了嗎') })
+    await press('重新傳送：收到了嗎')
+    await wait()
+    expect(send).toHaveBeenCalledTimes(5)
+    expect(new Set(send.mock.calls.map((call) => call[3])).size).toBe(1)
+    expect(count('收到了嗎')).toBe(1)
+    expect(log().textContent).not.toContain('無法確認是否送出')
+  })
+
+  it('連續傳兩則「好」、第一則一直連不上而第二則成功：一則已送出，另一則維持標示', async () => {
+    await mount('/messages/chat/1')
+    let firstKey: string | undefined
+    send.mockImplementation(async (_id, _text, _file, key) => {
+      firstKey ??= key
+      return key === firstKey ? UNKNOWN : { ok: true, message: mine('11', '好') }
+    })
     await say('好')
-    // 後端只收到第二則：它送出之後清單才有 11
-    rooms.mockResolvedValue([room('1', '11'), room('2', '20')])
-    messagesOf.mockImplementation(async (_id, query) =>
-      query?.after ? { messages: [mine('11', '好')], hasMore: false } : { messages: [message('10')], hasMore: false },
-    )
     await say('好')
-    await wait(15_000)
+    // 第二則排在第一則後面，等第一則 4 次都沒有結果才送出
+    await wait(17_000)
     const last = entries().slice(-2)
     expect(last[0]).not.toContain('無法確認是否送出')
     expect(last[1]).toContain('好無法確認是否送出')
-    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenCalledTimes(5)
   })
 })
 
