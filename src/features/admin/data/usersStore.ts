@@ -89,16 +89,29 @@ export type UpdateOutcome<T> = (
   change?: ConfirmedChange
 }
 
-/** 後端已確認的一筆變更：新增或編輯帶後端回傳的人員；停用、啟用只帶目標與新狀態 */
-export type ConfirmedChange = { kind: 'upsert'; user: AdminUser } | { kind: 'status'; id: number; uid: string; status: AdminUserStatus }
+/** 編輯可以改的欄位（Email 不能改，狀態由停用、啟用改） */
+export type EditedFields = Partial<Pick<AdminUser, 'name' | 'role' | 'department' | 'jobTitle' | 'phone'>>
 
-/** 把已確認的變更套在名單上：新增或編輯依 id 取代或加在最後；停用、啟用只改同一位人員（id 與 uid 都相同）的狀態 */
+/**
+ * 後端已確認的一筆變更：新增帶後端回傳的人員；編輯只帶這次送出的欄位（值用後端回傳的）；停用、啟用只帶目標與新狀態。
+ * 編輯不帶整筆人員：回傳的其他欄位（例如狀態）是編輯當時的值，期間若已套用較新的停用，不能被它蓋回去
+ */
+export type ConfirmedChange =
+  | { kind: 'add'; user: AdminUser }
+  | { kind: 'update'; id: number; uid: string; fields: EditedFields }
+  | { kind: 'status'; id: number; uid: string; status: AdminUserStatus }
+
+/**
+ * 把已確認的變更套在名單上：新增依 id 取代或加在最後；編輯只改同一位人員（id 與 uid 都相同）這次送出的欄位；
+ * 停用、啟用只改同一位人員的狀態
+ */
 export function applyChange(users: AdminUser[], change: ConfirmedChange): AdminUser[] {
-  if (change.kind === 'upsert') {
+  if (change.kind === 'add') {
     const { user } = change
     return users.some((item) => item.id === user.id) ? users.map((item) => (item.id === user.id ? user : item)) : [...users, user]
   }
-  return users.map((item) => (item.id === change.id && item.uid === change.uid ? { ...item, status: change.status } : item))
+  const patch = change.kind === 'update' ? change.fields : { status: change.status }
+  return users.map((item) => (item.id === change.id && item.uid === change.uid ? { ...item, ...patch } : item))
 }
 
 /**

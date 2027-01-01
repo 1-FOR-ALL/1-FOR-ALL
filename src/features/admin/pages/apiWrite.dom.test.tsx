@@ -66,12 +66,14 @@ function fakeServer() {
     ;(gates[key] ??= []).push(new Promise<void>((resolve) => (release = resolve)))
     return release
   }
-  const control = { listFails: false }
+  /** listPlan 有值時，每次名單讀取依序取一個（true 為失敗）；用完才看 listFails */
+  const control = { listFails: false, listPlan: [] as boolean[] }
   fetchMock.mockImplementation(async (input, init) => {
     const path = new URL(String(input)).pathname
     const method = init?.method ?? 'GET'
     if (method === 'GET' && path === '/api/employees') {
-      const response = control.listFails ? json(500, { message: 'boom' }) : json(200, { message: 'ok', data: employees })
+      const fails = control.listPlan.length ? control.listPlan.shift() : control.listFails
+      const response = fails ? json(500, { message: 'boom' }) : json(200, { message: 'ok', data: employees })
       await gates['GET /api/employees']?.shift()
       return response
     }
@@ -379,6 +381,44 @@ describe('Disable, enable and reset password in API mode', () => {
     expect(pageText()).toContain(API_STALE_TEXT)
     await click(contentTab('已停用'))
     expect(rowNames()).toContain('王大明已停用')
+    expect(server.writes.map((write) => write.method)).toEqual(['PATCH', 'PUT'])
+  })
+
+  // spectra-scenario: admin-user-accounts / An earlier edit of the same person is applied after a later disable
+  it('an earlier edit whose reload fails after a later disable of the same person keeps both the new job title and the disable', async () => {
+    const server = fakeServer()
+    const mounted = await mountApi('/admin/users/497')
+    const releasePatch = server.hold('PATCH /api/employees/:id')
+    await type(field('職稱'), '資深業務專員')
+    await click(byText('儲存'))
+    // PATCH 成功（回傳當時的「啟用中」），緊接著的名單讀取先扣住，最後失敗
+    const releaseRead = server.hold('GET /api/employees')
+    server.control.listPlan = [true, false, true]
+    releasePatch()
+    await flush()
+    // 這段期間停用同一位：停用前讀取成功、PUT 成功、停用後讀取失敗
+    await click(topTab('人員帳號'))
+    expect(location(mounted)).toBe('/admin/users')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    expect(toastText()).toContain('已停用「林小華」')
+    expect(rowNames()).not.toContain('林小華')
+    // 編輯那次的名單讀取最後也失敗：只補上新職稱，不把狀態改回啟用中
+    releaseRead()
+    await flush()
+    expect(server.control.listPlan).toEqual([])
+    expect(rowNames()).not.toContain('林小華')
+    expect(pageText()).toContain(API_STALE_TEXT)
+    await click(contentTab('已停用'))
+    expect(rowNames()).toContain('林小華已停用')
+    expect(row('林小華').textContent).toContain('資深業務專員')
+
+    const before = fetchMock.mock.calls.length
+    await click(byText('重試'))
+    expect(fetchMock.mock.calls.slice(before).map(([, init]) => init?.method ?? 'GET')).toEqual(['GET'])
+    expect(pageText()).not.toContain(API_STALE_TEXT)
+    expect(rowNames()).toContain('林小華已停用')
+    expect(row('林小華').textContent).toContain('資深業務專員')
     expect(server.writes.map((write) => write.method)).toEqual(['PATCH', 'PUT'])
   })
 

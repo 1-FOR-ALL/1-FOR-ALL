@@ -529,7 +529,27 @@ describe('employeesApiBackend writes', () => {
     )
     expect(outcome).toMatchObject({ ok: true, value: { jobTitle: '資深專員' } })
     expect(outcome.latest).toBeUndefined()
-    expect(outcome.change).toMatchObject({ kind: 'upsert', user: { id: 21, uid: 'api-21', jobTitle: '資深專員' } })
+    // 只帶這次送出的欄位：回傳的其他欄位（例如狀態）是編輯當時的值，不能蓋掉期間已套用的較新變更
+    expect(outcome.change).toEqual({ kind: 'update', id: 21, uid: 'api-21', fields: { jobTitle: '資深專員' } })
+  })
+
+  it('an edit whose reload fails carries the sent fields with the backend values and leaves out the status it returned', async () => {
+    const server = fakeServer([employee()])
+    const original = draftOf(employee())
+    server.handlers['PATCH /api/employees/:id'] = () => {
+      const next = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (input, init) =>
+        new URL(String(input)).pathname === '/api/employees' && (init?.method ?? 'GET') === 'GET'
+          ? json(500, { message: 'boom' })
+          : next(input, init),
+      )
+      return json(200, { message: 'ok', data: employee({ name: '測試二', department: 'sales', account_status: 'disabled' }) })
+    }
+    const outcome = await employeesApiBackend().transact(
+      updateUserStep({ id: 21, uid: 'api-21' }, { ...original, name: ' 測試二 ', department: 'sales' }, original, actor, { apiMode: true }),
+    )
+    expect(server.writes[0].body).toEqual({ name: '測試二', department_id: 3 })
+    expect(outcome.change).toEqual({ kind: 'update', id: 21, uid: 'api-21', fields: { name: '測試二', department: 'sales' } })
   })
 
   it('when reloading after a successful status change fails, the change carries only the target and its new status', async () => {

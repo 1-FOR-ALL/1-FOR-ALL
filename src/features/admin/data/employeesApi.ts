@@ -8,6 +8,7 @@ import {
   GONE_TEXT,
   type BackendEvent,
   type ConfirmedChange,
+  type EditedFields,
   type ResetPasswordResult,
   type UpdateOutcome,
   type UpdateStep,
@@ -214,6 +215,25 @@ function patchBody(before: AdminUser, after: AdminUser, lookups: Lookups | null)
   return body
 }
 
+/** PATCH body 的欄位對應的人員欄位 */
+const EDITED_FIELDS = {
+  name: 'name',
+  job_title: 'jobTitle',
+  phone: 'phone',
+  job_grade_id: 'role',
+  department_id: 'department',
+} as const satisfies Record<string, keyof EditedFields>
+
+/** 編輯成功、重讀失敗時的已確認變更：只帶這次送出的欄位，值用後端回傳的人員 */
+function editedChange(request: Extract<WriteRequest, { kind: 'update' }>, written: AdminUser): ConfirmedChange {
+  const fields: EditedFields = {}
+  for (const key of Object.keys(patchBody(request.before, request.after, null)) as (keyof typeof EDITED_FIELDS)[]) {
+    const field = EDITED_FIELDS[key]
+    ;(fields as Record<string, unknown>)[field] = written[field]
+  }
+  return { kind: 'update', id: written.id, uid: written.uid, fields }
+}
+
 /** 新增，或編輯改了角色或部門時，才需要部門與職等的 id */
 function needsLookups(request: WriteRequest): boolean {
   if (request.kind === 'add') return true
@@ -332,7 +352,9 @@ export function employeesApiBackend(): UsersBackend {
       const change: ConfirmedChange =
         request.kind === 'status'
           ? { kind: 'status', id: request.user.id, uid: request.user.uid, status: request.status }
-          : { kind: 'upsert', user: written! }
+          : request.kind === 'update'
+            ? editedChange(request, written!)
+            : { kind: 'add', user: written! }
       const reloaded = await readList().catch(() => null)
       return reloaded ? { ok: true, value, latest: reloaded } : { ok: true, value, change }
     },
