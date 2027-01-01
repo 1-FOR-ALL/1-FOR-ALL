@@ -63,13 +63,30 @@ export function useBackendNotifications(enabled: boolean): BackendNotificationsS
       reading.current?.abort()
       reading.current = null
       const shown = new Set(ids)
-      setNotices((previous) => previous && previous.map((notice) => (shown.has(notice.id) ? { ...notice, isRead: true } : notice)))
+      // 這次由未讀改成已讀的通知：read-all 失敗時只還原這些，原本就已讀的維持已讀
+      const marked = new Set<string>()
+      setNotices(
+        (previous) =>
+          previous &&
+          previous.map((notice) => {
+            if (!shown.has(notice.id) || notice.isRead) return notice
+            marked.add(notice.id)
+            return { ...notice, isRead: true }
+          }),
+      )
       writing.current?.abort()
       const controller = new AbortController()
       writing.current = controller
-      // 失敗不顯示錯誤：重讀到的未讀會讓紅點重新出現
+      // 失敗不顯示錯誤：先把這次標成已讀的還原成未讀（紅點重新出現，下次打開會再送 read-all），再重讀。
+      // 重讀成功時以後端狀態為準；read-all 成功但重讀失敗時維持已讀
       markAllNotificationsRead(controller.signal)
-        .catch(() => {})
+        .then(
+          () => {},
+          () => {
+            if (controller.signal.aborted || writing.current !== controller) return
+            setNotices((previous) => previous && previous.map((notice) => (marked.has(notice.id) ? { ...notice, isRead: false } : notice)))
+          },
+        )
         .then(() => {
           if (controller.signal.aborted) return
           writing.current = null

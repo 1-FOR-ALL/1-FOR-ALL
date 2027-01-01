@@ -202,6 +202,32 @@ describe('後端模式的鈴鐺', () => {
     expect(dialog()?.textContent).not.toContain('伺服器發生錯誤')
   })
 
+  // spectra-scenario: notification-bell / read-all and the reload both fail
+  it('read-all 與重讀都失敗時紅點恢復，關閉再打開會再送一次 read-all', async () => {
+    await mount()
+    await respond(listRequests()[0], [raw('1'), raw('2', { is_read: true })])
+    await toggle()
+    expect(hasUnread()).toBe(false)
+    await act(async () => readAllRequests()[0].reject(new ApiError(500, '伺服器發生錯誤')))
+    await act(async () => listRequests()[1].reject(new ApiError(500, '伺服器發生錯誤')))
+    expect(hasUnread()).toBe(true)
+    expect(shownTitles()).toHaveLength(2)
+    await toggle()
+    await toggle()
+    expect(readAllRequests()).toHaveLength(2)
+    expect(hasUnread()).toBe(false)
+  })
+
+  // spectra-scenario: notification-bell / read-all succeeds but the reload fails
+  it('read-all 成功但重讀失敗時紅點維持熄滅', async () => {
+    await mount()
+    await respond(listRequests()[0], [raw('1')])
+    await toggle()
+    await respond(readAllRequests()[0], undefined)
+    await act(async () => listRequests()[1].reject(new ApiError(500, '伺服器發生錯誤')))
+    expect(hasUnread()).toBe(false)
+  })
+
   it('只有模組通知未讀時不送 read-all，打開後模組通知標成已讀', async () => {
     env.moduleItems = [{ id: 'leave', title: '請假已核准', time: '2027-01-01T02:00:00.000Z' }]
     await mount()

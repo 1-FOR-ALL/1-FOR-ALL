@@ -104,7 +104,7 @@ tests:
 ---
 ### Requirement: Backend read state and red dot
 
-In backend mode the read state of a backend notification SHALL come from its `is_read` field. The red dot SHALL be shown when any of the 30 shown items is unread. When the bell is opened and at least one shown backend notification is unread, the bell SHALL immediately treat those notifications as read on the page and SHALL send `PUT /api/notifications/read-all` once; when no shown backend notification is unread it SHALL NOT send it. After `read-all` succeeds or fails the bell SHALL read the list again, and the read state SHALL follow that result. A list read that started before `read-all` was sent SHALL NOT change the shown read state.
+In backend mode the read state of a backend notification SHALL come from its `is_read` field. The red dot SHALL be shown when any of the 30 shown items is unread. When the bell is opened and at least one shown backend notification is unread, the bell SHALL immediately treat those notifications as read on the page and SHALL send `PUT /api/notifications/read-all` once; when no shown backend notification is unread it SHALL NOT send it. After `read-all` succeeds or fails the bell SHALL read the list again, and the read state SHALL follow that result. When `read-all` fails, the bell SHALL first return only the notifications it marked read on that opening to unread, keeping notifications that were already read; when the following list read also fails the list SHALL stay shown with those notifications unread, so opening the bell again sends `read-all` again. When `read-all` succeeds and the following list read fails, the notifications SHALL stay read. A list read that started before `read-all` was sent SHALL NOT change the shown read state.
 
 #### Scenario: Opening the bell marks backend notifications read
 
@@ -120,6 +120,16 @@ In backend mode the read state of a backend notification SHALL come from its `is
 
 - **WHEN** the user opens the bell, `read-all` fails, and the following list read returns the notifications still with `is_read` false
 - **THEN** the red dot is shown again and no error message is shown
+
+#### Scenario: read-all and the reload both fail
+
+- **WHEN** one backend notification is read and another is unread, the user opens the bell, and both `read-all` and the following list read fail
+- **THEN** the list stays shown, only the notification that was unread returns to unread, the red dot is shown again, and closing and opening the bell sends `read-all` once more
+
+#### Scenario: read-all succeeds but the reload fails
+
+- **WHEN** the user opens the bell, `read-all` succeeds, and the following list read fails
+- **THEN** the notifications stay read and the red dot stays hidden
 
 #### Scenario: Earlier read does not undo read-all
 

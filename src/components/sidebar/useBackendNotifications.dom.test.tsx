@@ -234,6 +234,37 @@ describe('打開鈴鐺時標成已讀', () => {
     expect(state.failed).toBe(false)
   })
 
+  // spectra-scenario: notification-bell / read-all and the reload both fail
+  it('read-all 與重讀都失敗時，只把這次標成已讀的還原成未讀，清單保留', async () => {
+    await mountWith([raw('1', true), raw('2')])
+    await act(async () => state.markShownRead(['2']))
+    expect(state.notices?.map(({ isRead }) => isRead)).toEqual([true, true])
+    await fail(readAllRequests()[0])
+    expect(state.notices?.map(({ isRead }) => isRead)).toEqual([true, false])
+    await fail(listRequests()[1])
+    expect(ids()).toEqual(['1', '2'])
+    expect(state.notices?.map(({ isRead }) => isRead)).toEqual([true, false])
+    expect(state.failed).toBe(false)
+  })
+
+  // spectra-scenario: notification-bell / read-all succeeds but the reload fails
+  it('read-all 成功但重讀失敗時維持已讀', async () => {
+    await mountWith([raw('1')])
+    await act(async () => state.markShownRead(['1']))
+    await respond(readAllRequests()[0], undefined)
+    await fail(listRequests()[1])
+    expect(state.notices?.[0].isRead).toBe(true)
+  })
+
+  it('被取消的 read-all 失敗時不還原', async () => {
+    await mountWith([raw('1'), raw('2')])
+    await act(async () => state.markShownRead(['1']))
+    const first = readAllRequests()[0]
+    await act(async () => state.markShownRead(['2']))
+    expect(first.signal?.aborted).toBe(true)
+    expect(state.notices?.map(({ isRead }) => isRead)).toEqual([true, true])
+  })
+
   // spectra-scenario: notification-bell / Earlier read does not undo read-all
   it('送出 read-all 前開始的讀取，回應不會把已讀改回未讀', async () => {
     await mountWith([raw('1')])
