@@ -14,6 +14,31 @@ export interface FeatureNotification {
 }
 
 /**
+ * 後端模式下鈴鐺從 GET /api/notifications 讀到的一則通知（已轉成前端的欄位名稱）。
+ * type 是後端的通知種類，例如 'file_dispatched'；data 的內容依 type 而不同，不是物件時為 {}。
+ */
+export interface BackendNotification {
+  /** 後端 id 轉成的字串 */
+  id: string
+  type: string
+  /** 後端存的標題，通常是行程、檔案、留言或簽核單的名稱 */
+  title: string
+  targetId: string | null
+  data: Record<string, unknown>
+  /** 觸發通知的人；後端沒給或格式不對時為 null */
+  actor: { id: string; name: string; department: string | null; jobGrade: string | null } | null
+  isRead: boolean
+  /** ISO 8601 時間 */
+  createdAt: string
+}
+
+/** 模組決定的一則後端通知在鈴鐺上的文字 */
+export type NotificationDisplay = Pick<FeatureNotification, 'title' | 'detail' | 'message'>
+
+/** 依後端通知產生鈴鐺上的文字；回傳 null（或拋錯）時鈴鐺改用後端的 title */
+export type NotificationFormatter = (notice: BackendNotification) => NotificationDisplay | null
+
+/**
  * 功能模組在 src/features/<模組>/module.tsx 以具名匯出 `featureModule` 註冊自己，
  * router、main、AppLayout 會自動載入，新增模組不必修改這些共用檔案。
  */
@@ -44,6 +69,12 @@ export interface FeatureModule {
   usePendingCount?: () => Record<string, number>
   /** 選用：回傳目前使用者的通知。模組須依身分篩選，並讓同一通知的 id 保持一致。 */
   useNotifications?: () => readonly FeatureNotification[]
+  /**
+   * 選用：後端模式下，本模組負責的通知種類在鈴鐺上怎麼顯示。key 是後端通知的 type（例如 'file_dispatched'）。
+   * 鈴鐺統一讀取 GET /api/notifications，模組不必自己讀；沒有模組註冊的 type 顯示後端的 title。
+   * 函式必須純計算、不可呼叫 hook；示範模式不會用到，示範模式的通知仍由 useNotifications 提供。
+   */
+  notificationTypes?: Record<string, NotificationFormatter>
 }
 
 export interface LoadedFeatureModule extends FeatureModule {
@@ -115,6 +146,31 @@ export function mergeModuleRoutes(entries: { name: string; routes: FeatureModule
   }
   return merged
 }
+
+/**
+ * 依序合併各模組的 notificationTypes。多個模組註冊同一個 type 時，沿用排序較後的模組（與路由的規則相同），
+ * 並在開發模式下警告，列出 type 與兩個模組名稱。
+ */
+export function mergeNotificationTypes(
+  entries: { name: string; notificationTypes?: FeatureModule['notificationTypes'] }[],
+): Record<string, NotificationFormatter> {
+  const merged: Record<string, NotificationFormatter> = {}
+  const owners = new Map<string, string>()
+  for (const { name, notificationTypes } of entries) {
+    for (const [type, format] of Object.entries(notificationTypes ?? {})) {
+      const previous = owners.get(type)
+      if (previous !== undefined && import.meta.env.DEV) {
+        console.warn(`[featureModules] ${previous} 與 ${name} 都註冊了通知類型 ${type}，採用 ${name} 的版本`)
+      }
+      owners.set(type, name)
+      merged[type] = format
+    }
+  }
+  return merged
+}
+
+/** 後端通知 type → 模組註冊的顯示方式 */
+export const moduleNotificationTypes: Record<string, NotificationFormatter> = mergeNotificationTypes(featureModules)
 
 /** navItems／standalonePages 路徑 → 模組註冊的路由 */
 export const moduleRoutes: FeatureModule['routes'] = mergeModuleRoutes(
