@@ -396,3 +396,64 @@ it.each(['focus', 'range'])('keeps an opened event across a replacement %s query
     vi.unstubAllGlobals()
   }
 })
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Replacement query
+// spectra-scenario: calendar-inbox-export / Invitation reads / Later update
+it.each(['focus', 'range', 'failure'])('preserves later updates after %s', async (trigger) => {
+  const { useRemoteInvitations } = await import('./useRemoteInvitations')
+  function Probe({ range }: { range: string }) {
+    const inbox = useRemoteInvitations(range)
+    return <button onClick={() => inbox.markEventRead('48')}>{inbox.unreadNoticesByEvent.get('48') ?? 'none'}</button>
+  }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const rows = [{ id: 1, type: 'calendar_added', target_id: 48, is_read: false }]
+  let reject!: (error: Error) => void
+  let release!: (data: typeof rows) => void
+  const delayed = new Promise<typeof rows>((resolve, fail) => {
+    reject = fail
+    release = resolve
+  })
+  let queries = 0
+  const writes: string[] = []
+  const auth = await import('../../auth/authApi')
+  const api = vi.spyOn(auth, 'authorizedRequest').mockImplementation(async (url) => {
+    if (url.includes('type=')) return []
+    if (url.startsWith('/api/notifications?')) {
+      if (++queries === 2) return delayed
+      return rows.filter((row) => !writes.includes('/api/notifications/' + row.id + '/read'))
+    }
+    writes.push(url)
+    return undefined
+  })
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const focus = () =>
+    act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+  try {
+    await act(async () => root.render(<Probe range="A" />))
+    expect(host.textContent).toBe('1')
+    await focus()
+    expect(queries).toBe(2)
+    await act(async () => host.querySelector('button')!.click())
+    const stale = [...rows]
+    rows.unshift({ id: 2, type: 'calendar_updated', target_id: 48, is_read: false })
+    if (trigger === 'failure') await act(async () => reject(new Error('offline')))
+    if (trigger !== 'range') await focus()
+    else await act(async () => root.render(<Probe range="B" />))
+    expect(writes).toEqual(['/api/notifications/1/read'])
+    expect(host.textContent).toBe('2')
+    await act(async () => release(stale))
+    await focus()
+    expect(writes).toHaveLength(1)
+    expect(host.textContent).toBe('2')
+    await act(async () => host.querySelector('button')!.click())
+    expect(writes).toEqual(['/api/notifications/1/read', '/api/notifications/2/read'])
+    expect(host.textContent).toBe('none')
+  } finally {
+    await act(async () => root.unmount())
+    api.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})

@@ -432,6 +432,8 @@ it.each([204, 403, 404, 'self'])('preserves other edits when deleting: %s', asyn
 
 // spectra-scenario: calendar-api / Verify creation by start date / Long event
 it('unlocks a long draft only after successful manual verification without another POST', async () => {
+  // 固定在行程開始前，讓表單通過日期驗證並實際送出 POST。
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-28T10:00:00+08:00'))
   const api = await import('../../auth/authApi')
   // 第一次核對讀取失敗，重新核對後成功；背景刷新其他區間不應計入。
   let first = true

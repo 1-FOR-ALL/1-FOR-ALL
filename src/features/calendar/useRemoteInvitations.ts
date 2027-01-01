@@ -79,7 +79,9 @@ export function useRemoteInvitations(range: string) {
   const pending = useRef(new Set<string>())
   const retry = useCallback(() => setRevision((value) => value + 1), [])
   const confirmed = useRef(new Set<string>())
-  const loading = useRef<Set<string> | null>(null)
+  const loading = useRef(false)
+  const opened = useRef(new Map<string, Set<string> | null>())
+  const hasSnapshot = useRef(false)
   const account = useRef<AbortController | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -121,13 +123,11 @@ export function useRemoteInvitations(range: string) {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    // 同帳號重查時接手尚未核對的開啟紀錄，查詢完成後即清空。
-    const opened = new Set<string>(loading.current ?? [])
-    loading.current = opened
+    loading.current = true
     readInvitations(signal).then(
       (rows) => {
         if (signal.aborted) return
-        loading.current = null
+        loading.current = false
         for (const [key, ids] of rows) {
           const unread = ids.filter((id) => !confirmed.current.has(id))
           if (unread.length) rows.set(key, unread)
@@ -136,11 +136,17 @@ export function useRemoteInvitations(range: string) {
         confirmed.current.clear()
         setGroups(rows)
         setError('')
-        for (const eventId of opened) void acknowledge(eventId, rows.get(eventId))
+        hasSnapshot.current = true
+        // 只補送開啟當下的通知。首次載入沒有快照時，以第一份有效回應為準。
+        for (const [eventId, snapshot] of opened.current) {
+          const ids = rows.get(eventId)?.filter((id) => snapshot === null || snapshot.has(id))
+          if (ids?.length) void acknowledge(eventId, ids)
+        }
+        opened.current.clear()
       },
       () => {
         if (signal.aborted) return
-        loading.current = null
+        loading.current = false
         setError('邀請未讀狀態載入失敗')
       },
     )
@@ -152,8 +158,13 @@ export function useRemoteInvitations(range: string) {
   }, [range, revision, retry, acknowledge])
 
   function markEventRead(eventId: string) {
-    if (loading.current) loading.current.add(eventId)
-    else void acknowledge(eventId, groups.get(eventId))
+    const ids = groups.get(eventId)
+    if (loading.current) {
+      opened.current.set(eventId, hasSnapshot.current ? new Set(ids) : null)
+    } else {
+      opened.current.delete(eventId)
+      void acknowledge(eventId, ids)
+    }
   }
   return { unreadNoticesByEvent: new Map([...groups].map(([id, ids]) => [id, ids[0]])), markEventRead, error, retry }
 }
