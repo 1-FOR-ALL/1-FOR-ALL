@@ -27,7 +27,7 @@ import {
 import { MessagesContext, type RevealResult, type MessageDraft, type MessagesContextValue } from './messagesContext'
 import type { DirectoryContact, Message, MessagesLoadState, Room, RoomSettings } from './messagesData'
 import * as pendingQueue from './outbox'
-import type { Outbox } from './outbox'
+import type { Outbox, PendingMessage } from './outbox'
 import { connectRealtime } from './realtime'
 
 /** 以下兩個間隔用在即時通知沒有連線的時候。重新讀取聊天室清單的間隔：使用者停在通訊管理時 */
@@ -214,11 +214,18 @@ function createSession(userId: number) {
   const busyThreads = new Set<string>()
   /** 等某個聊天室的讀取結束的人 */
   const idleWaiters = new Map<string, (() => void)[]>()
+  /**
+   * 讀取訊息期間又被要求同步的聊天室：那一次同步被跳過，讀取結束後要再比對一次，
+   * 否則讀取期間才出現在清單上的新訊息要等到下一次清單讀取才補得到。同一間的多次要求只補做一次
+   */
+  const resyncThreads = new Set<string>()
   function release(id: string) {
     busyThreads.delete(id)
     const waiters = idleWaiters.get(id)
     idleWaiters.delete(id)
     waiters?.forEach((done) => done())
+    // 只在讀取期間真的有同步被跳過時補做：讀取失敗不會因此立刻重試
+    if (resyncThreads.delete(id) && running && openId === id) syncThread(id)
   }
   const whenIdle = (id: string) =>
     new Promise<void>((done) => {
@@ -405,6 +412,8 @@ function createSession(userId: number) {
     // 還沒讀過，或上一次的讀取被取消而停在載入中：讀最新一頁
     if (!thread || (thread.state === 'loading' && !busyThreads.has(id))) return void loadLatest(id)
     void syncPinned(id)
+    // 這個聊天室正在讀取訊息（初次載入、補抓、往前翻頁）：記下來，讀取結束後再比對一次
+    if (busyThreads.has(id)) return void resyncThreads.add(id)
     if (thread.state !== 'ready') return
     const last = room.lastMessage?.id
     if (!last) return
@@ -636,11 +645,13 @@ function createSession(userId: number) {
   /** 等一段時間；停止（登入者換人、登出）時不再繼續 */
   const pause = (ms: number, signal: AbortSignal) =>
     new Promise<void>((done) => {
-      const wait = window.setTimeout(done, ms)
-      signal.addEventListener('abort', () => {
+      const finish = () => {
         window.clearTimeout(wait)
+        signal.removeEventListener('abort', finish)
         done()
-      })
+      }
+      const wait = window.setTimeout(finish, ms)
+      signal.addEventListener('abort', finish, { once: true })
     })
 
   /**
@@ -706,14 +717,20 @@ function createSession(userId: number) {
 
   /**
    * 清單讀取成功代表連線恢復：無法確認的訊息距離上一次送出夠久了就再送一次（同一個識別碼，不會重複）。
-   * 每個聊天室一次只處理排在最前面的那一則；已有訊息在傳送中的聊天室先不動。
+   * 每個聊天室一次只送一則：從已經等夠久的裡面挑上一次送出最早的，其中一則一直沒有結果時其他的仍然輪得到；
+   * 已有訊息在傳送中的聊天室先不動。
    */
   function resendUnknown() {
     const now = Date.now()
     for (const [id, items] of Object.entries(outbox)) {
       if (!items || items.some((item) => item.state === 'sending' || item.state === 'queued')) continue
-      const item = items.find((entry) => entry.state === 'unknown')
-      if (!item || now - (item.lastSentAt ?? 0) <= UNKNOWN_RESEND_AFTER_MS) continue
+      const item = items
+        .filter((entry) => entry.state === 'unknown' && now - (entry.lastSentAt ?? 0) > UNKNOWN_RESEND_AFTER_MS)
+        .reduce<PendingMessage | undefined>(
+          (earliest, entry) => (!earliest || (entry.lastSentAt ?? 0) < (earliest.lastSentAt ?? 0) ? entry : earliest),
+          undefined,
+        )
+      if (!item) continue
       outbox = pendingQueue.requeueInPlace(outbox, id, item.localId)
       void pump(id)
     }
@@ -965,6 +982,7 @@ function createSession(userId: number) {
         controller = new AbortController()
         // 被取消的請求不會再回來更新狀態，把「進行中」的記號清掉，重新開始後才能再讀
         busyThreads.clear()
+        resyncThreads.clear()
         idleWaiters.forEach((waiters) => waiters.forEach((done) => done()))
         idleWaiters.clear()
         pinnedLoading.clear()

@@ -45,6 +45,7 @@ function room(id: string, last: string, options: { memberIds?: number[]; unread?
     lastMessage: { id: last, text: `訊息 ${last}`, sentAt: AT },
   }
 }
+type Page = Awaited<ReturnType<typeof fetchMessages>>
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((res) => void (resolve = res))
@@ -194,6 +195,85 @@ describe('後端模式：即時通知', () => {
     // 之後沒有通知就不再讀
     await wait(1_000)
     expect(listReads()).toBe(before + 1)
+  })
+
+  it('補抓訊息期間又收到通知：補抓結束後接著補到最新，不必等下一個通知或保險讀取', async () => {
+    await openConnected()
+    const slow = deferred<Page>()
+    rooms.mockResolvedValue([room('1', '11')])
+    messagesOf.mockReturnValueOnce(slow.promise)
+    await run(() => latest().handlers.onChange())
+    expect(messagesOf).toHaveBeenLastCalledWith('1', { after: '10', limit: 100 }, expect.any(AbortSignal))
+    const reads = messagesOf.mock.calls.length
+    // 第一次補抓還沒回來，清單已經讀到更新的一則
+    rooms.mockResolvedValue([room('1', '12')])
+    await run(() => {
+      latest().handlers.onChange()
+    })
+    await run(() => latest().handlers.onChange())
+    expect(messagesOf).toHaveBeenCalledTimes(reads)
+    messagesOf.mockResolvedValueOnce({ messages: [message('12')], hasMore: false })
+    await run(() => slow.resolve({ messages: [message('11')], hasMore: false }))
+    await wait(1_000)
+    // 期間的多次通知合併成一次補抓
+    expect(messagesOf).toHaveBeenCalledTimes(reads + 1)
+    expect(messagesOf).toHaveBeenLastCalledWith('1', { after: '11', limit: 100 }, expect.any(AbortSignal))
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11', '12'])
+  })
+
+  it('第一次讀取訊息期間收到通知：讀完後接著補抓清單上更新的訊息', async () => {
+    const slow = deferred<Page>()
+    messagesOf.mockReturnValueOnce(slow.promise)
+    await render()
+    await run(() => void context.watch())
+    await run(() => context.openRoom('1'))
+    rooms.mockResolvedValue([room('1', '11')])
+    await run(() => latest().handlers.onOpen())
+    expect(messagesOf).toHaveBeenCalledTimes(1)
+    messagesOf.mockResolvedValueOnce({ messages: [message('11')], hasMore: false })
+    await run(() => slow.resolve({ messages: [message('10')], hasMore: false }))
+    await wait(1_000)
+    expect(messagesOf).toHaveBeenLastCalledWith('1', { after: '10', limit: 100 }, expect.any(AbortSignal))
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['10', '11'])
+  })
+
+  it('載入更早的訊息期間收到通知：載入結束後接著補抓', async () => {
+    await openConnected()
+    const slow = deferred<Page>()
+    messagesOf.mockReturnValueOnce(slow.promise)
+    await run(() => void context.loadEarlier('1'))
+    rooms.mockResolvedValue([room('1', '11')])
+    await run(() => latest().handlers.onChange())
+    messagesOf.mockResolvedValueOnce({ messages: [message('11')], hasMore: false })
+    await run(() => slow.resolve({ messages: [message('9')], hasMore: false }))
+    await wait(1_000)
+    expect(messagesOf).toHaveBeenLastCalledWith('1', { after: '10', limit: 100 }, expect.any(AbortSignal))
+    expect(theRoom('1')?.messages.map(({ id }) => id)).toEqual(['9', '10', '11'])
+  })
+
+  it('補抓期間收到通知、補抓卻失敗：只再試一次，不會連續重試', async () => {
+    await openConnected()
+    const slow = deferred<Page>()
+    rooms.mockResolvedValue([room('1', '11')])
+    messagesOf.mockReturnValueOnce(slow.promise.then(() => Promise.reject(new ApiError(0, '無法連線到伺服器'))))
+    await run(() => latest().handlers.onChange())
+    const reads = messagesOf.mock.calls.length
+    await run(() => latest().handlers.onChange())
+    messagesOf.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
+    await run(() => slow.resolve({ messages: [], hasMore: false }))
+    await wait(1_000)
+    expect(messagesOf).toHaveBeenCalledTimes(reads + 1)
+    expect(context.syncFailed).toBe(true)
+  })
+
+  it('補抓期間沒有再收到通知：結束後不多讀一次', async () => {
+    await openConnected()
+    rooms.mockResolvedValue([room('1', '11')])
+    messagesOf.mockResolvedValueOnce({ messages: [message('11')], hasMore: false })
+    await run(() => latest().handlers.onChange())
+    const reads = messagesOf.mock.calls.length
+    await wait(1_000)
+    expect(messagesOf).toHaveBeenCalledTimes(reads)
   })
 
   // spectra-scenario: messages-api / 即時通知連線期間不頻繁讀取

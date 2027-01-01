@@ -750,6 +750,71 @@ describe('後端模式：識別碼與自動重送', () => {
     expect(send).toHaveBeenCalledTimes(5)
   })
 
+  it('兩則都無法確認：排在前面的還沒等夠久時，後面已經等夠久的照樣重送；一直沒有結果時兩則輪流', async () => {
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(async () => {
+      void context.sendMessage('1', 'A')
+      void context.sendMessage('1', 'B')
+    })
+    // A 在第 0、2、7、17 秒送出，B 接著在第 17、19、24、34 秒送出
+    await wait(34_000)
+    expect(send).toHaveBeenCalledTimes(8)
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:unknown'])
+    const resent = () => send.mock.calls.slice(8).map((call) => call[1])
+    // 第 60 秒的清單讀取：A 已過 43 秒，B 才 26 秒，只送 A
+    await wait(26_000)
+    expect(resent()).toEqual(['A'])
+    // 第 90 秒：A 剛送過（30 秒，還沒超過），B 已過 56 秒：送 B，不因為 A 排在前面而整間跳過
+    await wait(30_000)
+    expect(resent()).toEqual(['A', 'B'])
+    // 之後一直沒有結果：每次讀取送上一次送出最早的那一則
+    await wait(120_000)
+    expect(resent()).toEqual(['A', 'B', 'A', 'B', 'A', 'B'])
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:unknown'])
+    // 每一則從頭到尾都用自己的識別碼
+    const keysOf = (text: string) => new Set(send.mock.calls.filter((call) => call[1] === text).map((call) => call[3]))
+    expect(keysOf('A').size).toBe(1)
+    expect(keysOf('B').size).toBe(1)
+    expect([...keysOf('A')][0]).not.toBe([...keysOf('B')][0])
+  })
+
+  it('兩則都等夠久：先送上一次送出最早的；它又沒有結果時下一輪換另一則，同一個聊天室不會同時送兩則', async () => {
+    await render()
+    send.mockResolvedValue(UNKNOWN)
+    await run(async () => {
+      void context.sendMessage('1', 'A')
+      void context.sendMessage('1', 'B')
+    })
+    await wait(34_000)
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:unknown'])
+    const resent = () => send.mock.calls.slice(8).map((call) => call[1])
+    // 分頁在背景時不讀取清單；第 94 秒回到前景時兩則都超過 30 秒（A 77 秒、B 60 秒）：送 A，它又沒有結果
+    await setVisibility('hidden')
+    await wait(60_000)
+    expect(resent()).toEqual([])
+    await setVisibility('visible')
+    await wait()
+    expect(resent()).toEqual(['A'])
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:unknown'])
+    // 第 125 秒再回到前景，兩則又都超過 30 秒（A 31 秒、B 91 秒）：這次輪到 B
+    await setVisibility('hidden')
+    await wait(31_000)
+    const slow = deferred<Sent>()
+    send.mockReturnValueOnce(slow.promise)
+    await setVisibility('visible')
+    await wait()
+    expect(resent()).toEqual(['A', 'B'])
+    expect(pendingOf('1')).toEqual(['A:unknown', 'B:sending'])
+    // B 還在等回應：這期間清單讀取成功也不會再送 A
+    await wait(60_000)
+    expect(resent()).toEqual(['A', 'B'])
+    await run(() => slow.resolve({ ok: true, message: message('11', me.id, 'B') }))
+    expect(theRoom('1')?.pending?.some(({ text }) => text === 'B')).toBe(false)
+    const keysOf = (text: string) => new Set(send.mock.calls.filter((call) => call[1] === text).map((call) => call[3]))
+    expect(keysOf('B').size).toBe(1)
+  })
+
   it('無法確認的訊息按重新傳送：用同一個識別碼，重新開始自動重送', async () => {
     rooms.mockRejectedValue(new ApiError(0, '無法連線到伺服器'))
     rooms.mockResolvedValueOnce([room('1', { last: '10' }), room('2', { last: '20' })])

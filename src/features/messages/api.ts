@@ -179,7 +179,7 @@ export type SendResult =
   | {
       ok: false
       error: string
-      /** 連不上或逾時：不知道後端有沒有收到，可以用同一個識別碼再送 */
+      /** 連不上、逾時或閘道錯誤（408、502、503、504）：不知道後端有沒有收到，可以用同一個識別碼再送 */
       unknown: boolean
       /** 後端回 404：聊天室已不存在，或登入者已不是成員 */
       roomGone: boolean
@@ -190,7 +190,7 @@ export type SendResult =
  * 只有文字時送 JSON；有附件時送 multipart/form-data（欄位 content、file）。
  * key 是這則訊息的識別碼（UUID），放在 Idempotency-Key：同一個 key 再送一次時後端不會重複建立，
  * 回 200 與第一次建立的訊息（第一次是 201），兩者都算成功。
- * 連不上或逾時時訊息可能已經寫進後端（unknown），資料層會用同一個 key 重送。
+ * 連不上、逾時或閘道錯誤（408、502、503、504）時訊息可能已經寫進後端（unknown），資料層會用同一個 key 重送。
  * 401 由 authorizedRequest 處理登出，這裡不給提示（error 為空字串）。
  */
 export async function postMessage(roomId: string, text: string, attachment: File | undefined, key: string): Promise<SendResult> {
@@ -216,7 +216,12 @@ export async function postMessage(roomId: string, text: string, attachment: File
         return { ok: false, error: '檔案超過大小上限（影片 20 MB、其他檔案 10 MB）。', unknown: false, roomGone: false }
       case 401:
         return { ok: false, error: '', unknown: false, roomGone: false }
+      // 408、502、503、504 是逾時或中間的閘道回的：後端可能其實已經收到，和連不上一樣當成結果不明
       case 0:
+      case 408:
+      case 502:
+      case 503:
+      case 504:
         return { ok: false, error: '無法確認訊息是否送出，請確認聊天室後再試。', unknown: true, roomGone: false }
       case 400:
         return { ok: false, error: '訊息內容不符合規定，請修改後再試。', unknown: false, roomGone: false }

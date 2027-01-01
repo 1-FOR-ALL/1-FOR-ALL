@@ -88,7 +88,7 @@ describe('即時通知連線', () => {
   })
 
   // spectra-scenario: messages-api / 後端結束連線後重連 / 連續失敗時的等待時間
-  it('連續失敗時等待時間依序是 1、2、5、10、30、30 秒；連上後重新從 1 秒計算', async () => {
+  it('連續失敗時等待時間依序是 1、2、5、10、30、30 秒；連線維持 30 秒後重新從 1 秒計算', async () => {
     const stop = connectRealtime(handlers)
     for (const [index, delay] of [1_000, 2_000, 5_000, 10_000, 30_000, 30_000].entries()) {
       attempts[index].fail(new ApiError(0, '無法連線到伺服器'))
@@ -101,8 +101,32 @@ describe('即時通知連線', () => {
     expect(handlers.onOpen).not.toHaveBeenCalled()
 
     attempts[6].options.onOpen?.()
+    await tick(30_000)
     attempts[6].fail(new ApiError(503, 'Service unavailable'))
     await tick(1_000)
+    expect(stream).toHaveBeenCalledTimes(8)
+    stop()
+  })
+
+  it('連上後馬上被結束：等待時間照樣依序拉長，不會每秒重連一次', async () => {
+    const stop = connectRealtime(handlers)
+    for (const [index, delay] of [1_000, 2_000, 5_000, 10_000, 30_000, 30_000].entries()) {
+      attempts[index].options.onOpen?.()
+      attempts[index].end()
+      await tick(delay - 1)
+      expect(stream).toHaveBeenCalledTimes(index + 1)
+      await tick(1)
+      expect(stream).toHaveBeenCalledTimes(index + 2)
+    }
+    expect(handlers.onOpen).toHaveBeenCalledTimes(6)
+
+    // 連線維持不到 30 秒就斷：仍然不算穩定
+    attempts[6].options.onOpen?.()
+    await tick(29_999)
+    attempts[6].end()
+    await tick(29_999)
+    expect(stream).toHaveBeenCalledTimes(7)
+    await tick(1)
     expect(stream).toHaveBeenCalledTimes(8)
     stop()
   })
