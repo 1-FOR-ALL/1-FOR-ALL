@@ -124,7 +124,7 @@ afterEach(async () => {
   document.body.replaceChildren()
   vi.useRealTimers()
   vi.restoreAllMocks()
-  for (const mock of [connect, rooms, messagesOf]) mock.mockReset()
+  for (const mock of [connect, rooms, messagesOf, vi.mocked(fetchPinned)]) mock.mockReset()
 })
 
 describe('後端模式：即時通知', () => {
@@ -276,6 +276,60 @@ describe('後端模式：即時通知', () => {
     const reads = messagesOf.mock.calls.length
     await wait(1_000)
     expect(messagesOf).toHaveBeenCalledTimes(reads)
+  })
+
+  // spectra-scenario: messages-api / 釘選訊息讀取期間釘選名單又變了
+  it('釘選訊息讀取期間釘選名單又變了：舊名單的內容不採用，讀取結束後照最新的名單再讀一次', async () => {
+    await openConnected()
+    const pinnedOf = vi.mocked(fetchPinned)
+    const calls = pinnedOf.mock.calls.length
+    const slow = deferred<Message[]>()
+    rooms.mockResolvedValue([{ ...room('1', '10'), pinnedIds: ['3'] }])
+    pinnedOf.mockReturnValueOnce(slow.promise)
+    await run(() => latest().handlers.onChange())
+    expect(pinnedOf).toHaveBeenCalledTimes(calls + 1)
+    // 第一次讀取還沒回來，又釘了更早的一則（不在已載入的訊息裡）
+    rooms.mockResolvedValue([{ ...room('1', '10'), pinnedIds: ['4', '3'] }])
+    await run(() => latest().handlers.onChange())
+    expect(pinnedOf).toHaveBeenCalledTimes(calls + 1)
+    pinnedOf.mockResolvedValueOnce([message('4'), message('3')])
+    await run(() => slow.resolve([message('3')]))
+    await wait(1_000)
+    expect(pinnedOf).toHaveBeenCalledTimes(calls + 2)
+    expect(theRoom('1')?.pinnedIds).toEqual(['4', '3'])
+    expect(theRoom('1')?.pinnedMessages?.map(({ id }) => id)).toEqual(['4', '3'])
+  })
+
+  // spectra-scenario: messages-api / 釘選訊息讀取期間全部取消釘選
+  it('釘選訊息讀取期間全部取消釘選：舊的內容不採用，釘選區清空，不再讀取', async () => {
+    await openConnected()
+    const pinnedOf = vi.mocked(fetchPinned)
+    const calls = pinnedOf.mock.calls.length
+    const slow = deferred<Message[]>()
+    rooms.mockResolvedValue([{ ...room('1', '10'), pinnedIds: ['3'] }])
+    pinnedOf.mockReturnValueOnce(slow.promise)
+    await run(() => latest().handlers.onChange())
+    rooms.mockResolvedValue([room('1', '10')])
+    await run(() => latest().handlers.onChange())
+    await run(() => slow.resolve([message('3')]))
+    await wait(1_000)
+    expect(pinnedOf).toHaveBeenCalledTimes(calls + 1)
+    expect(theRoom('1')?.pinnedMessages).toEqual([])
+  })
+
+  it('釘選訊息讀取失敗而名單沒變：不連續重試，下一次清單讀取才再試', async () => {
+    await openConnected()
+    const pinnedOf = vi.mocked(fetchPinned)
+    const calls = pinnedOf.mock.calls.length
+    rooms.mockResolvedValue([{ ...room('1', '10'), pinnedIds: ['3'] }])
+    pinnedOf.mockRejectedValueOnce(new ApiError(0, '無法連線到伺服器'))
+    await run(() => latest().handlers.onChange())
+    await wait(1_000)
+    expect(pinnedOf).toHaveBeenCalledTimes(calls + 1)
+    pinnedOf.mockResolvedValueOnce([message('3')])
+    await run(() => latest().handlers.onChange())
+    expect(pinnedOf).toHaveBeenCalledTimes(calls + 2)
+    expect(theRoom('1')?.pinnedMessages?.map(({ id }) => id)).toEqual(['3'])
   })
 
   // spectra-scenario: messages-api / 即時通知連線期間不頻繁讀取

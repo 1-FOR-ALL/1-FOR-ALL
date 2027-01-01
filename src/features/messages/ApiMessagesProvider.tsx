@@ -421,12 +421,17 @@ function createSession(userId: number) {
     if (newer(last, thread.synced)) void catchUp(id)
   }
 
+  /** 清單上這個聊天室目前的釘選名單（新釘的在前）；聊天室不在清單裡時沒有 */
+  function pinnedKeyOf(id: string): string | undefined {
+    const room = summaries.find((entry) => entry.id === id)
+    return room && (room.pinnedIds ?? []).join(',')
+  }
+
   /** 釘選名單和已讀取的不一樣時，讀取釘選訊息的內容（被釘選的可能是還沒讀進畫面的舊訊息） */
   async function syncPinned(id: string) {
-    const room = summaries.find((entry) => entry.id === id)
+    const key = pinnedKeyOf(id)
     const thread = threads[id]
-    if (!room || !thread) return
-    const key = (room.pinnedIds ?? []).join(',')
+    if (key === undefined || !thread) return
     if (thread.pinnedKey === key || pinnedLoading.has(id)) return
     if (!key) {
       setThread(id, { ...thread, pinned: [], pinnedKey: key })
@@ -437,13 +442,18 @@ function createSession(userId: number) {
     try {
       const pinned = await fetchPinned(id, signal)
       const current = threads[id]
-      if (signal.aborted || !current) return
+      // 等待期間釘選名單又變了：這份內容是舊名單的，不採用（下面會照新的名單再讀一次）
+      if (signal.aborted || !current || pinnedKeyOf(id) !== key) return
       setThread(id, { ...current, pinned, pinnedKey: key })
       emit()
     } catch {
       // 下一次重新讀取清單時再試；讀不到時釘選區先用已讀取的訊息顯示
     } finally {
       pinnedLoading.delete(id)
+      // 讀取期間名單變了的那幾次同步都被跳過：照最新的名單補讀一次（全部取消釘選時直接清空）。
+      // 用「名單和這次請求的不同」判斷，不看有沒有讀成功：名單沒變而讀取失敗時不會連續重試
+      const latest = pinnedKeyOf(id)
+      if (!signal.aborted && running && openId === id && latest !== undefined && latest !== key) void syncPinned(id)
     }
   }
 
