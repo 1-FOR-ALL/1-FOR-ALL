@@ -66,6 +66,13 @@ function fakeServer() {
     ;(gates[key] ??= []).push(new Promise<void>((resolve) => (release = resolve)))
     return release
   }
+  /** 下一個符合的寫入先套用到假資料，回應等放行才送回（後端已改好，畫面還在等回應） */
+  const replyGates: Record<string, Promise<void>[]> = {}
+  const holdReply = (key: string) => {
+    let release = () => {}
+    ;(replyGates[key] ??= []).push(new Promise<void>((resolve) => (release = resolve)))
+    return release
+  }
   /** listPlan 有值時，每次名單讀取依序取一個（true 為失敗）；用完才看 listFails */
   const control = { listFails: false, listPlan: [] as boolean[] }
   fetchMock.mockImplementation(async (input, init) => {
@@ -83,6 +90,11 @@ function fakeServer() {
     writes.push({ method, path, body })
     const key = `${method} ${path.replace(/\d+/, ':id')}`
     await gates[key]?.shift()
+    const response = await respond(key, path, body)
+    await replyGates[key]?.shift()
+    return response
+  })
+  async function respond(key: string, path: string, body: Record<string, unknown>): Promise<Response> {
     if (handlers[key]) return handlers[key]()
     const id = /\/api\/employees\/(\d+)/.exec(path)?.[1]
     if (key === 'POST /api/employees') {
@@ -110,11 +122,14 @@ function fakeServer() {
     }
     if (key === 'PUT /api/employees/:id/password') return new Response(null, { status: 204 })
     return json(404, { message: 'Not found' })
-  })
+  }
   return {
     writes,
     handlers,
     hold,
+    holdReply,
+    /** 假後端目前的帳號狀態 */
+    statusOf: (id: string) => employees.find((item) => item.id === id)?.account_status,
     control,
     remove: (id: string) => (employees = employees.filter((item) => item.id !== id)),
     /** 另一位管理員直接在後端新增或修改人員（不經過這個畫面） */
@@ -430,6 +445,53 @@ describe('Disable, enable and reset password in API mode', () => {
     await click(action('陳停用', '啟用'))
     expect(server.writes).toEqual([{ method: 'PUT', path: '/api/employees/498/account-status', body: { status: 'active' } }])
     expect(toastText()).toContain('已啟用「陳停用」')
+  })
+
+  // spectra-scenario: admin-user-accounts / One status change per person at a time
+  it('while enabling a person is still pending, the same person cannot be disabled, so the late enable cannot flip the list back', async () => {
+    const server = fakeServer()
+    const mounted = await mountApi('/admin/users')
+    await click(contentTab('已停用'))
+    // 啟用 PUT 已在後端生效，回應先扣住
+    const releaseEnable = server.holdReply('PUT /api/employees/:id/account-status')
+    await click(action('陳停用', '啟用'))
+    expect(server.statusOf('498')).toBe('active')
+    // 回到分頁時背景讀取已顯示陳停用啟用中，但停用按鈕暫停
+    await becomeVisible()
+    await click(contentTab('啟用中'))
+    expect(rowNames()).toContain('陳停用')
+    expect(action('陳停用', '停用').disabled).toBe(true)
+    // 切到編輯頁再回列表仍暫停
+    await click(action('林小華', '編輯'))
+    expect(location(mounted)).toBe('/admin/users/497')
+    await click(topTab('人員帳號'))
+    expect(location(mounted)).toBe('/admin/users')
+    expect(action('陳停用', '停用').disabled).toBe(true)
+    // 其他人員照常可以操作
+    expect(action('林小華', '停用').disabled).toBe(false)
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    expect(toastText()).toContain('已停用「林小華」')
+    expect(server.writes.filter((write) => write.path.includes('/498/')).map((write) => write.body.status)).toEqual(['active'])
+
+    // 啟用回應最後才回來，接著的名單讀取失敗：解除暫停並提示名單可能過期
+    server.control.listPlan = [true]
+    releaseEnable()
+    await flush()
+    expect(server.control.listPlan).toEqual([])
+    expect(toastText()).toContain('已啟用「陳停用」')
+    expect(pageText()).toContain(API_STALE_TEXT)
+    expect(action('陳停用', '停用').disabled).toBe(false)
+
+    // 再停用陳停用，PUT 與讀取都成功：畫面與後端一致
+    await click(action('陳停用', '停用'))
+    await click(dialogButton('停用'))
+    expect(toastText()).toContain('已停用「陳停用」')
+    expect(rowNames()).not.toContain('陳停用')
+    await click(contentTab('已停用'))
+    expect(rowNames()).toContain('陳停用已停用')
+    expect(server.statusOf('498')).toBe('disabled')
+    expect(server.writes.filter((write) => write.path.includes('/498/')).map((write) => write.body.status)).toEqual(['active', 'disabled'])
   })
 
   // spectra-scenario: admin-user-accounts / Reset a password

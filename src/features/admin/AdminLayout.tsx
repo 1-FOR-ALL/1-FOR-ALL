@@ -4,7 +4,7 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTabsContext'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
-import { AdminContext, type AdminContextValue, type ListState, type SaveResult } from './adminContext'
+import { AdminContext, STATUS_BUSY_TEXT, type AdminContextValue, type ListState, type SaveResult, type StatusResult } from './adminContext'
 import { useToast } from './useToast'
 import { API_FORBIDDEN_TEXT, API_STALE_TEXT } from './data/employeesApi'
 import { canManageUser } from './data/rules'
@@ -184,6 +184,27 @@ function AdminConsole() {
     },
     [backend, show, markStale],
   )
+  // 停用與啟用：同一位人員（uid）同時只送一筆，整筆交易（含寫入後的重讀）結束才解除。
+  // 後端請求不保證依送出順序完成：同一人兩筆狀態寫入重疊時，較晚回來的舊結果取得較新的號碼，重讀失敗後會把畫面改回舊狀態。
+  // 記在版面層，切到編輯頁再回列表仍有效；不自動排隊送出第二筆，其他人員照常可以操作
+  const statusBusy = useRef(new Set<string>())
+  const [statusPending, setStatusPending] = useState<ReadonlySet<string>>(() => new Set())
+  const setUserStatus = useCallback(
+    (id: number, uid: string, status: AdminUserStatus): Promise<StatusResult> => {
+      if (statusBusy.current.has(uid)) return Promise.resolve({ ok: false, reason: STATUS_BUSY_TEXT })
+      statusBusy.current.add(uid)
+      setStatusPending(new Set(statusBusy.current))
+      return mutate(statusStep({ id, uid }, status, role))
+        .then((outcome): StatusResult =>
+          outcome.ok ? { ok: true } : { ok: false, reason: outcome.kind === 'invalid' ? '' : outcome.reason },
+        )
+        .finally(() => {
+          statusBusy.current.delete(uid)
+          setStatusPending(new Set(statusBusy.current))
+        })
+    },
+    [mutate, role],
+  )
   // 重設密碼不改名單，但會先重讀名單：用重讀結果更新列表（例如移除對話框開著時已被刪除的人員）
   const resetViaBackend = useMemo(() => {
     const reset = backend?.resetPassword
@@ -336,10 +357,8 @@ function AdminConsole() {
           toSaveResult,
         ),
       resetPassword: resetViaBackend,
-      setUserStatus: (id: number, uid: string, status: AdminUserStatus) =>
-        mutate(statusStep({ id, uid }, status, role)).then((outcome) =>
-          outcome.ok ? { ok: true as const } : { ok: false as const, reason: outcome.kind === 'invalid' ? '' : outcome.reason },
-        ),
+      setUserStatus,
+      statusPending,
       list,
       setList: (patch) => setListState((prev) => ({ ...prev, ...patch })),
       listPath,
@@ -353,7 +372,23 @@ function AdminConsole() {
       },
       submitTab: (id, run) => void startTabSave(owner, id, run, (tab) => closeStoredTab(owner, tab)),
     }),
-    [owner, users, currentUser.id, role, persistent, apiMode, mutate, resetViaBackend, list, listPath, showToast, tabs, requestCloseTab],
+    [
+      owner,
+      users,
+      currentUser.id,
+      role,
+      persistent,
+      apiMode,
+      mutate,
+      resetViaBackend,
+      setUserStatus,
+      statusPending,
+      list,
+      listPath,
+      showToast,
+      tabs,
+      requestCloseTab,
+    ],
   )
 
   const topBarTabs = useMemo<TopBarTab[]>(() => {

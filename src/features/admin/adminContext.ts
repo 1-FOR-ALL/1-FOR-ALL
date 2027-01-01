@@ -12,6 +12,9 @@ export type SaveResult = { ok: true; user: AdminUser } | { ok: false; errors: Dr
 
 export type StatusResult = { ok: true } | { ok: false; reason: string }
 
+/** 同一位人員已有停用或啟用還沒完成時的原因 */
+export const STATUS_BUSY_TEXT = '這位人員的帳號狀態正在更新，請等完成後再操作'
+
 /** 人員列表的篩選狀態：放在版面裡，切換頁籤、從表單回來都保留（啟用狀態寫在網址 query） */
 export interface ListState {
   role: RoleFilter
@@ -43,8 +46,15 @@ export interface AdminContextValue {
   updateUser: (id: number, uid: string | undefined, draft: UserDraft, original: UserDraft) => Promise<SaveResult>
   /** 重設別人的密碼；只有後端模式有，示範模式為 undefined（對話框顯示尚未開放） */
   resetPassword?: (target: { id: number; uid: string }, password: string) => Promise<ResetPasswordResult>
-  /** 停用或啟用；違反主管規則、沒有權限、目標已不存在或寫入失敗時回傳原因（可直接顯示） */
+  /**
+   * 停用或啟用；同一位人員已有停用或啟用還沒完成、違反主管規則、沒有權限、目標已不存在或寫入失敗時回傳原因（可直接顯示）
+   */
   setUserStatus: (id: number, uid: string, status: AdminUserStatus) => Promise<StatusResult>
+  /**
+   * 停用或啟用還沒完成（含寫入後的重讀）的人員 uid。同一位人員同時只送一筆，進行中再呼叫 setUserStatus 會直接回傳原因、不送出；
+   * 列表依這份紀錄暫停這位人員的啟用與停用按鈕
+   */
+  statusPending: ReadonlySet<string>
 
   list: ListState
   setList: (patch: Partial<ListState>) => void

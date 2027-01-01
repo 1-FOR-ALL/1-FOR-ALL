@@ -31,13 +31,26 @@ const departmentOptions: SelectOption<DepartmentFilter>[] = [
   ...(Object.entries(departmentLabels) as [Department, string][]).map(([value, label]) => ({ value, label })),
 ]
 
-function RowAction({ icon: Icon, label, name, onClick }: { icon: LucideIcon; label: string; name: string; onClick: () => void }) {
+function RowAction({
+  icon: Icon,
+  label,
+  name,
+  disabled = false,
+  onClick,
+}: {
+  icon: LucideIcon
+  label: string
+  name: string
+  disabled?: boolean
+  onClick: () => void
+}) {
   return (
     <button
       type="button"
       aria-label={`${label}「${name}」`}
+      disabled={disabled}
       onClick={onClick}
-      className="flex h-7 items-center gap-1 rounded px-1 text-[13px] leading-5 font-bold text-ink-2 outline-offset-2 hover:bg-teal-50 hover:text-ink focus-visible:outline focus-visible:outline-ink"
+      className="flex h-7 items-center gap-1 rounded px-1 text-[13px] leading-5 font-bold text-ink-2 outline-offset-2 hover:bg-teal-50 hover:text-ink focus-visible:outline focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-2"
     >
       <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
       {label}
@@ -47,15 +60,14 @@ function RowAction({ icon: Icon, label, name, onClick }: { icon: LucideIcon; lab
 
 /** 人員列表 /admin/users：啟用狀態頁籤（網址 ?status=disabled）、角色與部門篩選、搜尋、每頁 10 筆的表格 */
 export function UserListPage() {
-  const { users, currentUserId, currentUserRole, apiMode, list, setList, setUserStatus, resetPassword, showToast } = useAdmin()
+  const { users, currentUserId, currentUserRole, apiMode, list, setList, setUserStatus, statusPending, resetPassword, showToast } =
+    useAdmin()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const status: AdminUserStatus = searchParams.get('status') === 'disabled' ? 'disabled' : 'active'
   const [draft, setDraft] = useState(list.query)
   const [disabling, setDisabling] = useState<AdminUser | null>(null)
   const [disableSaving, setDisableSaving] = useState(false)
-  /** 正在寫入啟用的人員 uid（寫入完成前不重複送出） */
-  const [enabling, setEnabling] = useState<string | null>(null)
   const [resetting, setResetting] = useState<AdminUser | null>(null)
 
   const filtered = filterUsers(users, { status, role: list.role, department: list.department, query: list.query })
@@ -71,12 +83,10 @@ export function UserListPage() {
     applySearch(draft)
   }
 
+  // 以儲存裡的最新資料檢查主管規則與權限（其他分頁可能剛改過）；寫入成功後才顯示已啟用。
+  // 同一位人員的啟用或停用還沒完成時（statusPending，記在版面層）按鈕暫停，setUserStatus 也會回傳原因、不送出
   const enable = async (user: AdminUser) => {
-    if (enabling) return
-    // 以儲存裡的最新資料檢查主管規則與權限（其他分頁可能剛改過）；寫入成功後才顯示已啟用
-    setEnabling(user.uid)
     const result = await setUserStatus(user.id, user.uid, 'active')
-    setEnabling(null)
     if (!result.ok) {
       showToast(result.reason, 'blocked')
       return
@@ -235,11 +245,23 @@ export function UserListPage() {
                             <>
                               <RowAction icon={KeyRound} label="重設密碼" name={user.name} onClick={() => setResetting(user)} />
                               {canDisable(user, currentUserId) && (
-                                <RowAction icon={UserX} label="停用" name={user.name} onClick={() => setDisabling(user)} />
+                                <RowAction
+                                  icon={UserX}
+                                  label="停用"
+                                  name={user.name}
+                                  disabled={statusPending.has(user.uid)}
+                                  onClick={() => setDisabling(user)}
+                                />
                               )}
                             </>
                           ) : (
-                            <RowAction icon={UserCheck} label="啟用" name={user.name} onClick={() => void enable(user)} />
+                            <RowAction
+                              icon={UserCheck}
+                              label="啟用"
+                              name={user.name}
+                              disabled={statusPending.has(user.uid)}
+                              onClick={() => void enable(user)}
+                            />
                           )}
                         </div>
                       ) : (
@@ -264,7 +286,7 @@ export function UserListPage() {
         <DisableDialog
           user={disabling}
           gone={!users.some((user) => user.uid === disabling.uid)}
-          saving={disableSaving}
+          saving={disableSaving || statusPending.has(disabling.uid)}
           apiMode={apiMode}
           onCancel={() => setDisabling(null)}
           onConfirm={() => void confirmDisable(disabling)}
