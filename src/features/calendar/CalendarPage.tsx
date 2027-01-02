@@ -1,7 +1,7 @@
 /** EIP 行事曆，提供月／週／日導覽、範圍篩選與示範行程。 */
 import { Button } from '../../components/ui/Button'
 import { CalendarHolidayLabel } from './components/CalendarHolidayLabel'
-import { queryRange, recoverWrite, savePersonal, removePersonal } from './calendarApi'
+import { listEvents, queryRange, recoverWrite, savePersonal, removePersonal } from './calendarApi'
 
 import { Dialog } from '../../components/ui/Dialog'
 import { ApiError } from '../../lib/api/client'
@@ -435,6 +435,14 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
           )}
         </div>
       )}
+      {remote?.inbox?.error && (
+        <p aria-live="polite" className="flex items-center gap-3 rounded border border-line p-3 text-sm">
+          {remote.inbox.error}
+          <Button variant="secondary" onClick={remote.inbox.retry}>
+            重新查詢未讀
+          </Button>
+        </p>
+      )}
       {remote?.loading && (
         <p role="status" className="p-3 text-sm text-ink-2">
           載入行程中…
@@ -484,6 +492,14 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
             key={currentUser.id}
             initialStart={exportRange.start}
             initialEnd={exportRange.end}
+            loadEvents={
+              remote
+                ? async (start, end, signal) =>
+                    (await listEvents(start, end, signal)).filter(
+                      (item) => canViewEvent(item, currentUser) && (exportRange.scope === 'all' || item.scope === exportRange.scope),
+                    )
+                : undefined
+            }
             events={visibleEvents.filter(({ scope }) => exportRange.scope === 'all' || scope === exportRange.scope)}
             scopeLabel={FILTERS.find(({ id }) => id === exportRange.scope)?.label ?? '全部'}
             onCancel={closeExportTab}
@@ -575,11 +591,9 @@ export function CalendarPage({ requestedDay }: { requestedDay?: string }) {
               </div>
 
               <div className="calendar-actions" role="group" aria-label="行程操作">
-                {!remote && (
-                  <button type="button" onClick={openExportTab}>
-                    匯出行事曆
-                  </button>
-                )}
+                <button type="button" onClick={openExportTab}>
+                  匯出行事曆
+                </button>
                 <button
                   type="button"
                   className="event-form-primary"

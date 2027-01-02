@@ -52,10 +52,14 @@ export function fromRow(row: EventRow): CalendarEvent {
 }
 
 export const eventsPath = '/api/calendar/events'
-export async function listEvents(from: string, to: string, signal?: AbortSignal) {
+export function validateEventRange(from: string, to: string) {
   const days = (Date.parse(to) - Date.parse(from)) / 86400000
   if (!Number.isInteger(days) || days < 0 || days > 366 || from < '2000-01-01' || to > '2100-12-31')
     throw new RangeError('查詢日期超出範圍')
+}
+
+export async function listEvents(from: string, to: string, signal?: AbortSignal) {
+  validateEventRange(from, to)
   const rows = await authorizedRequest<EventRow[]>(eventsPath + '?' + new URLSearchParams({ from, to }), { signal })
   return rows.map(fromRow)
 }

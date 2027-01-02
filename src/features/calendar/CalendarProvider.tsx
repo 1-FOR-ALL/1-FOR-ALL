@@ -1,3 +1,4 @@
+import { useRemoteInvitations } from './useRemoteInvitations'
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { CalendarEventsContext } from './calendarEventsContext'
@@ -48,6 +49,7 @@ function useEventQuery(range: string, today: string) {
 
 function RemoteCalendar({ children }: { children: ReactNode }) {
   const [range, setRange] = useState('')
+  const inbox = useRemoteInvitations(range)
   const [today, setToday] = useState(readToday)
   useEffect(() => {
     let timer: number
@@ -82,9 +84,9 @@ function RemoteCalendar({ children }: { children: ReactNode }) {
     events: view.events,
     notices: [],
     dispatch: () => {},
-    markEventRead: () => {},
-    unreadNoticesByEvent: new Map<string, string>(),
-    remote: { today, home, loading: view.loading, error: view.error, retry: view.retry, refresh, setRange },
+    markEventRead: inbox.markEventRead,
+    unreadNoticesByEvent: inbox.unreadNoticesByEvent,
+    remote: { today, home, inbox, loading: view.loading, error: view.error, retry: view.retry, refresh, setRange },
   }
   return <CalendarEventsContext.Provider value={value}>{children}</CalendarEventsContext.Provider>
 }
