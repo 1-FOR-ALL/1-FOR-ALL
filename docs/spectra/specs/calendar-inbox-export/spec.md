@@ -37,8 +37,13 @@ The calendar SHALL read authorized unread event notifications and acknowledge on
 - **WHEN** focus or date navigation replaces a pending query after an event is opened
 - **THEN** the latest query for the same account SHALL acknowledge the opened event once and ignore the aborted response
 
+#### Scenario: Open before the first successful notification query
+- **WHEN** the user opens an event before the first successful notification query for the current account
+- **THEN** the calendar SHALL use the first successful response to acknowledge only that event's eligible unread notices, including updates received after opening that cannot be distinguished from earlier notices
+- **AND** unrelated notices SHALL remain unread
+
 #### Scenario: Later update
-- **WHEN** a user opens an event during a refresh and a new update arrives afterwards
+- **WHEN** the user has already received a notification list for the current account, opens an event during a refresh and receives a new update afterwards
 - **THEN** the calendar SHALL acknowledge only IDs known at opening that remain eligible after refresh or retry and keep later updates unread until reopened
 
 #### Scenario: Open after initial failure
