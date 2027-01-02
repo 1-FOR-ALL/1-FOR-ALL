@@ -85,6 +85,7 @@ code:
   - src/features/account/data/loginRecordsApi.ts
   - src/features/account/data/useApiLoginRecords.ts
   - src/features/account/data/userAgent.ts
+  - src/features/account/dates.ts
   - src/features/account/pages/SecurityPage.tsx
 tests:
   - src/features/account/data/userAgent.test.ts
@@ -394,8 +395,10 @@ updated: 2027-01-02
 code:
   - src/features/account/data/accountMock.ts
   - src/features/account/data/loginRecordsApi.ts
+  - src/features/account/data/passwordApi.ts
   - src/features/account/data/useApiLoginRecords.ts
   - src/features/account/data/userAgent.ts
+  - src/features/account/dates.ts
   - src/features/account/pages/SecurityPage.tsx
 tests:
   - src/features/account/data/userAgent.test.ts
