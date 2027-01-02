@@ -17,3 +17,9 @@
 ## 4. PR 複查
 
 - [x] 4.1 [after: 3.2] 依 andy 在 #202 的意見調整 `LoginRecordsTable`：IP 欄加 `break-all`，完整的 IPv6 在欄內換行，不蓋住右邊的狀態；資料列由固定 `h-12` 改為 `min-h-12 py-3`，換行時整列跟著變高。驗證：`apiLoginRecords.dom.test.tsx` 新增完整 IPv6 的案例，在改動前的 `SecurityPage` 上會失敗，改動後 `npx vitest run src/features/account` 全部通過。
+
+## 5. 審查後修正（archive 前）
+
+- [x] 5.1 [after: 4.1] 依「後端登入紀錄的讀取狀態」，`useApiLoginRecords` 訂閱 `onPasswordChanged`：在這個分頁變更密碼成功後重新取得登入紀錄，原本顯示「請先變更密碼後再查看登入紀錄」的區塊不用離開頁面就會顯示紀錄（比照 `useApiPasswordStatus`）。驗證：`apiLoginRecords.dom.test.tsx` 新增 Refresh after changing the password 案例（先回 403，呼叫 `notifyPasswordChanged()` 後多送一次請求並顯示紀錄），改動前會失敗。
+- [x] 5.2 [after: 5.1] 補「Backend mode login records」的 401 測試，並把 IPv6 測試改成只檢查畫面上的位址與狀態：新增 Sign-in expired 案例（先成功，重新取得回 401，表格保留、沒有失敗提示）；刪掉比對 `break-all`、`min-h-12` class 名稱的斷言，版面由 andy 在 #202 的 Edge 900／1024／1440px 實測確認。驗證：`npx vitest run src/features/account` 全部通過；401 案例在拿掉 401 判斷時會失敗（mutation check）。
+- [x] 5.3 [after: 5.2] design.md 補充表格列高：4.1 起資料列為最小 48px，兩種模式共用 `LoginRecordsTable`，示範模式一併適用（資料與說明不變）。驗證：內容檢查 design.md；全站測試、`npm run lint`、`npm run build`、`spectra validate` 通過。

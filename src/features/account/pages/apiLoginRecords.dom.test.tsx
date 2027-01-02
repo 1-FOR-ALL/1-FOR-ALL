@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetApiSessionInPage, writeApiSession } from '../../../auth/apiSession'
-import { forgetPasswordChangesInPage } from '../data/passwordApi'
+import { forgetPasswordChangesInPage, notifyPasswordChanged } from '../data/passwordApi'
 import { byText, go, mainText, memoryStorage, mountAccount, visible, type Mounted } from '../test/mountApp'
 
 /*
@@ -119,16 +119,12 @@ describe('Backend mode login records', () => {
     expect(mainText()).not.toContain('示範資料')
   })
 
-  it('a full IPv6 address wraps inside its column and the status stays visible', async () => {
+  // 換行與不蓋住狀態屬於瀏覽器排版，happy-dom 不計算版面；由 andy 在 #202 以 Edge 900／1024／1440px 實測確認
+  it('a full IPv6 address is shown in full with its status', async () => {
     const ipv6 = '2001:0db8:85a3:0000:0000:8a2e:0370:7334'
     routes[RECORDS] = ok([record({ ip: ipv6, success: false })])
     await open()
     expect(rows()).toEqual([[localText('2026-12-31T01:12:00.000Z'), 'Windows / Chrome', ipv6, '失敗']])
-    const [row] = visible('main [role="table"] [role="row"]').slice(1)
-    const ipCell = row.querySelectorAll('[role="cell"]')[2]
-    expect(ipCell.className).toContain('break-all')
-    expect(row.className).toContain('min-h-12')
-    expect(row.className).not.toMatch(/(^|\s)h-12(\s|$)/)
   })
 
   it('keeps the backend order and shows at most 7', async () => {
@@ -219,6 +215,31 @@ describe('Backend mode login records', () => {
     expect(mainText()).not.toContain('目前無法取得登入紀錄')
     // 頁面上只剩密碼區塊的按鈕，登入紀錄沒有「重新讀取」
     expect(() => byText('重新讀取')).toThrow()
+  })
+
+  // spectra-scenario: account-security / Refresh after changing the password
+  it('Refresh after changing the password: the records load without leaving the page', async () => {
+    routes[RECORDS] = { status: 403, body: { message: '請先變更密碼', code: 'PASSWORD_CHANGE_REQUIRED' } }
+    await open()
+    expect(mainText()).toContain('請先變更密碼後再查看登入紀錄')
+    routes[RECORDS] = ok([record()])
+    await act(async () => notifyPasswordChanged())
+    await settle()
+    expect(callsTo(RECORDS)).toHaveLength(2)
+    expect(rows()).toEqual([[localText('2026-12-31T01:12:00.000Z'), 'Windows / Chrome', '203.0.113.24', '成功']])
+    expect(mainText()).not.toContain('請先變更密碼後再查看登入紀錄')
+  })
+
+  // spectra-scenario: account-security / Sign-in expired
+  it('Sign-in expired: a 401 leaves the records as they were without a failure notice', async () => {
+    await open()
+    expect(rows()).toHaveLength(1)
+    routes[RECORDS] = { status: 401, body: { message: 'expired' } }
+    await act(async () => notifyPasswordChanged())
+    await settle()
+    expect(callsTo(RECORDS)).toHaveLength(2)
+    expect(mainText()).not.toContain('目前無法取得')
+    expect(rows()).toEqual([[localText('2026-12-31T01:12:00.000Z'), 'Windows / Chrome', '203.0.113.24', '成功']])
   })
 
   it('another 403 is an ordinary failure', async () => {
