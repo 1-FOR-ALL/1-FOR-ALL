@@ -485,9 +485,21 @@ In backend mode the dispatch people dialog SHALL list the active employees retur
 source: files-notification-types
 updated: 2027-01-02
 code:
+  - src/features/files/domain/permissions.ts
+  - src/features/files/domain/projects.ts
+  - src/features/files/domain/types.ts
   - src/features/files/module.tsx
+  - src/features/files/pages/FilesHomePage.tsx
+  - src/features/files/store/apiFileStore.ts
+  - src/features/files/store/apiFiles.ts
+  - src/features/files/store/fileStore.ts
+  - src/features/files/store/hooks.ts
   - src/features/files/store/notifications.ts
 tests:
+  - src/features/files/domain/backendPermissions.test.ts
+  - src/features/files/pages/archivedProjectFiles.dom.test.tsx
+  - src/features/files/pages/projectPermissions.dom.test.tsx
+  - src/features/files/store/apiFiles.test.ts
   - src/features/files/store/notifications.test.ts
 -->
 
