@@ -24,7 +24,7 @@ function DemoReviews({ children }: Props) {
 
 function RemoteReviews({ children }: Props) {
   const { currentUser } = useCurrentUser()
-  const lists = useRemoteTaskLists([MY_TASKS], currentUser.id, { keepPrevious: false })
+  const lists = useRemoteTaskLists([MY_TASKS], currentUser.id)
   const remoteList = lists(MY_TASKS)
   const tasks = Array.isArray(remoteList) ? remoteList : []
   const taskNotice = !Array.isArray(remoteList) ? `任務成果${remoteList === 'error' ? '暫時無法讀取' : '讀取中'}` : undefined
