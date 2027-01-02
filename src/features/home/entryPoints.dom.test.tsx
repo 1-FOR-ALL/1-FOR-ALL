@@ -9,7 +9,7 @@ import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
 import { mockUsers } from '../../mocks/users'
 import { AnnouncementsProvider } from '../announcements/AnnouncementsProvider'
 import { featureModule as announcementsModule } from '../announcements/module'
-import { createSeedAnnouncements } from '../announcements/seed'
+import { createSeedAnnouncements, YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { AttendanceProvider } from '../attendance/AttendanceProvider'
 import { featureModule as attendanceModule } from '../attendance/module'
 import { readStoredSnapshot, type AttendancePersistence } from '../attendance/storage'
@@ -17,6 +17,7 @@ import { CalendarProvider } from '../calendar/CalendarProvider'
 import { getProjectStore } from '../projects/projectStore'
 import { createTask, startTask, submitTask } from '../task-dispatch/actions'
 import { indexedTaskStorage } from '../task-dispatch/indexedTaskStorage'
+import { TaskReviewsProvider } from '../task-dispatch/TaskReviewsProvider'
 import { featureModule as taskModule } from '../task-dispatch/module'
 import { createTaskStore, type StoredTasks } from '../task-dispatch/storage'
 import { featureModule as homeModule } from './module'
@@ -30,7 +31,8 @@ vi.mock('../task-dispatch/indexedTaskStorage', () => ({
       return true
     },
   },
-  subscribeToTaskChanges: () => () => {},
+  // 模擬沒有 BroadcastChannel 的同分頁操作。
+  subscribeToTaskChanges: () => undefined,
 }))
 
 let storedTasks: StoredTasks | null
@@ -116,6 +118,11 @@ it('首頁依台灣日期顯示打卡，主管點查看明細直接進入個人�
   expect(container.querySelector('h1')?.textContent).toContain('出缺勤管理首頁')
 })
 
+function TaskSidebarCount() {
+  const usePendingCount = taskModule.usePendingCount!
+  return <output data-task-count>{usePendingCount()['/tasks']}</output>
+}
+
 async function openAs(userId: number, path = '/') {
   const user = mockUsers.find(({ id }) => id === userId)!
   const routes = { ...homeModule.routes, ...announcementsModule.routes, ...attendanceModule.routes, ...taskModule.routes }
@@ -131,7 +138,10 @@ async function openAs(userId: number, path = '/') {
           <AttendanceProvider>
             <CalendarProvider>
               <TopBarTabsContext.Provider value={{ tabs: null, setTabs: vi.fn() }}>
-                <RouterProvider router={router!} />
+                <TaskReviewsProvider>
+                  <TaskSidebarCount />
+                  <RouterProvider router={router!} />
+                </TaskReviewsProvider>
               </TopBarTabsContext.Provider>
             </CalendarProvider>
           </AttendanceProvider>
@@ -158,6 +168,34 @@ async function click(target: HTMLElement | null) {
 const pending = () => container.querySelector('[aria-labelledby="home-pending"]')!
 const progress = () => container.querySelector('[aria-labelledby="home-progress"]')!
 const dialog = () => document.querySelector('[role="dialog"]')
+
+it.each([
+  { phase: '生效前', offset: -1000 },
+  { phase: '生效後', offset: 1000 },
+])('首頁輪播在新置頂公告 $phase 依發布時間排列置頂公告，再顯示一般公告', async ({ offset }) => {
+  const publishAt = new Date('2026-12-15T10:00:00Z')
+  const seed = createSeedAnnouncements(publishAt)
+  const party = seed.find((item) => item.id === YEAR_END_PARTY_ANNOUNCEMENT_ID)!
+  const ordinary = seed.find((item) => !item.is_pinned && item.department_id === null && item.status === 'published')!
+  const newer = {
+    ...party,
+    id: 'new-pin',
+    status: 'scheduled' as const,
+    title: '新置頂公告',
+    is_pinned: true,
+    publish_at: publishAt.toISOString(),
+  }
+  vi.setSystemTime(new Date(publishAt.getTime() + offset))
+  localStorage.setItem('eip.announcements', JSON.stringify([ordinary, party, newer]))
+  await openAs(1)
+
+  const expected = offset < 0 ? [party, ordinary] : [newer, party, ordinary]
+  for (const item of expected) {
+    expect(container.querySelector('[aria-label^="查看公告："]')?.getAttribute('aria-label')).toBe(`查看公告：${item.title}`)
+    await click(button(container, '下一則公告'))
+  }
+  expect(container.querySelector('[aria-label^="查看公告："]')?.getAttribute('aria-label')).toBe(`查看公告：${expected[0].title}`)
+})
 
 it('主管可從首頁的待審核筆數打開任務清單和審核視窗', async () => {
   const page = await openAs(8)
@@ -197,6 +235,7 @@ it('跨部門專案成果可從首頁進入待審核清單並完成審核', asyn
     const page = await openAs(owner.id)
     const entry = () => pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]')
     expect(entry()?.textContent).toContain('待你審核 4 筆')
+    expect(container.querySelector('[data-task-count]')?.textContent).toBe('4')
     await click(entry())
     const row = Array.from(container.querySelectorAll('tbody tr')).find((item) => item.textContent?.includes(title))
     expect(row).toBeDefined()
@@ -208,6 +247,7 @@ it('跨部門專案成果可從首頁進入待審核清單並完成審核', asyn
     expect(dialog()?.getAttribute('aria-label')).toBe('審核已通過')
     await click(button(dialog()!, '確定'))
     expect(container.querySelector('tbody')?.textContent).not.toContain(title)
+    expect(container.querySelector('[data-task-count]')?.textContent).toBe('3')
     await act(() => page.navigate('/'))
     expect(entry()?.textContent).toContain('待你審核 3 筆')
   } finally {

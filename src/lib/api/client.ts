@@ -49,8 +49,16 @@ export interface ApiRequestOptions {
   body?: unknown
   /** 有值時加上 Authorization: Bearer <token> */
   token?: string
+  /**
+   * 額外的請求標頭，例如 Idempotency-Key。
+   * Accept、Content-Type、Authorization 由用戶端決定，這裡給的同名標頭（不分大小寫）不採用
+   */
+  headers?: Record<string, string>
   signal?: AbortSignal
 }
+
+/** 由用戶端決定、呼叫端不能覆蓋的標頭（小寫） */
+const RESERVED_HEADERS = new Set(['accept', 'content-type', 'authorization'])
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -99,7 +107,11 @@ async function requestPayload(path: string, options: ApiRequestOptions): Promise
 
   // FormData（上傳檔案）原樣送出，Content-Type 交給瀏覽器帶上 multipart 的 boundary；其他內容以 JSON 送出
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = {}
+  for (const [name, value] of Object.entries(options.headers ?? {})) {
+    if (!RESERVED_HEADERS.has(name.toLowerCase())) headers[name] = value
+  }
+  headers.Accept = 'application/json'
   if (options.body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   if (options.token) headers.Authorization = `Bearer ${options.token}`
 
@@ -143,4 +155,158 @@ async function requestPayload(path: string, options: ApiRequestOptions): Promise
   if (response.status === 204) return null
   if (!isRecord(payload) || !('data' in payload)) throw new ApiError(0, '伺服器回應的格式不正確')
   return payload
+}
+
+/** 事件串流（Server-Sent Events）裡的一個事件；沒有 event: 欄位時 type 為 message，多行 data: 以換行相接 */
+export interface ApiStreamEvent {
+  type: string
+  data: string
+}
+
+export interface ApiEventStreamOptions {
+  /** 有值時加上 Authorization: Bearer <token> */
+  token?: string
+  signal?: AbortSignal
+  /** 這麼久沒有收到任何資料（包含註解行）就視為斷線 */
+  idleTimeoutMs: number
+  /** 後端回 2xx 而且內容是 text/event-stream 時呼叫一次 */
+  onOpen?: () => void
+  onEvent: (event: ApiStreamEvent) => void
+}
+
+/**
+ * 以 GET 開啟事件串流並持續讀取，每收到一個事件呼叫一次 onEvent。
+ * 瀏覽器內建的 EventSource 不能帶 Authorization 標頭，所以用 fetch 讀回應內容、自行解析。
+ * - 後端正常結束串流：Promise 完成
+ * - 回應不是 2xx：丟 ApiError（status 為 HTTP 狀態碼）
+ * - 等待回應超過 API_TIMEOUT_MS、連不上、讀取途中中斷、超過 idleTimeoutMs 沒有資料、回應不是 text/event-stream：丟狀態 0 的 ApiError
+ * - 呼叫端自己取消（signal）：丟出 AbortError；取消後不再呼叫 onEvent，同一批已讀到的其他事件也不會派送
+ * - onOpen／onEvent 自己丟出錯誤：關閉串流，把那個錯誤原樣丟出（不會變成「無法連線」）
+ * 事件格式：換行接受 LF、CRLF、CR；: 開頭的註解行不產生事件，但算作收到資料。
+ */
+export async function apiEventStream(path: string, options: ApiEventStreamOptions): Promise<void> {
+  const base = apiBaseUrl()
+  if (base === null) throw new ApiError(0, '尚未設定後端網址（VITE_API_BASE_URL）')
+
+  const controller = new AbortController()
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  /** 不是呼叫端取消、而是這裡判定逾時時的說明 */
+  let timedOut: string | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expectDataWithin = (ms: number, message: string) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      timedOut = message
+      controller.abort()
+    }, ms)
+  }
+  // 取消時一併停止讀取：有些環境的回應內容不會跟著 fetch 的 signal 中斷
+  controller.signal.addEventListener('abort', () => void reader?.cancel().catch(() => undefined))
+  const onAbort = () => controller.abort()
+  if (options.signal?.aborted) controller.abort()
+  else options.signal?.addEventListener('abort', onAbort)
+  const stopped = () => {
+    if (timedOut !== null) return new ApiError(0, timedOut)
+    return options.signal?.aborted ? new DOMException('The operation was aborted.', 'AbortError') : null
+  }
+
+  /** onOpen／onEvent 丟出的錯誤 */
+  let handlerFailure: { error: unknown } | null = null
+  /**
+   * 呼叫 onOpen／onEvent。回呼丟出的錯誤記下來，之後原樣丟給呼叫端；
+   * 回呼裡取消了（或這期間已逾時）就立刻停止，同一批資料裡剩下的事件不再派送
+   */
+  const notify = (handler: () => void) => {
+    try {
+      handler()
+    } catch (error) {
+      handlerFailure = { error }
+      throw error
+    }
+    const reason = stopped()
+    if (reason) throw reason
+  }
+
+  const headers: Record<string, string> = { Accept: 'text/event-stream' }
+  if (options.token) headers.Authorization = `Bearer ${options.token}`
+
+  try {
+    expectDataWithin(API_TIMEOUT_MS, '伺服器沒有回應')
+    const response = await fetch(base + path, { method: 'GET', headers, cache: 'no-store', signal: controller.signal })
+    if (!response.ok) {
+      let body: Record<string, unknown> = {}
+      try {
+        const parsed: unknown = JSON.parse(await response.text())
+        if (isRecord(parsed)) body = parsed
+      } catch {
+        // 不是 JSON（例如主機的錯誤頁）：只留狀態碼
+      }
+      throw new ApiError(
+        response.status,
+        typeof body.message === 'string' ? body.message : `HTTP ${response.status}`,
+        typeof body.code === 'string' ? body.code : undefined,
+      )
+    }
+    // 只看分號前的媒體類型，完全相同才算（text/event-stream-extra、參數裡剛好有這串字的都不算）
+    const mediaType = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase()
+    if (!response.body || mediaType !== 'text/event-stream') throw new ApiError(0, '伺服器回應的格式不正確')
+    notify(() => options.onOpen?.())
+
+    reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    /** 還沒收到換行的那一行，留到下一塊資料再接起來 */
+    let line = ''
+    /** 上一個字元是 CR：緊接的 LF 屬於同一個換行（CRLF），就算分在兩塊資料也只算一次 */
+    let afterCarriageReturn = false
+    let type = ''
+    let data: string[] = []
+    const endLine = () => {
+      const current = line
+      line = ''
+      if (current === '') {
+        // 空行代表一個事件結束；沒有 data 的不算事件
+        const event = data.length > 0 ? { type: type || 'message', data: data.join('\n') } : null
+        type = ''
+        data = []
+        if (event) notify(() => options.onEvent(event))
+        return
+      }
+      if (current.startsWith(':')) return
+      const colon = current.indexOf(':')
+      const field = colon === -1 ? current : current.slice(0, colon)
+      const value = colon === -1 ? '' : current.slice(colon + 1).replace(/^ /, '')
+      if (field === 'event') type = value
+      else if (field === 'data') data.push(value)
+    }
+    for (;;) {
+      expectDataWithin(options.idleTimeoutMs, '即時連線沒有回應')
+      const { done, value } = await reader.read()
+      const reason = stopped()
+      if (reason) throw reason
+      if (done) return
+      // 換行可以是 LF、CRLF 或單獨的 CR
+      for (const character of decoder.decode(value, { stream: true })) {
+        if (afterCarriageReturn) {
+          afterCarriageReturn = false
+          if (character === '\n') continue
+        }
+        if (character === '\r' || character === '\n') {
+          afterCarriageReturn = character === '\r'
+          endLine()
+        } else line += character
+      }
+    }
+  } catch (error) {
+    // 回呼自己丟出的錯誤是呼叫端程式的問題，不是連線問題：原樣丟出，不包成「無法連線」
+    if (handlerFailure) throw handlerFailure.error
+    if (error instanceof ApiError) throw error
+    const reason = stopped()
+    if (reason) throw reason
+    throw new ApiError(0, '無法連線到伺服器')
+  } finally {
+    clearTimeout(timer)
+    options.signal?.removeEventListener('abort', onAbort)
+    // 不論怎麼結束都關掉連線，避免回應內容繼續開著
+    controller.abort()
+  }
 }

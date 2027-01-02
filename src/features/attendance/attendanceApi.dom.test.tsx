@@ -13,6 +13,8 @@ import { API_PROOF_LIMIT, readProof } from './proof'
 import { AttendanceProvider } from './AttendanceProvider'
 import { AttendanceContext, useAttendance } from './attendanceContext'
 import { attendanceError, createApiAttendanceStore } from './attendanceApi'
+import { LeaveDialog } from './LeaveDialog'
+import { createAttendanceStore } from './storage'
 import { submitCorrection } from './actions'
 import * as attachments from './attachments'
 import { EmployeeAttendance } from './EmployeeAttendance'
@@ -20,7 +22,10 @@ import { ManagerAttendance } from './ManagerAttendance'
 import { attendanceForEmployee } from './queries'
 
 const request = vi.hoisted(() => vi.fn<(path: string) => Promise<unknown>>())
-vi.mock('../../auth/authApi', () => ({ authorizedRequest: request }))
+vi.mock('../../auth/authApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../auth/authApi')>()),
+  authorizedRequest: request,
+}))
 vi.mock('../../auth/apiSession', () => ({ readApiSession: vi.fn() }))
 
 const admin = mockUsers.find((user) => user.role === 'admin')!
@@ -113,6 +118,53 @@ it.each(['leave', 'correction'])('撤銷 %s 先同步，晚到的核准與舊歷
   expect(decision()).toEqual({ status: 'withdrawn', decidedAt: cancelledAt })
   await store.refresh()
   expect(decision()).toEqual({ status: 'withdrawn', decidedAt: cancelledAt })
+})
+
+function openParentalLeave(demo = false) {
+  const currentUser = mockUsers.find((user) => user.department === 'hr' && user.role === 'manager')!
+  const store = demo ? createAttendanceStore({ transact: vi.fn() }) : createApiAttendanceStore(currentUser)
+  render(
+    <MemoryRouter>
+      <CurrentUserContext.Provider value={{ currentUser, setCurrentUserId: vi.fn() }}>
+        <AttendanceContext.Provider value={store}>
+          <LeaveDialog onClose={vi.fn()} />
+        </AttendanceContext.Provider>
+      </CurrentUserContext.Provider>
+    </MemoryRouter>,
+  )
+  if (demo) fireEvent.click(screen.getByRole('button', { name: '更多假別' }))
+  expect(request).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '育嬰留職停薪申請' }))
+}
+
+const self = { id: '2', name: '本人', department: 'hr', job_grade: 'manager' }
+const colleague = { id: '71', name: '通訊錄同事', department: 'hr', job_grade: 'staff' }
+const manager = { id: '72', name: '通訊錄主管', department: ' HR ', job_grade: ' Manager ' }
+const departmentOnly = /再聯絡人資部確認.*搜尋人資部的同事/
+
+it.each([
+  { scenario: '優先找其他人資主管', directory: [self, colleague, manager], expected: /人資部的通訊錄主管.*搜尋「通訊錄主管」/ },
+  { scenario: '排除本人後找第一位同事', directory: [self, colleague], expected: /人資部的通訊錄同事.*搜尋「通訊錄同事」/ },
+  { scenario: '只有本人', directory: [self], expected: departmentOnly },
+  { scenario: '只有其他部門', directory: [{ ...manager, department: 'it' }], expected: departmentOnly },
+  { scenario: '讀取失敗', directory: null, expected: departmentOnly },
+])('育嬰留停通訊錄：$scenario', async ({ directory, expected }) => {
+  let finish!: () => void
+  const pending = new Promise((resolve, reject) => {
+    finish = () => (directory ? resolve(directory) : reject(new Error('offline')))
+  })
+  request.mockReturnValue(pending)
+  openParentalLeave()
+  expect(request).toHaveBeenCalledWith('/api/directory', expect.anything())
+  expect(screen.getByRole('dialog').textContent).toMatch(departmentOnly)
+  await act(async () => finish())
+  expect(screen.getByRole('dialog').textContent).toMatch(expected)
+})
+
+it('示範模式的人資主管看到其他示範同事，無須讀取通訊錄', () => {
+  openParentalLeave(true)
+  expect(screen.getByRole('dialog').textContent).toMatch(/人資部的黃怡君.*搜尋「黃怡君」/)
+  expect(request).not.toHaveBeenCalled()
 })
 
 it('證明甲無權下載，乙成功也不能核准，甲重試成功才解除限制', async () => {

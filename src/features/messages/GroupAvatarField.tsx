@@ -37,6 +37,11 @@ export function GroupAvatarField({
     }
 
     const selection = ++input.current
+    // 後端只收 JPEG 與 PNG：選檔時就擋下，不要等群組建好才被拒絕
+    if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
+      setError('頭貼只接受 JPEG 或 PNG 圖片')
+      return
+    }
     setError('')
     setChecking(true)
     onEditingChange(true)
@@ -79,7 +84,7 @@ export function GroupAvatarField({
         <TextField
           label="群組頭貼（選填）"
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png"
           className="min-w-0 flex-1 basis-44"
           disabled={checking || cropping}
           onChange={(event) => {

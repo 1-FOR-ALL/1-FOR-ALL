@@ -1,5 +1,5 @@
-import { ApiError } from '../../lib/api/client'
 // @vitest-environment happy-dom
+import { ApiError } from '../../lib/api/client'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -137,7 +137,7 @@ it('從跨日重複行程的詳情返回時，焦點回到原本點選的場次'
 // spectra-scenario: calendar-api / Read-only boundaries / Scope
 // spectra-scenario: calendar-api / Save and remove / Move
 // spectra-scenario: calendar-api / Refresh failure after success / Reload
-it('blocks remote export and unmanaged actions', async () => {
+it('allows remote export and blocks unmanaged actions', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
   const api = await import('./calendarApi')
@@ -157,7 +157,7 @@ it('blocks remote export and unmanaged actions', async () => {
         </CurrentUserContext.Provider>,
       ),
     )
-    expect(host.textContent).not.toContain('匯出行事曆')
+    expect(host.textContent).toContain('匯出行事曆')
     expect(host.textContent).toContain('新增行程')
     const create = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '新增行程')!
     await act(async () => create.click())
@@ -293,7 +293,7 @@ it.each([400, 401, 403, 404, 0])('protects the current account draft on status %
         </CurrentUserContext.Provider>,
       ),
     )
-    expect(host.textContent).not.toContain('匯出行事曆')
+    expect(host.textContent).toContain('匯出行事曆')
     expect(host.textContent).toContain('新增行程')
     const create = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '新增行程')!
     await act(async () => create.click())
@@ -432,6 +432,8 @@ it.each([204, 403, 404, 'self'])('preserves other edits when deleting: %s', asyn
 
 // spectra-scenario: calendar-api / Verify creation by start date / Long event
 it('unlocks a long draft only after successful manual verification without another POST', async () => {
+  // 固定在行程開始前，讓表單通過日期驗證並實際送出 POST。
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-28T10:00:00+08:00'))
   const api = await import('../../auth/authApi')
   // 第一次核對讀取失敗，重新核對後成功；背景刷新其他區間不應計入。
   let first = true
@@ -517,9 +519,13 @@ it.each(['create', 'edit'])('locks pending %s and preserves rejected input', asy
 it('locks delete during blocked and review until manual unlock', async () => {
   const api = await import('./calendarApi')
   const remove = vi.spyOn(api, 'removePersonal').mockRejectedValueOnce(new ApiError(0, 'timeout')).mockResolvedValueOnce(undefined)
-  vi.spyOn(await import('../../auth/authApi'), 'authorizedRequest')
-    .mockRejectedValueOnce(new ApiError(500, 'lookup'))
-    .mockResolvedValueOnce({ ...meetingB, created_by: 14, can_manage: true, start_date: meetingB.date, participants: [] })
+  let lookupFailed = false
+  vi.spyOn(await import('../../auth/authApi'), 'authorizedRequest').mockImplementation(async (url) => {
+    if (url.startsWith('/api/notifications?')) return []
+    if (lookupFailed) return { ...meetingB, created_by: 14, can_manage: true, start_date: meetingB.date, participants: [] }
+    lookupFailed = true
+    throw new ApiError(500, 'lookup')
+  })
   await withRemotePage([meetingB], async (host) => {
     await act(async () => host.querySelector<HTMLButtonElement>('.timeline-event')!.click())
     const del = async () => {
@@ -536,4 +542,60 @@ it('locks delete during blocked and review until manual unlock', async () => {
     await del()
     expect(remove.mock.calls.map(([event]) => event.id)).toEqual(['42', '42'])
   })
+})
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Open invitation / Invitation and update
+it('retains only failed notices on retry and never reads another event', async () => {
+  const invite = { id: '48', title: '開會', scope: 'company' as const, date: '2026-05-29', time: '10:00', endTime: '11:00' }
+  const unread = new Set([1, 2, 3])
+  const attempts: number[] = []
+  const auth = await import('../../auth/authApi')
+  vi.spyOn(auth, 'authorizedRequest').mockImplementation(async (url, options) => {
+    if (url.startsWith('/api/notifications?'))
+      return [...unread].map((id) => ({ id, type: 'calendar_added', target_id: id === 3 ? 49 : 48, is_read: false }))
+    expect(options?.method).toBe('PUT')
+    const id = Number(url.split('/')[3])
+    attempts.push(id)
+    if (attempts.length === 2) throw new Error('offline')
+    unread.delete(id)
+    return undefined
+  })
+  await withRemotePage([invite], async (host) => {
+    const open = async () => act(async () => host.querySelector<HTMLButtonElement>('.timeline-event')!.click())
+    await open()
+    expect(host.textContent).toContain('已讀狀態更新失敗')
+    expect([...unread]).toEqual([2, 3])
+    await press(host, '返回日檢視')
+    await open()
+    expect(attempts).toEqual([1, 2, 2])
+    expect([...unread]).toEqual([3])
+  })
+})
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Details before notifications
+it('acknowledges late invitations only for the opened event and the current request', async () => {
+  let release!: (rows: unknown[]) => void
+  const waiting = new Promise<unknown[]>((resolve) => {
+    release = resolve
+  })
+  const attempts: string[] = []
+  const auth = await import('../../auth/authApi')
+  vi.spyOn(auth, 'authorizedRequest').mockImplementation(async (url) => {
+    if (url.startsWith('/api/notifications?')) return waiting
+    attempts.push(url)
+    return undefined
+  })
+  await withRemotePage(
+    [{ id: '48', title: '晚到邀請', scope: 'company', date: '2026-05-29', time: '10:00', endTime: '11:00' }],
+    async (host) => {
+      await act(async () => host.querySelector<HTMLButtonElement>('.timeline-event')!.click())
+      expect(host.textContent).toContain('返回日檢視')
+      await act(async () => release([1, 2, 3].map((id) => ({ id, target_id: id === 3 ? 49 : 48, type: 'calendar_added', is_read: false }))))
+      expect(attempts).toEqual(['/api/notifications/1/read', '/api/notifications/2/read'])
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(attempts).toHaveLength(2)
+    },
+  )
 })

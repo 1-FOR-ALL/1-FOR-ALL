@@ -1,5 +1,5 @@
 import { ChevronDown, Users } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Checkbox'
 import { Dialog } from '../../components/ui/Dialog'
@@ -8,6 +8,7 @@ import { TextField } from '../../components/ui/TextField'
 import { ImagePreview } from './AttachmentDialog'
 import { DirectoryDialog } from './DirectoryDialog'
 import { GroupAvatarField } from './GroupAvatarField'
+import { RemoteMessageSearch } from './MessageSearch'
 import { PersonAvatar } from './PersonAvatar'
 import { useMessages } from './messagesContext'
 import { contactName, messagePreview, roomActions, roomTitle, type DirectoryContact, type Room, type RoomAction } from './messagesData'
@@ -18,6 +19,16 @@ const actionLabels: Record<RoomAction, string> = {
   notifications: '設定聊天室通知',
   transfer: '交接群組管理權限',
   leave: '離開群組',
+}
+
+/** 成員名單的一列 */
+interface MemberRow {
+  id: number
+  name: string
+  /** false：帳號已停用 */
+  active: boolean
+  detail: string
+  shortDetail: string
 }
 
 function infoLabel(room: Room) {
@@ -34,9 +45,8 @@ function infoLabel(room: Room) {
 }
 
 export function RoomMenu({ room, userId, onAction }: { room: Room; userId: number; onAction: (action: RoomAction) => void }) {
-  const { features } = useMessages()
   const disclosure = useRef<HTMLDetailsElement>(null)
-  const actions = roomActions(room, userId, features)
+  const actions = roomActions(room, userId)
   return (
     <details
       ref={disclosure}
@@ -94,7 +104,21 @@ export function RoomActionDialog({
   onExit: () => void
   onMessageSelect: (id: string) => void
 }) {
-  const { updateRoom, leaveGroup, setRoomSettings, saving, writeError, clearWriteError, features } = useMessages()
+  const {
+    inviteMembers,
+    removeMember: removeFromGroup,
+    transferManager,
+    setGroupAvatar,
+    refreshRoom,
+    refreshDirectory,
+    directoryState,
+    leaveGroup,
+    setRoomSettings,
+    searchMessages,
+    saving,
+    writeError,
+    clearWriteError,
+  } = useMessages()
   useLayoutEffect(() => clearWriteError, [clearWriteError])
   const [query, setQuery] = useState('')
   const [muted, setMuted] = useState(room.settings[userId]?.muted ?? false)
@@ -106,8 +130,8 @@ export function RoomActionDialog({
   const [showAvatarEditor, setShowAvatarEditor] = useState(false)
   const [draftAvatar, setDraftAvatar] = useState<File>()
   const [editingAvatar, setEditingAvatar] = useState(false)
-  // 群組管理（邀請、移除、換頭貼）還沒串接後端時不提供入口
-  const isManager = features.groups && room.kind === 'group' && room.managerId === userId
+  // 群組管理（邀請、移除、換頭貼）只有管理者能用
+  const isManager = room.kind === 'group' && room.managerId === userId
   if (removeId !== undefined && (!isManager || !room.memberIds.includes(removeId))) setRemoveId(undefined)
   if (!isManager && (inviting || showAvatarEditor || draftAvatar || editingAvatar)) {
     setInviting(false)
@@ -116,8 +140,43 @@ export function RoomActionDialog({
     setEditingAvatar(false)
   }
   const otherMembers = room.memberIds.filter((id) => id !== userId)
-  const members = directory.filter(({ id }) => room.memberIds.includes(id))
-  const eligibleMembers = members.filter(({ id }) => id !== userId)
+  // 後端模式用聊天室回傳的成員（含帳號已停用的人，通訊錄裡查不到他們）；示範模式照舊用通訊錄
+  const contacts = new Map(directory.map((contact) => [contact.id, contact]))
+  const members: MemberRow[] = room.members
+    ? room.members.map((member) => {
+        const contact = contacts.get(member.id)
+        const department = member.department || contact?.department
+        return {
+          id: member.id,
+          name: member.name || contact?.name || '員工',
+          active: member.active,
+          detail: [contact?.employeeNumber, department, contact?.email].filter(Boolean).join(' · '),
+          shortDetail: [contact?.employeeNumber, department].filter(Boolean).join(' · '),
+        }
+      })
+    : directory
+        .filter(({ id }) => room.memberIds.includes(id))
+        .map(({ id, name, employeeNumber, department, email }) => ({
+          id,
+          name,
+          active: true,
+          detail: `${employeeNumber} · ${department} · ${email}`,
+          shortDetail: `${employeeNumber} · ${department}`,
+        }))
+  const memberName = (id: number) => members.find((member) => member.id === id)?.name ?? contactName(id)
+  // 帳號已停用的成員不能接任管理者
+  const eligibleMembers = members.filter(({ id, active }) => id !== userId && active)
+  // 成員相關的視窗開啟時重新讀取這個聊天室（後端模式），不必等下一次定時讀取
+  const showsMembers = room.kind !== 'notes' && (action === 'info' || action === 'transfer')
+  useEffect(() => {
+    if (showsMembers) refreshRoom(room.id)
+  }, [showsMembers, room.id, refreshRoom])
+  // 邀請的候選名單來自通訊錄：開啟時一併重新讀取
+  useEffect(() => {
+    if (!inviting) return
+    refreshRoom(room.id)
+    refreshDirectory()
+  }, [inviting, room.id, refreshRoom, refreshDirectory])
   const title = roomTitle(room, userId)
   const feedback = writeError && <FieldError>{writeError}</FieldError>
   const cancel = (
@@ -137,12 +196,11 @@ export function RoomActionDialog({
   }
 
   async function removeMember() {
-    const removed = await updateRoom(room.id, (current) =>
-      current.managerId === userId ? { ...current, memberIds: current.memberIds.filter((id) => id !== removeId) } : null,
-    )
-    if (!removed) return
+    if (removeId === undefined) return
+    const name = memberName(removeId)
+    if (!(await removeFromGroup(room.id, removeId))) return
     setRemoveId(undefined)
-    if (removeId !== undefined) setMemberFeedback(`已移除 ${contactName(removeId)}`)
+    setMemberFeedback(`已移除 ${name}`)
   }
 
   if (action === 'info') {
@@ -166,10 +224,7 @@ export function RoomActionDialog({
                 disabled={!draftAvatar || draftAvatar === room.avatar || editingAvatar || saving}
                 onClick={async () => {
                   if (!draftAvatar || draftAvatar === room.avatar || editingAvatar) return
-                  const saved = await updateRoom(room.id, (current) =>
-                    current.kind === 'group' && current.managerId === userId ? { ...current, avatar: draftAvatar } : null,
-                  )
-                  if (!saved) return
+                  if (!(await setGroupAvatar(room.id, draftAvatar))) return
                   setMemberFeedback('群組頭貼已更新')
                   closeAvatarEditor()
                 }}
@@ -191,16 +246,15 @@ export function RoomActionDialog({
         <DirectoryDialog
           mode="invite"
           contacts={directory.filter(({ id }) => id !== userId)}
+          loading={directoryState === 'loading'}
+          loadFailed={directoryState === 'failed'}
           members={new Set(room.memberIds)}
           onClose={() => {
             clearWriteError()
             setInviting(false)
           }}
           onInvite={async (ids) => {
-            const saved = await updateRoom(room.id, (current) =>
-              current.managerId === userId ? { ...current, memberIds: [...new Set([...current.memberIds, ...ids])] } : null,
-            )
-            if (!saved) return
+            if (!(await inviteMembers(room.id, ids))) return
             setInviting(false)
             setMemberFeedback(`已邀請 ${ids.length} 位成員`)
           }}
@@ -209,7 +263,7 @@ export function RoomActionDialog({
     if (removeId !== undefined && isManager)
       return (
         <Dialog
-          title={`移除 ${contactName(removeId)}？`}
+          title={`移除 ${memberName(removeId)}？`}
           onClose={saving ? undefined : cancelRemove}
           actions={
             <>
@@ -246,6 +300,8 @@ export function RoomActionDialog({
           {room.kind === 'group' &&
             (room.avatar ? (
               <ImagePreview file={room.avatar} alt="群組頭貼" className="size-12 shrink-0 rounded-full object-cover" />
+            ) : room.avatarUrl ? (
+              <img src={room.avatarUrl} alt="群組頭貼" className="size-12 shrink-0 rounded-full object-cover" />
             ) : (
               <span className="grid size-12 shrink-0 place-items-center rounded-full bg-teal-50">
                 <Users size={20} aria-hidden="true" />
@@ -264,6 +320,7 @@ export function RoomActionDialog({
             </Button>
           )}
         </div>
+        {feedback}
         {memberFeedback && (
           <p role="status" className="text-sm text-ink-2">
             {memberFeedback}
@@ -281,10 +338,9 @@ export function RoomActionDialog({
                     <p className="text-sm font-bold">
                       {contact.name}
                       {room.managerId === contact.id && <span className="ml-2 text-xs font-normal text-ink-2">群組管理者</span>}
+                      {!contact.active && <span className="ml-2 text-xs font-normal text-ink-2">已停用</span>}
                     </p>
-                    <p className="text-xs break-all text-ink-2">
-                      {contact.employeeNumber} · {contact.department} · {contact.email}
-                    </p>
+                    <p className="text-xs break-all text-ink-2">{contact.detail}</p>
                   </div>
                   {isManager && contact.id !== userId && (
                     <Button variant="text" aria-label={`移除 ${contact.name}`} onClick={() => setRemoveId(contact.id)}>
@@ -295,6 +351,14 @@ export function RoomActionDialog({
               ))}
           </ul>
         )}
+      </Dialog>
+    )
+  }
+
+  if (action === 'search' && searchMessages) {
+    return (
+      <Dialog title={room.kind === 'notes' ? '搜尋記事訊息' : actionLabels.search} onClose={onClose} actions={close}>
+        <RemoteMessageSearch search={(text, before) => searchMessages(room.id, text, before)} onSelect={onMessageSelect} />
       </Dialog>
     )
   }
@@ -366,12 +430,7 @@ export function RoomActionDialog({
               disabled={saving || !eligibleMembers.some(({ id }) => id === recipient)}
               onClick={async () => {
                 if (recipient === undefined) return
-                const saved = await updateRoom(room.id, (current) =>
-                  current.managerId === userId && recipient !== userId && current.memberIds.includes(recipient)
-                    ? { ...current, managerId: recipient }
-                    : null,
-                )
-                if (saved) onClose()
+                if (await transferManager(room.id, recipient)) onClose()
               }}
             >
               交接權限
@@ -385,15 +444,13 @@ export function RoomActionDialog({
           <fieldset className="min-w-0">
             <legend className="pb-2 text-sm font-bold">接任成員</legend>
             <ul className="max-h-[min(calc(var(--spacing)*56),max(calc(var(--spacing)*12),calc(100dvh-var(--spacing)*64)))] divide-y divide-line overflow-y-auto overscroll-contain rounded border border-line">
-              {eligibleMembers.map(({ id, name, employeeNumber, department }) => (
+              {eligibleMembers.map(({ id, name, shortDetail }) => (
                 <li key={id}>
                   <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-teal-50 has-checked:bg-teal-100 has-focus-visible:outline has-focus-visible:-outline-offset-2 has-focus-visible:outline-ink">
                     <PersonAvatar name={name} />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-bold wrap-anywhere">{name}</span>
-                      <span className="block text-xs text-ink-2">
-                        {employeeNumber} · {department}
-                      </span>
+                      <span className="block text-xs text-ink-2">{shortDetail}</span>
                     </span>
                     <input
                       type="radio"

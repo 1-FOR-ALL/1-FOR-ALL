@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { indexedTaskStorage, subscribeToTaskChanges } from '../task-dispatch/indexedTaskStorage'
+import { indexedTaskStorage } from '../task-dispatch/indexedTaskStorage'
+import { subscribeToTaskListChanges } from '../task-dispatch/taskListChanges'
 import type { Task } from '../task-dispatch/model'
 import { createTaskStore, type TaskStore } from '../task-dispatch/storage'
 import { readableTasks } from './taskStats'
@@ -24,10 +25,10 @@ function getTasks(): readonly Task[] {
  * 工作台開著時也訂閱任務派發的跨分頁通知：其他分頁改了任務，這裡不用重新整理就更新。
  */
 export function useTaskStats(): readonly Task[] {
-  const tasks = useSyncExternalStore(getStore().subscribe, getTasks)
+  const tasks = useSyncExternalStore(getStore().subscribe, getTasks, getTasks)
   useEffect(() => {
     const store = getStore()
-    const unsubscribe = subscribeToTaskChanges(store.reload)
+    const unsubscribe = subscribeToTaskListChanges(store.reload)
     void store.reload()
     return unsubscribe
   }, [])

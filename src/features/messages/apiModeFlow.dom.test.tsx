@@ -13,6 +13,8 @@ import { MessagesPage } from './MessagesPage'
 
 /** 後端模式下頁面與資料層接在一起的行為：只把 api.ts 換成假的 */
 
+// 即時通知另有專門的測試；這裡不連線，清單照定時重新讀取
+vi.mock('./realtime', () => ({ connectRealtime: () => () => undefined }))
 vi.mock('./api', async (importActual) => ({
   ...(await importActual<typeof import('./api')>()),
   fetchRooms: vi.fn(),
@@ -215,7 +217,7 @@ describe('後端模式：網址沒有指定聊天室', () => {
   })
 })
 
-describe('後端模式：傳送結果不明的提示', () => {
+describe('後端模式：傳送結果不明的標示', () => {
   const type = (value: string) =>
     act(async () => {
       const box = document.querySelector('textarea')!
@@ -225,36 +227,42 @@ describe('後端模式：傳送結果不明的提示', () => {
   const press = (name: string) =>
     act(async () => [...document.querySelectorAll('button')].find((entry) => entry.textContent?.trim().includes(name))!.click())
   const UNKNOWN = '無法確認訊息是否送出，請確認聊天室後再試。'
+  /** 聊天室裡那則訊息上的標示 */
+  const LABEL = '無法確認是否送出'
 
-  it('只顯示在送出的那個聊天室，切換聊天室與開關視窗後仍在，草稿保留', async () => {
+  it('只顯示在送出的那個聊天室，切換聊天室與開關視窗後仍在', async () => {
     rooms.mockResolvedValue([room('1', '10'), room('2', '20')])
     messagesOf.mockResolvedValue({ messages: [message('10')], hasMore: false })
     let finish!: (result: Awaited<ReturnType<typeof postMessage>>) => void
+    const unknown = { ok: false as const, error: UNKNOWN, unknown: true, roomGone: false }
+    // 給 A 的訊息一直連不上；給 B 的會成功
+    send.mockImplementation(async (id, text) => (id === '2' ? { ok: true, message: { ...message('21', text), authorId: me.id } } : unknown))
     send.mockReturnValueOnce(new Promise((resolve) => void (finish = resolve)))
     const router = await mount('/messages/chat/1')
     await type('給 A 的訊息')
     await act(async () => document.querySelector('form')!.requestSubmit())
 
-    // 回應還沒回來就切到另一個聊天室，之後才收到連線逾時
+    // 回應還沒回來就切到另一個聊天室，之後才收到連線逾時；自動重送 3 次（2、5、10 秒）都沒有結果
     await act(async () => void router.navigate('/messages/chat/2'))
     await wait()
     expect(heading()).toContain('聊天室 2')
-    await act(async () => finish({ ok: false, error: UNKNOWN, refresh: true, roomGone: false }))
-    await wait()
-    expect(document.body.textContent).not.toContain(UNKNOWN)
+    await act(async () => finish(unknown))
+    await wait(17_000)
+    expect(send).toHaveBeenCalledTimes(4)
+    expect(document.body.textContent).not.toContain(LABEL)
 
     await press('加入好友')
     await press('取消')
     await act(async () => void router.navigate('/messages/chat/1'))
     await wait()
     expect(heading()).toContain('聊天室 1')
-    expect(document.body.textContent).toContain(UNKNOWN)
-    expect(document.querySelector('textarea')!.value).toBe('給 A 的訊息')
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledWith('1', '給 A 的訊息')
+    expect(document.body.textContent).toContain(LABEL)
+    // 文字留在聊天室裡那則訊息上，輸入框已清空
+    expect(log().textContent).toContain('給 A 的訊息')
+    expect(document.querySelector('textarea')!.value).toBe('')
+    expect(send).toHaveBeenCalledWith('1', '給 A 的訊息', undefined, expect.any(String))
 
-    // 在另一個聊天室成功送出，不會清掉這個聊天室的提示
-    send.mockResolvedValueOnce({ ok: true, message: { ...message('21', '給 B 的訊息'), authorId: me.id } })
+    // 在另一個聊天室成功送出，不會清掉這個聊天室的標示
     await act(async () => void router.navigate('/messages/chat/2'))
     await wait()
     await type('給 B 的訊息')
@@ -262,29 +270,29 @@ describe('後端模式：傳送結果不明的提示', () => {
     await wait()
     await act(async () => void router.navigate('/messages/chat/1'))
     await wait()
-    expect(document.body.textContent).toContain(UNKNOWN)
+    expect(document.body.textContent).toContain(LABEL)
   })
 
   it('送出的聊天室之後從清單消失時，舊的提示不會出現在別的聊天室', async () => {
     rooms.mockResolvedValue([room('1', '10'), room('2', '20')])
     messagesOf.mockResolvedValue({ messages: [message('10')], hasMore: false })
-    send.mockResolvedValueOnce({ ok: false, error: UNKNOWN, refresh: true, roomGone: false })
+    send.mockResolvedValue({ ok: false, error: UNKNOWN, unknown: true, roomGone: false })
     const router = await mount('/messages/chat/1')
     await type('給 A 的訊息')
     await act(async () => document.querySelector('form')!.requestSubmit())
-    await wait()
-    expect(document.body.textContent).toContain(UNKNOWN)
+    await wait(17_000)
+    expect(document.body.textContent).toContain(LABEL)
 
     await act(async () => void router.navigate('/messages/chat/2'))
     await wait()
     expect(heading()).toContain('聊天室 2')
-    expect(document.body.textContent).not.toContain(UNKNOWN)
+    expect(document.body.textContent).not.toContain(LABEL)
 
     // 下一輪清單裡已經沒有 A
     rooms.mockResolvedValue([room('2', '20')])
     await wait(5_000)
     expect(heading()).toContain('聊天室 2')
-    expect(document.body.textContent).not.toContain(UNKNOWN)
+    expect(document.body.textContent).not.toContain(LABEL)
   })
 
   it.each([
@@ -309,14 +317,14 @@ describe('後端模式：傳送結果不明的提示', () => {
       await wait(5_000)
       expect(row('聊天室 1')).toBe('')
     }
-    await act(async () => finish({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', refresh: true, roomGone: true }))
+    await act(async () => finish({ ok: false, error: '這個聊天室已不存在，或你已不是成員。', unknown: false, roomGone: true }))
     await wait()
 
     expect(heading()).toContain('聊天室 2')
     expect(row('聊天室 1')).toBe('')
     expect(document.body.textContent).toContain('聊天室「聊天室 1」已不存在，或你已不是成員。')
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledWith('1', '給 A 的訊息')
+    expect(send).toHaveBeenCalledWith('1', '給 A 的訊息', undefined, expect.any(String))
   })
 })
 
@@ -375,7 +383,7 @@ describe('後端模式：傳送成功的回應比清單更新晚回來', () => {
     await wait(5_000)
     expect(reads102()).toHaveLength(1)
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledWith('1', '我的 101')
+    expect(send).toHaveBeenCalledWith('1', '我的 101', undefined, expect.any(String))
   })
 })
 

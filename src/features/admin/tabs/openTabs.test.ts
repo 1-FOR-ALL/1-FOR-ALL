@@ -12,7 +12,7 @@ import {
   type AdminTabsState,
 } from './openTabs'
 
-const draft: UserDraft = { name: '周子涵', email: '', role: '', department: '', jobTitle: '', phone: '' }
+const draft: UserDraft = { name: '周子涵', email: '', role: '', department: '', jobTitle: '', phone: '', employeeNo: '' }
 const ids = (state: AdminTabsState) => state.tabs.map((tab) => tab.id)
 
 describe('Closable top bar tabs with drafts: tab state', () => {
@@ -71,6 +71,20 @@ describe('Closable top bar tabs with drafts: tab state', () => {
     ]) {
       expect(parseTabsState(raw && raw.startsWith('{') ? JSON.stringify({ ...JSON.parse(raw), owner: 1 }) : raw, 1)).toEqual(EMPTY_TABS)
     }
+  })
+
+  it('keeps drafts saved before 員工編號 existed and fills employeeNo with an empty string', () => {
+    const oldDraft: Omit<UserDraft, 'employeeNo'> = { name: '周子涵', email: '', role: '', department: '', jobTitle: '', phone: '' }
+    const raw = JSON.stringify({ version: 1, owner: 1, tabs: [{ id: 'new', dirty: true, draft: oldDraft, base: oldDraft }] })
+    const parsed = parseTabsState(raw, 1)
+    expect(parsed.tabs).toHaveLength(1)
+    expect(parsed.tabs[0].draft).toEqual({ ...oldDraft, employeeNo: '' })
+    expect(parsed.tabs[0].base).toEqual({ ...oldDraft, employeeNo: '' })
+  })
+
+  it('rejects a draft whose employeeNo is not a string', () => {
+    const raw = JSON.stringify({ version: 1, owner: 1, tabs: [{ id: 'new', dirty: true, draft: { ...draft, employeeNo: 5 } }] })
+    expect(parseTabsState(raw, 1)).toEqual(EMPTY_TABS)
   })
 
   // spectra-scenario: admin-user-accounts / Another user signs in in the same browser tab

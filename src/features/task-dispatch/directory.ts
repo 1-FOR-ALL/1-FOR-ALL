@@ -18,20 +18,16 @@ export function departmentEmployees(department: Department) {
 }
 
 /**
- * 可以當任務負責人的人。一般任務：部門的員工。
- * 專案任務：部門的員工，加上這個專案的成員（包含擁有者）裡其他部門的員工、各部門的主管和管理員，
- * 排在部門員工後面，管理員排最後。操作者本人只要是成員就可以選（擁有者可以指派任務給自己）。
+ * 一般任務可指派給同部門員工，專案任務只可指派給該專案成員（包含擁有者）。
  */
 export function assignableEmployees(department: Department, projectId: string | null, options?: TaskOptions) {
-  if (options) {
-    const members = options.projects.find((project) => project.id === projectId)?.members ?? []
-    return [...new Map([...options.employees, ...members].map((user) => [user.id, user])).values()]
-  }
-  const own = departmentEmployees(department)
-  if (!projectId) return own
+  if (!projectId) return options?.employees ?? departmentEmployees(department)
+  if (options) return options.projects.find((project) => project.id === projectId)?.members ?? []
+
   const memberIds = new Set(projectMemberIds(projectId))
-  const members = mockUsers.filter((user) => memberIds.has(user.id) && !(user.role === 'employee' && user.department === department))
-  return [...own, ...members.filter((user) => user.role !== 'admin'), ...members.filter((user) => user.role === 'admin')]
+  const own = departmentEmployees(department).filter((user) => memberIds.has(user.id))
+  const others = mockUsers.filter((user) => memberIds.has(user.id) && !own.includes(user))
+  return [...own, ...others.filter((user) => user.role !== 'admin'), ...others.filter((user) => user.role === 'admin')]
 }
 
 /**

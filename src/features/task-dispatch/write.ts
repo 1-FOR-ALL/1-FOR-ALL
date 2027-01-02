@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { TaskActionResult } from './actions'
 import { TASK_STORAGE_KEY } from './storage'
+import { notifyLocalTaskChange } from './taskListChanges'
 import { TaskStorageRecovery } from './storageRecovery'
 
 export function useTaskWriter() {
@@ -17,8 +18,11 @@ export function useTaskWriter() {
     if (!signal || signal.aborted) return cancelled
     try {
       const locks = navigator.locks
-      if (!locks) return await write(signal)
-      return await locks.request(TASK_STORAGE_KEY, { signal }, () => (signal.aborted ? cancelled : write(signal)))
+      const result = locks
+        ? await locks.request(TASK_STORAGE_KEY, { signal }, () => (signal.aborted ? cancelled : write(signal)))
+        : await write(signal)
+      if (result.ok) notifyLocalTaskChange()
+      return result
     } catch {
       return signal.aborted ? cancelled : { ok: false, code: 'storage', message: '無法儲存任務資料，請重試。' }
     }

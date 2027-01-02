@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { emptyDraft } from './rules'
+import { draftFromUser, emptyDraft } from './rules'
 import { seedUsers } from './seed'
 import { toRecord, usersFromRecord } from './storage'
 import type { AdminUser, UserDraft } from './types'
 import {
   addUserStep,
+  applyChange,
   decide,
   GONE_TEXT,
   OPEN_TIMEOUT_MS,
@@ -83,6 +84,15 @@ describe('decide', () => {
     const { outcome, write } = decide(toRecord(stored), addUserStep({ ...zihan, email: 'xiaoming.wang@company.com' }, 'admin'))
     expect(write).toBeUndefined()
     expect(outcome).toMatchObject({ ok: false, kind: 'invalid', latest: stored })
+  })
+
+  it('in API mode an edit keeps the backend Email even when an old draft changed it', () => {
+    const users = seedUsers()
+    const target = users[8]
+    const original = draftFromUser(target)
+    const changed = { ...original, email: 'changed@company.com', jobTitle: '新職稱' }
+    const result = updateUserStep(target, changed, original, admin, { apiMode: true })(users, { empty: false })
+    expect(result).toMatchObject({ ok: true, value: { email: target.email, jobTitle: '新職稱' } })
   })
 
   it('refuses a person whose id was reused after the data was reset', () => {
@@ -811,5 +821,37 @@ describe('When to re-read after the reconnect opens (ke92199-sudo, PR #53 review
       expect(events).toEqual(['changed'])
       expect(fresh.puts()).toBe(0)
     })
+  })
+})
+
+describe('applyChange: confirmed changes applied after a failed reload (andy81810031-glitch, PR #187 review of 542d8d8)', () => {
+  const user = (patch: Partial<AdminUser>): AdminUser => ({
+    id: 21,
+    uid: 'api-21',
+    name: '林小華',
+    role: 'manager',
+    department: 'sales',
+    jobTitle: '',
+    email: 'e002@example.com',
+    phone: '',
+    status: 'active',
+    ...patch,
+  })
+
+  it('a later disable and an earlier job title edit applied in that order keep both results', () => {
+    const disabled = applyChange([user({})], { kind: 'status', id: 21, uid: 'api-21', status: 'disabled' })
+    const edited = applyChange(disabled, { kind: 'update', id: 21, uid: 'api-21', fields: { jobTitle: '資深業務專員' } })
+    expect(edited).toEqual([user({ status: 'disabled', jobTitle: '資深業務專員' })])
+  })
+
+  it('an edit only changes the same person (id and uid both match)', () => {
+    const other = user({ uid: 'seed-21' })
+    expect(applyChange([other], { kind: 'update', id: 21, uid: 'api-21', fields: { name: '新名字' } })).toEqual([other])
+  })
+
+  it('an add replaces the person with the same id or is appended', () => {
+    const added = user({ id: 30, uid: 'api-30', name: '新人' })
+    expect(applyChange([user({})], { kind: 'add', user: added })).toEqual([user({}), added])
+    expect(applyChange([user({}), { ...added, name: '舊' }], { kind: 'add', user: added })).toEqual([user({}), added])
   })
 })
