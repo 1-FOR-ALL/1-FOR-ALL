@@ -21,13 +21,9 @@ import { canViewEvent, EVENT_SCOPE_LABELS } from '../calendar/calendar'
 import { useCalendarEvents } from '../calendar/calendarEventsContext'
 import { currentDay } from '../attendance/attendanceApi'
 import { getCalendarOccurrences } from '../calendar/utils/calendarOccurrences'
-import { useProjects } from '../projects/api'
-import { isRemoteMode } from '../projects/mode'
-import { MY_TASKS, useRemoteTaskLists } from '../projects/useRemoteTaskLists'
-import { useTaskStats } from '../projects/useTaskStats'
 import { taskWorkspace } from '../task-dispatch/access'
 import { TASK_STATUS_LABELS } from '../task-dispatch/model'
-import { pendingTaskReviews } from '../task-dispatch/projectScope'
+import { useTaskReviews } from '../task-dispatch/taskReviewsContext'
 import { taskPaths } from '../task-dispatch/routes'
 import { AnnouncementCarousel } from './AnnouncementCarousel'
 import { AttendanceCard } from './AttendanceCard'
@@ -130,19 +126,9 @@ export function HomePage() {
       day,
       day,
     )[day] ?? []
-  const localTasks = useTaskStats()
-  // 後端模式改讀交辦任務頁同一份清單（GET /api/tasks），示範模式沿用本機存檔。
-  const remoteTasks = useRemoteTaskLists([MY_TASKS], currentUser.id)
-  const tasksRemote = isRemoteMode()
-  const remoteList = remoteTasks(MY_TASKS)
-  const taskSnapshot = tasksRemote ? (Array.isArray(remoteList) ? remoteList : []) : localTasks
-  // 任務清單還沒讀到時不能顯示「沒有待處理項目」，改說明任務成果的讀取狀態。
-  const taskNotice = tasksRemote && !Array.isArray(remoteList) ? `任務成果${remoteList === 'error' ? '暫時無法讀取' : '讀取中'}` : undefined
-  // 訂閱專案封存與復原，讓可審核的任務成果筆數同步更新。
-  useProjects()
+  const { tasks: taskSnapshot, pendingReviews, pendingReviewCount, taskNotice, remote: tasksRemote } = useTaskReviews()
   const actor = tasksRemote ? { id: currentUser.id, role: currentUser.role, department: currentUser.department } : undefined
   const workspace = taskWorkspace({ version: 1, tasks: [...taskSnapshot], actor }, currentUser.id)
-  const pendingReviews = pendingTaskReviews(taskSnapshot, currentUser.id)
   const pendingReviewIds = new Set(pendingReviews.map(({ id }) => id))
   const managedIds = new Set(workspace.tasks.map((task) => task.id))
   const visibleTasks = [...workspace.tasks, ...workspace.mine.filter(({ id }) => !managedIds.has(id))]
@@ -174,8 +160,8 @@ export function HomePage() {
   if (pendingApprovals > 0) {
     pending.push({ label: '文件簽核', to: approvalPaths.pending, status: `待你簽核 ${pendingApprovals} 筆`, tone: '需我處理' })
   }
-  if (pendingReviews.length > 0) {
-    pending.push({ label: '任務成果', to: taskPaths.pendingReview, status: `待你審核 ${pendingReviews.length} 筆`, tone: '需我處理' })
+  if (pendingReviewCount > 0) {
+    pending.push({ label: '任務成果', to: taskPaths.pendingReview, status: `待你審核 ${pendingReviewCount} 筆`, tone: '需我處理' })
   }
   if (latest) {
     progress.push({

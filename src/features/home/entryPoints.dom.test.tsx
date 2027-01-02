@@ -17,6 +17,7 @@ import { CalendarProvider } from '../calendar/CalendarProvider'
 import { getProjectStore } from '../projects/projectStore'
 import { createTask, startTask, submitTask } from '../task-dispatch/actions'
 import { indexedTaskStorage } from '../task-dispatch/indexedTaskStorage'
+import { TaskReviewsProvider } from '../task-dispatch/TaskReviewsProvider'
 import { featureModule as taskModule } from '../task-dispatch/module'
 import { createTaskStore, type StoredTasks } from '../task-dispatch/storage'
 import { featureModule as homeModule } from './module'
@@ -30,7 +31,8 @@ vi.mock('../task-dispatch/indexedTaskStorage', () => ({
       return true
     },
   },
-  subscribeToTaskChanges: () => () => {},
+  // 模擬沒有 BroadcastChannel 的同分頁操作。
+  subscribeToTaskChanges: () => undefined,
 }))
 
 let storedTasks: StoredTasks | null
@@ -116,6 +118,11 @@ it('首頁依台灣日期顯示打卡，主管點查看明細直接進入個人�
   expect(container.querySelector('h1')?.textContent).toContain('出缺勤管理首頁')
 })
 
+function TaskSidebarCount() {
+  const usePendingCount = taskModule.usePendingCount!
+  return <output data-task-count>{usePendingCount()['/tasks']}</output>
+}
+
 async function openAs(userId: number, path = '/') {
   const user = mockUsers.find(({ id }) => id === userId)!
   const routes = { ...homeModule.routes, ...announcementsModule.routes, ...attendanceModule.routes, ...taskModule.routes }
@@ -131,7 +138,10 @@ async function openAs(userId: number, path = '/') {
           <AttendanceProvider>
             <CalendarProvider>
               <TopBarTabsContext.Provider value={{ tabs: null, setTabs: vi.fn() }}>
-                <RouterProvider router={router!} />
+                <TaskReviewsProvider>
+                  <TaskSidebarCount />
+                  <RouterProvider router={router!} />
+                </TaskReviewsProvider>
               </TopBarTabsContext.Provider>
             </CalendarProvider>
           </AttendanceProvider>
@@ -225,6 +235,7 @@ it('跨部門專案成果可從首頁進入待審核清單並完成審核', asyn
     const page = await openAs(owner.id)
     const entry = () => pending().querySelector<HTMLAnchorElement>('a[href="/tasks?review=pending"]')
     expect(entry()?.textContent).toContain('待你審核 4 筆')
+    expect(container.querySelector('[data-task-count]')?.textContent).toBe('4')
     await click(entry())
     const row = Array.from(container.querySelectorAll('tbody tr')).find((item) => item.textContent?.includes(title))
     expect(row).toBeDefined()
@@ -236,6 +247,7 @@ it('跨部門專案成果可從首頁進入待審核清單並完成審核', asyn
     expect(dialog()?.getAttribute('aria-label')).toBe('審核已通過')
     await click(button(dialog()!, '確定'))
     expect(container.querySelector('tbody')?.textContent).not.toContain(title)
+    expect(container.querySelector('[data-task-count]')?.textContent).toBe('3')
     await act(() => page.navigate('/'))
     expect(entry()?.textContent).toContain('待你審核 3 筆')
   } finally {
