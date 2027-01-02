@@ -14,7 +14,9 @@ export interface AccountProfileSeed {
 export type LoginStatus = 'success' | 'failed'
 
 export interface LoginRecord {
-  /** 本地時間 ISO，不含時區 */
+  /** 後端模式的紀錄編號，當列表的 key；示範資料沒有 */
+  id?: string
+  /** 本地時間 ISO，不含時區；後端的時間無法解析時為空字串（畫面顯示 —） */
   time: string
   device: string
   ip: string

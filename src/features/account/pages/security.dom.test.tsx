@@ -61,6 +61,8 @@ describe('Password status', () => {
 })
 
 describe('Login records', () => {
+  // spectra-scenario: account-security / Newest first
+  // spectra-scenario: account-security / More than 7 records
   it('More than 7 records: 9 in the mock, only the 7 newest shown, newest first', async () => {
     app = await mountAccount('/account/security', 9)
     const rows = [...document.querySelectorAll('main [role="table"] [role="row"]')].slice(1)

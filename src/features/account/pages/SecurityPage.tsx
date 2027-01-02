@@ -5,7 +5,7 @@ import { Button } from '../../../components/ui/Button'
 import { StatusTag } from '../../../components/ui/StatusTag'
 import { ApiError, isApiEnabled } from '../../../lib/api/client'
 import { Card, ErrorBanner, Page } from '../components/ui'
-import { loginRecordsOf, recentLoginRecords } from '../data/accountMock'
+import { loginRecordsOf, recentLoginRecords, type LoginRecord } from '../data/accountMock'
 import {
   API_OLD_PASSWORD_BANNER,
   API_OUTCOME_UNKNOWN,
@@ -16,6 +16,7 @@ import {
   subscribePasswordChange,
   unseenPasswordChange,
 } from '../data/passwordApi'
+import { useApiLoginRecords } from '../data/useApiLoginRecords'
 import { API_PASSWORD_STALE, API_PASSWORD_UNAVAILABLE, useApiPasswordStatus } from '../data/useApiPasswordStatus'
 import { PASSWORD_UNREADABLE, usePasswordStatus } from '../data/usePasswordStatus'
 import { formatCompactDateTime, formatDate, formatDateTime, passwordDueDate } from '../dates'
@@ -125,11 +126,96 @@ function changeNotice(failure: { error: unknown } | null): { ok: boolean; title:
   return { ok: false, title: '密碼尚未變更', message: '無法變更密碼，請稍後再試。' }
 }
 
-/** 密碼與隱私：密碼狀態與最近 7 筆登入紀錄（示範資料，不記錄實際登入） */
+/** 登入紀錄表格，示範模式與後端模式共用；沒有紀錄時保留標題列，下方顯示 empty */
+function LoginRecordsTable({ records, empty }: { records: LoginRecord[]; empty?: string }) {
+  return (
+    <div className="mt-5 overflow-x-auto" tabIndex={0} role="region" aria-label="登入紀錄">
+      <div role="table" aria-label="登入紀錄" className="min-w-148">
+        <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
+          <span role="columnheader">登入時間</span>
+          <span role="columnheader">裝置 / 瀏覽器</span>
+          <span role="columnheader">IP 位址</span>
+          <span role="columnheader">狀態</span>
+        </div>
+        {records.map((record, index) => (
+          <div role="row" key={record.id ?? `${record.time}-${record.ip}-${index}`} className={`${columns} h-12 border-b border-line`}>
+            <span role="cell" className="font-mono text-[13px] font-medium">
+              {formatCompactDateTime(record.time)}
+            </span>
+            <span role="cell" className="text-[15px]">
+              {record.device}
+            </span>
+            <span role="cell" className="font-mono text-[13px] font-medium">
+              {record.ip}
+            </span>
+            <span role="cell">
+              {record.status === 'success' ? <StatusTag type="已完成">成功</StatusTag> : <StatusTag type="退回錯誤">失敗</StatusTag>}
+            </span>
+          </div>
+        ))}
+      </div>
+      {records.length === 0 && empty && <p className="px-4 py-4 text-[15px] leading-6 text-ink-2">{empty}</p>}
+    </div>
+  )
+}
+
+/** 示範模式：固定的範例紀錄，所有帳號相同，不記錄實際登入 */
+function DemoLoginRecords({ userId }: { userId: number }) {
+  return (
+    <>
+      <p className="mt-1 text-[13px] leading-5 text-ink-2">示範資料：以下為固定的範例紀錄，不會記錄實際登入。</p>
+      <LoginRecordsTable records={recentLoginRecords(loginRecordsOf(userId))} />
+    </>
+  )
+}
+
+/** 後端模式：本人最近的登入紀錄來自 GET /api/auth/me/login-records */
+function ApiLoginRecords() {
+  const { state, reload } = useApiLoginRecords(useIsActiveTab())
+  if (state.status === 'loading') {
+    return (
+      <p className="mt-5 text-[15px] leading-6" role="status">
+        正在讀取登入紀錄…
+      </p>
+    )
+  }
+  if (state.status === 'passwordChangeRequired') {
+    return (
+      <p className="mt-5 text-[15px] leading-6" role="status">
+        請先變更密碼後再查看登入紀錄
+      </p>
+    )
+  }
+  if (state.status === 'error') {
+    return (
+      <div className="mt-5 flex flex-wrap items-center gap-2" role="status">
+        <p className="text-[15px] leading-6">目前無法取得登入紀錄，請稍後再試</p>
+        <Button variant="text" onClick={reload}>
+          重新讀取
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <>
+      {/* 重新取得失敗：保留上一次的紀錄，說明可能不是最新的 */}
+      {state.stale && (
+        <div className="mt-1 flex flex-wrap items-center gap-2" role="status">
+          <p className="text-[13px] leading-5 text-ink-2">目前無法取得最新的登入紀錄，以下可能不是最新的</p>
+          <Button variant="text" onClick={reload}>
+            重新讀取
+          </Button>
+        </div>
+      )}
+      <LoginRecordsTable records={state.records} empty="目前沒有登入紀錄" />
+    </>
+  )
+}
+
+/** 密碼與隱私：密碼狀態與最近 7 筆登入紀錄（示範模式為固定範例，後端模式為本人的實際登入） */
 export function SecurityPage() {
   const navigate = useNavigate()
   const { currentUser } = useCurrentUser()
-  const records = recentLoginRecords(loginRecordsOf(currentUser.id))
 
   return (
     <Page title="密碼與隱私">
@@ -149,33 +235,7 @@ export function SecurityPage() {
           <h2 className="text-[16px] leading-6 font-bold">登入紀錄</h2>
           <p className="text-[13px] leading-5 text-ink-2">顯示最近 7 筆</p>
         </div>
-        <p className="mt-1 text-[13px] leading-5 text-ink-2">示範資料：以下為固定的範例紀錄，不會記錄實際登入。</p>
-        <div className="mt-5 overflow-x-auto" tabIndex={0} role="region" aria-label="登入紀錄">
-          <div role="table" aria-label="登入紀錄" className="min-w-148">
-            <div role="row" className={`${columns} h-10 bg-paper-soft text-[12px] leading-4 font-bold text-ink-2`}>
-              <span role="columnheader">登入時間</span>
-              <span role="columnheader">裝置 / 瀏覽器</span>
-              <span role="columnheader">IP 位址</span>
-              <span role="columnheader">狀態</span>
-            </div>
-            {records.map((record) => (
-              <div role="row" key={`${record.time}-${record.ip}`} className={`${columns} h-12 border-b border-line`}>
-                <span role="cell" className="font-mono text-[13px] font-medium">
-                  {formatCompactDateTime(record.time)}
-                </span>
-                <span role="cell" className="text-[15px]">
-                  {record.device}
-                </span>
-                <span role="cell" className="font-mono text-[13px] font-medium">
-                  {record.ip}
-                </span>
-                <span role="cell">
-                  {record.status === 'success' ? <StatusTag type="已完成">成功</StatusTag> : <StatusTag type="退回錯誤">失敗</StatusTag>}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        {isApiEnabled() ? <ApiLoginRecords /> : <DemoLoginRecords userId={currentUser.id} />}
       </Card>
     </Page>
   )
