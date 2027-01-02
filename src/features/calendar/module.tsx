@@ -3,11 +3,12 @@ import type { FeatureModule } from '../../app/featureModules'
 import { CalendarRoute } from './CalendarRoute'
 import { CalendarProvider } from './CalendarProvider'
 import { useCalendarPendingCount } from './calendarEventsContext'
-import { useCalendarNotifications } from './useCalendarNotifications'
+import { calendarNotificationTypes, useCalendarNotifications } from './useCalendarNotifications'
 
 export const featureModule: FeatureModule = {
   routes: { '/calendar': { element: <CalendarRoute /> } },
   Provider: CalendarProvider,
   usePendingCount: useCalendarPendingCount,
   useNotifications: useCalendarNotifications,
+  notificationTypes: calendarNotificationTypes,
 }

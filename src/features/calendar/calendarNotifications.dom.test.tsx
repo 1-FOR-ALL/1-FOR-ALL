@@ -2,13 +2,14 @@
 import { act, useContext, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PendingCountsProvider } from '../../app/PendingCountsProvider'
 import { PendingCountsContext } from '../../app/pendingCountsContext'
 import { CurrentUserContext } from '../../auth/currentUserContext'
 import { NotificationBell } from '../../components/sidebar/NotificationBell'
 import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
 import { mockUsers } from '../../mocks/users'
+import type { BackendNotification } from '../../app/featureModules'
 import { featureModule } from './module'
 
 vi.mock('../../app/featureModules', async () => {
@@ -136,4 +137,76 @@ it('marks new and updated events in the bell and calendar, and reports cancellat
     vi.useRealTimers()
     vi.unstubAllGlobals()
   }
+})
+
+describe('API 行事曆鈴鐺', () => {
+  const notice: BackendNotification = {
+    id: '7',
+    targetId: '48',
+    type: 'calendar_added',
+    title: '部門會議',
+    createdAt: '2027-01-01T02:00:00Z',
+    isRead: false,
+    actor: { id: '15', name: '洪建國', department: 'it', jobGrade: 'manager' },
+    data: { start_date: '2027-01-08', end_date: '2027-01-08', start_time: '10:00', end_time: '11:00', all_day: false },
+  }
+  function display(input: BackendNotification) {
+    const format = featureModule.notificationTypes?.[input.type]
+    expect(format).toBeTypeOf('function')
+    return format!(input)
+  }
+  it.each([
+    ['calendar_created', '新增'],
+    ['calendar_updated', '編輯'],
+    ['calendar_added', '邀請你'],
+    ['calendar_removed', '將你移出'],
+    ['calendar_cancelled', '取消'],
+  ])('formats %s with the original event name', (type, action) => {
+    expect(display({ ...notice, type })).toEqual({ title: `資訊部・洪建國${action} 01/08 10:00–11:00`, detail: notice.title })
+  })
+  it.each([
+    [null, 'staff', '員工'],
+    [null, 'manager', '主管'],
+    ['legal', 'staff', '員工'],
+    [null, ' Manager ', '主管'],
+    [' IT ', 'manager', '資訊部'],
+    ['it', ' ADMIN ', '管理員'],
+    [null, 'contractor', '員工'],
+  ] as const)('formats department %s and grade %s as %s', (department, jobGrade, label) => {
+    expect(display({ ...notice, actor: { ...notice.actor!, department, jobGrade } })).toEqual({
+      title: `${label}・洪建國邀請你 01/08 10:00–11:00`,
+      detail: '部門會議',
+    })
+  })
+
+  it('uses the role for an actor without a department and handles all-day dates', () => {
+    expect(
+      display({
+        ...notice,
+        actor: { ...notice.actor!, department: null },
+        data: { ...notice.data, all_day: true, start_time: null, end_time: null, end_date: '2027-01-09' },
+      })?.title,
+    ).toBe('主管・洪建國邀請你 01/08–01/09 全天')
+  })
+  it('includes both years on an overnight event', () => {
+    expect(
+      display({
+        ...notice,
+        data: { ...notice.data, start_date: '2026-12-31', end_date: '2027-01-01', start_time: '23:30', end_time: '01:00' },
+      })?.title,
+    ).toBe('資訊部・洪建國邀請你 2026/12/31 23:30–2027/01/01 01:00')
+  })
+  it('falls back to the original title for missing actors or invalid fields', () => {
+    expect(display({ ...notice, actor: null })).toBeNull()
+    expect(display({ ...notice, actor: { ...notice.actor!, department: null, jobGrade: null } })).toBeNull()
+    for (const fields of [
+      { start_date: '2027-02-30' },
+      { start_time: null },
+      { all_day: 'false' },
+      { end_time: '25:00' },
+      { end_date: undefined },
+    ]) {
+      expect(display({ ...notice, data: { ...notice.data, ...fields } })).toBeNull()
+    }
+  })
 })
