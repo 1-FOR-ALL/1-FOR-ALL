@@ -159,7 +159,7 @@ export function useRemoteInvitations(range: string) {
 
   function markEventRead(eventId: string) {
     const ids = groups.get(eventId)
-    if (loading.current) {
+    if (loading.current || !hasSnapshot.current) {
       opened.current.set(eventId, hasSnapshot.current ? new Set(ids) : null)
     } else {
       opened.current.delete(eventId)

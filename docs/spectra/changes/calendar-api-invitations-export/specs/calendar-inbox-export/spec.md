@@ -39,6 +39,10 @@ The calendar SHALL read authorized unread event notifications and acknowledge on
 - **WHEN** a user opens an event during a refresh and a new update arrives afterwards
 - **THEN** the calendar SHALL acknowledge only IDs known at opening that remain eligible after refresh or retry and keep later updates unread until reopened
 
+#### Scenario: Open after initial failure
+- **WHEN** the first notification query fails and the user opens an event before retrying
+- **THEN** the first successful retry SHALL acknowledge that event's eligible notices once, clear the load error and leave unrelated notices unread
+
 #### Scenario: Open invitation
 - **WHEN** an invitee opens an event with multiple unread invitations
 - **THEN** only those notifications are acknowledged and failed acknowledgements remain unread

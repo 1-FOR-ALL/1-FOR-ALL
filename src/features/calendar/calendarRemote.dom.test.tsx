@@ -457,3 +457,53 @@ it.each(['focus', 'range', 'failure'])('preserves later updates after %s', async
     vi.unstubAllGlobals()
   }
 })
+
+// spectra-scenario: calendar-inbox-export / Invitation reads / Open after initial failure
+it('acknowledges an event opened after the first failed query and before retry', async () => {
+  const { useRemoteInvitations } = await import('./useRemoteInvitations')
+  function Probe() {
+    const inbox = useRemoteInvitations('')
+    return (
+      <>
+        <button onClick={() => inbox.markEventRead('48')}>open</button>
+        <button onClick={inbox.retry}>retry</button>
+        <output>{inbox.error || inbox.unreadNoticesByEvent.get('48') || 'none'}</output>
+      </>
+    )
+  }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const writes: string[] = []
+  const auth = await import('../../auth/authApi')
+  const api = vi
+    .spyOn(auth, 'authorizedRequest')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(async (url, options) => {
+      if (url.includes('type=')) return []
+      if (url.startsWith('/api/notifications?'))
+        return writes.length ? [] : [{ id: 1, target_id: 48, type: 'calendar_added', is_read: false }]
+      expect(options?.method).toBe('PUT')
+      writes.push(url)
+      return undefined
+    })
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<Probe />))
+    const status = () => host.querySelector('output')!.textContent
+    expect(status()).toContain('邀請未讀狀態載入失敗')
+    await act(async () => host.querySelectorAll('button')[0].click())
+    expect(writes).toEqual([])
+    await act(async () => host.querySelectorAll('button')[1].click())
+    expect(writes).toEqual(['/api/notifications/1/read'])
+    expect(status()).toBe('none')
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(writes).toHaveLength(1)
+    expect(status()).toBe('none')
+  } finally {
+    await act(async () => root.unmount())
+    api.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
