@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button'
 import { FieldError } from '../../components/ui/FieldError'
 import { Select } from '../../components/ui/Select'
 import { TextArea } from '../../components/ui/TextArea'
+import type { User } from '../../types'
 import { mockUsers } from '../../mocks/users'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { AttendanceLoadStatus } from './AttendanceLoadStatus'
@@ -14,7 +15,7 @@ import { AttendanceTag } from './AttendanceTag'
 import { ProofButton } from './ProofButton'
 import { submitLeave, validateLeave } from './actions'
 import { useAttendance } from './attendanceContext'
-import { LEAVE_RESULT_UNKNOWN } from './attendanceApi'
+import { fetchDirectory, LEAVE_RESULT_UNKNOWN } from './attendanceApi'
 import { applicationPeriod, formatDemoWorkHours } from './format'
 import { LeaveDateTimeField, type LeaveDateTime } from './LeaveDateTimeField'
 import { CHILDCARE_POLICY_START, leavePolicyNote, usesPersonalLeaveQuota } from './leavePolicy'
@@ -163,8 +164,6 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
   }
 
   if (phase === 'hr') {
-    const hrContacts = mockUsers.filter((user) => user.department === 'hr' && user.id !== currentUser.id)
-    const hrContact = hrContacts.find((user) => user.role === 'manager') ?? hrContacts[0]
     return (
       <AttendanceDialog
         title="育嬰留職停薪申請"
@@ -175,12 +174,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
           </Button>
         }
       >
-        <p className="text-sm text-ink-2">
-          請先準備預計留停起訖日，再聯絡{hrContact ? `人資部的${hrContact.name}` : '人資部'}確認申請資格及應備文件。
-        </p>
-        <p className="mt-2 text-sm text-ink-2">
-          已加入好友時可直接開啟對話。第一次聯絡時，在通訊管理選「加入好友」，並在企業通訊錄搜尋「{hrContact?.name ?? '人資部'}」。
-        </p>
+        <HrInstructions remote={Boolean(store.remote)} userId={currentUser.id} />
         <Link className="mt-3 inline-flex font-bold text-ink underline underline-offset-4" to="/messages" target="_blank" rel="noopener">
           在新分頁開啟通訊管理
         </Link>
@@ -272,6 +266,15 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
     )
   }
 
+  const hrEntry = (
+    <Button id={hrEntryId} variant="text" className="w-full" onClick={() => setPhase('hr')}>
+      <span className="flex w-full items-center justify-between gap-2">
+        育嬰留職停薪申請
+        <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+      </span>
+    </Button>
+  )
+
   return (
     <AttendanceDialog
       title="請假申請"
@@ -337,7 +340,9 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
               }}
             />
           </div>
-          {!store.remote && (
+          {store.remote ? (
+            hrEntry
+          ) : (
             <div ref={moreTypesField} className="grid gap-2">
               <Button
                 variant="text"
@@ -359,7 +364,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
               </Button>
               <div id={moreTypesId} hidden={!moreTypesOpen}>
                 <div className="grid grid-cols-2 gap-2 rounded border border-line p-2">
-                  {(store.remote ? [] : OTHER_LEAVE_TYPES).map((type) => {
+                  {OTHER_LEAVE_TYPES.map((type) => {
                     const selected = leaveType === type
                     return (
                       <Button
@@ -376,14 +381,7 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
                       </Button>
                     )
                   })}
-                  <div className="col-span-2 border-t border-line pt-2">
-                    <Button id={hrEntryId} variant="text" className="w-full" onClick={() => setPhase('hr')}>
-                      <span className="flex w-full items-center justify-between gap-2">
-                        育嬰留職停薪申請
-                        <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
-                      </span>
-                    </Button>
-                  </div>
+                  <div className="col-span-2 border-t border-line pt-2">{hrEntry}</div>
                 </div>
               </div>
             </div>
@@ -493,5 +491,31 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
         </fieldset>
       </form>
     </AttendanceDialog>
+  )
+}
+
+function HrInstructions({ remote, userId }: { remote: boolean; userId: number }) {
+  const [users, setUsers] = useState<readonly User[]>(remote ? [] : mockUsers)
+
+  useEffect(() => {
+    if (!remote) return
+    const controller = new AbortController()
+    fetchDirectory(controller.signal).then(setUsers, () => {
+      // 通訊錄無法使用時，保留依部門搜尋的說明。
+    })
+    return () => controller.abort()
+  }, [remote])
+
+  const hrContacts = users.filter((user) => user.department === 'hr' && user.id !== userId && user.name?.trim())
+  const hrContact = hrContacts.find((user) => user.role === 'manager') ?? hrContacts[0]
+  return (
+    <>
+      <p className="text-sm text-ink-2">
+        請先準備預計留停起訖日，再聯絡{hrContact ? `人資部的${hrContact.name}` : '人資部'}確認申請資格及應備文件。
+      </p>
+      <p className="mt-2 text-sm text-ink-2">
+        已加入好友時可直接開啟對話。第一次聯絡時，在通訊管理選「加入好友」，並在企業通訊錄搜尋{hrContact ? `「${hrContact.name}」` : '人資部的同事'}。
+      </p>
+    </>
   )
 }
