@@ -9,7 +9,7 @@ import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
 import { mockUsers } from '../../mocks/users'
 import { AnnouncementsProvider } from '../announcements/AnnouncementsProvider'
 import { featureModule as announcementsModule } from '../announcements/module'
-import { createSeedAnnouncements } from '../announcements/seed'
+import { createSeedAnnouncements, YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { AttendanceProvider } from '../attendance/AttendanceProvider'
 import { featureModule as attendanceModule } from '../attendance/module'
 import { readStoredSnapshot, type AttendancePersistence } from '../attendance/storage'
@@ -158,6 +158,34 @@ async function click(target: HTMLElement | null) {
 const pending = () => container.querySelector('[aria-labelledby="home-pending"]')!
 const progress = () => container.querySelector('[aria-labelledby="home-progress"]')!
 const dialog = () => document.querySelector('[role="dialog"]')
+
+it.each([
+  { phase: '生效前', offset: -1000 },
+  { phase: '生效後', offset: 1000 },
+])('首頁輪播在新置頂公告 $phase 依發布時間排列置頂公告，再顯示一般公告', async ({ offset }) => {
+  const publishAt = new Date('2026-12-15T10:00:00Z')
+  const seed = createSeedAnnouncements(publishAt)
+  const party = seed.find((item) => item.id === YEAR_END_PARTY_ANNOUNCEMENT_ID)!
+  const ordinary = seed.find((item) => !item.is_pinned && item.department_id === null && item.status === 'published')!
+  const newer = {
+    ...party,
+    id: 'new-pin',
+    status: 'scheduled' as const,
+    title: '新置頂公告',
+    is_pinned: true,
+    publish_at: publishAt.toISOString(),
+  }
+  vi.setSystemTime(new Date(publishAt.getTime() + offset))
+  localStorage.setItem('eip.announcements', JSON.stringify([ordinary, party, newer]))
+  await openAs(1)
+
+  const expected = offset < 0 ? [party, ordinary] : [newer, party, ordinary]
+  for (const item of expected) {
+    expect(container.querySelector('[aria-label^="查看公告："]')?.getAttribute('aria-label')).toBe(`查看公告：${item.title}`)
+    await click(button(container, '下一則公告'))
+  }
+  expect(container.querySelector('[aria-label^="查看公告："]')?.getAttribute('aria-label')).toBe(`查看公告：${expected[0].title}`)
+})
 
 it('主管可從首頁的待審核筆數打開任務清單和審核視窗', async () => {
   const page = await openAs(8)

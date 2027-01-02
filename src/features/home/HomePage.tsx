@@ -6,7 +6,6 @@ import { useCurrentUser } from '../../auth/currentUserContext'
 import { StatusTag, type StatusTagType } from '../../components/ui/StatusTag'
 import { useAnnouncements } from '../announcements/announcementsContext'
 import { canSeeOnBoard, sortForList } from '../announcements/logic'
-import { YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { approvalPaths } from '../approvals/routes'
 import { usePendingApprovalCount } from '../approvals/store/hooks'
 import { useAttendance } from '../attendance/attendanceContext'
@@ -112,10 +111,7 @@ function DashboardItems({ items, empty, notice }: { items: DashboardItem[]; empt
 export function HomePage() {
   const { currentUser } = useCurrentUser()
   const { announcements, now, loadFailed } = useAnnouncements()
-  const visibleAnnouncements = sortForList(announcements.filter((item) => canSeeOnBoard(currentUser, item, now)))
-  // 置頂公告內優先顯示首頁主打的尾牙，其餘維持公告區排序。
-  const featured = visibleAnnouncements.find((item) => item.id === YEAR_END_PARTY_ANNOUNCEMENT_ID && item.is_pinned)
-  const carouselItems = featured ? [featured, ...visibleAnnouncements.filter((item) => item !== featured)] : visibleAnnouncements
+  const carouselItems = sortForList(announcements.filter((item) => canSeeOnBoard(currentUser, item, now)))
   const { events, remote } = useCalendarEvents()
   const home = remote?.home
   const { snapshot, loading: attendanceLoading, error: attendanceError, issues, limited } = useAttendance()
