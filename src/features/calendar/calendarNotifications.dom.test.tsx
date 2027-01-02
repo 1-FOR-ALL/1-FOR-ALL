@@ -164,6 +164,21 @@ describe('API 行事曆鈴鐺', () => {
   ])('formats %s with the original event name', (type, action) => {
     expect(display({ ...notice, type })).toEqual({ title: `資訊部・洪建國${action} 01/08 10:00–11:00`, detail: notice.title })
   })
+  it.each([
+    [null, 'staff', '員工'],
+    [null, 'manager', '主管'],
+    ['legal', 'staff', '員工'],
+    [null, ' Manager ', '主管'],
+    [' IT ', 'manager', '資訊部'],
+    ['it', ' ADMIN ', '管理員'],
+    [null, 'contractor', '員工'],
+  ] as const)('formats department %s and grade %s as %s', (department, jobGrade, label) => {
+    expect(display({ ...notice, actor: { ...notice.actor!, department, jobGrade } })).toEqual({
+      title: `${label}・洪建國邀請你 01/08 10:00–11:00`,
+      detail: '部門會議',
+    })
+  })
+
   it('uses the role for an actor without a department and handles all-day dates', () => {
     expect(
       display({
@@ -183,6 +198,7 @@ describe('API 行事曆鈴鐺', () => {
   })
   it('falls back to the original title for missing actors or invalid fields', () => {
     expect(display({ ...notice, actor: null })).toBeNull()
+    expect(display({ ...notice, actor: { ...notice.actor!, department: null, jobGrade: null } })).toBeNull()
     for (const fields of [
       { start_date: '2027-02-30' },
       { start_time: null },

@@ -43,7 +43,11 @@ function formatNotice(kind: CalendarNotice['kind']): NotificationFormatter {
   return ({ actor, data, title }) => {
     if (!actor?.name.trim()) return null
     const { department, jobGrade, name } = actor
-    const affiliation = lookupLabel(departmentLabels, department) ?? lookupLabel(roleLabels, jobGrade)
+    // 沿用登入的職等規則：管理員不帶部門，其餘優先顯示可辨識的部門。
+    const grade = jobGrade?.trim().toLowerCase()
+    const role = grade === 'admin' || grade === 'manager' ? grade : grade ? 'employee' : null
+    const unit = role === 'admin' ? null : lookupLabel(departmentLabels, department?.trim().toLowerCase() ?? null)
+    const affiliation = unit ?? (role && roleLabels[role])
     if (!affiliation) return null
 
     const { start_date: date, end_date: endDate, start_time: time, end_time: endTime, all_day: allDay } = data
