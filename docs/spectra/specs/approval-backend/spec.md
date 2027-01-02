@@ -494,4 +494,6 @@ updated: 2027-01-02
 code:
   - src/features/approvals/module.tsx
   - src/features/approvals/notifications.ts
+tests:
+  - src/features/approvals/notifications.test.ts
 -->

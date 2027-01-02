@@ -18,6 +18,7 @@ function notice(overrides: Partial<BackendNotification> = {}): BackendNotificati
 }
 
 describe('後端模式的簽核退回、駁回通知', () => {
+  // spectra-scenario: approval-backend / Returned and rejected notification text
   // spectra-scenario: approval-backend / Returned and rejected notification text / notification values
   it.each([
     [
