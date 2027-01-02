@@ -18,6 +18,7 @@ function notice(overrides: Partial<BackendNotification> = {}): BackendNotificati
 }
 
 describe('後端模式的檔案派發通知', () => {
+  // spectra-scenario: file-backend / Dispatch notification text
   // spectra-scenario: file-backend / Dispatch notification text / notification values
   it.each([
     ['一個檔案', notice(), '王小明 派發了 1 個檔案給你', '報告.pdf'],
