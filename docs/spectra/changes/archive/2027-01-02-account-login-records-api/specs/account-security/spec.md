@@ -31,7 +31,7 @@ When `VITE_API_BASE_URL` is set, the 登入紀錄 section SHALL come from `GET /
 - A `null` or empty `ip` SHALL show `—`.
 - `success: true` SHALL show 成功; any other value SHALL show 失敗.
 - While the first request is pending the section SHALL show 正在讀取登入紀錄…. When it fails (connection lost, timeout, 5xx, or a response whose `data` is not an array) the section SHALL show 目前無法取得登入紀錄，請稍後再試 with a 重新讀取 button. A 403 response with code `PASSWORD_CHANGE_REQUIRED` SHALL show 請先變更密碼後再查看登入紀錄 without a 重新讀取 button. An empty array SHALL show 目前沒有登入紀錄. A 401 response SHALL leave the section unchanged, because the shared sign-in flow signs the user out.
-- The records SHALL be fetched again when the tab becomes active again and when 重新讀取 is chosen. When fetching again fails after an earlier success, the section SHALL keep the earlier records and show 目前無法取得最新的登入紀錄，以下可能不是最新的 with a 重新讀取 button; a later successful fetch SHALL remove the notice. A cancelled request (a newer fetch started, or the page left) SHALL NOT overwrite the result of a newer one.
+- The records SHALL be fetched again when the tab becomes active again, after a password change in this tab, and when 重新讀取 is chosen. When fetching again fails after an earlier success, the section SHALL keep the earlier records and show 目前無法取得最新的登入紀錄，以下可能不是最新的 with a 重新讀取 button; a later successful fetch SHALL remove the notice. A cancelled request (a newer fetch started, or the page left) SHALL NOT overwrite the result of a newer one.
 
 #### Scenario: Backend records
 
@@ -62,6 +62,16 @@ When `VITE_API_BASE_URL` is set, the 登入紀錄 section SHALL come from `GET /
 
 - **WHEN** the records were shown, the user switches to another tab and back, and the new request fails
 - **THEN** a second request is sent, the earlier records stay, and 目前無法取得最新的登入紀錄，以下可能不是最新的 is shown with a 重新讀取 button
+
+#### Scenario: Refresh after changing the password
+
+- **WHEN** the section shows 請先變更密碼後再查看登入紀錄 and the password is then changed successfully in this tab
+- **THEN** the records are fetched again and shown without leaving the page
+
+#### Scenario: Sign-in expired
+
+- **WHEN** the records were shown and fetching them again answers 401
+- **THEN** the table stays as it was and no failure notice is shown
 
 #### Scenario: Demo mode unchanged
 

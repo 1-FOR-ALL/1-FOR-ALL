@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../../../lib/api/client'
 import type { LoginRecord } from './accountMock'
 import { fetchLoginRecords, isPasswordChangeRequired } from './loginRecordsApi'
+import { onPasswordChanged } from './passwordApi'
 
 export type ApiLoginRecords =
   | { status: 'loading' }
@@ -13,14 +14,16 @@ export type ApiLoginRecords =
   | { status: 'passwordChangeRequired' }
 
 /**
- * 後端模式的登入紀錄，取得時機與 useApiPasswordStatus 相同：進入頁面、切回這個頁籤（active 由 false 變 true）、
- * 以及呼叫 reload 時重新取得。重新取得期間保留上一次的結果，畫面不閃爍；
+ * 後端模式的登入紀錄，取得時機與 useApiPasswordStatus 相同：進入頁面、這個分頁變更密碼後、切回這個頁籤（active 由 false 變 true）、
+ * 以及呼叫 reload 時重新取得。變更密碼後重新取得，原本「請先變更密碼」的畫面（沒有重新讀取按鈕）才會自己恢復。重新取得期間保留上一次的結果，畫面不閃爍；
  * 重新取得失敗時保留上一次的紀錄並標記 stale；已取消的請求晚到不會蓋掉較新的結果。
  */
 export function useApiLoginRecords(active: boolean): { state: ApiLoginRecords; reload: () => void } {
   const [state, setState] = useState<ApiLoginRecords>({ status: 'loading' })
   const [version, setVersion] = useState(0)
   const reload = useCallback(() => setVersion((value) => value + 1), [])
+
+  useEffect(() => onPasswordChanged(reload), [reload])
 
   useEffect(() => {
     if (!active) return
