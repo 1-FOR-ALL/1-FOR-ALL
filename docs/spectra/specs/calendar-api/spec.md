@@ -167,7 +167,7 @@ The calendar SHALL enable API creation only for personal events and restrict upd
 #### Scenario: Read-only boundaries
 
 - **WHEN** a user opens a company or department event or an unmanaged event
-- **THEN** only personal events with can_manage strictly true allow API edits and deletion, so these actions are unavailable even through direct navigation and API mode suppresses simulated unread indicators and arbitrary range export
+- **THEN** only personal events with can_manage strictly true allow API edits and deletion, so these actions are unavailable even through direct navigation and API mode suppresses simulated unread indicators and requires a successful authorized range query before export
 
 ##### Example: Scope
 
@@ -260,9 +260,10 @@ The calendar SHALL enable API creation only for personal events and restrict upd
 | START_IN_PAST | Show a Chinese instruction and keep the draft |
 
 <!-- @trace
-source: calendar-api-mvp
-updated: 2026-12-31
+source: calendar-api-invitations-export
+updated: 2027-01-02
 code:
+  - docs/spectra/changes/archive/2027-01-02-calendar-api-invitations-export/specs/calendar-api/spec.md
   - docs/spectra/changes/archive/2026-12-31-calendar-api-mvp/specs/calendar-api/spec.md
   - src/features/calendar/CalendarPage.tsx
   - src/features/calendar/CalendarProvider.tsx
