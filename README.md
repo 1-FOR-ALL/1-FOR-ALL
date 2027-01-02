@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="public/favicon.svg" alt="1-FOR-ALL" width="128" />
+</p>
+
 # 1-FOR-ALL
 
 公司內部的入口網站（EIP），把公告、行事曆、出缺勤、簽核、任務、專案、檔案與通訊放在同一個地方。
@@ -6,20 +10,20 @@
 
 1-FOR-ALL 是一套企業內部入口網站，由多個功能模組和一個共用外框（側欄、頂部列、登入與權限）組成：每個模組負責一項日常工作，例如請假、文件簽核、任務派發，外框依登入者的角色（管理員、主管、員工）和部門，決定看得到哪些選單、能進入哪些頁面。
 
-前端透過後端 API（employee-management-api）讀寫資料：登入、角色權限與各模組的資料都由後端提供。
+前端透過後端 API（employee-management-api）讀寫資料：登入、角色權限與各模組的資料都由後端提供，換一台電腦登入也能看到同樣的內容。
 
 ## 功能特色
 
 **工作台**
 
-- 首頁顯示公告輪播、今日出勤狀態與常用捷徑
+- 首頁顯示公告輪播、今日出勤狀態、任務統計與常用捷徑
 
 **公司共用**
 
 - 公告區：瀏覽公司公告；管理員與主管可以建立、排程發布、提前下架、重新發布公告，並查看歷史公告
 - 廣播管理：管理員與主管發布顯示在整個版面最上方的廣播橫幅，可以提前結束、從歷史廣播重新發布
 - 留言板：發表留言、回覆、`@` 提及同事；管理員可以刪除與還原留言和回覆
-- 行事曆：提供月、週、日檢視，月／週可依個人、部門或全公司行程篩選；支援全天、跨日與重複行程，邀請參與者並發送站內異動通知；顯示 2026–2027 年臺灣國定假日與補假，並可預覽 A4 版面後用瀏覽器另存 PDF
+- 行事曆：提供月、週、日檢視，月／週可依個人、部門或全公司行程篩選；支援全天、跨日與重複行程，邀請參與者並發送站內異動通知；顯示臺灣國定假日與補假，並可預覽 A4 版面後用瀏覽器另存 PDF
 - 通訊管理：企業通訊錄、一對一聊天、群組與私人記事；可以搜尋並跳到訊息、釘選訊息、傳送與下載附件、聊天室靜音，並顯示個人未讀數；群組可以邀請成員、交接管理權限
 
 **個人作業**
@@ -28,14 +32,18 @@
 - 文件簽核：送出申請、設定多個簽核關卡、審核並查看簽核歷程
 - 任務派發：指派任務、繳交成果、審核完成狀態
 - 專案管理：建立專案、邀請成員，管理專案的任務、檔案與設定
-- 檔案管理：資料夾瀏覽、上傳與預覽檔案、建立文件、連結到專案
+- 檔案管理：資料夾瀏覽、上傳與預覽檔案、建立文件、分派給同事、連結到專案
+
+**通知**
+
+- 側欄的通知鈴鐺彙整各模組的通知，例如簽核結果、檔案分派、請假審核、行程異動與留言板提及，已讀狀態換裝置登入也會保留
+- 側欄依角色與部門顯示選單，有待處理的項目時顯示紅點
 
 **帳號與權限**
 
 - 以 Email＋密碼登入；新帳號第一次登入要先變更密碼，連續輸錯會暫時鎖定，忘記密碼時由管理員協助重設
-- 帳號資訊：查看個人資料、修改電話、裁切並上傳大頭貼、變更密碼
-- 人員帳號：管理員與人資部主管可以查看人員名單（新增、編輯、停用帳號尚未開放）
-- 側欄依角色與部門顯示選單，有待處理的項目時顯示紅點
+- 帳號資訊：查看個人資料、修改電話、裁切並上傳大頭貼、變更密碼，並查看最近 7 筆登入紀錄
+- 人員帳號：管理員與人資部主管可以新增、編輯、停用人員帳號及重設密碼，人資部主管不能編輯或停用管理員帳號
 
 | 分類     | 模組       | 路徑                    | 可使用的角色       |
 | -------- | ---------- | ----------------------- | ------------------ |
@@ -85,8 +93,7 @@ VITE_API_BASE_URL=https://後端網址
 
 - 後端只接受允許清單裡的來源，本機請用 http://localhost:5173
 - `VITE_API_BASE_URL` 是建置時讀取的變數，部署時要在部署平台設定，修改後要重新建置才會生效
-- 登入帳號由人資或管理員在後端建立
-- 目前登入紀錄與部分通知仍是示範資料
+- 登入帳號由管理員或人資部主管在「人員帳號」建立
 
 ### 沒有後端時
 
@@ -94,6 +101,14 @@ VITE_API_BASE_URL=https://後端網址
 
 - 帳號：`user001`～`user016`（`user001` 是管理員），初始密碼都是 `Passw0rd!`
 - 開發模式下，畫面右下角有「開發用角色切換」，不用重新登入就能換成其他使用者
+
+## 支援環境
+
+| 裝置 | 瀏覽器                   |
+| ---- | ------------------------ |
+| 電腦 | Chrome、Edge（最新版本） |
+
+只支援電腦版，不提供手機與平板的排版；視窗變窄或側欄占掉空間時，版面仍能正常使用。
 
 ## 指令
 
@@ -106,33 +121,7 @@ VITE_API_BASE_URL=https://後端網址
 | `npm test`          | 執行 `src/` 底下的 Vitest 測試（`.test.ts`、`.test.tsx`）               |
 | `npm run test:node` | 執行 `node:test` 測試（`tests/` 的 `.test.mts`、`src/` 的 `.test.mjs`） |
 
-`npm test` 不包含用 `node:test` 寫的測試，要另外執行 `npm run test:node`。只跑單一檔案時，以 Node 直接執行：
-
-- `tests/` 底下的 `.test.mts`，例如 `node --test tests/attendance.test.mts`
-- `src/` 底下的 `.test.mjs`（行事曆、專案管理），例如 `node --test src/features/projects/store.test.mjs`
-
-檔名有 `-browser` 的是瀏覽器測試：先執行 `npm run dev`，再用環境變數指定 Chrome 或 Edge 的執行檔，沒有指定時會略過。出缺勤測試的共用通知鈴鐺案例，要再設定 `ATTENDANCE_SHARED_NOTIFICATIONS=1`。
-
-macOS、Linux 或 Git Bash：
-
-```sh
-ATTENDANCE_BROWSER="/path/to/chrome" node --test tests/attendance-browser.test.mts
-TASK_DISPATCH_BROWSER="/path/to/chrome" node --test tests/task-dispatch-browser.test.mts
-LAYOUT_BROWSER="/path/to/chrome" node --test tests/layout-browser.test.mts
-```
-
-Windows PowerShell：
-
-```powershell
-$env:ATTENDANCE_BROWSER = '<瀏覽器路徑>'
-node --test tests/attendance-browser.test.mts
-
-$env:TASK_DISPATCH_BROWSER = '<瀏覽器路徑>'
-node --test tests/task-dispatch-browser.test.mts
-
-$env:LAYOUT_BROWSER = '<瀏覽器路徑>'
-node --test tests/layout-browser.test.mts
-```
+`npm test` 不包含用 `node:test` 寫的測試，要另外執行 `npm run test:node`。只跑單一檔案、瀏覽器測試的做法見 [`docs/conventions/testing.md`](docs/conventions/testing.md)。
 
 ## 專案結構
 
@@ -149,7 +138,7 @@ src/
 ├── pages/        # 共用頁面（建置中、無權限、找不到頁面、備用登入頁）
 └── index.css     # design tokens
 docs/
-├── conventions/  # 開發規範與範例
+├── conventions/  # 開發規範、新增模組範例、測試說明
 ├── design-spec/  # 設計規格
 └── spectra/      # 規格與變更提案
 tests/            # node:test 測試
