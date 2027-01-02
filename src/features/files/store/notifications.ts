@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { FeatureNotification } from '../../../app/featureModules'
+import type { BackendNotification, FeatureNotification, NotificationDisplay } from '../../../app/featureModules'
 import { useCurrentUser } from '../../../auth/currentUserContext'
 import { isApiEnabled } from '../../../lib/api/client'
 import { mockUsers } from '../../../mocks/users'
@@ -25,11 +25,29 @@ export function dispatchNotifications(items: readonly FileItem[], userId: number
     return {
       id: batchId,
       title: `${sender} 派發了 ${files.length} 個檔案給你`,
-      detail: '檔案管理｜個人檔案區',
+      detail: DISPATCH_DETAIL,
       message: files.map(fullName).join('、'),
       time: at,
     }
   })
+}
+
+/** 派發通知在鈴鐺上的 detail（兩種模式相同） */
+const DISPATCH_DETAIL = '檔案管理｜個人檔案區'
+
+/**
+ * 後端模式的派發通知（type file_dispatched）在鈴鐺上的文字，格式同示範模式。
+ * 後端只給第一個檔案的檔名（title）與檔案數（data.count），多個檔案時顯示「<檔名> 等 N 個檔案」；
+ * data.count 不是正整數時當成 1，沒有派發者時顯示「有人」。
+ */
+export function formatDispatchNotification(notice: BackendNotification): NotificationDisplay {
+  const raw = notice.data.count
+  const count = typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : 1
+  return {
+    title: `${notice.actor?.name ?? '有人'} 派發了 ${count} 個檔案給你`,
+    detail: DISPATCH_DETAIL,
+    message: count === 1 ? notice.title : `${notice.title} 等 ${count} 個檔案`,
+  }
 }
 
 function useDemoNotifications(): readonly FeatureNotification[] {
@@ -43,7 +61,8 @@ const useNoNotifications = () => NONE
 
 /**
  * featureModule.useNotifications：目前使用者收到的派發通知。
- * 後端模式沒有通知 API（#147），回傳空清單，也不讀取檔案區（鈴鐺在每一頁都會用到）。
+ * 後端模式回傳空清單，也不讀取檔案區（鈴鐺在每一頁都會用到）：派發通知由共用鈴鐺讀取後端通知，
+ * 文字由 formatDispatchNotification（featureModule.notificationTypes.file_dispatched）產生。
  * 是否為後端模式在整個執行期間固定，呼叫的 hook 不會在兩次渲染之間改變。
  */
 export function useFilesNotifications(): readonly FeatureNotification[] {

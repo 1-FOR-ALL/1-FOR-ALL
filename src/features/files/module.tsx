@@ -1,7 +1,7 @@
 import type { FeatureModule } from '../../app/featureModules'
 import { FilesLayout } from './FilesLayout'
 import { FilesTabsOutlet } from './FilesTabsOutlet'
-import { useFilesNotifications } from './store/notifications'
+import { formatDispatchNotification, useFilesNotifications } from './store/notifications'
 
 export const featureModule: FeatureModule = {
   routes: {
@@ -16,4 +16,6 @@ export const featureModule: FeatureModule = {
     },
   },
   useNotifications: useFilesNotifications,
+  // 後端模式：共用鈴鐺讀取 GET /api/notifications，派發通知的文字由這裡產生
+  notificationTypes: { file_dispatched: formatDispatchNotification },
 }
