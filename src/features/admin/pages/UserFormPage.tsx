@@ -111,7 +111,9 @@ function UserForm({ tabId, user }: { tabId: AdminTabId; user?: AdminUser }) {
             // 後端模式的 Email 是登入帳號，建立後不能修改（後端的修改 API 也不收 Email）
             readOnly={apiMode && !!user}
             inputClassName={apiMode && user ? 'text-ink-2' : ''}
-            hint={apiMode && user ? 'Email 是登入帳號，建立後不能修改' : undefined}
+            hint={
+              apiMode && user ? (user.email ? 'Email 是登入帳號，建立後不能修改' : '這位員工尚未建立登入帳號，其他欄位仍可修改') : undefined
+            }
             onChange={(event) => update({ email: event.target.value })}
           />
           {creatingInApi && (

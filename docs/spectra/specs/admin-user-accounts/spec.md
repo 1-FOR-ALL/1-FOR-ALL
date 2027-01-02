@@ -744,7 +744,7 @@ tests:
 ---
 ### Requirement: Writes saved to the backend in API mode
 
-When the backend address is set, the console SHALL show no note under the title (the demo-data note appears only in demo mode), and saving SHALL first run the same field and rule checks as demo mode against the latest backend list and send nothing while any check fails. The add form SHALL additionally show 員工編號 (required, at most 20 characters) and 初始密碼 (required, 8 to 128 characters, with the hint 對方第一次登入時必須改密碼；切換頁籤或重新整理後需要重新輸入); the initial password SHALL NOT be written to sessionStorage or any other browser storage. The phone SHALL be empty, `09XX-XXX-XXX`, or ten digits starting with `09` (sent as `09XX-XXX-XXX`), otherwise the error 電話格式為 09XX-XXX-XXX SHALL be shown. A passing add SHALL send `POST /api/employees` with `employee_no`, `name`, `email`, `password`, `job_grade_id`, `department_id`, `job_title` and `phone`, using the ids from `GET /api/job-grades` and `GET /api/departments` and `null` for an empty job title, empty phone and an administrator's department. A passing edit SHALL send `PATCH /api/employees/:id` with only the fields whose values differ from the latest backend data, and SHALL send no request when nothing differs. On the edit form the Email field SHALL be read-only with the hint Email 是登入帳號，建立後不能修改, and Email SHALL never be sent in `PATCH`. Disable and enable SHALL send `PUT /api/employees/:id/account-status` with `{ status }`. After a successful write the console SHALL reload `GET /api/employees`, show the reloaded list, and show the same toasts and tab behavior as demo mode. Because backend responses can arrive in any order, a list read sent earlier (for example a background reload when the tab becomes visible during a write) SHALL NOT replace a list from a read sent later, including the reload after a write. When a write succeeds but the reload after it fails, the console SHALL apply only the change the backend confirmed (the added person from the response, the fields the edit sent with the values from the response, or the new status) to the list currently shown, keep every other row and every other field as shown (an edit never changes the status shown), mark the list as possibly out of date with 重試, and SHALL NOT show a list built from the read before the write; a list read sent before that reload SHALL NOT replace it either. While a disable or enable of a person has not finished (including the reload after the write), 啟用 and 停用 for that person SHALL be unavailable, also after leaving the person list and returning, the console SHALL NOT send a second status change for that person (it SHALL show the blocked toast 這位人員的帳號狀態正在更新，請等完成後再操作 instead of queueing one), and the actions for other people SHALL stay available.
+When the backend address is set, the console SHALL show no note under the title (the demo-data note appears only in demo mode), and saving SHALL first run the same field and rule checks as demo mode against the latest backend list and send nothing while any check fails. The add form SHALL additionally show 員工編號 (required, at most 20 characters) and 初始密碼 (required, 8 to 128 characters, with the hint 對方第一次登入時必須改密碼；切換頁籤或重新整理後需要重新輸入); the initial password SHALL NOT be written to sessionStorage or any other browser storage. The phone SHALL be empty, `09XX-XXX-XXX`, or ten digits starting with `09` (sent as `09XX-XXX-XXX`), otherwise the error 電話格式為 09XX-XXX-XXX SHALL be shown. A passing add SHALL send `POST /api/employees` with `employee_no`, `name`, `email`, `password`, `job_grade_id`, `department_id`, `job_title` and `phone`, using the ids from `GET /api/job-grades` and `GET /api/departments` and `null` for an empty job title, empty phone and an administrator's department. A passing edit SHALL send `PATCH /api/employees/:id` with only the fields whose values differ from the latest backend data, and SHALL send no request when nothing differs. On the edit form the Email field SHALL be read-only with the hint Email 是登入帳號，建立後不能修改, SHALL NOT be checked, and SHALL never be sent in `PATCH`. An employee whose Email is `null` has no login account: the row SHALL show 尚未建立登入帳號 instead of 重設密碼, 停用 and 啟用 (the backend answers 404 for them), and the edit form SHALL show the hint 這位員工尚未建立登入帳號，其他欄位仍可修改 instead. Disable and enable SHALL send `PUT /api/employees/:id/account-status` with `{ status }`. After a successful write the console SHALL reload `GET /api/employees`, show the reloaded list, and show the same toasts and tab behavior as demo mode. Because backend responses can arrive in any order, a list read sent earlier (for example a background reload when the tab becomes visible during a write) SHALL NOT replace a list from a read sent later, including the reload after a write. When a write succeeds but the reload after it fails, the console SHALL apply only the change the backend confirmed (the added person from the response, the fields the edit sent with the values from the response, or the new status) to the list currently shown, keep every other row and every other field as shown (an edit never changes the status shown), mark the list as possibly out of date with 重試, and SHALL NOT show a list built from the read before the write; a list read sent before that reload SHALL NOT replace it either. While a disable or enable of a person has not finished (including the reload after the write), 啟用 and 停用 for that person SHALL be unavailable, also after leaving the person list and returning, the console SHALL NOT send a second status change for that person (it SHALL show the blocked toast 這位人員的帳號狀態正在更新，請等完成後再操作 instead of queueing one), and the actions for other people SHALL stay available. The 停用 button of the disable dialog SHALL be unavailable only while a status change of the person the dialog is for is pending, and the result of a status change SHALL close only the disable dialog of that same person: a dialog opened for another person in the meantime SHALL stay open and usable.
 
 #### Scenario: Background reload during a write
 
@@ -774,6 +774,12 @@ When the backend address is set, the console SHALL show no note under the title 
 - **THEN** 停用 on 陳停用 is unavailable, also after opening an edit tab and returning to the person list, while 停用 on other people still works
 - **AND** when the enable response finally arrives and the reload after it fails, the toast 已啟用「陳停用」 is shown, the list is marked as possibly out of date and 停用 on 陳停用 is available again; disabling 陳停用 then lists 陳停用 only under 已停用, and the status writes for 陳停用 are exactly `active` then `disabled`
 
+#### Scenario: Disable dialogs of different people stay independent
+
+- **WHEN** an administrator confirms disabling 林小華, closes the dialog with 取消 while the response is still waiting and opens the disable dialog of 王大明
+- **THEN** 停用 in 王大明's dialog can be pressed, and when 林小華's response arrives (success or rejection) 王大明's dialog stays open and usable
+- **AND** disabling 王大明 before or after 林小華's response arrives lists both people under 已停用 with exactly one `PUT` each
+
 #### Scenario: Add a backend employee
 
 - **WHEN** an administrator with the backend address set adds 周子涵 with 員工編號 E2001, Email `zihan.chou@company.com`, 初始密碼 `Start2026!`, role 員工, department 資訊部 and phone `0912345678`
@@ -788,6 +794,12 @@ When the backend address is set, the console SHALL show no note under the title 
 
 - **WHEN** an administrator opens the edit tab of a backend employee
 - **THEN** the Email field cannot be changed and shows Email 是登入帳號，建立後不能修改
+
+#### Scenario: Employee without a login account
+
+- **WHEN** the backend list contains an employee whose Email is `null` (no login account yet)
+- **THEN** the row shows 尚未建立登入帳號 instead of 重設密碼, 停用 and 啟用, and 編輯 is still available
+- **AND** the edit form shows an empty read-only Email with the hint 這位員工尚未建立登入帳號，其他欄位仍可修改, does not check Email, and changing only 職稱 sends `PATCH` with only `job_title`
 
 #### Scenario: Initial password not stored
 
@@ -841,7 +853,7 @@ tests:
 ---
 ### Requirement: Reset password in API mode
 
-When the backend address is set, 重設密碼 SHALL open the dialog 重設密碼 with the text 設定新密碼後，<name> 下次登入時必須改密碼。, the fields 新密碼 and 確認新密碼, and the buttons 取消 and 重設密碼. Pressing 重設密碼 SHALL show 請輸入新密碼 when the new password is empty, 密碼至少 8 字 below 8 characters, 密碼最多 128 字 above 128 characters, and 兩次輸入的密碼不一致 when the two fields differ, sending nothing. A passing submit SHALL send `PUT /api/employees/:id/password` with `{ new_password }`, disable the dialog buttons while waiting, and on success close the dialog and show the toast 已重設「<name>」的密碼. On failure the dialog SHALL stay open and show the reason. The typed passwords SHALL NOT be written to any browser storage.
+When the backend address is set, 重設密碼 SHALL open the dialog 重設密碼 with the text 設定新密碼後，<name> 下次登入時必須改密碼。, the fields 新密碼 and 確認新密碼, and the buttons 取消 and 重設密碼. Pressing 重設密碼 SHALL show 請輸入新密碼 when the new password is empty, 密碼至少 8 字 below 8 characters, 密碼最多 128 字 above 128 characters, and 兩次輸入的密碼不一致 when the two fields differ, sending nothing. A passing submit SHALL send `PUT /api/employees/:id/password` with `{ new_password }`, disable the dialog buttons while waiting, and on success close the dialog and show the toast 已重設「<name>」的密碼. On failure the dialog SHALL stay open and show the reason. The typed passwords SHALL NOT be written to any browser storage. The backend does not accept resetting one's own password through this API (`PUT /api/auth/password` is used instead), so on the signed-in user's own row 重設密碼 SHALL be replaced by 變更密碼, which opens `/account/security/password` and sends nothing.
 
 #### Scenario: Reset a password
 
@@ -852,6 +864,11 @@ When the backend address is set, 重設密碼 SHALL open the dialog 重設密碼
 
 - **WHEN** the two password fields differ and the administrator presses 重設密碼
 - **THEN** 兩次輸入的密碼不一致 is shown and no request is sent
+
+#### Scenario: Own password in API mode
+
+- **WHEN** an administrator with the backend address set looks at their own row in the person list
+- **THEN** the row shows 變更密碼 instead of 重設密碼, pressing it opens `/account/security/password`, and no request is sent to the admin API
 
 
 <!-- @trace

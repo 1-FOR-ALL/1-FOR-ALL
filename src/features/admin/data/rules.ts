@@ -83,10 +83,13 @@ export function validateUserDraft(draft: UserDraft, users: AdminUser[], editing?
   if (!name) errors.name = '請輸入姓名'
   else if (length(name) > 20) errors.name = '姓名最多 20 字'
 
+  // 後端模式編輯既有人員時 Email 唯讀、也不會送出（後端名單可能有還沒建立登入帳號、Email 為空的員工），不檢查
   const email = draft.email.trim()
-  if (!email) errors.email = '請輸入 Email'
-  else if (!EMAIL_PATTERN.test(email)) errors.email = 'Email 格式不正確'
-  else if (others.some((user) => user.email.toLowerCase() === email.toLowerCase())) errors.email = '這個 Email 已有人使用'
+  if (!options.apiMode || !editing) {
+    if (!email) errors.email = '請輸入 Email'
+    else if (!EMAIL_PATTERN.test(email)) errors.email = 'Email 格式不正確'
+    else if (others.some((user) => user.email.toLowerCase() === email.toLowerCase())) errors.email = '這個 Email 已有人使用'
+  }
 
   if (!draft.role) errors.role = '請選擇角色'
   else if (draft.role !== 'admin') {
@@ -162,6 +165,14 @@ export const ADMIN_ROLE_ONLY_TEXT = '只有管理員可以設定管理員角色'
 /** 不能停用自己，也不能再停用已停用的人員 */
 export function canDisable(user: AdminUser, currentUserId: number): boolean {
   return user.status === 'active' && user.id !== currentUserId
+}
+
+/**
+ * 後端模式下這位員工有沒有登入帳號：GET /api/employees 以 LEFT JOIN 帶出帳號的 Email，沒有帳號時 Email 是 null（換成空字串）。
+ * 沒有帳號的員工不能停用、啟用或重設密碼（後端會回 404）。示範模式的人員一定有帳號
+ */
+export function hasLoginAccount(user: AdminUser, apiMode: boolean): boolean {
+  return !apiMode || user.email !== ''
 }
 
 /** 啟用停用中的主管時，同部門不可已有啟用中的主管；被擋下時回傳原因（例如「業務部已有主管王小明」） */

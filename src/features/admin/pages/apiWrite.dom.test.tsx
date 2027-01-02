@@ -494,6 +494,124 @@ describe('Disable, enable and reset password in API mode', () => {
     expect(server.writes.filter((write) => write.path.includes('/498/')).map((write) => write.body.status)).toEqual(['active', 'disabled'])
   })
 
+  // spectra-scenario: admin-user-accounts / Disable dialogs of different people stay independent
+  it('a pending disable of one person does not lock or close the disable dialog of another person (the first finishes first)', async () => {
+    const server = fakeServer()
+    server.add(WANG)
+    await mountApi('/admin/users')
+    const releaseLin = server.holdReply('PUT /api/employees/:id/account-status')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    expect(dialogButton('停用').disabled).toBe(true)
+    // 等不到回應先關掉視窗，改處理王大明：王大明的停用鍵可以按
+    await click(dialogButton('取消'))
+    expect(dialog()).toBeNull()
+    await click(action('王大明', '停用'))
+    expect(dialog()?.textContent).toContain('王大明')
+    expect(dialogButton('停用').disabled).toBe(false)
+    // 林小華的回應到達：王大明的視窗仍開著、可以按
+    releaseLin()
+    await flush()
+    expect(toastText()).toContain('已停用「林小華」')
+    expect(dialog()?.textContent).toContain('王大明')
+    expect(dialogButton('停用').disabled).toBe(false)
+    expect(server.writes.filter((write) => write.method === 'PUT').map((write) => write.path)).toEqual([
+      '/api/employees/497/account-status',
+    ])
+    await click(dialogButton('停用'))
+    expect(toastText()).toContain('已停用「王大明」')
+    expect(dialog()).toBeNull()
+    expect(server.statusOf('497')).toBe('disabled')
+    expect(server.statusOf('499')).toBe('disabled')
+    expect(server.writes.filter((write) => write.method === 'PUT').map((write) => write.path)).toEqual([
+      '/api/employees/497/account-status',
+      '/api/employees/499/account-status',
+    ])
+  })
+
+  // spectra-scenario: admin-user-accounts / Disable dialogs of different people stay independent
+  it('another person can be disabled while the first disable is still pending (the second finishes first)', async () => {
+    const server = fakeServer()
+    server.add(WANG)
+    await mountApi('/admin/users')
+    const releaseLin = server.holdReply('PUT /api/employees/:id/account-status')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    await click(dialogButton('取消'))
+    await click(action('王大明', '停用'))
+    await click(dialogButton('停用'))
+    // 放行林小華之前，王大明已停用成功
+    expect(toastText()).toContain('已停用「王大明」')
+    expect(dialog()).toBeNull()
+    expect(rowNames()).not.toContain('王大明')
+    releaseLin()
+    await flush()
+    expect(toastText()).toContain('已停用「林小華」')
+    expect(rowNames()).not.toContain('林小華')
+    await click(contentTab('已停用'))
+    expect(rowNames()).toEqual(expect.arrayContaining(['林小華已停用', '王大明已停用']))
+    expect(server.statusOf('497')).toBe('disabled')
+    expect(server.statusOf('499')).toBe('disabled')
+    expect(server.writes.filter((write) => write.method === 'PUT')).toHaveLength(2)
+  })
+
+  // spectra-scenario: admin-user-accounts / Disable dialogs of different people stay independent
+  it('a rejected disable of one person does not close the disable dialog opened for another person', async () => {
+    const server = fakeServer()
+    server.add(WANG)
+    let calls = 0
+    server.handlers['PUT /api/employees/:id/account-status'] = () => {
+      calls += 1
+      if (calls === 1) return json(409, { message: 'last', code: 'LAST_ADMIN' })
+      server.update('499', { account_status: 'disabled' })
+      return json(200, { message: 'ok', data: { employee_id: '499', status: 'disabled' } })
+    }
+    await mountApi('/admin/users')
+    const releaseLin = server.holdReply('PUT /api/employees/:id/account-status')
+    await click(action('林小華', '停用'))
+    await click(dialogButton('停用'))
+    await click(dialogButton('取消'))
+    await click(action('王大明', '停用'))
+    releaseLin()
+    await flush()
+    expect(toastText()).toContain('這是最後一位啟用中的管理員，不能變更角色或停用')
+    expect(dialog()?.textContent).toContain('王大明')
+    expect(dialogButton('停用').disabled).toBe(false)
+    await click(dialogButton('停用'))
+    expect(toastText()).toContain('已停用「王大明」')
+    expect(rowNames()).toContain('林小華')
+    expect(rowNames()).not.toContain('王大明')
+    expect(server.writes.filter((write) => write.method === 'PUT')).toHaveLength(2)
+  })
+
+  // spectra-scenario: admin-user-accounts / Own password in API mode
+  it('the own row offers 變更密碼 that opens the account password page instead of resetting through the admin API', async () => {
+    const server = fakeServer()
+    const mounted = await mountApi('/admin/users')
+    expect(action('後端管理員', '重設密碼')).toBeNull()
+    expect(action('林小華', '重設密碼')).not.toBeNull()
+    await click(action('後端管理員', '變更密碼'))
+    expect(location(mounted)).toBe('/account/security/password')
+    expect(server.writes).toEqual([])
+  })
+
+  // spectra-scenario: admin-user-accounts / Employee without a login account
+  it('an employee without a login account can still be edited but has no disable or reset password action', async () => {
+    const server = fakeServer()
+    server.add(employee({ id: '500', name: '張未開', job_grade: 'employee', department: 'it', email: null, account_status: null }))
+    const mounted = await mountApi('/admin/users')
+    expect(row('張未開').textContent).toContain('尚未建立登入帳號')
+    expect(action('張未開', '停用')).toBeNull()
+    expect(action('張未開', '重設密碼')).toBeNull()
+    await click(action('張未開', '編輯'))
+    expect(location(mounted)).toBe('/admin/users/500')
+    expect(mainText()).toContain('這位員工尚未建立登入帳號，其他欄位仍可修改')
+    await type(field('職稱'), '工程師')
+    await click(byText('儲存'))
+    expect(server.writes).toEqual([{ method: 'PATCH', path: '/api/employees/500', body: { job_title: '工程師' } }])
+    expect(toastText()).toContain('已儲存「張未開」的資料')
+  })
+
   // spectra-scenario: admin-user-accounts / Reset a password
   it('resets a password: PUT with the new password, the dialog closes and the toast shows', async () => {
     const server = fakeServer()
