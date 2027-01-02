@@ -1,6 +1,7 @@
 import type { FeatureModule } from '../../app/featureModules'
 import { ApprovalTabsOutlet } from './ApprovalTabsOutlet'
 import { ApprovalsLayout } from './ApprovalsLayout'
+import { formatRejectedNotification, formatReturnedNotification } from './notifications'
 import { useApprovalsPendingCount } from './store/hooks'
 
 export const featureModule: FeatureModule = {
@@ -17,4 +18,6 @@ export const featureModule: FeatureModule = {
     },
   },
   usePendingCount: useApprovalsPendingCount,
+  // 後端模式：共用鈴鐺讀取 GET /api/notifications，退回與駁回通知的文字由這裡產生
+  notificationTypes: { approval_returned: formatReturnedNotification, approval_rejected: formatRejectedNotification },
 }
