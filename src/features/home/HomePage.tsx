@@ -130,7 +130,7 @@ export function HomePage() {
       day,
       day,
     )[day] ?? []
-  const { tasks: taskSnapshot, pendingReviews, taskNotice, remote: tasksRemote } = useTaskReviews()
+  const { tasks: taskSnapshot, pendingReviews, pendingReviewCount, taskNotice, remote: tasksRemote } = useTaskReviews()
   const actor = tasksRemote ? { id: currentUser.id, role: currentUser.role, department: currentUser.department } : undefined
   const workspace = taskWorkspace({ version: 1, tasks: [...taskSnapshot], actor }, currentUser.id)
   const pendingReviewIds = new Set(pendingReviews.map(({ id }) => id))
@@ -164,8 +164,8 @@ export function HomePage() {
   if (pendingApprovals > 0) {
     pending.push({ label: '文件簽核', to: approvalPaths.pending, status: `待你簽核 ${pendingApprovals} 筆`, tone: '需我處理' })
   }
-  if (pendingReviews.length > 0) {
-    pending.push({ label: '任務成果', to: taskPaths.pendingReview, status: `待你審核 ${pendingReviews.length} 筆`, tone: '需我處理' })
+  if (pendingReviewCount > 0) {
+    pending.push({ label: '任務成果', to: taskPaths.pendingReview, status: `待你審核 ${pendingReviewCount} 筆`, tone: '需我處理' })
   }
   if (latest) {
     progress.push({

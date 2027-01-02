@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useCurrentUser } from '../../auth/currentUserContext'
 import { useProjects } from '../projects/api'
 import { isRemoteMode } from '../projects/mode'
-import { MY_TASKS, useRemoteTaskLists } from '../projects/useRemoteTaskLists'
+import { MY_TASKS, useRemoteTaskListStates } from '../projects/useRemoteTaskLists'
 import { useTaskStats } from '../projects/useTaskStats'
 import { pendingTaskReviews } from './projectScope'
 import { TaskReviewsContext } from './taskReviewsContext'
@@ -19,15 +19,28 @@ function DemoReviews({ children }: Props) {
   // 封存或復原專案時，同步更新首頁與側欄可審核的成果。
   useProjects()
   const pendingReviews = pendingTaskReviews(tasks, currentUser.id)
-  return <TaskReviewsContext.Provider value={{ tasks, pendingReviews, remote: false }}>{children}</TaskReviewsContext.Provider>
+  const pendingReviewCount = pendingReviews.length
+  return (
+    <TaskReviewsContext.Provider value={{ tasks, pendingReviews, pendingReviewCount, remote: false }}>{children}</TaskReviewsContext.Provider>
+  )
 }
 
 function RemoteReviews({ children }: Props) {
   const { currentUser } = useCurrentUser()
-  const lists = useRemoteTaskLists([MY_TASKS], currentUser.id)
-  const remoteList = lists(MY_TASKS)
-  const tasks = Array.isArray(remoteList) ? remoteList : []
-  const taskNotice = !Array.isArray(remoteList) ? `任務成果${remoteList === 'error' ? '暫時無法讀取' : '讀取中'}` : undefined
+  const lists = useRemoteTaskListStates([MY_TASKS], currentUser.id)
+  const list = lists(MY_TASKS)
+  const tasks = list?.tasks ?? []
+  let taskNotice: string | undefined
+  if (list?.status === 'error') {
+    taskNotice = list.tasks ? '任務成果更新失敗，資料可能已過期' : '任務成果暫時無法讀取'
+  } else if (!list?.tasks) {
+    taskNotice = '任務成果讀取中'
+  }
   const pendingReviews = pendingTaskReviews(tasks, currentUser.id)
-  return <TaskReviewsContext.Provider value={{ tasks, pendingReviews, taskNotice, remote: true }}>{children}</TaskReviewsContext.Provider>
+  const pendingReviewCount = list?.status === 'ready' ? pendingReviews.length : 0
+  return (
+    <TaskReviewsContext.Provider value={{ tasks, pendingReviews, pendingReviewCount, taskNotice, remote: true }}>
+      {children}
+    </TaskReviewsContext.Provider>
+  )
 }

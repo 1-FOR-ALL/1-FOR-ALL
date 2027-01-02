@@ -40,33 +40,43 @@ it('示範模式側欄與首頁共用主管可審核的任務成果', () => {
   expect(fetchTasks).not.toHaveBeenCalled()
 })
 
-it('首次讀取失敗時回報零，重試成功後保留清單直到審完', async () => {
+it('首次失敗與背景更新期間待審歸零，保留舊清單並在更新失敗時提示', async () => {
   vi.stubEnv('VITE_API_BASE_URL', 'https://example.test')
   vi.stubGlobal('BroadcastChannel', undefined)
   const task = demoTaskSnapshot().tasks.find(({ id }) => id === 'demo-03')!
   const pending = { ...task, remote: { canManage: true, archived: false, assigneeName: '員工', projectName: null } }
-  const fetch = vi.mocked(fetchTasks)
-  fetch
+  let failRefresh!: (error: Error) => void
+  const refresh = new Promise<typeof pending[]>((_, reject) => {
+    failRefresh = reject
+  })
+  vi.mocked(fetchTasks)
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce([pending])
-    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(refresh)
+    .mockResolvedValueOnce([pending])
     .mockResolvedValueOnce([])
+
   const result = renderCounts()
-  expect(result.current.count).toBe(0)
-  await waitFor(() => expect(result.current.home.taskNotice).toContain('無法讀取'))
-  expect(result.current.count).toBe(0)
+  function check(tasks: typeof pending[], count: number, notice?: string) {
+    expect(result.current.home.tasks).toEqual(tasks)
+    expect(result.current.home.taskNotice).toBe(notice)
+    expect(result.current.home.pendingReviewCount).toBe(count)
+    expect(result.current.count).toBe(count)
+  }
+
+  check([], 0, '任務成果讀取中')
+  await waitFor(() => check([], 0, '任務成果暫時無法讀取'))
   fireEvent.focus(window)
-  await waitFor(() => expect(result.current.count).toBe(1))
-  expect(fetch).toHaveBeenCalledTimes(2)
-  await act(async () => {
-    fireEvent.focus(window)
-    expect(result.current.count).toBe(1)
-    expect(result.current.home.taskNotice).toBeUndefined()
-  })
-  expect(result.current.home.tasks).toEqual([pending])
-  expect(result.current.count).toBe(1)
-  expect(result.current.home.taskNotice).toBeUndefined()
+  await waitFor(() => check([pending], 1))
+
+  fireEvent.focus(window)
+  check([pending], 0)
+  await act(async () => failRefresh(new Error('offline')))
+  check([pending], 0, '任務成果更新失敗，資料可能已過期')
+
+  fireEvent.focus(window)
+  check([pending], 0)
+  await waitFor(() => check([pending], 1))
   act(() => notifyLocalTaskChange())
-  await waitFor(() => expect(result.current.home.tasks).toEqual([]))
-  expect(result.current.count).toBe(0)
+  await waitFor(() => check([], 0))
 })

@@ -4,8 +4,8 @@ import { useTaskReviews } from './taskReviewsContext'
 import { TaskDispatchPage } from './TaskDispatchPage'
 
 function usePendingCount() {
-  const { pendingReviews } = useTaskReviews()
-  return { '/tasks': pendingReviews.length }
+  const { pendingReviewCount } = useTaskReviews()
+  return { '/tasks': pendingReviewCount }
 }
 
 export const featureModule: FeatureModule = {
