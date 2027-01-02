@@ -31,6 +31,7 @@ afterEach(() => {
 })
 
 describe('Disable, enable and reset password', () => {
+  // spectra-scenario: admin-user-accounts / Disable a person
   it('disables a person after confirmation and moves them to the disabled tab', async () => {
     await mountAdmin('/admin/users')
     await click(action('林冠宇', '停用')!)
@@ -49,6 +50,7 @@ describe('Disable, enable and reset password', () => {
     expect(action('林冠宇', '重設密碼')).toBeNull()
   })
 
+  // spectra-scenario: admin-user-accounts / Cancel disabling
   it('keeps the person active when disabling is cancelled', async () => {
     await mountAdmin('/admin/users')
     await click(action('林冠宇', '停用')!)
@@ -88,6 +90,7 @@ describe('Disable, enable and reset password', () => {
     expect(stored().find((user) => user.name === '陳志豪')?.status).toBe('disabled')
   })
 
+  // spectra-scenario: admin-user-accounts / Reset password
   it('marks password reset as not available yet, sends nothing and changes no data', async () => {
     await mountAdmin('/admin/users')
     const before = JSON.stringify(storedRecord())
