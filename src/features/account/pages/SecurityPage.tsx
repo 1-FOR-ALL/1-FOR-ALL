@@ -138,14 +138,19 @@ function LoginRecordsTable({ records, empty }: { records: LoginRecord[]; empty?:
           <span role="columnheader">狀態</span>
         </div>
         {records.map((record, index) => (
-          <div role="row" key={record.id ?? `${record.time}-${record.ip}-${index}`} className={`${columns} h-12 border-b border-line`}>
+          <div
+            role="row"
+            key={record.id ?? `${record.time}-${record.ip}-${index}`}
+            className={`${columns} min-h-12 border-b border-line py-3`}
+          >
             <span role="cell" className="font-mono text-[13px] font-medium">
               {formatCompactDateTime(record.time)}
             </span>
             <span role="cell" className="text-[15px]">
               {record.device}
             </span>
-            <span role="cell" className="font-mono text-[13px] font-medium">
+            {/* 完整的 IPv6 比欄寬長，在欄內換行，不蓋住右邊的狀態 */}
+            <span role="cell" className="font-mono text-[13px] font-medium break-all">
               {record.ip}
             </span>
             <span role="cell">

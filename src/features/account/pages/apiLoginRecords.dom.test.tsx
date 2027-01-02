@@ -119,6 +119,18 @@ describe('Backend mode login records', () => {
     expect(mainText()).not.toContain('示範資料')
   })
 
+  it('a full IPv6 address wraps inside its column and the status stays visible', async () => {
+    const ipv6 = '2001:0db8:85a3:0000:0000:8a2e:0370:7334'
+    routes[RECORDS] = ok([record({ ip: ipv6, success: false })])
+    await open()
+    expect(rows()).toEqual([[localText('2026-12-31T01:12:00.000Z'), 'Windows / Chrome', ipv6, '失敗']])
+    const [row] = visible('main [role="table"] [role="row"]').slice(1)
+    const ipCell = row.querySelectorAll('[role="cell"]')[2]
+    expect(ipCell.className).toContain('break-all')
+    expect(row.className).toContain('min-h-12')
+    expect(row.className).not.toMatch(/(^|\s)h-12(\s|$)/)
+  })
+
   it('keeps the backend order and shows at most 7', async () => {
     const times = Array.from({ length: 8 }, (_, index) => `2026-12-${String(31 - index).padStart(2, '0')}T01:00:00.000Z`)
     // 順序照後端：故意把較舊的一筆放在第一筆，前端不重新排序

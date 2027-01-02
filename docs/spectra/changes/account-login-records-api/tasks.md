@@ -13,3 +13,7 @@
 
 - [x] 3.1 [after: 2.3] 全部程式通過格式、lint、build 與規格檢查。驗證：`npx prettier --no-semi --single-quote --print-width 140 --check src/features/account`、`npm run lint`、`npm run build`、`spectra validate account-login-records-api` 全部成功，`spectra coverage` 顯示新情境都有測試。
 - [x] 3.2 [after: 3.1] 使用者在後端模式實際開啟「密碼與隱私」頁，確認登入紀錄顯示自己的真實登入（時間為台北時間、裝置文字正確、沒有示範資料說明）。驗證：使用者回報畫面結果。
+
+## 4. PR 複查
+
+- [x] 4.1 [after: 3.2] 依 andy 在 #202 的意見調整 `LoginRecordsTable`：IP 欄加 `break-all`，完整的 IPv6 在欄內換行，不蓋住右邊的狀態；資料列由固定 `h-12` 改為 `min-h-12 py-3`，換行時整列跟著變高。驗證：`apiLoginRecords.dom.test.tsx` 新增完整 IPv6 的案例，在改動前的 `SecurityPage` 上會失敗，改動後 `npx vitest run src/features/account` 全部通過。
