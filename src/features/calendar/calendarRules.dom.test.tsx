@@ -47,7 +47,7 @@ describe('calendar form and all-day regressions', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    vi.setSystemTime(new Date(2026, 11, 28, 23, 45))
+    vi.setSystemTime(new Date('2026-12-28T23:45:00+08:00'))
     onSave.mockClear()
     container = document.createElement('div')
     document.body.append(container)
@@ -59,6 +59,58 @@ describe('calendar form and all-day regressions', () => {
     container.remove()
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  // spectra-scenario: calendar-api / Save and remove / Move
+  it('validates personal input using the company clock and preserves the all-day date', async () => {
+    vi.setSystemTime(new Date('2026-12-28T16:20:00Z'))
+    await act(() => root.render(<CalendarEventForm personalOnly initialDate="2026-12-29" onSave={onSave} onCancel={() => {}} />))
+    field('title').value = 'X'.repeat(121)
+    field('date').value = '2026-12-29'
+    field('endDate').value = '2026-12-29'
+    field('time').value = '00:10'
+    field('endTime').value = '00:10'
+    field('meetingLink').value = 'ftp://invalid.test'
+    await submit()
+    for (const name of ['title', 'time', 'endTime', 'meetingLink']) expect(field(name).getAttribute('aria-invalid')).toBe('true')
+    expect(onSave).not.toHaveBeenCalled()
+    field('title').value = 'X'.repeat(120)
+    field('meetingLink').value = 'https://example.test'
+    await act(() => button('全天').click())
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="重複設定"]')!
+    await act(() => {
+      select.value = 'custom'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    for (const value of ['0', '100', '1', '99']) {
+      onSave.mockClear()
+      field('repeatInterval').value = value
+      await submit()
+      if (value === '0' || value === '100') expect(onSave).not.toHaveBeenCalled()
+      else
+        expect(onSave).toHaveBeenCalledWith(
+          expect.objectContaining({ date: '2026-12-29', allDay: true, repeat: expect.objectContaining({ interval: Number(value) }) }),
+        )
+    }
+  })
+
+  // spectra-scenario: calendar-week-start / Taipei event time / New York spring transition
+  // spectra-scenario: calendar-week-start / Taipei event time / Validate the start in Taipei
+  it('uses Taipei time during the New York daylight saving gap', async () => {
+    vi.setSystemTime(new Date('2026-03-07T18:10:00Z'))
+    await renderForm(undefined, false, '2026-03-08')
+    expect(field('time').value).toBe('02:30')
+    expect(field('endTime').value).toBe('03:00')
+    field('title').value = '台北會議'
+    field('time').value = '02:00'
+    field('endTime').value = '02:30'
+    await submit()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('開始時間須晚於現在')
+    field('time').value = '03:00'
+    field('endTime').value = '03:30'
+    await submit()
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-03-08', time: '03:00', endTime: '03:30' }))
   })
 
   it('allows an all-day event today even after 23:30, without workday times', async () => {
@@ -228,6 +280,61 @@ describe('calendar form and all-day regressions', () => {
     const detail = container.querySelector('.calendar-detail-time')?.textContent
     expect(detail).toContain('2026/12/28–2026/12/29 全天')
     expect(detail).not.toContain('09:00')
+  })
+
+  // spectra-scenario: calendar-inbox-export / Complete range preview / Filtered export
+  it('blocks oversized API ranges before fetching and allows the 366-day boundary', async () => {
+    const loadEvents = vi.fn().mockResolvedValue([])
+    await act(() =>
+      root.render(
+        <CalendarExport
+          initialStart="2026-01-01"
+          initialEnd="2027-01-03"
+          events={[event]}
+          loadEvents={loadEvents}
+          scopeLabel="全部"
+          onCancel={() => {}}
+        />,
+      ),
+    )
+    await submit()
+    expect(loadEvents).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('366')
+    const end = container.querySelectorAll<HTMLInputElement>('input[type=date]')[1]
+    await act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(end, '2027-01-02')
+      end.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await submit()
+    expect(loadEvents).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('所選期間沒有行程')
+    expect(container.querySelector('.calendar-export-paper')).toBeNull()
+  })
+
+  it('retries a failed range query without printing the currently displayed events', async () => {
+    const loadEvents = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ ...event, title: '跨月資料', date: '2027-01-03', endDate: '2027-01-03' }])
+    await act(() =>
+      root.render(
+        <CalendarExport
+          initialStart="2027-01-01"
+          initialEnd="2027-01-31"
+          events={[event]}
+          loadEvents={loadEvents}
+          scopeLabel="全部"
+          onCancel={() => {}}
+        />,
+      ),
+    )
+    await submit()
+    expect(container.querySelector('.calendar-export-paper')).toBeNull()
+    expect(container.textContent).toContain('查詢失敗')
+    await submit()
+    expect(loadEvents).toHaveBeenCalledWith('2027-01-01', '2027-01-31', expect.any(AbortSignal))
+    expect(container.querySelector('.calendar-export-list')?.textContent).toContain('跨月資料')
+    expect(container.querySelector('.calendar-export-list')?.textContent).not.toContain(event.title)
   })
 
   it('shows all-day in the PDF preview rather than legacy hours', async () => {

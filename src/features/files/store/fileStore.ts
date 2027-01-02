@@ -1,5 +1,8 @@
+import { subscribeApiSession } from '../../../auth/apiSession'
+import { isApiEnabled } from '../../../lib/api/client'
 import { createDemoItems } from '../domain/demoData'
 import type { FileItem } from '../domain/types'
+import { createApiFileStore, type ApiFileStore } from './apiFileStore'
 
 /**
  * 檔案清單的儲存方式：
@@ -292,7 +295,27 @@ export function getBrowserChannel(): TabChannel | null {
 
 let singleton: FileStore | null = null
 
+/**
+ * 目前的檔案清單：設定了後端網址（isApiEnabled）時是後端模式的 API store（不碰瀏覽器的儲存），否則是本機 store。
+ */
 export function getFileStore(): FileStore {
+  if (!singleton && isApiEnabled()) {
+    const store = createApiFileStore()
+    singleton = store
+    if (typeof document !== 'undefined') {
+      // 分頁重新顯示時重讀（其他人可能改了部門或專案的檔案）；
+      // 沒有畫面在用清單時不讀，等重新進入檔案管理時依當次的登入者讀取
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && singleton === store) store.onVisible()
+      })
+    }
+    if (typeof window !== 'undefined') {
+      // 登出、換人時清空清單：離開檔案頁之後才登出或換人也一樣，不必等檔案頁重新掛載
+      subscribeApiSession(() => {
+        if (singleton === store) store.syncSession()
+      })
+    }
+  }
   if (!singleton) {
     const channel = typeof window === 'undefined' ? null : getBrowserChannel()
     singleton = createFileStore(getBrowserStorage(), getBrowserItemsBackend(), () => channel?.postMessage('saved'))
@@ -327,4 +350,15 @@ export function syncAcrossTabs(
 /** 測試用：換成指定的 store */
 export function setFileStore(store: FileStore | null) {
   singleton = store
+}
+
+/** 已經建立的 API store；還沒建立或示範模式時回傳 null，不會為了查詢而建立 store */
+export function peekApiFileStore(): ApiFileStore | null {
+  return singleton && 'setViewer' in singleton ? (singleton as ApiFileStore) : null
+}
+
+/** 後端模式的 API store；示範模式回傳 null */
+export function getApiFileStore(): ApiFileStore | null {
+  const store = getFileStore()
+  return 'setViewer' in store ? (store as ApiFileStore) : null
 }

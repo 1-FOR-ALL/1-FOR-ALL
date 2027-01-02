@@ -5,11 +5,23 @@ export const DEPARTMENTS = Object.keys(departmentLabels) as Department[]
 
 type Viewer = Pick<User, 'id' | 'role' | 'department'>
 
-/** 依時間推導狀態：到下架時間為 expired，發布時間前為 scheduled，其餘為 published */
-export function getAnnouncementStatus(announcement: Pick<Announcement, 'publish_at' | 'expire_at'>, now: Date): AnnouncementStatus {
+/**
+ * 公告目前的狀態。
+ *
+ * 後端模式（status_from_server）：直接採用後端回報的狀態，不看這台電腦的時間——電腦時間比後端慢時，後端已下架的公告不會被當成
+ * 還在發布；比後端快時，還在發布的公告不會提前消失。狀態隨每 30 秒的重新讀取更新，發布與下架最多晚 30 秒反映。
+ *
+ * 示範模式依時間推導：到下架時間為 expired，發布時間前為 scheduled，其餘為 published。
+ * 紀錄的 status 已經是 published 時不退回 scheduled（寫入當下已發布，不因為時間往回調又退回排程中）。
+ */
+export function getAnnouncementStatus(
+  announcement: Pick<Announcement, 'publish_at' | 'expire_at'> & { status?: AnnouncementStatus; status_from_server?: boolean },
+  now: Date,
+): AnnouncementStatus {
+  if (announcement.status_from_server && announcement.status) return announcement.status
   const time = now.getTime()
   if (time >= Date.parse(announcement.expire_at)) return 'expired'
-  if (time < Date.parse(announcement.publish_at)) return 'scheduled'
+  if (time < Date.parse(announcement.publish_at) && announcement.status !== 'published') return 'scheduled'
   return 'published'
 }
 
@@ -30,6 +42,11 @@ export function canSee(user: Viewer, announcement: Announcement, now: Date): boo
 export function canManage(user: Viewer, announcement: Announcement): boolean {
   if (user.role === 'admin') return true
   return user.role === 'manager' && announcement.created_by === user.id
+}
+
+/** 可編輯、提前下架、刪除：後端有回傳 can_manage 就以它為準，否則依角色判斷（示範模式） */
+export function canManageAnnouncement(user: Viewer, announcement: Announcement): boolean {
+  return announcement.can_manage ?? canManage(user, announcement)
 }
 
 /** 歷史公告看得到的：管理員全部；主管只有自己建立的 */

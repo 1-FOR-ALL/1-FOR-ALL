@@ -2,6 +2,16 @@ import { createContext, useContext, type Dispatch } from 'react'
 import type { CalendarState, calendarReducer } from './calendarState'
 
 type CalendarContextValue = CalendarState & {
+  remote?: {
+    inbox?: { error: string; retry: () => void }
+    today: string
+    home: Pick<CalendarState, 'events'> & { loading: boolean; error: string; retry: () => void }
+    loading: boolean
+    error: string
+    retry: () => void
+    refresh: () => void
+    setRange: (range: string) => void
+  }
   dispatch: Dispatch<Parameters<typeof calendarReducer>[1]>
   unreadNoticesByEvent: ReadonlyMap<string, string>
   markEventRead: (eventId: string) => void

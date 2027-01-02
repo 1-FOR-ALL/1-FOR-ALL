@@ -11,11 +11,21 @@ import { templateInfo } from '../domain/docs'
 import { locationLabel } from '../domain/locations'
 import { can } from '../domain/permissions'
 import type { FileItem } from '../domain/types'
-import { DOC_CONFLICT, PROJECT_ARCHIVED, saveDocumentEdit, validateDocument, type DocumentInput } from '../store/actions'
+import { LATEST_UNAVAILABLE } from '../domain/messages'
+import {
+  DOC_CONFLICT,
+  PROJECT_ARCHIVED,
+  saveDocumentEdit,
+  validateDocument,
+  hasDocumentErrors,
+  type DocumentErrors,
+  type DocumentInput,
+} from '../store/actions'
 import { useFileItems } from '../store/hooks'
 import { FILES_PATH, locationHref } from '../routes'
 import { useFilesTabs } from '../tabs/useFilesTabs'
 import { useSubmitting } from '../components/useSubmitting'
+import { loadLatestDocContent, useDocContent } from '../store/docContent'
 
 /** 編輯文件（Edit a document）：只有 DOCS 且有編輯權限時才能進入 */
 export function EditDocumentPage() {
@@ -25,10 +35,35 @@ export function EditDocumentPage() {
   const projects = useFileProjects(currentUser)
   const item = items.find((candidate) => candidate.id === id)
 
-  if (!item || item.kind !== 'doc' || !item.doc || !can(currentUser, 'edit', item.area, item).allowed) {
+  // 後端模式的項目沒有內文，由 RemoteEditDocument 讀取
+  if (!item || item.kind !== 'doc' || (!item.doc && !item.remote) || !can(currentUser, 'edit', item.area, item).allowed) {
     return <DocumentNotFound />
   }
-  return <EditDocument key={item.id} item={item} label={locationLabel(items, projects, item.area, item.parentId)} />
+  const label = locationLabel(items, projects, item.area, item.parentId)
+  if (!item.doc) return <RemoteEditDocument key={item.id} item={item} label={label} />
+  return <EditDocument key={item.id} item={item} label={label} />
+}
+
+/**
+ * 後端模式：先讀文件內文（GET /api/files/:id）再顯示表單。
+ * 傳給表單的版本是讀到的內文的版本，存檔帶的版本和表單一開始的內容一致。
+ */
+function RemoteEditDocument({ item, label }: { item: FileItem; label: string }) {
+  const content = useDocContent(item)
+  if (content.status === 'loading') return <p className="p-8 text-sm text-ink-2">載入中…</p>
+  if (content.status === 'failed') {
+    return (
+      <section className="p-8">
+        <EmptyState
+          icon={FileX}
+          title="無法載入文件"
+          description="請稍後再試。"
+          action={<Button onClick={content.reload}>重新載入</Button>}
+        />
+      </section>
+    )
+  }
+  return <EditDocument item={{ ...item, version: content.version, doc: content.doc }} label={label} />
 }
 
 function DocumentNotFound() {
@@ -56,7 +91,7 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
     setSavedTitle(doc.title)
     if (form.title === savedTitle) setForm({ ...form, title: doc.title })
   }
-  const [errors, setErrors] = useState<{ title?: string; date?: string }>({})
+  const [errors, setErrors] = useState<DocumentErrors>({})
   // 開始編輯時的版本：儲存時用來確認文件沒有在別處（例如另一個分頁）存成新版本
   const [baseVersion, setBaseVersion] = useState(item.version)
   const [result, setResult] = useState<
@@ -75,7 +110,7 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
     run(async () => {
       const validation = validateDocument(form)
       setErrors(validation)
-      if (validation.title || validation.date) return
+      if (hasDocumentErrors(validation)) return
       const saved = await saveDocumentEdit(item.id, form, baseVersion, currentUser.id)
       if (saved.ok) return setResult({ type: 'saved', saved: saved.value })
       if (saved.saveFailed) return setResult({ type: 'failed', message: saved.error })
@@ -84,11 +119,31 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
       setErrors({ title: saved.error })
     })
 
+  // 後端模式「重新載入」讀最新內文中；讀取失敗的訊息
+  const [reloading, setReloading] = useState(false)
+  const [reloadError, setReloadError] = useState<string | null>(null)
+
   /** 放棄目前的修改，改用別處存好的最新內容 */
-  function reloadLatest() {
-    setForm({ template: doc.template, title: doc.title, date: doc.date, body: doc.body })
-    setSavedTitle(doc.title)
-    setBaseVersion(item.version)
+  async function reloadLatest() {
+    let latest = { doc, version: item.version }
+    if (item.remote) {
+      // 後端模式：清單可能還沒讀到新版、或新版內文還沒讀到，直接向後端讀最新的內文與版本；
+      // 讀到之前表單與版本都不換，失敗時保留草稿，可以再按一次
+      if (reloading) return
+      setReloading(true)
+      setReloadError(null)
+      try {
+        latest = await loadLatestDocContent(item)
+      } catch {
+        setReloadError(LATEST_UNAVAILABLE)
+        return
+      } finally {
+        setReloading(false)
+      }
+    }
+    setForm({ template: latest.doc.template, title: latest.doc.title, date: latest.doc.date, body: latest.doc.body })
+    setSavedTitle(latest.doc.title)
+    setBaseVersion(latest.version)
     setErrors({})
     setResult(null)
   }
@@ -146,19 +201,42 @@ function EditDocument({ item, label }: { item: FileItem; label: string }) {
       {result?.type === 'conflict' && (
         <MessageDialog
           title="文件已被更新"
-          onClose={() => setResult(null)}
+          onClose={() => {
+            // 讀最新內文中按 Esc 也不關閉（和兩個停用的按鈕一致），晚到的內容才不會蓋掉關閉後繼續輸入的文字
+            if (reloading) return
+            setReloadError(null)
+            setResult(null)
+          }}
           actions={
             <>
-              <Button variant="secondary" onClick={() => setResult(null)}>
+              <Button
+                variant="secondary"
+                disabled={reloading}
+                onClick={() => {
+                  setReloadError(null)
+                  setResult(null)
+                }}
+              >
                 繼續編輯
               </Button>
-              <Button onClick={reloadLatest}>重新載入</Button>
+              <Button disabled={reloading} onClick={() => void reloadLatest()}>
+                {reloading ? '載入中…' : '重新載入'}
+              </Button>
             </>
           }
         >
-          <p>
-            「{item.name}」已在其他地方儲存為 {item.version}，這次的修改尚未儲存。
-          </p>
+          {reloadError && (
+            <p role="alert" className="text-warning">
+              {reloadError}
+            </p>
+          )}
+          {item.remote ? (
+            <p>{DOC_CONFLICT}，這次的修改尚未儲存。</p>
+          ) : (
+            <p>
+              「{item.name}」已在其他地方儲存為 {item.version}，這次的修改尚未儲存。
+            </p>
+          )}
           <p className="text-ink-2">重新載入會改用最新內容並捨棄這次的修改；選「繼續編輯」會保留目前的內容，可以先複製需要的部分。</p>
         </MessageDialog>
       )}

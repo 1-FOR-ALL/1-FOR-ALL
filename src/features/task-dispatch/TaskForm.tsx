@@ -205,7 +205,7 @@ function TaskEditor({
     onRefresh?.(latest)
   }
 
-  // 負責人候選：部門員工；專案任務再加上該專案成員裡其他部門的員工、主管和管理員
+  // 一般任務可指派給同部門員工，選定專案後只能指派給該專案成員。
   const employeesFor = (target: Pick<TaskDraft, 'kind' | 'projectId'>) =>
     assignableEmployees(workspace.department, target.kind === 'project' && target.projectId ? target.projectId : null, workspace.options)
   const candidates = employeesFor(draft)

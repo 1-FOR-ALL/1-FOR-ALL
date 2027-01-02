@@ -1,26 +1,27 @@
+import { dateOutOfRange, DATE_OUT_OF_RANGE, DOC_BODY_MAX, DOC_BODY_TOO_LONG, NAME_TOO_LONG, nameTooLong } from '../domain/limits'
 import { today } from '../domain/format'
 import { copyName, descendantsOf, fileNameTaken, folderNameTaken, freeName } from '../domain/listing'
 import { bumpVersion, templateInfo, utf8Size } from '../domain/docs'
 import type { DocTemplate, FileArea, FileItem } from '../domain/types'
 import { releaseBlob } from './blobStore'
-import { getFileStore } from './fileStore'
+import { getApiFileStore, getFileStore } from './fileStore'
+import {
+  remoteCopy,
+  remoteCreateDocument,
+  remoteCreateFolder,
+  remoteDelete,
+  remoteDispatch,
+  remoteRename,
+  remoteSaveDocument,
+} from './apiActions'
 import type { User } from '../../../types'
 import { NOT_PROJECT_MEMBER, can, canDeleteFolder } from '../domain/permissions'
 import { folderExists } from '../domain/listing'
 import { areaArchived, canUseProjectArea } from '../domain/projects'
 import { findUser } from '../domain/users'
+import { DOC_CONFLICT, FILE_NAME_TAKEN, FOLDER_NAME_TAKEN, MISSING_FOLDER, MISSING_SOURCE, PROJECT_ARCHIVED } from '../domain/messages'
 
-/** 派發的來源檔案已被刪除（例如其他分頁） */
-export const MISSING_SOURCE = '部分檔案已不存在，請重新選取要派發的檔案'
-
-/** 編輯中的文件已在其他地方存了新版本 */
-export const DOC_CONFLICT = '這份文件已在其他地方儲存了新版本'
-
-/** 檔案區所屬的專案已封存（例如對話框或文件編輯頁開著時，專案在其他分頁被封存） */
-export const PROJECT_ARCHIVED = '專案已封存，檔案只能檢視；復原專案後才能異動。'
-
-/** 存放位置的資料夾已被刪除（例如保持開著的上傳頁籤） */
-export const MISSING_FOLDER = '存放位置的資料夾已不存在，請重新選擇存放位置'
+export { DOC_CONFLICT, MISSING_FOLDER, MISSING_SOURCE, PROJECT_ARCHIVED }
 
 /** 動作結果：驗證錯誤顯示在欄位下；saveFailed 表示 localStorage 寫入失敗 */
 export type ActionResult<T = void> = { ok: true; value: T } | { ok: false; error: string; saveFailed?: boolean }
@@ -74,14 +75,22 @@ function writesAsOutsider(userId: number, ...areas: readonly FileArea[]): boolea
 }
 
 export function createFolder(area: FileArea, parentId: string | null, rawName: string, userId: number): Promise<ActionResult<FileItem>> {
+  const remote = getApiFileStore()
+  if (remote) {
+    const name = rawName.trim()
+    if (!name) return Promise.resolve({ ok: false, error: '請輸入資料夾名稱' })
+    if (nameTooLong(name)) return Promise.resolve({ ok: false, error: NAME_TOO_LONG })
+    return remoteCreateFolder(remote, area, parentId, name)
+  }
   return change((items) => {
     const name = rawName.trim()
     if (!name) return { ok: false, error: '請輸入資料夾名稱' }
+    if (nameTooLong(name)) return { ok: false, error: NAME_TOO_LONG }
     if (writesArchived(area)) return archivedWrite
     if (writesAsOutsider(userId, area)) return outsiderWrite
     // 上層必須是這個檔案區裡還存在的資料夾（例如換帳號後打開前一個帳號的資料夾連結）
     if (!folderExists(items, area, parentId)) return { ok: false, error: MISSING_FOLDER }
-    if (folderNameTaken(items, area, parentId, name)) return { ok: false, error: '此位置已有同名資料夾，請改用其他名稱' }
+    if (folderNameTaken(items, area, parentId, name)) return { ok: false, error: FOLDER_NAME_TAKEN }
     const folder: FileItem = {
       id: newId('folder'),
       kind: 'folder',
@@ -101,6 +110,14 @@ export function createFolder(area: FileArea, parentId: string | null, rawName: s
 }
 
 export function renameItem(id: string, rawName: string, userId: number): Promise<ActionResult<FileItem>> {
+  const remote = getApiFileStore()
+  if (remote) {
+    const name = rawName.trim()
+    const target = remote.getSnapshot().find((item) => item.id === id)
+    if (target && !name) return Promise.resolve({ ok: false, error: target.kind === 'folder' ? '請輸入資料夾名稱' : '請輸入檔案名稱' })
+    if (nameTooLong(name)) return Promise.resolve({ ok: false, error: NAME_TOO_LONG })
+    return remoteRename(remote, id, name)
+  }
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target) return { ok: false, error: '找不到此項目' }
@@ -108,11 +125,12 @@ export function renameItem(id: string, rawName: string, userId: number): Promise
     if (writesAsOutsider(userId, target.area)) return outsiderWrite
     const name = rawName.trim()
     if (!name) return { ok: false, error: target.kind === 'folder' ? '請輸入資料夾名稱' : '請輸入檔案名稱' }
+    if (nameTooLong(name)) return { ok: false, error: NAME_TOO_LONG }
     const taken =
       target.kind === 'folder'
         ? folderNameTaken(items, target.area, target.parentId, name, id)
         : fileNameTaken(items, target.area, target.parentId, name, target.ext, id)
-    if (taken) return { ok: false, error: target.kind === 'folder' ? '此位置已有同名資料夾，請改用其他名稱' : '檔名已存在，請改用其他名稱' }
+    if (taken) return { ok: false, error: target.kind === 'folder' ? FOLDER_NAME_TAKEN : FILE_NAME_TAKEN }
     // 文件（DOCS）的標題與檔名一致：編輯頁、預覽、列印、Word 都讀標題
     const renamed = { ...target, name, doc: target.doc ? { ...target.doc, title: name } : undefined }
     return save(
@@ -123,6 +141,8 @@ export function renameItem(id: string, rawName: string, userId: number): Promise
 }
 
 export function copyItem(id: string, userId: number): Promise<ActionResult<FileItem>> {
+  const remote = getApiFileStore()
+  if (remote) return remoteCopy(remote, id)
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target || target.kind === 'folder') return { ok: false, error: '找不到此檔案' }
@@ -144,6 +164,8 @@ export function copyItem(id: string, userId: number): Promise<ActionResult<FileI
 
 /** 刪除項目（資料夾連同所有內容，裡面每個項目都要有刪除權限）；回傳刪除的項目數（含本身） */
 export async function deleteItem(id: string, user: User): Promise<ActionResult<number>> {
+  const remote = getApiFileStore()
+  if (remote) return remoteDelete(remote, id)
   let blobKeys: string[] = []
   const result = await change((items) => {
     const target = items.find((item) => item.id === id)
@@ -226,6 +248,8 @@ export function dispatchFiles(
   senderId: number,
   { notify = false, now = new Date() }: { notify?: boolean; now?: Date } = {},
 ): Promise<ActionResult<FileItem[]>> {
+  const remote = getApiFileStore()
+  if (remote) return remoteDispatch(remote, fileIds, recipientIds, notify)
   return change((items) => {
     const sources = fileIds.map((id) => items.find((item) => item.id === id && item.kind !== 'folder'))
     // 選好檔案後來源被刪除（例如其他分頁）：整批不派發，請使用者重新選取
@@ -267,13 +291,21 @@ export interface DocumentInput {
   body: string
 }
 
-/** 文件表單驗證：主題名稱、日期必填 */
-export function validateDocument(input: DocumentInput): { title?: string; date?: string } {
-  const errors: { title?: string; date?: string } = {}
+export type DocumentErrors = { title?: string; date?: string; body?: string }
+
+/** 文件表單驗證：主題名稱、日期必填；主題名稱、內文字數與日期範圍不超過後端的上限 */
+export function validateDocument(input: DocumentInput): DocumentErrors {
+  const errors: DocumentErrors = {}
   if (!input.title.trim()) errors.title = '請輸入主題名稱'
+  else if (nameTooLong(input.title)) errors.title = NAME_TOO_LONG
   if (!input.date) errors.date = '請選擇日期'
+  else if (dateOutOfRange(input.date)) errors.date = DATE_OUT_OF_RANGE
+  if (input.body.length > DOC_BODY_MAX) errors.body = DOC_BODY_TOO_LONG
   return errors
 }
+
+/** 有任何一項錯誤 */
+export const hasDocumentErrors = (errors: DocumentErrors) => Boolean(errors.title || errors.date || errors.body)
 
 /** 新增文件：建立 .docx 的 DOCS 項目，分類為模板名稱、版本 v1.0、大小為內文 UTF-8 位元組數 */
 export function createDocument(
@@ -282,12 +314,14 @@ export function createDocument(
   input: DocumentInput,
   userId: number,
 ): Promise<ActionResult<FileItem>> {
+  const remote = getApiFileStore()
+  if (remote) return remoteCreateDocument(remote, area, parentId, input)
   return change((items) => {
     const title = input.title.trim()
     if (writesArchived(area)) return archivedWrite
     if (writesAsOutsider(userId, area)) return outsiderWrite
     if (!folderExists(items, area, parentId)) return { ok: false, error: MISSING_FOLDER }
-    if (fileNameTaken(items, area, parentId, title, '.docx')) return { ok: false, error: '檔名已存在，請改用其他名稱' }
+    if (fileNameTaken(items, area, parentId, title, '.docx')) return { ok: false, error: FILE_NAME_TAKEN }
     const doc: FileItem = {
       id: newId('doc'),
       kind: 'doc',
@@ -313,6 +347,8 @@ export function createDocument(
  * 避免用舊表單的內容蓋掉別人剛存的新內容。重新命名不改版本，不算衝突。
  */
 export function saveDocumentEdit(id: string, input: DocumentInput, baseVersion: string, userId: number): Promise<ActionResult<FileItem>> {
+  const remote = getApiFileStore()
+  if (remote) return remoteSaveDocument(remote, id, input, baseVersion)
   return change((items) => {
     const target = items.find((item) => item.id === id)
     if (!target || target.kind !== 'doc') return { ok: false, error: '找不到此文件' }
@@ -321,7 +357,7 @@ export function saveDocumentEdit(id: string, input: DocumentInput, baseVersion: 
     if (writesAsOutsider(userId, target.area)) return outsiderWrite
     if (target.version !== baseVersion) return { ok: false, error: DOC_CONFLICT }
     const title = input.title.trim()
-    if (fileNameTaken(items, target.area, target.parentId, title, '.docx', id)) return { ok: false, error: '檔名已存在，請改用其他名稱' }
+    if (fileNameTaken(items, target.area, target.parentId, title, '.docx', id)) return { ok: false, error: FILE_NAME_TAKEN }
     const updated: FileItem = {
       ...target,
       name: title,

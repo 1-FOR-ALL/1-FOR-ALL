@@ -8,6 +8,7 @@ import { useProjectPage } from './projectPageContext'
 /**
  * 專案頁的任務分頁：放任務派發的畫面，只列出這個專案的任務。
  * 成員和管理員都看得到這個專案的全部任務；能做什麼照任務派發的規則（管理的人編輯、負責人執行、其他人只能查看）。
+ * 後端模式下任務派發會用這個專案的 id 讀 `GET /api/tasks?project_id=`，資料在後端。
  */
 export function TasksTab() {
   const { project } = useProjectPage()

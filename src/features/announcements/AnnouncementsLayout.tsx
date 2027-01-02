@@ -5,11 +5,14 @@ import { useTopBarTabs, type TopBarTab } from '../../components/topBar/topBarTab
 import { AnnouncementTabsContext, type AnnouncementTabsContextValue } from './announcementTabsContext'
 import { useAnnouncements } from './announcementsContext'
 import { DiscardDialog } from './DiscardDialog'
-import { canSee } from './logic'
-import { readStorage, writeStorage } from './safeStorage'
+import { getAnnouncementStatus } from './logic'
+import { readStorage, removeStorage, writeStorage } from './safeStorage'
 import * as tabsLib from './tabs'
 
-const STORAGE_KEY = 'eip.announcementTabs'
+/** 舊版不分登入者的儲存鍵：裡面可能有別人的草稿，不再讀取，進入模組時清掉 */
+const LEGACY_STORAGE_KEY = 'eip.announcementTabs'
+/** 頁籤與草稿依登入者分開存：同一個分頁換人登入時，看不到前一位還沒發布的內容 */
+const storageKey = (userId: number) => `eip.announcementTabs.${userId}`
 
 const fixedLabels = {
   main: '公告管理',
@@ -20,13 +23,19 @@ const fixedLabels = {
 /**
  * 公告管理模組版面：管理模組頁籤（存在 sessionStorage，離開模組或重新整理都保留），
  * 並把頁籤提供給頂部列顯示。
+ * 登入者換人時整個版面重新掛載：頁籤與草稿換成這位登入者自己的，前一位還沒完成的寫入一併取消。
  */
 export function AnnouncementsLayout() {
+  const { currentUser } = useCurrentUser()
+  return <UserAnnouncementsLayout key={currentUser.id} userId={currentUser.id} />
+}
+
+function UserAnnouncementsLayout({ userId }: { userId: number }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { currentUser } = useCurrentUser()
-  const { getAnnouncement, now } = useAnnouncements()
-  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', STORAGE_KEY)))
+  const { getAnnouncement, announcementState, watchAnnouncement, now } = useAnnouncements()
+  const [state, setState] = useState(() => tabsLib.parseTabsState(readStorage('sessionStorage', storageKey(userId))))
+  useEffect(() => removeStorage('sessionStorage', LEGACY_STORAGE_KEY), [])
   const [confirmClose, setConfirmClose] = useState<tabsLib.TabId | null>(null)
   const current = tabsLib.tabIdFromPath(pathname) ?? 'main'
 
@@ -39,8 +48,18 @@ export function AnnouncementsLayout() {
   }
 
   useEffect(() => {
-    writeStorage('sessionStorage', STORAGE_KEY, JSON.stringify(state))
-  }, [state])
+    writeStorage('sessionStorage', storageKey(userId), JSON.stringify(state))
+  }, [state, userId])
+
+  // 開著的詳情頁籤各自需要那一則公告（標題、是否還看得到）；後端模式由資料層依 id 讀取
+  const detailIds = state.tabs
+    .map((tab) => tabsLib.detailId(tab.id))
+    .filter((id): id is string => !!id)
+    .join('\n')
+  useEffect(() => {
+    const stops = detailIds ? detailIds.split('\n').map((id) => watchAnnouncement(id)) : []
+    return () => stops.forEach((stop) => stop())
+  }, [detailIds, watchAnnouncement])
 
   /** 各頁籤還在排隊的寫入；關閉頁籤的當下同步取消 */
   const [pendingWrites] = useState(() => new Map<tabsLib.TabId, AbortController>())
@@ -89,12 +108,15 @@ export function AnnouncementsLayout() {
       const announcement = getAnnouncement(tabsLib.detailId(id) ?? '')
       return announcement ? tabsLib.detailTabLabel(announcement.title) : '公告詳情'
     }
-    // 已下架、刪除或目前使用者看不到的公告不再顯示詳情頁籤
+    // 確定已下架、刪除或目前使用者看不到的公告不再顯示詳情頁籤；還沒讀到或讀取失敗時先保留
     const stillVisible = (id: tabsLib.TabId) => {
       const announcementId = tabsLib.detailId(id)
       if (!announcementId || id === current) return true
+      const itemState = announcementState(announcementId)
+      if (itemState === 'missing') return false
+      if (itemState !== 'ready') return true
       const announcement = getAnnouncement(announcementId)
-      return !!announcement && canSee(currentUser, announcement, now)
+      return !!announcement && getAnnouncementStatus(announcement, now) !== 'expired'
     }
     const ids: tabsLib.TabId[] = ['main', ...state.tabs.map((tab) => tab.id).filter(stillVisible)]
     return ids.map((id) => ({
@@ -104,7 +126,7 @@ export function AnnouncementsLayout() {
       onSelect: () => navigate(tabsLib.tabPath(id)),
       onClose: id === 'main' ? undefined : () => requestClose(id),
     }))
-  }, [state.tabs, current, getAnnouncement, currentUser, now, navigate, requestClose])
+  }, [state.tabs, current, getAnnouncement, announcementState, now, navigate, requestClose])
 
   useTopBarTabs(topBarTabs)
 

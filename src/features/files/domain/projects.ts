@@ -41,6 +41,14 @@ export function canUseProjectArea(user: User, area: FileArea): boolean {
   return area.type !== 'project' || isProjectParticipant(user, area.projectId)
 }
 
+/**
+ * 使用者是不是專案的成員（含擁有者），已封存的專案也查得到；管理員不是成員時為 false。
+ * isProjectParticipant 把管理員一律當成可以使用，這裡以一般員工的身分查，只看成員名單
+ */
+export function isProjectMember(user: User, projectId: string): boolean {
+  return isProjectParticipant({ ...user, role: 'employee' }, projectId)
+}
+
 /** 示範專案一開始的成員（擁有者排第一）：示範檔案的上傳者從這裡輪流分配，才會都是該專案的成員 */
 export function demoProjectMemberIds(projectId: string): readonly number[] {
   return seedProjectMemberIds(projectId)

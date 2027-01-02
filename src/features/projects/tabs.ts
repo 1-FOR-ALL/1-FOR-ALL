@@ -1,3 +1,4 @@
+import { isRemoteMode } from './mode.ts'
 import { readStorage, writeStorage } from './safeStorage.ts'
 
 /**
@@ -43,17 +44,32 @@ export function parseTabs(raw: string | null): string[] {
   }
 }
 
-/** sessionStorage 被封鎖時，頁籤只存在這個分頁的記憶體 */
-let memory: readonly string[] | undefined
-
-export function loadTabs(): readonly string[] {
-  memory ??= parseTabs(readStorage('sessionStorage', TABS_STORAGE_KEY))
-  return memory
+/**
+ * 存檔的鍵。示範模式所有帳號共用 eip.projectTabs（原本的行為）；
+ * 後端模式依登入者分開（eip.projectTabs.<使用者 id>），同一個瀏覽器分頁換人登入時看不到前一位打開過的頁籤。
+ */
+export function tabsStorageKey(userId: number): string {
+  return isRemoteMode() ? `${TABS_STORAGE_KEY}.${userId}` : TABS_STORAGE_KEY
 }
 
-export function saveTabs(ids: readonly string[]) {
-  memory = ids
-  writeStorage('sessionStorage', TABS_STORAGE_KEY, JSON.stringify({ projectIds: ids }))
+/** sessionStorage 被封鎖時，頁籤只存在這個分頁的記憶體；key 記住這份是哪個鍵的 */
+let memory: { key: string; ids: readonly string[] } | undefined
+
+export function loadTabs(userId: number): readonly string[] {
+  const key = tabsStorageKey(userId)
+  if (memory?.key !== key) memory = { key, ids: parseTabs(readStorage('sessionStorage', key)) }
+  return memory.ids
+}
+
+export function saveTabs(userId: number, ids: readonly string[]) {
+  const key = tabsStorageKey(userId)
+  memory = { key, ids }
+  writeStorage('sessionStorage', key, JSON.stringify({ projectIds: ids }))
+}
+
+/** 登入者換人時忘掉記憶體裡的頁籤 */
+export function forgetTabs() {
+  memory = undefined
 }
 
 /** 網址目前在哪個專案頁；工作台和歷史專案回傳 null */

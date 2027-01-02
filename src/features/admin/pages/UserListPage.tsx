@@ -10,12 +10,14 @@ import { StatusTag } from '../../../components/ui/StatusTag'
 import { TextField } from '../../../components/ui/TextField'
 import { departmentLabels, roleLabels, type Department, type Role } from '../../../types'
 import { useAdmin } from '../adminContext'
-import { DisableDialog, ResetPasswordDialog } from '../components/UserActionDialogs'
+import { ApiResetPasswordDialog, DisableDialog, ResetPasswordDialog } from '../components/UserActionDialogs'
 import { filterUsers, paginate, type DepartmentFilter, type RoleFilter } from '../data/filter'
-import { API_NOTE_TEXT } from '../data/employeesApi'
-import { canDisable, canManageUser } from '../data/rules'
+import { canDisable, canManageUser, hasLoginAccount } from '../data/rules'
 import type { AdminUser, AdminUserStatus } from '../data/types'
 import { LIST_PATH, tabPath } from '../tabs/openTabs'
+
+/** 帳號資訊的變更密碼頁（後端模式下自己的密碼在這裡改） */
+const ACCOUNT_PASSWORD_PATH = '/account/security/password'
 
 const statusTabs: { value: AdminUserStatus; label: string }[] = [
   { value: 'active', label: '啟用中' },
@@ -32,13 +34,26 @@ const departmentOptions: SelectOption<DepartmentFilter>[] = [
   ...(Object.entries(departmentLabels) as [Department, string][]).map(([value, label]) => ({ value, label })),
 ]
 
-function RowAction({ icon: Icon, label, name, onClick }: { icon: LucideIcon; label: string; name: string; onClick: () => void }) {
+function RowAction({
+  icon: Icon,
+  label,
+  name,
+  disabled = false,
+  onClick,
+}: {
+  icon: LucideIcon
+  label: string
+  name: string
+  disabled?: boolean
+  onClick: () => void
+}) {
   return (
     <button
       type="button"
       aria-label={`${label}「${name}」`}
+      disabled={disabled}
       onClick={onClick}
-      className="flex h-7 items-center gap-1 rounded px-1 text-[13px] leading-5 font-bold text-ink-2 outline-offset-2 hover:bg-teal-50 hover:text-ink focus-visible:outline focus-visible:outline-ink"
+      className="flex h-7 items-center gap-1 rounded px-1 text-[13px] leading-5 font-bold text-ink-2 outline-offset-2 hover:bg-teal-50 hover:text-ink focus-visible:outline focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-2"
     >
       <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
       {label}
@@ -48,15 +63,13 @@ function RowAction({ icon: Icon, label, name, onClick }: { icon: LucideIcon; lab
 
 /** 人員列表 /admin/users：啟用狀態頁籤（網址 ?status=disabled）、角色與部門篩選、搜尋、每頁 10 筆的表格 */
 export function UserListPage() {
-  const { users, currentUserId, currentUserRole, readOnly, list, setList, setUserStatus, showToast } = useAdmin()
+  const { users, currentUserId, currentUserRole, apiMode, list, setList, setUserStatus, statusPending, resetPassword, showToast } =
+    useAdmin()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const status: AdminUserStatus = searchParams.get('status') === 'disabled' ? 'disabled' : 'active'
   const [draft, setDraft] = useState(list.query)
   const [disabling, setDisabling] = useState<AdminUser | null>(null)
-  const [disableSaving, setDisableSaving] = useState(false)
-  /** 正在寫入啟用的人員 uid（寫入完成前不重複送出） */
-  const [enabling, setEnabling] = useState<string | null>(null)
   const [resetting, setResetting] = useState<AdminUser | null>(null)
 
   const filtered = filterUsers(users, { status, role: list.role, department: list.department, query: list.query })
@@ -72,12 +85,10 @@ export function UserListPage() {
     applySearch(draft)
   }
 
+  // 以儲存裡的最新資料檢查主管規則與權限（其他分頁可能剛改過）；寫入成功後才顯示已啟用。
+  // 同一位人員的啟用或停用還沒完成時（statusPending，記在版面層）按鈕暫停，setUserStatus 也會回傳原因、不送出
   const enable = async (user: AdminUser) => {
-    if (enabling) return
-    // 以儲存裡的最新資料檢查主管規則與權限（其他分頁可能剛改過）；寫入成功後才顯示已啟用
-    setEnabling(user.uid)
     const result = await setUserStatus(user.id, user.uid, 'active')
-    setEnabling(null)
     if (!result.ok) {
       showToast(result.reason, 'blocked')
       return
@@ -85,11 +96,11 @@ export function UserListPage() {
     showToast(`已啟用「${user.name}」`)
   }
 
+  // 送出中的判斷與防重送都看版面層的 statusPending（依人員分開）：停用 A 等回應時關掉視窗，仍可打開並送出 B 的停用。
+  // 回應到達時只關閉同一位人員的視窗（用函式更新取得當下開著的是誰），不關掉期間打開的其他人員視窗
   const confirmDisable = async (user: AdminUser) => {
-    setDisableSaving(true)
     const result = await setUserStatus(user.id, user.uid, 'disabled')
-    setDisableSaving(false)
-    setDisabling(null)
+    setDisabling((current) => (current?.uid === user.uid ? null : current))
     if (!result.ok) {
       showToast(result.reason, 'blocked')
       return
@@ -110,7 +121,7 @@ export function UserListPage() {
       <div className="flex items-start justify-between gap-6">
         <div className="flex flex-col gap-1">
           <h1 className="text-[28px] leading-9 font-black text-ink">人員帳號</h1>
-          <p className="text-[13px] leading-5 text-ink-2">{readOnly ? API_NOTE_TEXT : '示範資料：這裡的修改只在後臺生效'}</p>
+          {!apiMode && <p className="text-[13px] leading-5 text-ink-2">示範資料：這裡的修改只在後臺生效</p>}
         </div>
         <Button onClick={() => navigate(tabPath('new'))}>
           <UserPlus className="size-4" strokeWidth={1.5} aria-hidden="true" />
@@ -232,15 +243,39 @@ export function UserListPage() {
                       {canManageUser(currentUserRole, user) ? (
                         <div className="flex items-center gap-2">
                           <RowAction icon={Pencil} label="編輯" name={user.name} onClick={() => navigate(tabPath(`edit:${user.id}`))} />
-                          {user.status === 'active' ? (
+                          {!hasLoginAccount(user, apiMode) ? (
+                            <span className="text-[13px] leading-5 text-ink-2">尚未建立登入帳號</span>
+                          ) : user.status === 'active' ? (
                             <>
-                              <RowAction icon={KeyRound} label="重設密碼" name={user.name} onClick={() => setResetting(user)} />
+                              {apiMode && user.id === currentUserId ? (
+                                // 後端不接受替自己重設密碼（要走 PUT /api/auth/password），改到帳號資訊變更密碼
+                                <RowAction
+                                  icon={KeyRound}
+                                  label="變更密碼"
+                                  name={user.name}
+                                  onClick={() => navigate(ACCOUNT_PASSWORD_PATH)}
+                                />
+                              ) : (
+                                <RowAction icon={KeyRound} label="重設密碼" name={user.name} onClick={() => setResetting(user)} />
+                              )}
                               {canDisable(user, currentUserId) && (
-                                <RowAction icon={UserX} label="停用" name={user.name} onClick={() => setDisabling(user)} />
+                                <RowAction
+                                  icon={UserX}
+                                  label="停用"
+                                  name={user.name}
+                                  disabled={statusPending.has(user.uid)}
+                                  onClick={() => setDisabling(user)}
+                                />
                               )}
                             </>
                           ) : (
-                            <RowAction icon={UserCheck} label="啟用" name={user.name} onClick={() => void enable(user)} />
+                            <RowAction
+                              icon={UserCheck}
+                              label="啟用"
+                              name={user.name}
+                              disabled={statusPending.has(user.uid)}
+                              onClick={() => void enable(user)}
+                            />
                           )}
                         </div>
                       ) : (
@@ -265,12 +300,26 @@ export function UserListPage() {
         <DisableDialog
           user={disabling}
           gone={!users.some((user) => user.uid === disabling.uid)}
-          saving={disableSaving}
+          saving={statusPending.has(disabling.uid)}
+          apiMode={apiMode}
           onCancel={() => setDisabling(null)}
           onConfirm={() => void confirmDisable(disabling)}
         />
       )}
-      {resetting && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />}
+      {resetting &&
+        (resetPassword ? (
+          <ApiResetPasswordDialog
+            user={resetting}
+            onReset={(password) => resetPassword({ id: resetting.id, uid: resetting.uid }, password)}
+            onDone={() => {
+              setResetting(null)
+              showToast(`已重設「${resetting.name}」的密碼`)
+            }}
+            onClose={() => setResetting(null)}
+          />
+        ) : (
+          <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />
+        ))}
     </section>
   )
 }

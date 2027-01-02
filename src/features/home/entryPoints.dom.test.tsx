@@ -1,3 +1,4 @@
+import * as calendarApi from '../calendar/calendarApi'
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -8,7 +9,7 @@ import { TopBarTabsContext } from '../../components/topBar/topBarTabsContext'
 import { mockUsers } from '../../mocks/users'
 import { AnnouncementsProvider } from '../announcements/AnnouncementsProvider'
 import { featureModule as announcementsModule } from '../announcements/module'
-import { createSeedAnnouncements } from '../announcements/seed'
+import { createSeedAnnouncements, YEAR_END_PARTY_ANNOUNCEMENT_ID } from '../announcements/seed'
 import { AttendanceProvider } from '../attendance/AttendanceProvider'
 import { featureModule as attendanceModule } from '../attendance/module'
 import { readStoredSnapshot, type AttendancePersistence } from '../attendance/storage'
@@ -75,7 +76,7 @@ let router: ReturnType<typeof createMemoryRouter> | undefined
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.setSystemTime(new Date(2026, 11, 15, 12))
+  vi.setSystemTime(new Date('2026-12-15T10:00:00Z'))
   localStorage.clear()
   storedTasks = null
   includeSyncingLeave = false
@@ -89,6 +90,7 @@ afterEach(async () => {
   router?.dispose()
   router = undefined
   container.remove()
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -156,6 +158,34 @@ async function click(target: HTMLElement | null) {
 const pending = () => container.querySelector('[aria-labelledby="home-pending"]')!
 const progress = () => container.querySelector('[aria-labelledby="home-progress"]')!
 const dialog = () => document.querySelector('[role="dialog"]')
+
+it.each([
+  { phase: '生效前', offset: -1000 },
+  { phase: '生效後', offset: 1000 },
+])('首頁輪播在新置頂公告 $phase 依發布時間排列置頂公告，再顯示一般公告', async ({ offset }) => {
+  const publishAt = new Date('2026-12-15T10:00:00Z')
+  const seed = createSeedAnnouncements(publishAt)
+  const party = seed.find((item) => item.id === YEAR_END_PARTY_ANNOUNCEMENT_ID)!
+  const ordinary = seed.find((item) => !item.is_pinned && item.department_id === null && item.status === 'published')!
+  const newer = {
+    ...party,
+    id: 'new-pin',
+    status: 'scheduled' as const,
+    title: '新置頂公告',
+    is_pinned: true,
+    publish_at: publishAt.toISOString(),
+  }
+  vi.setSystemTime(new Date(publishAt.getTime() + offset))
+  localStorage.setItem('eip.announcements', JSON.stringify([ordinary, party, newer]))
+  await openAs(1)
+
+  const expected = offset < 0 ? [party, ordinary] : [newer, party, ordinary]
+  for (const item of expected) {
+    expect(container.querySelector('[aria-label^="查看公告："]')?.getAttribute('aria-label')).toBe(`查看公告：${item.title}`)
+    await click(button(container, '下一則公告'))
+  }
+  expect(container.querySelector('[aria-label^="查看公告："]')?.getAttribute('aria-label')).toBe(`查看公告：${expected[0].title}`)
+})
 
 it('主管可從首頁的待審核筆數打開任務清單和審核視窗', async () => {
   const page = await openAs(8)
@@ -360,4 +390,39 @@ it('關閉部門公告後保留部門頁籤，無權查看的連結只清除公�
   expect(dialog()).toBeNull()
   expect(page.state.location.search).toBe('?source=home')
   expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('業務部')
+})
+// spectra-scenario: calendar-api / Company navigation / Taipei
+it('opens the same Taipei day from the home schedule when UTC is still yesterday', async () => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  vi.setSystemTime(new Date('2026-05-28T18:00:00Z'))
+  const read = vi
+    .spyOn(calendarApi, 'listEvents')
+    .mockResolvedValue([
+      { id: '1', createdBy: '99', scope: 'personal', title: '台北晨會', date: '2026-05-29', time: '10:00', endTime: '11:00' },
+    ])
+  try {
+    await openAs(8)
+    const link = container.querySelector('a[href="/calendar?day=2026-05-29"]')
+    expect(link?.textContent).toContain('台北晨會')
+    expect(read).toHaveBeenCalledWith('2026-05-29', '2026-05-29', expect.any(AbortSignal))
+  } finally {
+    read.mockRestore()
+  }
+})
+// spectra-scenario: calendar-api / Independent home and date queries / Independent retry
+it('retries a failed home query and restores the schedule link', async () => {
+  vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
+  const read = vi.spyOn(calendarApi, 'listEvents').mockRejectedValueOnce(new Error('500')).mockResolvedValue([])
+  try {
+    await openAs(8)
+    const schedule = container.querySelector('[aria-labelledby=home-schedule]')!
+    expect(schedule.querySelector('[role=alert]')).not.toBeNull()
+    expect(schedule.querySelector('a')).toBeNull()
+    await click(button(schedule, '重新載入'))
+    expect(schedule.querySelector('[role=alert]')).toBeNull()
+    expect(schedule.querySelector('a')).not.toBeNull()
+    expect(read).toHaveBeenCalledTimes(2)
+  } finally {
+    read.mockRestore()
+  }
 })

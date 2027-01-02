@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mockUsers } from '../../../mocks/users'
 import { createDemoItems } from './demoData'
-import { fileProjects } from './projects'
+import { canUseProjectArea, fileProjects } from './projects'
 import { storageLocations } from './locations'
 import {
   addSelected,
@@ -25,6 +25,8 @@ const demoProjects = fileProjects(mockUsers.find((candidate) => candidate.role =
 
 const user = (id: number) => mockUsers.find((candidate) => candidate.id === id)!
 
+// spectra-scenario: file-upload / Limits
+// spectra-scenario: file-upload / Limits / selection outcomes
 describe('Choose files with size and count limits', () => {
   it('1 file of 12.4 MB is listed and next is enabled', () => {
     const { selected, oversized } = addSelected([], [{ name: 'a.pptx', size: 12.4 * MB }])
@@ -103,6 +105,28 @@ describe('Fill in information per file', () => {
     expect(validateForms([{ ...base, version: '1.0' }], ['a.pdf'], items, locations)[0].version).toBeDefined()
   })
 
+  // 審查（#152 zxc 建議 2）：後端的上限先在前端檢查，不顯示英文的驗證訊息
+  it.each([
+    ['v9999.9999', true],
+    ['v10000.0', false],
+    ['v1.10000', false],
+  ])('version %s within the backend limit of 4 digits per part: %s', (input, valid) => {
+    expect(validVersion(input)).toBe(valid)
+  })
+
+  it('a name over 100 characters and a date outside 1900–2100 are rejected with the limit', () => {
+    const base = { ...initialForm('a.pdf', personal, '2026-12-06'), category: '報告' }
+    expect(validateForms([{ ...base, name: 'a'.repeat(100) }], ['a.pdf'], items, locations)[0]).toEqual({})
+    expect(validateForms([{ ...base, name: 'a'.repeat(101) }], ['a.pdf'], items, locations)[0].name).toBe('名稱最多 100 字')
+    expect(validateForms([{ ...base, date: '1899-12-31' }], ['a.pdf'], items, locations)[0].date).toBe(
+      '日期需介於 1900-01-01 到 2100-12-31',
+    )
+    expect(validateForms([{ ...base, date: '2101-01-01' }], ['a.pdf'], items, locations)[0].date).toBe(
+      '日期需介於 1900-01-01 到 2100-12-31',
+    )
+    expect(validateForms([{ ...base, date: '2100-12-31' }], ['a.pdf'], items, locations)[0]).toEqual({})
+  })
+
   it('a name existing in the chosen location is rejected', () => {
     const forms = [{ ...initialForm('年度企劃書_草稿.docx', personal, '2026-12-06'), category: '企劃' }]
     expect(validateForms(forms, ['年度企劃書_草稿.docx'], items, locations)[0].name).toBe('檔名已存在，請改用其他名稱')
@@ -114,10 +138,13 @@ describe('Fill in information per file', () => {
     expect(labels.slice(7)).toEqual(['人資部檔案區', '財務部檔案區', '業務部檔案區', '行銷部檔案區', '資訊部檔案區'])
   })
 
-  it('location options: personal, six projects and the department', () => {
+  it('location options: personal, the projects the user may upload to, and the department', () => {
+    // 傳入全部示範專案時，只列出使用者能上傳的專案（成員才可以）
+    const own = demoProjects.filter((project) => canUseProjectArea(user(9), { type: 'project', projectId: project.id }))
+    expect(own.length).toBeLessThan(demoProjects.length)
     expect(locations.map((location) => location.label)).toEqual([
       '個人檔案區',
-      ...demoProjects.map((project) => `專案檔案區／${project.name}`),
+      ...own.map((project) => `專案檔案區／${project.name}`),
       '業務部檔案區',
     ])
     expect(demoProjects.map((project) => project.id)).toEqual(DEMO_PROJECT_IDS)

@@ -73,8 +73,21 @@ export function setTabDraft(state: AdminTabsState, id: AdminTabId, draft: UserDr
 
 const DRAFT_KEYS: (keyof UserDraft)[] = ['name', 'email', 'role', 'department', 'jobTitle', 'phone']
 
+/** 草稿格式：員工編號是後來才加的欄位，舊草稿沒有時視為空字串；有的話必須是字串 */
 function isDraft(value: unknown): value is UserDraft {
-  return !!value && typeof value === 'object' && DRAFT_KEYS.every((key) => typeof (value as Record<string, unknown>)[key] === 'string')
+  if (!value || typeof value !== 'object') return false
+  const record = value as Record<string, unknown>
+  return (
+    DRAFT_KEYS.every((key) => typeof record[key] === 'string') && (record.employeeNo === undefined || typeof record.employeeNo === 'string')
+  )
+}
+
+/** 舊草稿補上員工編號（沒有草稿的頁籤原樣保留） */
+function withEmployeeNo(tab: AdminTabEntry): AdminTabEntry {
+  const next = { ...tab }
+  if (tab.draft) next.draft = { ...tab.draft, employeeNo: tab.draft.employeeNo ?? '' }
+  if (tab.base) next.base = { ...tab.base, employeeNo: tab.base.employeeNo ?? '' }
+  return next
 }
 
 function isEntry(value: unknown): value is AdminTabEntry {
@@ -100,7 +113,7 @@ export function parseTabsState(raw: string | null, owner: number): AdminTabsStat
       const { version, tabs, owner: storedOwner } = parsed as { version?: unknown; tabs?: unknown; owner?: unknown }
       if (storedOwner !== owner) return EMPTY_TABS
       if (version === 1 && Array.isArray(tabs) && tabs.every(isEntry) && new Set(tabs.map((tab) => tab.id)).size === tabs.length) {
-        return { version: 1, tabs }
+        return { version: 1, tabs: tabs.map(withEmployeeNo) }
       }
     }
   } catch {

@@ -8,16 +8,18 @@ import { Pagination } from '../../../components/ui/Pagination'
 import { FileDialogs, type FileDialogState } from '../../files/components/FileDialogs'
 import { FileTable } from '../../files/components/FileTable'
 import { RowMenu } from '../../files/components/RowMenu'
-import { DoneNotice } from '../../files/components/ui'
 import { availability } from '../../files/domain/availability'
 import { fullName } from '../../files/domain/format'
 import { clampPage, itemsIn, pageCountOf, pageSlice } from '../../files/domain/listing'
 import { menuEntries, type MenuAction, type MenuEntry } from '../../files/domain/menu'
-import { canDeleteFolder, denialReason } from '../../files/domain/permissions'
+import { can, canDeleteFolder, denialReason } from '../../files/domain/permissions'
 import type { FileItem } from '../../files/domain/types'
 import { copyItem } from '../../files/store/actions'
 import { downloadItem, type DownloadFormat } from '../../files/store/download'
-import { useFileItems } from '../../files/store/hooks'
+import { useAreaStatus, useFileItems } from '../../files/store/hooks'
+import { AreaStatusNotice } from '../../files/components/AreaStatusNotice'
+import { DisabledHint, DoneNotice } from '../../files/components/ui'
+import { PROJECT_NOT_CONNECTED } from '../../files/store/apiActions'
 import { printItem } from '../../files/store/print'
 import { NewDocumentDialog } from '../components/NewDocumentDialog'
 import { UploadFilesDialog } from '../components/UploadFilesDialog'
@@ -53,6 +55,11 @@ function ProjectFiles({ project }: { project: Project }) {
   const [creating, setCreating] = useState<'upload' | 'document' | null>(null)
 
   const area = projectFileArea(project.id)
+  // 後端模式：檔案區的載入狀態；專案 id 還不是後端的數字 id 時沒有檔案區可以寫入
+  const status = useAreaStatus(area)
+  const notConnected = status === 'unavailable' ? PROJECT_NOT_CONNECTED : null
+  // 上傳與新增文件：依檔案管理的權限（後端模式包含後端的 can_upload，例如不是成員的管理員只能看清單）停用並說明原因
+  const uploadHint = notConnected ?? denialReason(can(currentUser, 'upload', area))
   // 封存後只能檢視（預覽、下載、列印）：不能上傳、新增文件、編輯、重新命名、複製、刪除，和任務、成員一致
   const archived = isArchived(project)
   // 目前所在的資料夾，由外到內；只有封存的專案會在這個分頁裡進入資料夾。資料夾不見了（例如被別的分頁刪除）就退回還在的那一層
@@ -138,10 +145,16 @@ function ProjectFiles({ project }: { project: Project }) {
             <Button variant="secondary" onClick={() => navigate(projectFilesHref(project.id))}>
               在檔案管理開啟
             </Button>
-            <Button variant="secondary" onClick={() => setCreating('document')}>
-              ＋ 新增文件
-            </Button>
-            <Button onClick={() => setCreating('upload')}>上傳檔案</Button>
+            <DisabledHint hint={uploadHint}>
+              <Button variant="secondary" disabled={uploadHint !== null} onClick={() => setCreating('document')}>
+                ＋ 新增文件
+              </Button>
+            </DisabledHint>
+            <DisabledHint hint={uploadHint}>
+              <Button disabled={uploadHint !== null} onClick={() => setCreating('upload')}>
+                上傳檔案
+              </Button>
+            </DisabledHint>
           </div>
         )}
       </div>
@@ -168,11 +181,17 @@ function ProjectFiles({ project }: { project: Project }) {
           ))}
         </nav>
       )}
-      {rows.length === 0 ? (
-        path.length > 0 ? (
+      <AreaStatusNotice area={area} status={status} />
+      {status === 'loading' || status === 'unavailable' ? null : rows.length === 0 ? (
+        // 第一次讀取就失敗：不知道有沒有檔案，只顯示上面的「無法載入檔案資料」，不說「還沒有檔案」
+        status === 'failed' ? null : path.length > 0 ? (
           <EmptyState title="這個資料夾沒有檔案" description="專案已封存，不能再新增檔案。" />
         ) : (
-          <EmptyState title="這個專案還沒有檔案" description={archived ? '專案已封存，不能再新增檔案。' : '可以上傳檔案或新增文件。'} />
+          // 不能上傳時（例如不是成員的管理員）說明原因，不寫「可以上傳檔案或新增文件」
+          <EmptyState
+            title="這個專案還沒有檔案"
+            description={archived ? '專案已封存，不能再新增檔案。' : (uploadHint ?? '可以上傳檔案或新增文件。')}
+          />
         )
       ) : (
         <>

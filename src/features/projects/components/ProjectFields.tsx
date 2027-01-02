@@ -33,7 +33,6 @@ export function ProjectFields({
         value={values.name}
         error={errors.name}
         disabled={disabled}
-        maxLength={50}
         onChange={(event) => set({ name: event.target.value })}
       />
       <Select
@@ -51,7 +50,7 @@ export function ProjectFields({
         placeholder="輸入專案描述（選填）"
         value={values.description}
         disabled={disabled}
-        maxLength={200}
+        error={errors.description}
         style={{ height: 72 }}
         onChange={(event) => set({ description: event.target.value })}
       />

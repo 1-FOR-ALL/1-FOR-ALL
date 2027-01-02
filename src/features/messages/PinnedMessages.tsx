@@ -68,6 +68,7 @@ export function PinnedMessages({
             select(latest.id)
           }}
         >
+          <span className="text-ink-2">{latest.authorName ?? contactName(latest.authorId)}：</span>
           {messagePreview(latest)}
         </a>
         <Button
@@ -110,7 +111,7 @@ export function PinnedMessages({
                     select(message.id)
                   }}
                 >
-                  <span className="block truncate text-xs text-ink-2">{contactName(message.authorId)}</span>
+                  <span className="block truncate text-xs text-ink-2">{message.authorName ?? contactName(message.authorId)}</span>
                   <span className="block truncate font-bold">{messagePreview(message)}</span>
                 </a>
                 <Button

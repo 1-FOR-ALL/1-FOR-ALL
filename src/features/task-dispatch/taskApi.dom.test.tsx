@@ -63,8 +63,8 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-function mountTasks(errors: unknown[] = [], path = '/tasks') {
-  const router = createMemoryRouter([{ path: '/tasks', element: <TaskDispatchPage /> }], { initialEntries: [path] })
+function mountTasks(errors: unknown[] = [], path = '/tasks', projectId?: string) {
+  const router = createMemoryRouter([{ path: '/tasks', element: <TaskDispatchPage projectId={projectId} /> }], { initialEntries: [path] })
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -313,7 +313,7 @@ it('版本衝突重新讀取，連線失敗清空清單並提供重試，避免�
   expect(indexedTaskStorage.write).not.toHaveBeenCalled()
 })
 
-function managerPage(path?: string) {
+function managerPage(path?: string, projectId?: string) {
   const state = {
     row: structuredClone(sample),
     removed: false,
@@ -329,7 +329,7 @@ function managerPage(path?: string) {
     return state.listDown ? response(null, 503) : response(state.removed ? [] : [state.row])
   })
   vi.stubGlobal('fetch', fetchMock)
-  return { ...mountTasks([], path), state, fetchMock }
+  return { ...mountTasks([], path, projectId), state, fetchMock }
 }
 
 async function focusPage() {
@@ -1423,6 +1423,7 @@ it('回應中斷後重新讀到同版時仍保留送審草稿，確認清單後�
 
 async function restoredGeneralTask() {
   const page = managerPage()
+  page.state.directory.projects[0].members.push(options.employees[0])
   await page.render(manager)
   await page.click(title)
   await page.fill('kind', 'project')
@@ -1608,7 +1609,7 @@ it('新增時專案被拒絕且名單更新失敗，重試成功前禁止建立�
   await fill('title', title)
   await fill('kind', 'project')
   await fill('projectId', options.projects[0].id)
-  await fill('assigneeId', String(employee.id))
+  await fill('assigneeId', String(manager.id))
   await click('建立')
   state.optionsDown = true
   state.directory.projects = []
@@ -1943,6 +1944,7 @@ it('編輯被拒絕的專案時，換負責人仍不能重送，切回一般任�
   const { render, click, fill, state, fetchMock } = managerPage()
   const original = fetchMock.getMockImplementation()!
   state.directory.employees.push({ id: '9633', name: '另一位負責人' })
+  state.directory.projects[0].members.push(...state.directory.employees)
   fetchMock.mockImplementation(async (url, init) => {
     if (init.method !== 'PATCH') return original(url, init)
     const body = JSON.parse(String(init.body))
@@ -2408,19 +2410,33 @@ it('部門沒有員工時仍可先選所屬專案，再指派給專案成員', a
   expect(document.querySelector('[role=dialog]')?.textContent).toContain(project.members[0].name)
 })
 
-it('可改派的任務切換所屬專案時會清除不符合資格的負責人', async () => {
+it('專案頁新增任務只列專案成員，排除同部門非成員', async () => {
+  const project = options.projects[0]
+  const { render, click, state } = managerPage('/tasks', project.id)
+  state.removed = true
+  await render(manager)
+  await click('新增任務')
+  const assignee = document.querySelector<HTMLSelectElement>('[name=assigneeId]')!
+  expect(Array.from(assignee.options, (option) => option.value)).toEqual(['', String(manager.id)])
+})
+
+it('切換專案後，原負責人即使同部門也必須是新專案成員', async () => {
   const { render, click, fill, state } = managerPage()
+  state.directory.projects[0].members.push(options.employees[0])
   state.directory.projects.push({ id: '55', name: '其他計畫', members: [] })
   await render(manager)
   await click(title)
   await fill('kind', 'project')
   await fill('projectId', state.directory.projects[0].id)
-  await fill('assigneeId', String(manager.id))
+  await fill('assigneeId', String(employee.id))
+  const assignee = document.querySelector<HTMLSelectElement>('[name=assigneeId]')!
+  expect(assignee.value).toBe(String(employee.id))
   const projects = document.querySelector<HTMLSelectElement>('[name=projectId]')!
   expect(projects.options[2].disabled).toBe(false)
   await fill('projectId', '55')
   expect(projects.value).toBe('55')
-  expect(document.querySelector<HTMLSelectElement>('[name=assigneeId]')?.value).toBe('')
+  expect(assignee.value).toBe('')
+  expect(assignee.textContent).not.toContain(employee.name)
 })
 
 it('清單重讀時即使仍有管理權，也會從待審核成果移除封存任務，解除封存後恢復', async () => {

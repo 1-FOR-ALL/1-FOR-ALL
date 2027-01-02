@@ -1,6 +1,6 @@
 import { CircleAlert, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { userName } from '../directory'
+import { memberName } from '../people'
 import type { ProjectMember } from '../types'
 
 /** Design System「區塊標題」：高 36，標題 700 20，底部 2px ink 粗底線 */
@@ -17,7 +17,7 @@ export function MemberAvatars({ members }: { members: readonly ProjectMember[] }
   return (
     <div className="flex items-center" aria-label={`成員 ${members.length} 人`}>
       {shown.map((member) => {
-        const name = userName(member.userId)
+        const name = memberName(member)
         return (
           <span
             key={member.userId}
@@ -33,12 +33,18 @@ export function MemberAvatars({ members }: { members: readonly ProjectMember[] }
   )
 }
 
-/** Design System「分類標籤」個人作業色系：已選的人，按 ✕ 移除 */
-export function PersonChip({ name, onRemove }: { name: string; onRemove: () => void }) {
+/** Design System「分類標籤」個人作業色系：已選的人，按 ✕ 移除；disabled 時（送出中）不能移除 */
+export function PersonChip({ name, onRemove, disabled = false }: { name: string; onRemove: () => void; disabled?: boolean }) {
   return (
     <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded bg-yellow-100 pr-1 pl-2 text-[12px] leading-4 font-bold text-ink">
       {name}
-      <button type="button" onClick={onRemove} aria-label={`移除 ${name}`} className="rounded p-0.5 hover:bg-black/10">
+      <button
+        type="button"
+        onClick={onRemove}
+        disabled={disabled}
+        aria-label={`移除 ${name}`}
+        className="rounded p-0.5 hover:bg-black/10 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+      >
         <X className="size-3" strokeWidth={2} aria-hidden="true" />
       </button>
     </span>
