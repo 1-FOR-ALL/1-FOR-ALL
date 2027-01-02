@@ -87,7 +87,11 @@ beforeEach(() => {
   sessionStorage.clear()
   forgetApiSessionInPage()
   forgetPasswordChangesInPage()
-  routes = { 'GET /api/auth/me': me('2026-12-01T02:00:00.000Z') }
+  routes = {
+    'GET /api/auth/me': me('2026-12-01T02:00:00.000Z'),
+    // 密碼與隱私頁同時會讀登入紀錄（見 apiLoginRecords.dom.test.tsx），這裡只需要有回應
+    'GET /api/auth/me/login-records?limit=7': { status: 200, body: { message: 'ok', data: [] } },
+  }
   calls = []
   vi.stubEnv('VITE_API_BASE_URL', 'https://api.test')
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {

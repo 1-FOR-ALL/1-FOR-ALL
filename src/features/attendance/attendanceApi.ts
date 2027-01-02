@@ -1,4 +1,4 @@
-import { authorizedRequest } from '../../auth/authApi'
+import { authorizedRequest, userOfEmployee, type EmployeeDto } from '../../auth/authApi'
 import { readApiSession } from '../../auth/apiSession'
 import { ApiError } from '../../lib/api/client'
 import type { User } from '../../types'
@@ -265,6 +265,11 @@ export function attendanceError(error: unknown) {
   if (error.status === 409) return '申請時段重疊或狀態已變更，請重新確認清單。'
   if (error.status === 403) return '你沒有操作這筆出缺勤資料的權限。'
   return error.errors.map((item) => item.message).join('、') || error.message
+}
+
+export async function fetchDirectory(signal: AbortSignal): Promise<User[]> {
+  const directory = await authorizedRequest<EmployeeDto[]>('/api/directory', { signal })
+  return directory.map(userOfEmployee)
 }
 
 export function createApiAttendanceStore(user: User): AttendanceStore {
